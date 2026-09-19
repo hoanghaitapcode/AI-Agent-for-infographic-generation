@@ -12,7 +12,7 @@ D:\DATN\
 └── .editorconfig
 ```
 
-Database, worker và AI chưa được bật trong starter hiện tại. Xem [docs/SETUP_LATER.md](docs/SETUP_LATER.md) khi nhóm bắt đầu mở rộng hệ thống.
+Database, worker và AI chưa được bật trong starter hiện tại. Khi bắt đầu lưu dữ liệu, nhóm dùng **Supabase** cho PostgreSQL và Storage; không dùng Docker cho môi trường phát triển. Xem [docs/SETUP_LATER.md](docs/SETUP_LATER.md) và [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 
 ## Yêu cầu môi trường
 
@@ -20,7 +20,7 @@ Database, worker và AI chưa được bật trong starter hiện tại. Xem [do
 - Go 1.27.1+
 - Git
 
-Không cần Docker, PostgreSQL hoặc API key để chạy starter.
+Không cần Supabase, Docker hoặc API key để chạy starter.
 
 ## Chạy frontend
 
@@ -47,6 +47,10 @@ Backend chạy tại `http://127.0.0.1:18080`.
 Kiểm tra endpoint: `GET http://127.0.0.1:18080/api/healthz`.
 
 Frontend chuyển tiếp `/api/*` tới backend qua `frontend/next.config.ts`. Nếu đổi cổng backend, sửa `API_ADDR` trong terminal và `API_INTERNAL_URL` trong `frontend/.env.local`.
+
+## Khi bật Supabase
+
+Tạo một Supabase project cho môi trường phát triển, lấy Postgres connection string dạng pooler và đặt vào `backend/.env` (file này không commit). Go backend là nơi duy nhất truy cập database và Supabase Storage; không đưa `SUPABASE_SERVICE_ROLE_KEY` vào frontend. Các bước migration, seed, bucket và secret nằm trong [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 
 ## Cấu trúc hai project
 
