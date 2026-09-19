@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,7 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"infocraft.local/api/internal/platform/database"
 	"infocraft.local/api/internal/platform/httpserver"
+
+	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -21,12 +25,23 @@ func main() {
 }
 
 func run() error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("load .env: %w", err)
+	}
+
 	address := os.Getenv("API_ADDR")
 	if address == "" {
 		address = "127.0.0.1:18080"
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
 	server := &http.Server{
 		Addr: address, Handler: httpserver.New(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
@@ -47,4 +62,3 @@ func run() error {
 	}
 	return nil
 }
-
