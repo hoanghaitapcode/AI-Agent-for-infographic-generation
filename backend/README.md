@@ -44,3 +44,13 @@ goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" up
 Direct connection được ưu tiên cho migration. Nếu máy local không có IPv6, có thể dùng Session pooler cổng `5432`. Luôn dùng `sslmode=require`; không commit connection string thật.
 
 Chỉ chạy `down`, `redo` hoặc `reset` trên database test có thể xóa. Sau khi migration đã chạy ở môi trường dùng chung, mọi thay đổi schema phải nằm trong migration mới.
+
+## Seed fixture
+
+Sau migration, có thể nạp fixture dùng chung bằng `psql`:
+
+```powershell
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+```
+
+Seed tạo một user `disabled`, một project, một document và snapshot revision 1. File seed chạy lại an toàn và không ghi đè document đã chỉnh sửa. Tài khoản fixture không thể đăng nhập; TV1 tạo tài khoản dev thật qua luồng auth của ứng dụng.
