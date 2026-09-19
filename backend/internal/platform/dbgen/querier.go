@@ -19,7 +19,7 @@ type Querier interface {
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
-	ListProjectsByOwner(ctx context.Context, ownerID pgtype.UUID) ([]Project, error)
+	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (Document, error)
 }

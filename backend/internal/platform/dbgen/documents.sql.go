@@ -12,18 +12,19 @@ import (
 )
 
 const createDocument = `-- name: CreateDocument :one
-INSERT INTO documents (project_id, revision, spec)
-VALUES ($1, 1, $2)
+INSERT INTO documents (id, project_id, revision, spec)
+VALUES ($1, $2, 1, $3)
 RETURNING id, project_id, revision, spec, created_at, updated_at
 `
 
 type CreateDocumentParams struct {
+	ID        pgtype.UUID `json:"id"`
 	ProjectID pgtype.UUID `json:"project_id"`
 	Spec      []byte      `json:"spec"`
 }
 
 func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error) {
-	row := q.db.QueryRow(ctx, createDocument, arg.ProjectID, arg.Spec)
+	row := q.db.QueryRow(ctx, createDocument, arg.ID, arg.ProjectID, arg.Spec)
 	var i Document
 	err := row.Scan(
 		&i.ID,

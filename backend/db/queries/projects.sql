@@ -12,7 +12,8 @@ WHERE id = $1 AND owner_id = $2;
 SELECT id, owner_id, name, created_at, updated_at
 FROM projects
 WHERE owner_id = $1
-ORDER BY updated_at DESC, id;
+ORDER BY updated_at DESC, id
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 
 -- name: DeleteProjectByIDAndOwner :one
 DELETE FROM projects

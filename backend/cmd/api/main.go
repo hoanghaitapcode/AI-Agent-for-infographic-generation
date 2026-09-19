@@ -43,7 +43,7 @@ func run() error {
 	defer pool.Close()
 
 	server := &http.Server{
-		Addr: address, Handler: httpserver.New(),
+		Addr: address, Handler: httpserver.New(pool, nil),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}

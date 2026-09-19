@@ -1,6 +1,6 @@
 -- name: CreateDocument :one
-INSERT INTO documents (project_id, revision, spec)
-VALUES ($1, 1, $2)
+INSERT INTO documents (id, project_id, revision, spec)
+VALUES ($1, $2, 1, $3)
 RETURNING id, project_id, revision, spec, created_at, updated_at;
 
 -- name: GetDocumentByProjectAndOwner :one

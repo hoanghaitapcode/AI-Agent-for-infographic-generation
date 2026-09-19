@@ -82,10 +82,17 @@ SELECT id, owner_id, name, created_at, updated_at
 FROM projects
 WHERE owner_id = $1
 ORDER BY updated_at DESC, id
+LIMIT $3 OFFSET $2
 `
 
-func (q *Queries) ListProjectsByOwner(ctx context.Context, ownerID pgtype.UUID) ([]Project, error) {
-	rows, err := q.db.Query(ctx, listProjectsByOwner, ownerID)
+type ListProjectsByOwnerParams struct {
+	OwnerID    pgtype.UUID `json:"owner_id"`
+	PageOffset int32       `json:"page_offset"`
+	PageLimit  int32       `json:"page_limit"`
+}
+
+func (q *Queries) ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error) {
+	rows, err := q.db.Query(ctx, listProjectsByOwner, arg.OwnerID, arg.PageOffset, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
