@@ -46,11 +46,14 @@ JOIN documents d ON d.id = v.document_id
 JOIN projects p ON p.id = d.project_id
 WHERE d.project_id = $1 AND p.owner_id = $2
 ORDER BY v.revision DESC
+LIMIT $4 OFFSET $3
 `
 
 type ListDocumentVersionsByProjectAndOwnerParams struct {
-	ProjectID pgtype.UUID `json:"project_id"`
-	OwnerID   pgtype.UUID `json:"owner_id"`
+	ProjectID  pgtype.UUID `json:"project_id"`
+	OwnerID    pgtype.UUID `json:"owner_id"`
+	PageOffset int32       `json:"page_offset"`
+	PageLimit  int32       `json:"page_limit"`
 }
 
 type ListDocumentVersionsByProjectAndOwnerRow struct {
@@ -60,7 +63,12 @@ type ListDocumentVersionsByProjectAndOwnerRow struct {
 }
 
 func (q *Queries) ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error) {
-	rows, err := q.db.Query(ctx, listDocumentVersionsByProjectAndOwner, arg.ProjectID, arg.OwnerID)
+	rows, err := q.db.Query(ctx, listDocumentVersionsByProjectAndOwner,
+		arg.ProjectID,
+		arg.OwnerID,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

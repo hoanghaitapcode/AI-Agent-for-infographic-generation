@@ -36,6 +36,8 @@ func TestProjectRoutesRequireVerifiedIdentity(t *testing.T) {
 		{"DELETE", "/api/v1/projects/00000000-0000-0000-0000-000000000001"},
 		{"GET", "/api/v1/projects/00000000-0000-0000-0000-000000000001/document"},
 		{"PUT", "/api/v1/projects/00000000-0000-0000-0000-000000000001/document"},
+		{"GET", "/api/v1/projects/00000000-0000-0000-0000-000000000001/versions"},
+		{"GET", "/api/v1/projects/00000000-0000-0000-0000-000000000001/versions/1"},
 	} {
 		t.Run(route.method+route.path, func(t *testing.T) {
 			req := httptest.NewRequest(route.method, route.path, nil)

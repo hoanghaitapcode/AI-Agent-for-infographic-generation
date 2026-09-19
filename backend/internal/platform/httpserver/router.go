@@ -11,6 +11,7 @@ import (
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/projects"
+	"infocraft.local/api/internal/versions"
 )
 
 // authenticate is TV1's verified-account middleware. With nil, feature routes
@@ -31,6 +32,7 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 		r.Use(httpapi.RequireUser)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
 		editing.NewHandler(editing.NewService(pool)).Routes(r)
+		versions.NewHandler(versions.NewRepository(pool)).Routes(r)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
