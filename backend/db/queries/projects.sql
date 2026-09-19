@@ -22,5 +22,11 @@ RETURNING id;
 
 -- name: TouchProject :exec
 UPDATE projects
-SET updated_at = now()
+SET updated_at = statement_timestamp()
 WHERE id = $1;
+
+-- name: LockProjectByIDAndOwner :one
+SELECT id, owner_id, name, created_at, updated_at
+FROM projects
+WHERE id = $1 AND owner_id = $2
+FOR UPDATE;

@@ -117,9 +117,34 @@ func (q *Queries) ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwn
 	return items, nil
 }
 
+const lockProjectByIDAndOwner = `-- name: LockProjectByIDAndOwner :one
+SELECT id, owner_id, name, created_at, updated_at
+FROM projects
+WHERE id = $1 AND owner_id = $2
+FOR UPDATE
+`
+
+type LockProjectByIDAndOwnerParams struct {
+	ID      pgtype.UUID `json:"id"`
+	OwnerID pgtype.UUID `json:"owner_id"`
+}
+
+func (q *Queries) LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error) {
+	row := q.db.QueryRow(ctx, lockProjectByIDAndOwner, arg.ID, arg.OwnerID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const touchProject = `-- name: TouchProject :exec
 UPDATE projects
-SET updated_at = now()
+SET updated_at = statement_timestamp()
 WHERE id = $1
 `
 

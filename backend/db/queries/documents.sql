@@ -13,7 +13,7 @@ WHERE d.project_id = $1 AND p.owner_id = $2;
 UPDATE documents AS d
 SET revision = d.revision + 1,
     spec = sqlc.arg(spec),
-    updated_at = now()
+    updated_at = statement_timestamp()
 FROM projects AS p
 WHERE d.project_id = sqlc.arg(project_id)
   AND p.id = d.project_id
@@ -25,3 +25,15 @@ RETURNING d.id, d.project_id, d.revision, d.spec, d.created_at, d.updated_at;
 INSERT INTO document_versions (document_id, revision, spec)
 VALUES ($1, $2, $3)
 RETURNING document_id, revision, spec, created_at;
+
+-- name: LockDocumentByProject :one
+SELECT id, project_id, revision, spec, created_at, updated_at
+FROM documents
+WHERE project_id = $1
+FOR UPDATE;
+
+-- name: GetAssetsForDocument :many
+SELECT id
+FROM assets
+WHERE id = ANY(sqlc.arg(asset_ids)::uuid[]) AND project_id = sqlc.arg(project_id)
+FOR KEY SHARE;

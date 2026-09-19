@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/testutil"
@@ -24,6 +25,7 @@ func TestProjectAPIIntegration(t *testing.T) {
 	router := chi.NewRouter()
 	router.Use(httpapi.RequireUser)
 	NewHandler(service).Routes(router)
+	editing.NewHandler(editing.NewService(pool)).Routes(router)
 	request := func(user pgtype.UUID, method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

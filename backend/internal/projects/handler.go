@@ -18,7 +18,6 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/projects", h.list)
 	r.Get("/projects/{id}", h.get)
 	r.Delete("/projects/{id}", h.delete)
-	r.Get("/projects/{id}/document", h.document)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
@@ -80,18 +79,4 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, 204, nil)
-}
-
-func (h *Handler) document(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	owner, _ := identity.UserID(r.Context())
-	spec, err := h.service.Document(r.Context(), owner, id)
-	if err != nil {
-		httpapi.ServiceError(w, r, err)
-		return
-	}
-	httpapi.JSON(w, 200, spec)
 }

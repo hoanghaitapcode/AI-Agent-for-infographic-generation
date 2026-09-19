@@ -110,8 +110,3 @@ func (s *Service) Delete(ctx context.Context, owner, id pgtype.UUID) error {
 	_, err := s.queries.DeleteProjectByIDAndOwner(ctx, dbgen.DeleteProjectByIDAndOwnerParams{ID: id, OwnerID: owner})
 	return err
 }
-
-func (s *Service) Document(ctx context.Context, owner, id pgtype.UUID) (json.RawMessage, error) {
-	row, err := s.queries.GetDocumentByProjectAndOwner(ctx, dbgen.GetDocumentByProjectAndOwnerParams{ProjectID: id, OwnerID: owner})
-	return row.Spec, err
-}

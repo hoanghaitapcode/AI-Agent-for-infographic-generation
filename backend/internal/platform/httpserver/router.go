@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/projects"
 )
@@ -29,6 +30,7 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 		}
 		r.Use(httpapi.RequireUser)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
+		editing.NewHandler(editing.NewService(pool)).Routes(r)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

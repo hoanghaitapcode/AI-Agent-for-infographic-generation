@@ -1,0 +1,115 @@
+package editing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/platform/dbgen"
+)
+
+type DB interface {
+	dbgen.DBTX
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+type Service struct {
+	db      DB
+	queries *dbgen.Queries
+}
+
+func NewService(db DB) *Service { return &Service{db: db, queries: dbgen.New(db)} }
+
+func (s *Service) Get(ctx context.Context, owner, project pgtype.UUID) (json.RawMessage, error) {
+	doc, err := s.queries.GetDocumentByProjectAndOwner(ctx, dbgen.GetDocumentByProjectAndOwnerParams{ProjectID: project, OwnerID: owner})
+	return doc.Spec, err
+}
+
+func (s *Service) Save(ctx context.Context, owner, project pgtype.UUID, baseRevision int32, raw json.RawMessage) (json.RawMessage, error) {
+	next, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if baseRevision < 1 || next.Revision != baseRevision {
+		return nil, &InvalidDocument{"spec.revision must equal baseRevision (at least 1)."}
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+	q := s.queries.WithTx(tx)
+	// All document writers take locks in this order, including future restores.
+	if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{ID: project, OwnerID: owner}); err != nil {
+		return nil, err
+	}
+	doc, err := q.LockDocumentByProject(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if doc.Revision != baseRevision {
+		return nil, &Conflict{doc.Revision}
+	}
+	if doc.ID != next.DocumentID {
+		return nil, &InvalidDocument{"documentId does not match the project's document."}
+	}
+	if doc.Revision == math.MaxInt32 {
+		return nil, &InvalidDocument{"Document has reached the maximum revision."}
+	}
+	previous, err := Parse(doc.Spec)
+	if err != nil {
+		return nil, fmt.Errorf("stored document is invalid: %v", err)
+	}
+	if previous.DocumentID != doc.ID || previous.Revision != doc.Revision {
+		return nil, fmt.Errorf("stored document identity/revision differs from its row")
+	}
+	if err := ValidateLocks(previous, next); err != nil {
+		return nil, err
+	}
+	assets := make([]pgtype.UUID, 0)
+	seenAssets := make(map[pgtype.UUID]bool)
+	for _, element := range next.Elements {
+		if element["kind"] != "image" || element["assetId"] == nil {
+			continue
+		}
+		var asset pgtype.UUID
+		if err := asset.Scan(element["assetId"].(string)); err != nil {
+			return nil, &InvalidDocument{"Invalid image asset ID."}
+		}
+		if !seenAssets[asset] {
+			seenAssets[asset] = true
+			assets = append(assets, asset)
+		}
+	}
+	if len(assets) > 0 {
+		owned, err := q.GetAssetsForDocument(ctx, dbgen.GetAssetsForDocumentParams{AssetIds: assets, ProjectID: project})
+		if err != nil {
+			return nil, err
+		}
+		if len(owned) != len(assets) {
+			return nil, &InvalidDocument{"Image assets must exist and belong to this project."}
+		}
+	}
+	next.Revision = doc.Revision + 1
+	encoded, err := json.Marshal(next)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := q.UpdateDocumentIfRevision(ctx, dbgen.UpdateDocumentIfRevisionParams{Spec: encoded, ProjectID: project, OwnerID: owner, BaseRevision: baseRevision})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := q.CreateDocumentVersion(ctx, dbgen.CreateDocumentVersionParams{DocumentID: saved.ID, Revision: saved.Revision, Spec: saved.Spec}); err != nil {
+		return nil, err
+	}
+	if err := q.TouchProject(ctx, project); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return saved.Spec, nil
+}

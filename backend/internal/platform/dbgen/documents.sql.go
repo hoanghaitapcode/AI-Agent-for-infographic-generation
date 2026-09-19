@@ -61,6 +61,38 @@ func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentV
 	return i, err
 }
 
+const getAssetsForDocument = `-- name: GetAssetsForDocument :many
+SELECT id
+FROM assets
+WHERE id = ANY($1::uuid[]) AND project_id = $2
+FOR KEY SHARE
+`
+
+type GetAssetsForDocumentParams struct {
+	AssetIds  []pgtype.UUID `json:"asset_ids"`
+	ProjectID pgtype.UUID   `json:"project_id"`
+}
+
+func (q *Queries) GetAssetsForDocument(ctx context.Context, arg GetAssetsForDocumentParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, getAssetsForDocument, arg.AssetIds, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDocumentByProjectAndOwner = `-- name: GetDocumentByProjectAndOwner :one
 SELECT d.id, d.project_id, d.revision, d.spec, d.created_at, d.updated_at
 FROM documents d
@@ -87,11 +119,32 @@ func (q *Queries) GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocum
 	return i, err
 }
 
+const lockDocumentByProject = `-- name: LockDocumentByProject :one
+SELECT id, project_id, revision, spec, created_at, updated_at
+FROM documents
+WHERE project_id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (Document, error) {
+	row := q.db.QueryRow(ctx, lockDocumentByProject, projectID)
+	var i Document
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Revision,
+		&i.Spec,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateDocumentIfRevision = `-- name: UpdateDocumentIfRevision :one
 UPDATE documents AS d
 SET revision = d.revision + 1,
     spec = $1,
-    updated_at = now()
+    updated_at = statement_timestamp()
 FROM projects AS p
 WHERE d.project_id = $2
   AND p.id = d.project_id
