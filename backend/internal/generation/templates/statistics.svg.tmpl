@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1440" width="1080" height="1440">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family={{.FontFamily}}&amp;display=swap');
+      * { font-family: '{{.FontFamily}}', sans-serif; }
+    </style>
+  </defs>
+  <rect width="1080" height="1440" fill="#ffffff" />
+  <rect x="0" y="0" width="1080" height="150" fill="{{.PrimaryColor}}" />
+  <text x="540" y="95" font-size="64" font-weight="bold" fill="#ffffff" text-anchor="middle">Statistics Infographic</text>
+
+  <!-- Big Number -->
+  <text x="540" y="350" font-size="120" font-weight="bold" fill="{{.PrimaryColor}}" text-anchor="middle">85%</text>
+  <text x="540" y="420" font-size="36" fill="#666666" text-anchor="middle">Growth in the last quarter</text>
+
+  <!-- Bar Chart -->
+  <rect x="200" y="900" width="100" height="300" rx="10" fill="{{.PrimaryColor}}" opacity="0.4" />
+  <text x="250" y="1250" font-size="28" fill="#333333" text-anchor="middle">Q1</text>
+  
+  <rect x="400" y="700" width="100" height="500" rx="10" fill="{{.PrimaryColor}}" opacity="0.6" />
+  <text x="450" y="1250" font-size="28" fill="#333333" text-anchor="middle">Q2</text>
+  
+  <rect x="600" y="600" width="100" height="600" rx="10" fill="{{.PrimaryColor}}" opacity="0.8" />
+  <text x="650" y="1250" font-size="28" fill="#333333" text-anchor="middle">Q3</text>
+  
+  <rect x="800" y="400" width="100" height="800" rx="10" fill="{{.PrimaryColor}}" />
+  <text x="850" y="1250" font-size="28" fill="#333333" text-anchor="middle">Q4</text>
+
+  <line x1="150" y1="1200" x2="950" y2="1200" stroke="#cccccc" stroke-width="4" />
+</svg>

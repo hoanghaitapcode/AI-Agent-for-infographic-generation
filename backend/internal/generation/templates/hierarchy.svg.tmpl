@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1440" width="1080" height="1440">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family={{.FontFamily}}&amp;display=swap');
+      * { font-family: '{{.FontFamily}}', sans-serif; }
+    </style>
+  </defs>
+  <rect width="1080" height="1440" fill="#ffffff" />
+  <rect x="0" y="0" width="1080" height="150" fill="{{.PrimaryColor}}" />
+  <text x="540" y="95" font-size="64" font-weight="bold" fill="#ffffff" text-anchor="middle">Hierarchy Infographic</text>
+
+  <!-- Top Level -->
+  <rect x="340" y="250" width="400" height="120" rx="20" fill="{{.PrimaryColor}}" />
+  <text x="540" y="325" font-size="42" font-weight="bold" fill="#ffffff" text-anchor="middle">CEO</text>
+
+  <line x1="540" y1="370" x2="540" y2="450" stroke="{{.PrimaryColor}}" stroke-width="6" />
+  <line x1="240" y1="450" x2="840" y2="450" stroke="{{.PrimaryColor}}" stroke-width="6" />
+  
+  <line x1="240" y1="450" x2="240" y2="520" stroke="{{.PrimaryColor}}" stroke-width="6" />
+  <line x1="540" y1="450" x2="540" y2="520" stroke="{{.PrimaryColor}}" stroke-width="6" />
+  <line x1="840" y1="450" x2="840" y2="520" stroke="{{.PrimaryColor}}" stroke-width="6" />
+
+  <!-- Mid Level -->
+  <rect x="140" y="520" width="200" height="100" rx="15" fill="#f8f8f8" stroke="{{.PrimaryColor}}" stroke-width="4" />
+  <text x="240" y="580" font-size="28" font-weight="bold" fill="#333333" text-anchor="middle">Marketing</text>
+
+  <rect x="440" y="520" width="200" height="100" rx="15" fill="#f8f8f8" stroke="{{.PrimaryColor}}" stroke-width="4" />
+  <text x="540" y="580" font-size="28" font-weight="bold" fill="#333333" text-anchor="middle">Engineering</text>
+
+  <rect x="740" y="520" width="200" height="100" rx="15" fill="#f8f8f8" stroke="{{.PrimaryColor}}" stroke-width="4" />
+  <text x="840" y="580" font-size="28" font-weight="bold" fill="#333333" text-anchor="middle">Sales</text>
+
+</svg>

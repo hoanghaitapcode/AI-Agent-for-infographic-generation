@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1440" width="1080" height="1440">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family={{.FontFamily}}&amp;display=swap');
+      * { font-family: '{{.FontFamily}}', sans-serif; }
+    </style>
+  </defs>
+  <rect width="1080" height="1440" fill="#ffffff" />
+  <rect x="0" y="0" width="1080" height="150" fill="{{.PrimaryColor}}" />
+  <text x="540" y="95" font-size="64" font-weight="bold" fill="#ffffff" text-anchor="middle">Timeline Infographic</text>
+
+  <!-- Central Axis -->
+  <line x1="540" y1="200" x2="540" y2="1300" stroke="{{.PrimaryColor}}" stroke-width="10" />
+
+  <!-- Point 1 -->
+  <circle cx="540" cy="300" r="25" fill="{{.PrimaryColor}}" />
+  <rect x="140" y="250" width="350" height="100" rx="15" fill="#f8f8f8" />
+  <text x="315" y="295" font-size="32" font-weight="bold" fill="{{.PrimaryColor}}" text-anchor="middle">2023</text>
+  <text x="315" y="330" font-size="24" fill="#666666" text-anchor="middle">Project Initiation</text>
+
+  <!-- Point 2 -->
+  <circle cx="540" cy="550" r="25" fill="{{.PrimaryColor}}" />
+  <rect x="590" y="500" width="350" height="100" rx="15" fill="#f8f8f8" />
+  <text x="765" y="545" font-size="32" font-weight="bold" fill="{{.PrimaryColor}}" text-anchor="middle">2024</text>
+  <text x="765" y="580" font-size="24" fill="#666666" text-anchor="middle">Development Phase</text>
+
+  <!-- Point 3 -->
+  <circle cx="540" cy="800" r="25" fill="{{.PrimaryColor}}" />
+  <rect x="140" y="750" width="350" height="100" rx="15" fill="#f8f8f8" />
+  <text x="315" y="795" font-size="32" font-weight="bold" fill="{{.PrimaryColor}}" text-anchor="middle">2025</text>
+  <text x="315" y="830" font-size="24" fill="#666666" text-anchor="middle">Beta Release</text>
+
+  <!-- Point 4 -->
+  <circle cx="540" cy="1050" r="25" fill="{{.PrimaryColor}}" />
+  <rect x="590" y="1000" width="350" height="100" rx="15" fill="#f8f8f8" />
+  <text x="765" y="1045" font-size="32" font-weight="bold" fill="{{.PrimaryColor}}" text-anchor="middle">2026</text>
+  <text x="765" y="1080" font-size="24" fill="#666666" text-anchor="middle">Official Launch</text>
+
+</svg>

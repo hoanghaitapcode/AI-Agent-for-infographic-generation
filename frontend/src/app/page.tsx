@@ -1,20 +1,123 @@
-import { ApiStatus } from "@/components/api-status";
+"use client";
 
-const features = [
-  { person: "TV1", name: "Tạo infographic", path: "generation", description: "Nhập nội dung, dàn ý, template và bản nháp." },
-  { person: "TV2", name: "Chỉnh sửa", path: "editor", description: "Canvas, layer, câu lệnh và kiểm soát thay đổi." },
-  { person: "TV3", name: "Hình minh họa", path: "images", description: "Yêu cầu sinh ảnh, thư viện asset và tiến độ." },
-  { person: "TV4", name: "Dữ liệu & phiên bản", path: "data-versions", description: "Biểu đồ, lịch sử, khôi phục và xuất file." },
-];
+import React, { useState } from 'react';
+import InputPanel from '@/features/generation/components/InputPanel';
+import SuggestionPanel from '@/features/generation/components/SuggestionPanel';
+import PreviewCanvas from '@/features/generation/components/PreviewCanvas';
+import ExportPanel from '@/features/generation/components/ExportPanel';
+import { analyzeContent } from '@/lib/api/analyze';
+import { Check } from 'lucide-react';
 
-export default function Home() {
-  return <main className="mx-auto max-w-5xl px-6 py-12 md:py-20">
-    <header className="mb-12 flex items-center justify-between border-b border-slate-200 pb-5"><span className="text-xl font-bold tracking-tight">InfoCraft <span className="text-emerald-800">VI</span></span><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-900">Team starter</span></header>
-    <p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">Next.js / React + Go</p>
-    <h1 className="mt-4 max-w-2xl text-4xl leading-tight font-semibold tracking-tight md:text-5xl">Một nền tảng chung.<br />Bốn tính năng cùng phát triển.</h1>
-    <p className="mt-5 max-w-2xl text-base leading-7 text-slate-600">Khung dự án đã sẵn sàng cho nhóm bắt đầu. Mỗi người làm cả giao diện, API và logic tính năng mình phụ trách.</p>
-    <ApiStatus />
-    <section className="mt-10 grid gap-4 sm:grid-cols-2">{features.map((feature) => <article key={feature.person} className="rounded-2xl border border-slate-200 p-6"><p className="text-xs font-semibold text-emerald-800">{feature.person} · Chưa triển khai</p><h2 className="mt-3 text-lg font-semibold">{feature.name}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{feature.description}</p><p className="mt-4 font-mono text-xs text-slate-500">src/features/{feature.path}</p></article>)}</section>
-    <footer className="mt-10 border-t border-slate-200 pt-5 text-sm leading-6 text-slate-500">Bắt đầu từ README.md ở thư mục gốc. Database, AI, worker và triển khai hạ tầng được hướng dẫn trong docs/SETUP_LATER.md.</footer>
-  </main>;
+export default function DemoPage() {
+  const [step, setStep] = useState(1);
+  const [inputData, setInputData] = useState<any>(null);
+  const [analysisResult, setAnalysisResult] = useState<any>(null);
+  const [selectedTemplate, setSelectedTemplate] = useState<string>('');
+  const [brandKit, setBrandKit] = useState({ primaryColor: '#126B5E', fontFamily: 'Noto Sans' });
+
+  const handleAnalyze = async (data: any) => {
+    setInputData(data);
+    try {
+      const result = await analyzeContent(data);
+      setAnalysisResult(result);
+      if (result.suggestedTemplates && result.suggestedTemplates.length > 0) {
+        setSelectedTemplate(result.suggestedTemplates[0].id);
+      }
+      setStep(2);
+    } catch (err) {
+      console.error(err);
+      alert('Lỗi phân tích');
+    }
+  };
+
+  const steps = [
+    { num: 1, label: 'Nhập Dữ Liệu' },
+    { num: 2, label: 'AI Đề Xuất' },
+    { num: 3, label: 'Preview' },
+    { num: 4, label: 'Xuất File' }
+  ];
+
+  return (
+    <main className="min-h-screen flex flex-col bg-slate-50">
+      <header className="bg-white border-b px-6 py-4 flex items-center justify-between shadow-sm z-10">
+        <div className="flex items-center gap-2">
+          <span className="text-2xl font-bold tracking-tight text-slate-800">InfoCraft <span className="text-emerald-600">VI</span></span>
+          <span className="bg-emerald-100 text-emerald-800 text-xs px-2 py-1 rounded font-medium ml-4">Demo</span>
+        </div>
+        <ExportPanel />
+      </header>
+
+      <div className="flex-1 flex flex-col overflow-hidden max-w-7xl mx-auto w-full">
+        
+        {/* Stepper */}
+        <div className="flex items-center justify-center py-8">
+          {steps.map((s, idx) => (
+            <React.Fragment key={s.num}>
+              <div 
+                className={`flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${
+                  step >= s.num ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-500'
+                }`}
+              >
+                {step > s.num ? <Check size={16} /> : s.num}
+              </div>
+              <span className={`ml-2 font-medium text-sm ${step >= s.num ? 'text-emerald-800' : 'text-slate-500'}`}>{s.label}</span>
+              {idx < steps.length - 1 && <div className={`w-12 h-1 mx-4 rounded ${step > s.num ? 'bg-emerald-600' : 'bg-slate-200'}`} />}
+            </React.Fragment>
+          ))}
+        </div>
+
+        {/* 2-Panel Layout */}
+        <div className="flex-1 flex gap-6 px-6 pb-6 overflow-hidden">
+          
+          {/* Left Panel (Form / Controls) */}
+          <div className="w-2/5 flex flex-col gap-6 overflow-y-auto pr-4">
+            <div className={`transition-opacity ${step === 1 ? 'opacity-100' : 'opacity-50'}`}>
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <InputPanel onAnalyze={handleAnalyze} />
+              </div>
+            </div>
+
+            {step >= 2 && (
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 animate-in fade-in slide-in-from-bottom-4">
+                <SuggestionPanel 
+                  analysis={analysisResult} 
+                  selectedTemplateId={selectedTemplate}
+                  onSelectTemplate={setSelectedTemplate}
+                  brandKit={brandKit}
+                  onUpdateBrandKit={(updates: any) => setBrandKit(prev => ({ ...prev, ...updates }))}
+                />
+                
+                <div className="mt-6 flex justify-end">
+                  <button 
+                    onClick={() => setStep(3)}
+                    className="bg-emerald-600 text-white px-6 py-2 rounded font-semibold hover:bg-emerald-700"
+                  >
+                    Tạo Preview →
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right Panel (Preview) */}
+          <div className="w-3/5 bg-slate-200 rounded-xl border border-slate-300 shadow-inner flex flex-col overflow-hidden relative">
+            {step < 3 ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
+                <p className="text-lg font-medium">Bản xem trước sẽ hiển thị ở đây</p>
+                <p className="text-sm">Vui lòng hoàn thành các bước bên trái</p>
+              </div>
+            ) : (
+              <PreviewCanvas 
+                data={inputData}
+                templateId={selectedTemplate}
+                brandKit={brandKit}
+                type={analysisResult?.suggestedType}
+              />
+            )}
+          </div>
+
+        </div>
+      </div>
+    </main>
+  );
 }
