@@ -10,7 +10,7 @@ export default function InputPanel({ onAnalyze }: { onAnalyze: (data: any) => vo
 
   const handleAnalyze = async () => {
     setLoading(true);
-    let payload = { inputType: activeTab, content: content };
+    let payload: { inputType: string; content: string; url?: string } = { inputType: activeTab, content: content };
     if (activeTab === 'url') payload.url = url;
     
     await onAnalyze(payload);

@@ -11,13 +11,14 @@ import (
 	"github.com/rs/cors"
 	"infocraft.local/api/internal/generation"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/gpti2"
 	"infocraft.local/api/internal/images/mock"
 )
 
 func New() http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
-	router.Use(middleware.Timeout(10 * time.Second))
+	router.Use(middleware.Timeout(120 * time.Second))
 
 	// Setup CORS
 	corsMiddleware := cors.New(cors.Options{
@@ -33,18 +34,36 @@ func New() http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "infocraft-api"})
 	})
 
+	// Khởi tạo ImageAdapter (Dùng GPTi2Store adapter thật, cố định quality=low - 50đ/ảnh)
+	var imgAdapter images.ImageAdapter
+	if os.Getenv("USE_MOCK_IMAGE_ADAPTER") == "true" {
+		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+	} else {
+		apiKey := os.Getenv("GPTI2_API_KEY")
+		baseURL := os.Getenv("GPTI2_BASE_URL")
+		imgAdapter = gpti2.NewAdapterWithConfig(gpti2.Config{
+			BaseURL: baseURL,
+			APIKey:  apiKey,
+			Model:   "gpt-image-2",
+			Size:    "1024x1024",
+			Quality: "low", // 50đ/ảnh (bậc rẻ nhất)
+		})
+	}
 
-
-	// Khởi tạo ImageAdapter (Tuần 1 dùng MockAdapter)
-	var imgAdapter images.ImageAdapter = mock.NewMockAdapter("testdata/placeholder.png")
-
-	// Khởi tạo AssetStore (Ưu tiên SupabaseStore nếu có cấu hình env, mặc định dùng FileStore)
+	// Khởi tạo AssetStore (Ưu tiên CloudinaryStore nếu có cấu hình CLOUDINARY_CLOUD_NAME, tiếp theo Supabase, cuối cùng FileStore)
 	var store images.AssetStore
+	cCloudName := os.Getenv("CLOUDINARY_CLOUD_NAME")
+	cAPIKey := os.Getenv("CLOUDINARY_API_KEY")
+	cAPISecret := os.Getenv("CLOUDINARY_API_SECRET")
+	cPreset := os.Getenv("CLOUDINARY_UPLOAD_PRESET")
+
 	sbURL := os.Getenv("SUPABASE_URL")
 	sbKey := os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
 	sbBucket := os.Getenv("SUPABASE_STORAGE_BUCKET")
 
-	if sbURL != "" && sbKey != "" {
+	if cCloudName != "" && (cPreset != "" || (cAPIKey != "" && cAPISecret != "")) {
+		store = images.NewCloudinaryStore(cCloudName, cAPIKey, cAPISecret, cPreset, "infographics")
+	} else if sbURL != "" && sbKey != "" {
 		if sbBucket == "" {
 			sbBucket = "assets"
 		}

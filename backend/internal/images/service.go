@@ -6,7 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -62,6 +65,13 @@ func (r *MemoryRepository) SaveAsset(asset *Asset) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.assets[asset.ID] = asset
+	if asset.ContentHash != "" {
+		r.assets[asset.ContentHash] = asset
+	}
+	if asset.StoragePath != "" {
+		r.assets[asset.StoragePath] = asset
+		r.assets[filepath.Base(asset.StoragePath)] = asset
+	}
 	return nil
 }
 
@@ -69,6 +79,10 @@ func (r *MemoryRepository) GetAsset(id string) (*Asset, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	asset, exists := r.assets[id]
+	if !exists {
+		baseWithoutExt := strings.TrimSuffix(id, filepath.Ext(id))
+		asset, exists = r.assets[baseWithoutExt]
+	}
 	if !exists {
 		return nil, ErrAssetNotFound
 	}
@@ -133,15 +147,22 @@ func (s *Service) UploadAsset(ctx context.Context, data []byte, mimeType string,
 	contentHash := hex.EncodeToString(hashBytes[:])
 
 	storagePath, err := s.store.Save(ctx, contentHash, mimeType, data)
+	currentStore := s.store
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
+		slog.Error("Primary AssetStore.Save failed, falling back to local FileStore", "err", err)
+		fallbackStore := NewFileStore("./storage/assets", "/api/v1/assets/")
+		storagePath, err = fallbackStore.Save(ctx, contentHash, mimeType, data)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
+		}
+		currentStore = fallbackStore
 	}
 
 	assetID := fmt.Sprintf("asset-%s", contentHash[:16])
 
 	// Nếu asset đã tồn tại trong repo, trả về trực tiếp
 	if existing, err := s.repo.GetAsset(assetID); err == nil {
-		return existing, s.store.URL(existing.StoragePath), nil
+		return existing, currentStore.URL(existing.StoragePath), nil
 	}
 
 	asset := &Asset{
@@ -159,7 +180,7 @@ func (s *Service) UploadAsset(ctx context.Context, data []byte, mimeType string,
 		return nil, "", fmt.Errorf("failed to save asset metadata: %w", err)
 	}
 
-	return asset, s.store.URL(storagePath), nil
+	return asset, currentStore.URL(storagePath), nil
 }
 
 // GetAsset Data trả về byte của asset.
@@ -177,8 +198,13 @@ func (s *Service) GetAssetData(ctx context.Context, id string) (*Asset, []byte, 
 	return asset, data, nil
 }
 
-// GenerateImage tạo một job sinh ảnh minh họa.
+// GenerateImage chuẩn hóa prompt và tạo một job sinh ảnh minh họa.
 func (s *Service) GenerateImage(ctx context.Context, projectID string, targetElementID, prompt, idempotencyKey string) (*Job, error) {
+	normalizedPrompt, err := NormalizePrompt(prompt)
+	if err != nil {
+		return nil, fmt.Errorf("invalid prompt: %w", err)
+	}
+
 	if idempotencyKey != "" {
 		if existing, err := s.repo.GetJobByIdempotencyKey(idempotencyKey); err == nil {
 			return existing, nil
@@ -188,7 +214,7 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetEle
 	}
 
 	submitRes, err := s.adapter.Submit(ctx, GenerateRequest{
-		Prompt:         prompt,
+		Prompt:         normalizedPrompt,
 		IdempotencyKey: idempotencyKey,
 	})
 	if err != nil {
@@ -203,8 +229,17 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetEle
 		IdempotencyKey:  idempotencyKey,
 		ProviderJobID:   submitRes.ProviderJobID,
 		Status:          submitRes.Status,
+		ErrorMessage:    submitRes.Error,
 		CreatedAt:       time.Now(),
 		UpdatedAt:       time.Now(),
+	}
+
+	// Nếu adapter hoàn thành ngay lập tức (sync 200 OK)
+	if submitRes.Status == "done" && len(submitRes.ImageBytes) > 0 {
+		asset, _, uploadErr := s.UploadAsset(ctx, submitRes.ImageBytes, "image/png", &projectID, &normalizedPrompt)
+		if uploadErr == nil {
+			job.ResultAssetID = &asset.ID
+		}
 	}
 
 	if err := s.repo.SaveJob(job); err != nil {
@@ -213,6 +248,7 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetEle
 
 	return job, nil
 }
+
 
 // GetJobStatus kiểm tra trạng thái job và tự động poll adapter nếu pending.
 func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string, error) {
@@ -223,13 +259,21 @@ func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string,
 
 	if job.Status == "pending" && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
-		if err == nil {
+		if err != nil {
+			slog.Error("adapter.Poll error", "err", err, "jobID", jobID)
+		} else {
 			if pollRes.Status == "done" && len(pollRes.ImageBytes) > 0 {
 				prompt := "generated illustration"
-				asset, _, err := s.UploadAsset(ctx, pollRes.ImageBytes, "image/png", job.DocumentID, &prompt)
-				if err == nil {
+				asset, _, uploadErr := s.UploadAsset(ctx, pollRes.ImageBytes, "image/png", job.DocumentID, &prompt)
+				if uploadErr == nil {
 					job.Status = "done"
 					job.ResultAssetID = &asset.ID
+					job.UpdatedAt = time.Now()
+					_ = s.repo.SaveJob(job)
+				} else {
+					slog.Error("UploadAsset failed", "err", uploadErr, "jobID", jobID)
+					job.Status = "failed"
+					job.ErrorMessage = fmt.Sprintf("Lỗi lưu trữ ảnh: %v", uploadErr)
 					job.UpdatedAt = time.Now()
 					_ = s.repo.SaveJob(job)
 				}

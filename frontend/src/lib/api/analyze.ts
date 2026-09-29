@@ -27,3 +27,7 @@ export async function generateImage(prompt: string) {
     body: JSON.stringify({ prompt, targetElementId: "demo", idempotencyKey: Date.now().toString() }),
   });
 }
+
+export async function getJobStatus(jobId: string) {
+  return fetchApi(`/jobs/${encodeURIComponent(jobId)}`);
+}

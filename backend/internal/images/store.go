@@ -3,8 +3,13 @@ package images
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -75,6 +80,9 @@ func (f *FileStore) Load(ctx context.Context, storagePath string) ([]byte, error
 }
 
 func (f *FileStore) URL(storagePath string) string {
+	if strings.HasPrefix(storagePath, "http://") || strings.HasPrefix(storagePath, "https://") || strings.HasPrefix(storagePath, "/api/v1/assets/") {
+		return storagePath
+	}
 	return strings.TrimRight(f.BaseURL, "/") + "/" + storagePath
 }
 
@@ -161,6 +169,142 @@ func (s *SupabaseStore) URL(storagePath string) string {
 	return fmt.Sprintf("%s/storage/v1/object/public/%s/%s", s.ProjectURL, s.Bucket, storagePath)
 }
 
+// CloudinaryStore quản lý lưu trữ qua Cloudinary API.
+type CloudinaryStore struct {
+	CloudName    string
+	APIKey       string
+	APISecret    string
+	UploadPreset string
+	Folder       string
+	HTTPClient   *http.Client
+}
+
+func NewCloudinaryStore(cloudName, apiKey, apiSecret, uploadPreset, folder string) *CloudinaryStore {
+	if folder == "" {
+		folder = "infographics"
+	}
+	return &CloudinaryStore{
+		CloudName:    cloudName,
+		APIKey:       apiKey,
+		APISecret:    apiSecret,
+		UploadPreset: uploadPreset,
+		Folder:       folder,
+		HTTPClient:   &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+type cloudinaryUploadResp struct {
+	PublicID  string `json:"public_id"`
+	SecureURL string `json:"secure_url"`
+	URL       string `json:"url"`
+	Error     *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+func (c *CloudinaryStore) Save(ctx context.Context, contentHash, mimeType string, data []byte) (string, error) {
+	if c.CloudName == "" {
+		return "", fmt.Errorf("CLOUDINARY_CLOUD_NAME chưa được cấu hình")
+	}
+
+	endpoint := fmt.Sprintf("https://api.cloudinary.com/v1_1/%s/image/upload", c.CloudName)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+
+	// File byte payload (data URI)
+	base64Data := base64.StdEncoding.EncodeToString(data)
+	fileDataURI := fmt.Sprintf("data:%s;base64,%s", mimeType, base64Data)
+	_ = writer.WriteField("file", fileDataURI)
+	_ = writer.WriteField("folder", c.Folder)
+
+	publicID := "img_" + contentHash[:16]
+	_ = writer.WriteField("public_id", publicID)
+
+	if c.APIKey != "" && c.APISecret != "" {
+		// Signed upload (Ưu tiên dùng API Key & Secret để không bị lỗi unsigned preset)
+		timestamp := fmt.Sprintf("%d", time.Now().Unix())
+		_ = writer.WriteField("api_key", c.APIKey)
+		_ = writer.WriteField("timestamp", timestamp)
+
+		// Chuỗi ký Cloudinary: folder=xxx&public_id=yyy&timestamp=zzz{APISecret}
+		sigStr := fmt.Sprintf("folder=%s&public_id=%s&timestamp=%s%s", c.Folder, publicID, timestamp, c.APISecret)
+		hash := sha1.Sum([]byte(sigStr))
+		signature := hex.EncodeToString(hash[:])
+		_ = writer.WriteField("signature", signature)
+	} else if c.UploadPreset != "" {
+		// Unsigned upload
+		_ = writer.WriteField("upload_preset", c.UploadPreset)
+	} else {
+		return "", fmt.Errorf("Cloudinary yêu cầu CLOUDINARY_UPLOAD_PRESET hoặc cặp CLOUDINARY_API_KEY & CLOUDINARY_API_SECRET")
+	}
+
+	_ = writer.Close()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
+	if err != nil {
+		return "", fmt.Errorf("failed to create Cloudinary request: %w", err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("network error uploading to Cloudinary: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read Cloudinary response: %w", err)
+	}
+
+	var res cloudinaryUploadResp
+	if jsonErr := json.Unmarshal(respBytes, &res); jsonErr == nil {
+		if res.Error != nil && res.Error.Message != "" {
+			return "", fmt.Errorf("Cloudinary Upload Error: %s", res.Error.Message)
+		}
+		if res.SecureURL != "" {
+			return res.SecureURL, nil
+		}
+		if res.URL != "" {
+			return res.URL, nil
+		}
+	}
+
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("Cloudinary HTTP Error %d: %s", resp.StatusCode, string(respBytes))
+	}
+
+	return "", fmt.Errorf("Cloudinary upload failed: empty URL in response")
+}
+
+func (c *CloudinaryStore) Load(ctx context.Context, storagePath string) ([]byte, error) {
+	imgURL := c.URL(storagePath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imgURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("Cloudinary download error %d", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+func (c *CloudinaryStore) URL(storagePath string) string {
+	if strings.HasPrefix(storagePath, "http://") || strings.HasPrefix(storagePath, "https://") || strings.HasPrefix(storagePath, "/api/v1/assets/") {
+		return storagePath
+	}
+	return fmt.Sprintf("https://res.cloudinary.com/%s/image/upload/%s", c.CloudName, storagePath)
+}
+
 // Ensure type safety
 var _ AssetStore = (*FileStore)(nil)
 var _ AssetStore = (*SupabaseStore)(nil)
+var _ AssetStore = (*CloudinaryStore)(nil)
+

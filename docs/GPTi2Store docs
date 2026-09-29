@@ -1,0 +1,266 @@
+# GPTi2 Store — Tạo ảnh AI bằng tiếng Việt, tặng 3 ảnh dùng thử
+
+Base URL: https://gpti2.store/v1
+Nguồn: https://gpti2.store · chép lúc 2026-09-29T15:17:52.599Z
+
+---
+
+## Bắt đầu nhanh
+
+Base URL: `https://gpti2.store`
+
+Xác thực: header `Authorization: Bearer sk-…` (lấy key ở tab Tài khoản).
+
+Ảnh trả về dạng `b64_json`. Tương thích OpenAI SDK — chỉ cần đổi baseURL.
+
+## Endpoints
+
+- **GET** `/v1/models` — Model + khả năng
+- **GET** `/v1/pricing` — Bảng giá (công khai)
+- **GET** `/v1/balance` — Số dư + RPM của key
+- **GET** `/v1/usage` — Lịch sử dùng
+- **POST** `/v1/images/generations` — Tạo ảnh từ mô tả
+- **POST** `/v1/images/edits` — Sửa / tham chiếu
+- **POST** `/v1/images/jobs` — Gửi đơn (ảnh lớn, không timeout)
+- **POST** `/v1/images/jobs/edits` — Gửi đơn — chế độ sửa
+- **GET** `/v1/images/jobs/{id}` — Hỏi kết quả đơn
+- **GET** `/v1/images/jobs` — Danh sách đơn gần đây
+- **GET** `/v1/images/nano/models` — Nano Banana — model + giá (công khai)
+- **POST** `/v1/images/nano/generations` — Nano Banana — tạo ảnh
+- **POST** `/v1/images/nano/edits` — Nano Banana — sửa ảnh
+- **GET** `/v1/images/nano/{id}` — Nano Banana — hỏi kết quả
+
+## Ví dụ — tạo ảnh
+
+```bash
+curl https://gpti2.store/v1/images/generations \
+  -H "Authorization: Bearer sk-..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-image-2",
+    "prompt": "một chú mèo phi hành gia, màu nước",
+    "size": "1024x1024",
+    "quality": "medium",
+    "background": "opaque",
+    "n": 1
+  }'
+```
+
+Response: `{"model":"gpt-image-2","data":[{"b64_json":"…"}],"usage":{…}}`
+
+## Chọn mô hình ảnh
+
+Ba mô hình, **cùng một bảng giá** — cùng cỡ, cùng chất lượng thì cùng số tiền ở cả ba, và cùng bộ `size` / `quality` / `n`. Chọn theo kết quả bạn cần, không phải theo ngân sách. Bỏ trống `model` thì nhận bản mặc định và mã đang chạy của bạn không phải sửa gì. Trường này có tác dụng ở cả `/v1/images/generations`, `/v1/images/edits` và hai tuyến đơn nền. Một lưu ý khi đối soát: `usage.output_tokens` không so sánh được giữa hai họ mô hình dù giá y hệt, nên tính tiền theo `price_vnd` chứ đừng suy từ số token.
+
+- **`gpt-image-2` Ổn định** — **Mặc định.** Bản đang chạy lâu nay. Chọn khi bạn đã quen kết quả của nó.
+- **`gpt-image-2.5-flare` Tả sao ra vậy** — **Bám sát mô tả**, không tự thêm thắt. Hợp poster, banner, ảnh có chữ, ảnh cần đúng bố cục bạn đã tả.
+- **`gpt-image-2.5-sunburst` Đẹp hơn mô tả** — **Tự nâng thành ảnh chụp quảng cáo**: ánh sáng ấm, hậu cảnh giàu chi tiết. Hợp ảnh sản phẩm, chân dung, ảnh thương mại. Chậm hơn, và **có thể thêm chi tiết bạn không yêu cầu** — đo 12/09/2026, cùng một mô tả có chữ "flat minimal design": flare làm đúng thế, sunburst bỏ qua chữ "flat", dựng thành ảnh chụp sản phẩm và tự thêm hai dòng chữ không ai yêu cầu.
+
+**Gõ sai tên thì không có lỗi nào báo.** `gpt-image-2.5-flar` không trả `400` — lượt vẫn chạy, bằng bản mặc định, và bạn vẫn bị tính tiền. Cố ý như vậy để mã viết cho OpenAI SDK (đang gửi `dall-e-3`) không gãy giữa chừng. Cách duy nhất để biết mình nhận cái gì: đọc tên mô hình trong phản hồi — nó nói bản THẬT SỰ đã chạy, không phải tên bạn gửi. Hai tuyến đồng bộ để nó ở **cấp cao nhất**, cạnh `size` và `quality`; tuyến đơn nền để trong `params.model` và **không** có `model` ở cấp cao nhất.
+
+```bash
+POST /v1/images/generations
+{ "model": "gpt-image-2.5-flare", "prompt": "…", "size": "1024x1024", "quality": "medium" }
+
+200
+{ "model": "gpt-image-2.5-flare", "size": "1024x1024", "quality": "medium",
+  "data": [ … ], "usage": { … }, "price_vnd": 340 }
+
+POST /v1/images/jobs
+{ "model": "gpt-image-2.5-flare", "prompt": "…", "size": "2048x2048", "quality": "high" }
+
+202
+{ "id": "job_…", "object": "image.job", "status": "queued", "price_vnd": 2720,
+  "params": { "model": "gpt-image-2.5-flare", "size": "2048x2048", "quality": "high", … } }
+```
+
+**Tốc độ:** kho này mới đo được đúng một phép — `1024x1024` bậc `high`, flare 25 giây, sunburst 50 giây, ngày 12/09/2026. Các cỡ khác, bậc khác và tuyến sửa ảnh **chưa đo**; `gpt-image-2` cũng chưa có số. Và nhanh hơn *không* nới luật: mọi lượt `high` đều phải đi qua `POST /v1/images/jobs`, kể cả flare — luật xét theo `quality`, không xét mô hình. Dấu tiếng Việt thì cả hai bản 2.5 dựng đúng, kể cả chữ viết tay trong ảnh.
+
+Đặt đích danh một mô hình thì không có tráo hàng: lượt đó chỉ chạy trên đúng bản đó — kín lượt thì chờ hoặc nhận `429`, không bao giờ được phục vụ bằng bản khác. Đổi lại, mọi lượt 2.5 luôn đi thẳng Azure, không đi qua nguồn dự phòng của cửa hàng — cùng một luật với `background: transparent`. Hai nguồn đó hiện đang tắt nên hôm nay điều này không đổi gì với bạn, kể cả giá lẫn tốc độ.
+
+Đừng ghim cứng ba tên này vào mã: danh sách thật ở `GET /v1/models`, và cửa hàng chỉ phục vụ những bản có tài khoản đứng sau nên danh sách có thể ngắn hơn ba. Mỗi mục kèm `default`, `best_for`, `speed` và `description` (tiếng Anh) để bạn chọn bằng mã; `id` chính là chuỗi bạn điền vào `model`. `GET /v1/pricing` không có chiều mô hình, nên đổi mô hình thì không phải gọi lại nó.
+
+## Tham số
+
+**source** — `api` (mặc định) · `gptsub`. Bỏ trống thì mọi thứ y như trước, **mã đang chạy của bạn không phải sửa gì**. Nguồn `gptsub` bán **giá phẳng 60đ mỗi ảnh**, mọi mô hình, mọi tỉ lệ. Đổi lại, nó **chỉ nhận ba trường**: `prompt`, `model` và `aspect` (tỉ lệ khung, ví dụ `"16:9"`). **Những trường còn lại bị BỎ QUA trong im lặng, không báo lỗi**: `size` (nên gửi tỉ lệ ở `aspect`, không phải `size`) · `quality` · `background` · `n` — nguồn này **luôn trả đúng 1 ảnh**. Phản hồi cũng gọn hơn: có `source`, **không có** `usage`, `quality`, `background` hay `price_breakdown`. **Lượt đặt đích danh một mô hình 2.5, hoặc có `background: transparent`, luôn đi nguồn `api`** và không bao giờ bị chuyển. Và một điều phải biết trước: khi nguồn `api` hết chỗ, lượt **tự chuyển** sang `gptsub` để bạn vẫn có ảnh — lúc đó ba luật trên cũng áp dụng, nên `n` và `size` của bạn không có tác dụng trong lượt đó. Đọc `source` trong phản hồi để biết lượt vừa rồi chạy bằng nguồn nào.
+
+**model** — `gpt-image-2` (mặc định) · `gpt-image-2.5-flare` · `gpt-image-2.5-sunburst` — **cả ba cùng giá**. Bỏ trống thì nhận bản mặc định, mã đang chạy không phải sửa gì. Tên lạ **không báo lỗi**: lượt vẫn chạy bằng bản mặc định và vẫn bị tính tiền, nên đối chiếu tên mô hình trong phản hồi (tuyến đơn nền để nó trong `params.model`). Danh sách thật ở `GET /v1/models` — cửa hàng chỉ phục vụ những bản có tài khoản đứng sau, nên nó có thể ngắn hơn ba; đừng ghim cứng tên vào mã.
+
+**size** — 24 giá trị, 8 tỉ lệ × 3 độ phân giải:
+
+1:1 — 1024x1024 · 1536x1536 · 2048x2048
+
+16:9 — 1280x720 · 2560x1440 · 3840x2160
+
+9:16 — 720x1280 · 1440x2560 · 2160x3840
+
+4:3 — 1024x768 · 2048x1536 · 3200x2400
+
+3:4 — 768x1024 · 1536x2048 · 2400x3200
+
+3:2 — 1536x1024 · 2400x1600 · 3360x2240
+
+2:3 — 1024x1536 · 1600x2400 · 2240x3360
+
+2,35:1 — 1280x544 · 2560x1088 · 3840x1632
+
+**quality** — low · medium · high
+
+**n** — 1–4 ảnh (chỉ generations) · **prompt** — tối đa 12.000 token (xem `prompt_max_tokens`)
+
+**Mô tả dài:** mỗi lượt được miễn phí 1.500 token mô tả. Vượt mốc phụ thu 39đ mỗi 1.000 token, nhân với `n`.
+
+Tính theo token vì đó đúng là thứ Azure tính tiền — cùng 1.000 ký tự thì tiếng Anh tốn khoảng 170 token còn tiếng Trung tốn 900, nên tính theo ký tự không bao giờ công bằng được. Ô nhập mô tả hiện sẵn số token khi bạn gõ. Nhân với `n` vì Azure đọc lại mô tả cho từng tấm ảnh. Khách gọi API xem `prompt_free_tokens`, `prompt_surcharge_per_1k_tokens` và `prompt_tokens_per_char` trong `GET /v1/pricing` để tự tính trước.
+
+Khi có phụ thu, phản hồi trả thêm `price_breakdown`:
+
+```bash
+{
+  "price_vnd": 82,
+  "price_breakdown": { "images_vnd": 50, "long_prompt_vnd": 32 },
+  "balance_vnd": 178
+}
+```
+
+Nếu số dư không đủ, lỗi `402` nói rõ lượt đó tốn bao nhiêu và phần nào là phụ thu — không phải đoán.
+
+### Khi hệ thống quá tải
+
+Gửi nhanh hơn hạn mức của bạn thì lượt đó được **xếp hàng** chứ không bị vứt — thường chỉ chậm vài giây, và kết nối được giữ mở. Chỉ khi thời gian chờ ước lượng quá dài mới trả `429` kèm `Retry-After` tính từ số thật. Hạn mức của khoá bạn xem ở `/v1/balance`.
+
+Muốn *không bao giờ* mất lượt, gửi thêm header `Prefer: respond-async`. Khi đó thay vì `429`, bạn nhận `202` kèm mã đơn để hỏi lại:
+
+```bash
+{
+  "id": "job_...",
+  "status": "queued",
+  "queued_reason": "capacity",
+  "poll_url": "/v1/images/jobs/job_..."
+}
+```
+
+Không gửi header đó thì hành vi giữ nguyên như cũ — mã hiện tại của bạn không cần sửa gì.
+
+**Trường `size` nhận ba dạng:** kích thước pixel (`1024x1024`), **tỉ lệ** (`16:9`, `2:3`… — quy về bậc 1K của tỉ lệ đó), hoặc `auto`. Kích thước lạ nhưng đúng tỉ lệ cũng được quy về cỡ gần nhất — ví dụ `1920x1080` → `1280x720`, vì model đòi cả hai cạnh chia hết 16. Phản hồi luôn trả về `size` thật đã dùng.
+
+**Tương thích OpenAI:** nhận cả `1536x1024` và `1024x1536` (kích thước chuẩn của OpenAI), và nhận `"auto"` cho cả `size` lẫn `quality` — quy về giá trị mặc định thay vì báo lỗi.
+
+Bỏ trống `size` thì mặc định `1024x1024`, bỏ trống `quality` thì mặc định `low` — bậc rẻ nhất, 50đ/ảnh. Phản hồi luôn trả về `size` và `quality` đã dùng, nên bạn kiểm tra được ngay mà không phải đoán. Muốn ảnh nét hơn thì khai rõ hai trường này.
+
+**image[]** — tối đa 8 ảnh PNG/JPEG/WebP ≤8MB (chỉ edits, multipart)
+
+**background** — `transparent` · `opaque` (mặc định) · `auto`. Chọn `transparent` thì ảnh trả về là **PNG có kênh alpha thật**, **không phụ thu**, dùng được ở cả `generations` lẫn `edits`. Hai điều cần biết: đừng tả nền trong `prompt` khi bật tuỳ chọn này (bảo "nền trắng" rồi xin nền trong suốt là tự mâu thuẫn), và lượt có `transparent` luôn đi thẳng Azure, không đi qua nguồn dự phòng của cửa hàng (hai nguồn đó hiện đang tắt, nên hôm nay điều này không đổi gì với bạn). Nano Banana **không có** tham số này.
+
+```bash
+# Tạo ảnh nền trong suốt (JSON) — trả về PNG có kênh alpha
+curl https://gpti2.store/v1/images/generations \
+  -H "Authorization: Bearer sk-..." \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"một chiếc cúp vàng, chụp studio","size":"1024x1024","background":"transparent"}'
+
+# Tách nền một tấm ảnh có sẵn (multipart) — chú ý: -F chứ không phải trường JSON
+curl -X POST https://gpti2.store/v1/images/edits \
+  -H "Authorization: Bearer sk-..." \
+  -F "image[]=@nguoi-mau.png" \
+  -F "prompt=giữ nguyên sản phẩm, bỏ hẳn phần nền" \
+  -F "background=transparent"
+
+# Không phụ thu. Đừng tả nền trong prompt khi dùng tuỳ chọn này.
+# Chất lượng "high" LUÔN phải đi qua POST /v1/images/jobs, kể cả ảnh nhỏ.
+```
+
+## Cú pháp trong prompt
+
+Mô hình hiểu tiếng Việt lẫn tiếng Anh, và nhận cả bốn cách viết dưới đây — tất cả đều đã kiểm chứng trực tiếp trên `gpt-image-2`, và **chỉ trên mô hình đó**. Hai bản 2.5 chưa đo lại; riêng `gpt-image-2.5-sunburst` đã thấy bỏ qua chữ trong mô tả, nên nếu bạn đổi `model` thì thử lại prompt của mình trước khi chạy hàng loạt.
+
+**Liệt kê bằng dấu phẩy** — không bắt buộc viết thành câu hoàn chỉnh.
+mèo tam thể, ngồi bên cửa sổ, nắng chiều, phong cách anime
+
+**Trọng số** `(từ khoá:số)` — số lớn thì nhiều hơn, số nhỏ thì ít đi.
+một bát hoa quả, (chuối:1.9), (táo:0.1)
+
+**Loại trừ bằng lời** — viết thẳng vào prompt, không cần cú pháp riêng.
+ghế đá trong công viên, không có người, không có cây
+
+**Trỏ ảnh gốc** `@1` `@2` `@3` — theo đúng thứ tự trong `image[]`, chỉ dùng ở `/v1/images/edits`.
+đặt logo trong @2 lên áo của người trong @1
+
+```bash
+# Trỏ từng ảnh gốc bằng @1 @2 — đúng thứ tự các trường image[] gửi lên
+curl -X POST https://gpti2.store/v1/images/edits \
+  -H "Authorization: Bearer sk-..." \
+  -F "image[]=@nguoi-mau.png" \
+  -F "image[]=@logo.png" \
+  -F "prompt=đặt logo trong @2 lên áo của người trong @1, giữ nguyên khuôn mặt" \
+  -F "size=1024x1024" -F "quality=medium" -F "background=opaque"
+
+# Lưu ý: @nguoi-mau.png là cú pháp ĐỌC TỆP của curl, còn @1 @2 trong prompt
+# là cách trỏ ảnh của model — hai thứ khác nhau, chỉ trùng ký tự.
+```
+
+**Không có** tham số `negative_prompt` — API trả lỗi `Unknown parameter`; dùng cách loại trừ bằng lời ở trên. Trọng số là do model hiểu ý chứ không phải cơ chế tính toán, nên `1.9` so với `0.1` khác rõ, còn `1.9` so với `1.7` gần như không khác.
+
+## Ảnh lớn — dùng đơn bất đồng bộ
+
+Kết nối HTTP qua Cloudflare bị cắt sau **~100 giây**. Ảnh lớn ở chất lượng **Cao cấp** (2048x2048, 2400x3200, 3200x2400, 3840x2160…) thường tạo lâu hơn thế, nên gọi kiểu thường sẽ nhận lỗi `524`. Dùng đơn bất đồng bộ cho các trường hợp này — gửi đơn, nhận mã ngay, hỏi kết quả sau.
+
+Bạn **không bị trừ tiền** nếu đơn thất bại — hệ thống tự hoàn.
+
+```bash
+# 1) Gửi đơn — trả về ngay, KHÔNG chờ Azure
+curl -X POST https://gpti2.store/v1/images/jobs   -H "Authorization: Bearer sk-..."   -H "Content-Type: application/json"   -d '{"prompt":"phong cảnh núi sương mù","size":"2400x3200","quality":"high","background":"opaque","n":1}'
+
+# → 202  {"id":"job_abc123","status":"queued","price_vnd":3180}
+
+# 2) Hỏi kết quả (lặp lại mỗi 5–10 giây cho tới khi xong)
+curl https://gpti2.store/v1/images/jobs/job_abc123   -H "Authorization: Bearer sk-..."
+
+# → {"status":"succeeded","data":[{"url":"https://..."}],"usage":{...}}
+```
+
+**status** — `queued` → `running` → `succeeded` (kèm `data[].url`) hoặc `failed` (kèm `error`, tiền đã hoàn).
+
+Ảnh lưu **1 ngày** rồi tự xoá — tải về trước khi hết hạn. Sau đó đơn trả `expired: true`. Tối đa 8 đơn chạy cùng lúc mỗi key.
+
+## Nano Banana (ảnh bán lại)
+
+Dòng hàng **riêng**, không dùng chung tham số với `/v1/images/generations`. Giá **theo độ phân giải**, giống nhau ở cả ba model và mọi tỉ lệ: **2K = 100đ** · **1K = 80đ** · **4K = 100đ** (4K chỉ có ở nguồn 2). Có **hai nguồn**, chọn bằng `source`; bỏ trống là nguồn 1 như từ trước. Chỉ có đường **bất đồng bộ**.
+
+`POST /v1/images/nano/generations` (JSON) hoặc `POST /v1/images/nano/edits` (multipart) trả `202` kèm mã đơn dạng `nb_…`, rồi hỏi `GET /v1/images/nano/{id}` mỗi 3–5 giây cho tới khi xong.
+
+```bash
+# 1) Gửi đơn — trả về ngay, KHÔNG chờ ảnh
+curl -X POST https://gpti2.store/v1/images/nano/generations   -H "Authorization: Bearer sk-..."   -H "Content-Type: application/json"   -d '{"prompt":"phố cổ Hội An về đêm, đèn lồng đỏ soi xuống mặt sông","model":"nano-banana-2","aspect_ratio":"16:9","resolution":"2K"}'
+
+# → 202  {"id":"nb_abc123","status":"queued","price_vnd":100,"aspect_ratio":"16:9","resolution":"2K","source":"1"}
+
+# 2) Nguồn 2 — thêm đúng một trường source, và có thêm bậc 4K
+curl -X POST https://gpti2.store/v1/images/nano/generations   -H "Authorization: Bearer sk-..."   -H "Content-Type: application/json"   -d '{"source":"2","prompt":"phố cổ Hội An về đêm, đèn lồng đỏ soi xuống mặt sông","model":"nano-banana-2","aspect_ratio":"16:9","resolution":"4K"}'
+
+# 3) Hỏi kết quả (lặp lại mỗi 3–5 giây; mỗi ảnh khoảng 35 giây)
+curl https://gpti2.store/v1/images/nano/nb_abc123   -H "Authorization: Bearer sk-..."
+
+# → {"status":"succeeded","tyLe":"16:9","data":[{"url":"https://...","taiUrl":"https://..."}]}
+```
+
+**Tham số** — `prompt` (bắt buộc) · `source`: `1` (mặc định) · `2` · `model`: `nano-banana-2-lite` · `nano-banana-2` (mặc định) · `nano-banana-pro` — **ba bản cùng giá, có ở cả hai nguồn** · `resolution`: `2K` (mặc định) · `1K` · `4K` **chỉ ở nguồn 2** · `aspect_ratio`: `1:1` (mặc định) · `16:9` · `9:16` · `4:3` · `3:4`, thêm `3:2` và `2:3` **chỉ ở nguồn 1**. Gửi một giá trị nguồn kia không có thì nhận `400` kèm danh sách hợp lệ, **chưa bị trừ tiền**. Tuyến sửa ảnh nhận tối đa **3 ảnh gốc** PNG/JPEG/WebP ở trường `image` — gửi nhiều hơn thì nhận `400 too_many_images` ngay, chưa bị trừ tiền — và **tổng dung lượng mọi ảnh gốc phải dưới 9,5 MB**, tính GỘP chứ không phải từng ảnh, vượt thì `400 images_too_large`.
+
+Chọn bậc bằng trường `resolution`: `2K` (2048×2048 với khung 1:1) — **100đ/ảnh**, **mặc định** · `1K` — **80đ/ảnh**, có ở **cả hai nguồn và cùng giá** · `4K` (4096×4096 với khung 1:1) — **100đ/ảnh**, **chỉ ở nguồn 2** và **không đắt hơn 2K**. **Bỏ trống thì vẫn là 2K**, nên mã đang chạy của bạn giữ nguyên giá cũ và không phải sửa gì. Tuyến này **không có** `size` hay `quality`. 2K mất khoảng **50–80 giây** mỗi ảnh, 1K nhanh hơn (khoảng 35 giây), 4K lâu hơn và tệp nặng khoảng **7 MB**. Bậc là **cạnh dài xấp xỉ** chứ không phải một cỡ vuông cố định — khung 4:3 ở bậc 2K ra 2400×1792. Giá thật lấy ở `GET /v1/images/nano/models`, trường `sources[].price_vnd_by_resolution` (công khai, không cần key).
+
+**Tên trường hai đầu khác nhau** — phản hồi `POST` dùng `price_vnd` · `aspect_ratio` · `model` · `created`, còn `GET` dùng `priceVnd` · `tyLe` · `modelId` · `createdAt`. Đừng dùng chung một kiểu dữ liệu cho cả hai. Riêng độ phân giải thì `POST` nhận và trả `resolution`, còn `GET` trả `doPhanGiai`.
+
+**status** — `queued` → `running` → `succeeded` (kèm `data[]`, mỗi phần tử có `url` để xem và `taiUrl` để tải) hoặc `failed` (kèm `error`, tiền đã hoàn).
+
+Trần đơn chạy cùng lúc mỗi key **khác nhau theo nguồn**: **8 đơn** ở nguồn 1, **16 đơn** ở nguồn 2 — vượt thì `429 too_many_jobs`. Đọc số hiện hành ở `GET /v1/images/nano/models`, trường `max_concurrent_per_key_by_source` (trường cũ `max_concurrent_per_key` vẫn còn và là trần nguồn 1). Bộ đếm tính GỘP cả hai nguồn theo key, nên 8 đơn nguồn 1 đang chạy sẽ chặn đơn nguồn 1 thứ 9 nhưng vẫn cho đơn nguồn 2 đi qua. Ảnh theo cùng hạn lưu của key bạn; quá hạn thì `data` trả về **rỗng** dù `status` vẫn là `succeeded`, nên hãy tải về ngay. Đơn **sửa** ảnh không nối lại được sau khi máy chủ khởi động lại — đơn đó báo `interrupted` và được hoàn tiền.
+
+## Chống tính tiền trùng
+
+Gắn header `Idempotency-Key: <chuỗi-duy-nhất>` khi tạo ảnh. Retry cùng key sẽ trả lại **đúng ảnh cũ** và **không trừ tiền lần 2** — an tâm khi mạng chập chờn.
+
+Áp dụng cho cả **đơn bất đồng bộ**: gửi lại `POST /v1/images/jobs` cùng key sẽ nhận lại **đúng id đơn cũ**, không sinh đơn thứ hai.
+
+## Giới hạn &amp; lỗi
+
+Mỗi key có RPM riêng (xem `/v1/balance`). Vượt hạn mức thì lượt đó **được xếp hàng**, kết nối giữ mở tới khi tới lượt — **không** trả `429` ngay. Chỉ khi hàng đợi quá dài mới có `429` kèm `Retry-After`. Vì vậy hãy đặt **timeout client ít nhất 120 giây**; timeout ngắn sẽ cắt giữa lúc đang xếp hàng, và lượt thử lại vẫn tính vào hạn mức của bạn.
+
+Lỗi dạng `{"error":{"message","type","code"}}`: invalid_api_key (401) · insufficient_balance (402) · invalid_size / invalid_quality (400) · **image_truncated** / invalid_image (400 — ảnh tham chiếu bị cắt cụt hoặc không đọc được; phản hồi kèm `image_index` là số thứ tự ảnh hỏng, đếm từ 1) · rate_limit_exceeded (429) · server_draining (503, máy chủ đang khởi động lại — thử lại sau ~15s).
