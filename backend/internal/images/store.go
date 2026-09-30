@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -203,6 +204,34 @@ type cloudinaryUploadResp struct {
 }
 
 func (c *CloudinaryStore) Save(ctx context.Context, contentHash, mimeType string, data []byte) (string, error) {
+	const maxRetries = 3
+	var lastErr error
+
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		url, err := c.saveOnce(ctx, contentHash, mimeType, data)
+		if err == nil {
+			if attempt > 1 {
+				slog.Info("Cloudinary upload succeeded after retry", "attempt", attempt)
+			}
+			return url, nil
+		}
+
+		lastErr = err
+		slog.Warn("Cloudinary upload attempt failed", "attempt", attempt, "maxRetries", maxRetries, "err", err)
+
+		if attempt < maxRetries {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Duration(attempt) * 1200 * time.Millisecond):
+			}
+		}
+	}
+
+	return "", fmt.Errorf("cloudinary upload failed after %d attempts: %w", maxRetries, lastErr)
+}
+
+func (c *CloudinaryStore) saveOnce(ctx context.Context, contentHash, mimeType string, data []byte) (string, error) {
 	if c.CloudName == "" {
 		return "", fmt.Errorf("CLOUDINARY_CLOUD_NAME chưa được cấu hình")
 	}
@@ -279,6 +308,13 @@ func (c *CloudinaryStore) Save(ctx context.Context, contentHash, mimeType string
 }
 
 func (c *CloudinaryStore) Load(ctx context.Context, storagePath string) ([]byte, error) {
+	// Nếu storagePath là asset cục bộ (/api/v1/assets/filename.png)
+	if strings.HasPrefix(storagePath, "/api/v1/assets/") {
+		filename := strings.TrimPrefix(storagePath, "/api/v1/assets/")
+		localPath := filepath.Join("./storage/assets", filename)
+		return os.ReadFile(localPath)
+	}
+
 	imgURL := c.URL(storagePath)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imgURL, nil)
 	if err != nil {

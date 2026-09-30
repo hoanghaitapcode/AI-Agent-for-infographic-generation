@@ -136,13 +136,34 @@ func (a *Adapter) Submit(ctx context.Context, req images.GenerateRequest) (image
 		}, nil
 	}
 
+	model := a.model
+	if req.Model != "" {
+		model = req.Model
+	}
+	size := a.size
+	if req.Size != "" {
+		size = req.Size
+	}
+	quality := a.quality
+	if req.Quality != "" {
+		quality = req.Quality
+	}
+	background := a.background
+	if req.Background != "" {
+		background = req.Background
+	}
+	n := 1
+	if req.N > 0 {
+		n = req.N
+	}
+
 	payload := generationReq{
-		Model:      a.model,
+		Model:      model,
 		Prompt:     req.Prompt,
-		Size:       a.size,
-		Quality:    a.quality,
-		Background: a.background,
-		N:          1,
+		Size:       size,
+		Quality:    quality,
+		Background: background,
+		N:          n,
 	}
 
 	bodyBytes, err := json.Marshal(payload)
@@ -203,26 +224,25 @@ func (a *Adapter) Submit(ctx context.Context, req images.GenerateRequest) (image
 	}
 
 	if len(genResp.Data) > 0 {
-		imgItem := genResp.Data[0]
-		if imgItem.B64JSON != "" {
-			imgBytes, err := base64.StdEncoding.DecodeString(imgItem.B64JSON)
-			if err != nil {
-				return images.GenerateResult{}, fmt.Errorf("failed to decode b64_json image: %w", err)
+		var allBytes [][]byte
+		for _, imgItem := range genResp.Data {
+			if imgItem.B64JSON != "" {
+				b, err := base64.StdEncoding.DecodeString(imgItem.B64JSON)
+				if err == nil {
+					allBytes = append(allBytes, b)
+				}
+			} else if imgItem.URL != "" {
+				b, err := a.downloadImage(ctx, imgItem.URL)
+				if err == nil {
+					allBytes = append(allBytes, b)
+				}
 			}
-			return images.GenerateResult{
-				Status:     "done",
-				ImageBytes: imgBytes,
-			}, nil
 		}
-
-		if imgItem.URL != "" {
-			imgBytes, err := a.downloadImage(ctx, imgItem.URL)
-			if err != nil {
-				return images.GenerateResult{}, fmt.Errorf("failed to download image from URL: %w", err)
-			}
+		if len(allBytes) > 0 {
 			return images.GenerateResult{
-				Status:     "done",
-				ImageBytes: imgBytes,
+				Status:      "done",
+				ImageBytes:  allBytes[0],
+				ImagesBytes: allBytes,
 			}, nil
 		}
 	}
@@ -300,27 +320,26 @@ func (a *Adapter) Poll(ctx context.Context, providerJobID string) (images.Genera
 	switch pollResp.Status {
 	case "succeeded":
 		if len(pollResp.Data) > 0 {
-			item := pollResp.Data[0]
-			if item.B64JSON != "" {
-				imgBytes, err := base64.StdEncoding.DecodeString(item.B64JSON)
-				if err != nil {
-					return images.GenerateResult{}, fmt.Errorf("failed to decode b64_json from polled job: %w", err)
+			var allBytes [][]byte
+			for _, item := range pollResp.Data {
+				if item.B64JSON != "" {
+					b, err := base64.StdEncoding.DecodeString(item.B64JSON)
+					if err == nil {
+						allBytes = append(allBytes, b)
+					}
+				} else if item.URL != "" {
+					b, err := a.downloadImage(ctx, item.URL)
+					if err == nil {
+						allBytes = append(allBytes, b)
+					}
 				}
-				return images.GenerateResult{
-					ProviderJobID: providerJobID,
-					Status:        "done",
-					ImageBytes:    imgBytes,
-				}, nil
 			}
-			if item.URL != "" {
-				imgBytes, err := a.downloadImage(ctx, item.URL)
-				if err != nil {
-					return images.GenerateResult{}, fmt.Errorf("failed to download image from polled job URL: %w", err)
-				}
+			if len(allBytes) > 0 {
 				return images.GenerateResult{
 					ProviderJobID: providerJobID,
 					Status:        "done",
-					ImageBytes:    imgBytes,
+					ImageBytes:    allBytes[0],
+					ImagesBytes:   allBytes,
 				}, nil
 			}
 		}

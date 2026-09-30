@@ -21,10 +21,27 @@ export async function renderInfographic(data: any) {
   return response.text();
 }
 
-export async function generateImage(prompt: string) {
+export interface GenerateImageOptions {
+  model?: string;
+  size?: string;
+  quality?: string;
+  background?: string;
+  n?: number;
+}
+
+export async function generateImage(prompt: string, options: GenerateImageOptions = {}) {
   return fetchApi("/images/generate", {
     method: "POST",
-    body: JSON.stringify({ prompt, targetElementId: "demo", idempotencyKey: Date.now().toString() }),
+    body: JSON.stringify({
+      prompt,
+      targetElementId: "demo",
+      idempotencyKey: Date.now().toString(),
+      model: options.model,
+      size: options.size,
+      quality: options.quality,
+      background: options.background,
+      n: options.n || 1,
+    }),
   });
 }
 

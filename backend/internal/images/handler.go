@@ -110,6 +110,11 @@ type GenerateImageReq struct {
 	TargetElementID string `json:"targetElementId"`
 	Prompt          string `json:"prompt"`
 	IdempotencyKey  string `json:"idempotencyKey"`
+	Model           string `json:"model,omitempty"`
+	Size            string `json:"size,omitempty"`
+	Quality         string `json:"quality,omitempty"`
+	Background      string `json:"background,omitempty"`
+	N               int    `json:"n,omitempty"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
@@ -127,7 +132,13 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.service.GenerateImage(r.Context(), projectID, req.TargetElementID, req.Prompt, req.IdempotencyKey)
+	job, err := h.service.GenerateImage(r.Context(), projectID, req.TargetElementID, req.Prompt, req.IdempotencyKey, GenerateOptions{
+		Model:      req.Model,
+		Size:       req.Size,
+		Quality:    req.Quality,
+		Background: req.Background,
+		N:          req.N,
+	})
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -175,6 +186,15 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	if job.ResultAssetID != nil {
 		resp["resultAssetId"] = *job.ResultAssetID
 		resp["assetUrl"] = assetURL
+	}
+	if len(job.ResultAssetIDs) > 0 {
+		resp["resultAssetIds"] = job.ResultAssetIDs
+	}
+	if len(job.AssetURLs) > 0 {
+		resp["assetUrls"] = job.AssetURLs
+		if resp["assetUrl"] == nil || resp["assetUrl"] == "" {
+			resp["assetUrl"] = job.AssetURLs[0]
+		}
 	}
 	if job.ErrorMessage != "" {
 		resp["error"] = job.ErrorMessage
