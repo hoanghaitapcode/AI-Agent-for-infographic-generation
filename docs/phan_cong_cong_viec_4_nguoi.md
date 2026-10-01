@@ -46,7 +46,7 @@ Một ticket hoàn thành khi UI gọi API thật của module, dữ liệu đư
 | Text LLM adapter | TV1 | TV2 | TV2/TV4 thêm prompt/schema riêng cho tác vụ; credential và HTTP client dùng chung |
 | GPTi2 adapter, River worker và asset storage | TV3 | TV4 | Các module tạo request qua service, không gọi provider trực tiếp từ FE |
 | Template và quy tắc bố cục | TV1 | TV4 | TV2 dùng cho sửa có reflow; TV4 thêm template/chart |
-| Docker Compose, CI và môi trường demo | TV4 | TV3 | Cả nhóm chạy thử và luân phiên triển khai bản tuần |
+| Supabase, CI và môi trường demo | TV4 | TV3 | Cả nhóm chạy thử và luân phiên triển khai bản tuần |
 | Bộ đánh giá và dữ liệu thử | TV4 | Cả nhóm | Mỗi người chuẩn bị 5 brief; gán nhãn và chấm chéo |
 
 Phần nền của Go, canvas và schema cần được làm chung trong 2–3 ngày đầu. Phân công điều phối nhằm chốt interface, không dựng hàng rào giữa thành viên và một công nghệ.
@@ -75,7 +75,7 @@ Mỗi module có ví dụ request/response thành công, lỗi và xung đột. 
 
 | Tuần | TV1 — Tạo mới | TV2 — Chỉnh sửa | TV3 — Minh họa | TV4 — Phiên bản/dữ liệu/export | Mốc chung |
 |---|---|---|---|---|---|
-| **1** | Form + API create/save/load; text LLM spike; template cố định | Canvas với tài liệu mẫu + endpoint sửa text và validate khóa | UI upload/asset + endpoint lưu ảnh; thử GPTi2 | UI lịch sử + endpoint snapshot/restore; Docker/CI tối thiểu | Cả 4 người có UI nối một API Go và dữ liệu lưu thật |
+| **1** | Form + API create/save/load; text LLM spike; template cố định | Canvas với tài liệu mẫu + endpoint sửa text và validate khóa | UI upload/asset + endpoint lưu ảnh; thử GPTi2 | UI lịch sử + endpoint snapshot/restore; Supabase/CI tối thiểu | Cả 4 người có UI nối một API Go và dữ liệu lưu thật |
 | **2** | Duyệt dàn ý, tạo 4 bước qua LLM và template | Chat sửa tiêu đề, planner + validator, preview/commit | UI job, generation worker và tải ảnh về kho | Lịch sử/restore tích hợp; PNG; dùng fixture chart để phát triển song song | Tạo → sửa tiêu đề → lưu phiên bản chạy xuyên suốt |
 | **3** | Hoàn thiện luồng tạo, xử lý nội dung thiếu/tràn | Diff, xung đột, khóa; test bảo toàn | Thay một image layer; retry và lỗi; trạng thái chi phí | Khôi phục ảnh cũ, xuất PNG; chart đơn giản nếu đủ thời gian | Demo đầy đủ; dùng số đo và asset API thật đã ghi nhận |
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"infocraft.local/api/internal/auth"
 	"infocraft.local/api/internal/platform/database"
 	"infocraft.local/api/internal/platform/httpserver"
+
+	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -23,6 +26,10 @@ func main() {
 }
 
 func run() error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("load .env: %w", err)
+	}
+
 	address := os.Getenv("API_ADDR")
 	if address == "" {
 		address = "127.0.0.1:18080"
@@ -56,8 +63,14 @@ func run() error {
 	}
 
 	// 4. Create HTTP server with refined timeouts
+	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
 	server := &http.Server{
-		Addr: address, Handler: httpserver.New(),
+		Addr: address, Handler: httpserver.New(pool, nil),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}

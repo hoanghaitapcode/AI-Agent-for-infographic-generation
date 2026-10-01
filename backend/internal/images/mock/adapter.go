@@ -1,0 +1,61 @@
+package mock
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"infocraft.local/api/internal/images"
+)
+
+// MockAdapter trả về ảnh placeholder tĩnh, giả lập giao tiếp với GPTi2.
+type MockAdapter struct {
+	PlaceholderPath string
+}
+
+// NewMockAdapter khởi tạo MockAdapter với đường dẫn file placeholder tùy chọn.
+func NewMockAdapter(placeholderPath string) *MockAdapter {
+	if placeholderPath == "" {
+		placeholderPath = "testdata/placeholder.png"
+	}
+	return &MockAdapter{
+		PlaceholderPath: placeholderPath,
+	}
+}
+
+func (m *MockAdapter) Submit(ctx context.Context, req images.GenerateRequest) (images.GenerateResult, error) {
+	// Giả lập async: trả "pending" ngay với providerJobID
+	key := req.IdempotencyKey
+	if key == "" {
+		key = "default"
+	}
+	jobID := fmt.Sprintf("mock-%s-%d", key, time.Now().UnixMilli())
+	return images.GenerateResult{
+		ProviderJobID: jobID,
+		Status:        "pending",
+	}, nil
+}
+
+func (m *MockAdapter) Poll(ctx context.Context, providerJobID string) (images.GenerateResult, error) {
+	path := m.PlaceholderPath
+	if path == "" {
+		path = "testdata/placeholder.png"
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return images.GenerateResult{
+			ProviderJobID: providerJobID,
+			Status:        "failed",
+			Error:         fmt.Sprintf("mock adapter error reading placeholder: %v", err),
+		}, nil
+	}
+	return images.GenerateResult{
+		ProviderJobID: providerJobID,
+		Status:        "done",
+		ImageBytes:    data,
+	}, nil
+}
+
+// Đảm bảo MockAdapter tuân thủ interface images.ImageAdapter
+var _ images.ImageAdapter = (*MockAdapter)(nil)

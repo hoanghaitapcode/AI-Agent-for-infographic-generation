@@ -168,7 +168,7 @@ Chọn modular monolith: một codebase backend, có thể chạy API và worker
 | Lưu trữ | PostgreSQL + kho object tương thích S3 hoặc thư mục local cho demo | Tách document khỏi bytes của asset |
 | Job | River + PostgreSQL, kèm generation record của ứng dụng | Hàng đợi dùng chung; giữ provider job ID và idempotency để tiếp tục sau restart |
 | Tiến độ | TanStack Query polling nội bộ; SSE nếu cần | Zustand quản lý bản nháp editor; không để refetch ghi đè thay đổi chưa lưu |
-| Deploy | Docker Compose, reverse proxy và CI | Cố định font, dependency và cấu hình render; xem bản tech stack cập nhật |
+| Deploy | Supabase cho PostgreSQL/Storage, CI và host FE/Go | Cố định font, dependency và cấu hình render; xem bản tech stack cập nhật |
 
 [Fabric.js](https://fabricjs.com/docs/) là thư viện canvas được đề xuất để khảo sát. [Vega-Lite](https://vega.github.io/vega-lite/) mô tả biểu đồ bằng JSON và ánh xạ dữ liệu thành các thuộc tính đồ họa. Structured output giúp giới hạn dạng phản hồi, nhưng ứng dụng vẫn phải kiểm tra giá trị và ngữ nghĩa, như lưu ý trong [tài liệu Google](https://ai.google.dev/gemini-api/docs/structured-output).
 

@@ -491,7 +491,7 @@ Thử nghiệm với một nhóm người dùng thực hiện các nhiệm vụ 
 | Queue | PostgreSQL job queue cho MVP; có thể mở rộng bằng Redis |
 | Object storage | S3-compatible storage |
 | Realtime progress | Server-Sent Events |
-| Deployment | Docker, reverse proxy, HTTPS, CI/CD |
+| Deployment | Supabase PostgreSQL/Storage, HTTPS, CI/CD và host FE/Go |
 | Monitoring | Structured logs, metrics và error tracking |
 
 Các thư viện và phiên bản cụ thể sẽ được cố định trong lockfile để tránh thay đổi API trong quá trình phát triển.

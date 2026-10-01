@@ -12,16 +12,16 @@ Cập nhật 14/09/2026. FE theo yêu cầu: Next.js/React. Backend nghiệp v�
 | State cục bộ | Zustand | Document đang sửa, đối tượng chọn, zoom và trạng thái editor | Tuần 1 |
 | Dữ liệu từ API | TanStack Query | Fetch/mutation, cache dự án, lịch sử và polling job | Tuần 1–2 |
 | Backend HTTP | Go + chi + net/http | REST API, middleware, handler theo tính năng | Ngày đầu |
-| Database | PostgreSQL | Người dùng/quyền, dự án, dữ liệu biểu đồ, revision và job | Ngày đầu |
+| Database | Supabase PostgreSQL | Người dùng/quyền, dự án, dữ liệu biểu đồ, revision và job | Ngày đầu |
 | SQL | pgx + sqlc | Kết nối DB và Go code có kiểu từ câu SQL | Tuần 1; bắt đầu vài truy vấn đơn giản |
 | Migration | Goose với migration SQL | Quản lý thay đổi schema theo phiên bản | Tuần 1 |
 | Background jobs | River bản mã nguồn mở + PostgreSQL | Tác vụ sinh ảnh, retry và tiếp tục xử lý sau restart | Tuần 2–3 |
-| Lưu ảnh | AssetStore interface; thư mục có volume ở local, kho tương thích S3 khi host | Lưu bytes ảnh bền vững, trả assetId | Tuần 1–3 |
+| Lưu ảnh | Supabase Storage private bucket qua AssetStore interface | Lưu bytes ảnh bền vững, trả assetId | Tuần 1–3 |
 | AI | Text LLM có JSON/structured output + GPTi2 Store | Phân tích nội dung/lệnh và sinh/sửa minh họa | Tuần 1 kiểm chứng |
 | Chart | SVG sinh từ dữ liệu bằng bộ dựng giới hạn của ứng dụng | Bar chart và ô số liệu cho MVP | Tuần 4 trở đi |
 | API contract | OpenAPI + JSON Schema | HTTP contract, payload document và phản hồi AI | Tuần 1 |
 | Kiểm tra | Go testing/httptest, Vitest, Playwright | Logic/handler, TS thuần và các luồng E2E quan trọng | Bổ sung cùng tính năng |
-| Vận hành | Docker Compose + reverse proxy Caddy; GitHub Actions nếu repo dùng GitHub | Chạy FE/API/worker/DB, HTTPS khi host, build/test | Local tuần 1, CI tuần 1–2, host trước demo cuối |
+| Vận hành | FE/Go chạy local hoặc host; Supabase cung cấp DB/Storage; GitHub Actions | Chạy FE/API/worker, HTTPS khi host, build/test | Local tuần 1, CI tuần 1–2, host trước demo cuối |
 
 Chọn chi vì gần với net/http và đủ cho REST module nhỏ; không cần học đồng thời Gin/Fiber/chi. SQL viết rõ giúp các thành viên học chung mô hình dữ liệu; sqlc giảm việc tự viết lớp truy vấn lặp lại. Các nhận định về độ phù hợp là lựa chọn thiết kế của proposal. Xem [chi](https://github.com/go-chi/chi) và [sqlc](https://sqlc.dev/).
 
@@ -63,7 +63,7 @@ Lưu một generation record của ứng dụng: logical request ID, idempotency
 
 Submit một lần theo idempotency key đã lưu, rồi poll bằng job ID; tác vụ poll có thể lên lịch lại thay vì giữ HTTP request người dùng. Worker retry dùng lại thông tin cũ. Cần tải ảnh về AssetStore trước khi báo asset sẵn sàng. Bytes bất biến và version tham chiếu asset cũ; không ghi đè ảnh để tiết kiệm đường dẫn.
 
-Local dùng thư mục có Docker volume và API asset được kiểm soát quyền. Khi triển khai, có thể dùng kho S3-compatible qua cùng interface; chọn nhà cung cấp theo điều kiện nhóm ở thời điểm host. Cần kiểm tra URL truy cập, CORS nếu tải ảnh từ origin khác và quyền tải để export canvas không bị lỗi.
+Supabase Storage dùng bucket private và API asset của Go kiểm soát quyền. Cần kiểm tra signed URL, CORS nếu tải ảnh từ origin khác và quyền tải để export canvas không bị lỗi. Không lưu bytes ảnh trong PostgreSQL.
 
 MVP dùng polling API nội bộ cho trạng thái job. Chỉ thêm SSE khi polling gây vấn đề đo được. Không cần Redis riêng nếu River/PostgreSQL đã đủ cho tải demo; cũng chưa cần Kafka hoặc Kubernetes.
 
@@ -116,9 +116,9 @@ Go test/httptest cho handler, quyền, operation, locks, revision và worker orc
 
 CI tối thiểu: kiểm tra kiểu/build FE, Go build/test, test TS phù hợp và migration trên DB tạm khi có thay đổi schema. Dùng provider giả lập ở CI để ổn định; API smoke test thật thực hiện có chủ đích với ngân sách riêng. Phân biệt rõ kết quả hai loại test.
 
-Local chạy bằng Docker Compose hoặc FE/Go trên máy và DB trong Docker. Host demo chạy reverse proxy, Next, Go API, Go worker và PostgreSQL; lưu volume/asset và cấu hình backup. Chốt image/dependency version, không dùng tag tự thay đổi cho buổi bảo vệ. [Docker Compose](https://docs.docker.com/compose/), [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+Local chạy FE/Go trên máy và kết nối Supabase project dev. Host demo chạy Next, Go API và Go worker; Supabase cung cấp PostgreSQL/Storage. Cấu hình backup, giới hạn kết nối và secrets trong Supabase/GitHub; không đưa service role key vào frontend.
 
-Trong tuần 1 phải kiểm chứng: Next import canvas không lỗi SSR/hydration; font tiếng Việt render/export đúng; một request FE → Go → PostgreSQL; một migration; tạo/poll job River; gọi text LLM và GPTi2 khi có key; chạy lại môi trường theo README. Những mục chưa đạt được ghi thành blocker kỹ thuật và có người phụ trách.
+Trong tuần 1 phải kiểm chứng: Next import canvas không lỗi SSR/hydration; font tiếng Việt render/export đúng; một request FE → Go → Supabase PostgreSQL; một Goose migration; tạo/poll job River; upload asset vào Supabase Storage; gọi text LLM và GPTi2 khi có key; chạy lại môi trường theo README. Những mục chưa đạt được ghi thành blocker kỹ thuật và có người phụ trách.
 
 ## 9. Nguồn tài liệu bổ sung
 

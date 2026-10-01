@@ -2,18 +2,18 @@
 
 **Tất cả các mục dưới đây là kế hoạch, chưa được triển khai trong starter.** FE và BE hiện tại chạy độc lập với chúng. Không cần cài toàn bộ cùng lúc.
 
-## 1. Database — khi bắt đầu lưu dự án
+## 1. Database — Supabase khi bắt đầu lưu dự án
 
-Chốt schema và quy tắc ID/revision cùng cả nhóm. Sau đó mới tạo PostgreSQL local hoặc container; chọn một phiên bản và cấu hình chung.
+Chốt schema và quy tắc ID/revision cùng cả nhóm. Sau đó tạo một Supabase project dùng chung cho dev. Supabase cung cấp PostgreSQL và Storage; không dùng Docker hoặc PostgreSQL local cho môi trường chính của nhóm. Xem chi tiết ở [SUPABASE_SETUP.md](SUPABASE_SETUP.md).
 
 Các bước dự kiến:
 
-1. Thêm biến `DATABASE_URL` vào `backend/.env.example`, giữ mật khẩu thật ở `backend/.env` bị Git bỏ qua.
-2. Thêm driver `pgx` vào Go; viết lớp mở/đóng connection pool với timeout.
+1. Thêm `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` và bucket vào `backend/.env.example`; giữ giá trị thật ở `backend/.env` bị Git bỏ qua.
+2. Thêm driver `pgx` vào Go; kết nối bằng connection string Session pooler của Supabase, có timeout và giới hạn pool.
 3. Tạo thư mục `backend/db/migrations` và `db/queries` khi bắt đầu có SQL thật.
 4. Dùng Goose quản lý migration; dùng sqlc sinh lớp truy vấn từ SQL sau khi thống nhất công cụ/phiên bản.
 5. Tạo một luồng mẫu create/list project, kiểm tra dữ liệu còn sau khi restart API.
-6. Thêm kiểm tra readiness cho DB riêng với `/api/healthz`. Health hiện tại chỉ xác nhận Go đang chạy.
+6. Thêm kiểm tra readiness cho Supabase riêng với `/api/healthz`. Health hiện tại chỉ xác nhận Go đang chạy.
 
 Phải thống nhất lệnh migrate và rollback trước khi cả nhóm dùng DB chung. Không tự chạy migration phá dữ liệu khi khởi động server. Bảng/quyền người dùng cần thiết kế trước khi mở ứng dụng ra ngoài local.
 
@@ -40,7 +40,7 @@ Khi PostgreSQL đã có, đánh giá River để xử lý job. Tạo `cmd/worker
 
 Lưu logical request ID, idempotency key, provider job ID, target ID và base revision. Retry phải đối soát job cũ; không phát sinh yêu cầu tính phí mới chỉ vì timeout. Worker kết quả cũ không được ghi đè document mới.
 
-Định nghĩa AssetStore, thử lưu local trước, sau đó mới nối S3-compatible nếu cần host. Version cũ phải tiếp tục tham chiếu được asset cũ. Không phụ thuộc URL ảnh tạm của provider.
+Định nghĩa AssetStore, dùng Supabase Storage bucket private cho bytes ảnh. Version cũ phải tiếp tục tham chiếu được asset cũ. Không phụ thuộc URL ảnh tạm của provider.
 
 ## 5. Biểu đồ, phiên bản và export
 
@@ -52,13 +52,13 @@ Khi có nghiệp vụ đầu tiên, thêm OpenAPI/JSON Schema và fixture chung.
 
 Thêm Vitest cho logic TS cần kiểm tra; Playwright khi có luồng trình duyệt đủ ổn định. Giữ Go test/vet đang có. API AI giả lập trong test phải tách rõ khỏi thử API thật.
 
-## 7. Docker, CI và triển khai
+## 7. Supabase, CI và triển khai
 
-Chỉ thêm Dockerfile/Compose khi FE, BE và môi trường dữ liệu chạy ổn định trên máy phát triển. Tài liệu phải chỉ rõ volume nào chứa dữ liệu, lệnh nào có thể xóa dữ liệu, và cách backup.
+Không thêm Dockerfile/Compose cho môi trường phát triển. Supabase giữ PostgreSQL và Storage; tài liệu phải chỉ rõ project nào là dev/test, secret nào được dùng và cách backup/export dữ liệu.
 
 CI sau này chạy lint, typecheck, Go test/vet và build; thêm database tạm cho integration test khi cần. Không đưa key AI thật vào build FE. Caddy hoặc reverse proxy khác chỉ cần khi triển khai môi trường chung.
 
-Trước khi host công khai: có xác thực và quyền dự án, quản lý secret, giới hạn request/chi phí, HTTPS và quy trình backup. Starter hiện tại không phải bản public production.
+Trước khi host công khai: có xác thực và quyền dự án, quản lý secret Supabase, giới hạn request/chi phí, HTTPS và quy trình backup. Starter hiện tại không phải bản public production.
 
 ## Tài liệu chính thức
 
