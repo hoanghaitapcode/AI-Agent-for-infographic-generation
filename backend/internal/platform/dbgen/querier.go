@@ -11,10 +11,14 @@ import (
 )
 
 type Querier interface {
+	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
 	DeleteProjectByIDAndOwner(ctx context.Context, arg DeleteProjectByIDAndOwnerParams) (pgtype.UUID, error)
+	GetAssetByID(ctx context.Context, id pgtype.UUID) (Asset, error)
+	GetAssetByIDAndOwner(ctx context.Context, arg GetAssetByIDAndOwnerParams) (Asset, error)
+	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
 	GetAssetsForDocument(ctx context.Context, arg GetAssetsForDocumentParams) ([]pgtype.UUID, error)
 	GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (Document, error)
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)

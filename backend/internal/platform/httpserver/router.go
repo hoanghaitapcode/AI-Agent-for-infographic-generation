@@ -63,7 +63,14 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 	}
 	var store images.AssetStore = images.NewFileStore(assetDir, "/api/v1/assets/")
 
-	imageService := images.NewService(store, imgAdapter, nil)
+	var repo images.Repository
+	if pool != nil {
+		repo = images.NewDBRepository(pool)
+	} else {
+		repo = images.NewMemoryRepository()
+	}
+
+	imageService := images.NewService(store, imgAdapter, repo)
 	imageHandler := images.NewHandler(imageService)
 
 	// Tất cả feature routes dùng cùng cơ chế xác thực và identity context.

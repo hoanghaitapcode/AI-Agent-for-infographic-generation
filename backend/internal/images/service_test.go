@@ -27,14 +27,17 @@ const (
 	testProjUUID = "11111111-1111-1111-1111-111111111111"
 )
 
+var (
+	pngBytes = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4")
+)
+
 func TestService_UploadAndGetAsset(t *testing.T) {
 	svc, _ := setupTestService(t)
 	ctx := context.Background()
 
-	data := []byte("test-image-content-12345")
 	prompt := "Test image prompt"
 
-	asset, url, err := svc.UploadAsset(ctx, data, "image/png", testProjUUID, &prompt)
+	asset, url, err := svc.UploadAsset(ctx, "", testProjUUID, pngBytes, "image/png", &prompt)
 	if err != nil {
 		t.Fatalf("UploadAsset failed: %v", err)
 	}
@@ -49,7 +52,7 @@ func TestService_UploadAndGetAsset(t *testing.T) {
 		t.Errorf("expected project ID '%s', got '%s'", testProjUUID, asset.ProjectID)
 	}
 
-	fetchedAsset, fetchedData, err := svc.GetAssetData(ctx, asset.ID)
+	fetchedAsset, fetchedData, err := svc.GetAssetData(ctx, "", asset.ID)
 	if err != nil {
 		t.Fatalf("GetAssetData failed: %v", err)
 	}
@@ -57,8 +60,27 @@ func TestService_UploadAndGetAsset(t *testing.T) {
 	if fetchedAsset.ID != asset.ID {
 		t.Errorf("expected asset ID '%s', got '%s'", asset.ID, fetchedAsset.ID)
 	}
-	if string(fetchedData) != string(data) {
+	if string(fetchedData) != string(pngBytes) {
 		t.Errorf("expected fetched data to match uploaded content")
+	}
+}
+
+func TestService_UploadValidation(t *testing.T) {
+	svc, _ := setupTestService(t)
+	ctx := context.Background()
+
+	// 1. Invalid MIME type (text/plain) -> ErrInvalidMediaType
+	_, _, errInvalidMime := svc.UploadAsset(ctx, "", testProjUUID, []byte("plain text file content"), "text/plain", nil)
+	if errInvalidMime == nil {
+		t.Errorf("expected error for text/plain upload")
+	}
+
+	// 2. Oversized file (>10 MiB) -> ErrFileTooLarge
+	hugeBytes := make([]byte, 10*1024*1024+1)
+	copy(hugeBytes, pngBytes)
+	_, _, errOversized := svc.UploadAsset(ctx, "", testProjUUID, hugeBytes, "image/png", nil)
+	if errOversized == nil {
+		t.Errorf("expected error for >10 MiB upload")
 	}
 }
 
@@ -127,7 +149,7 @@ func TestHTTPHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateFormFile failed: %v", err)
 	}
-	_, _ = part.Write([]byte("dummy-png-bytes"))
+	_, _ = part.Write(pngBytes)
 	_ = writer.WriteField("projectId", testProjUUID)
 	_ = writer.Close()
 
@@ -157,8 +179,8 @@ func TestHTTPHandlers(t *testing.T) {
 	if recGet.Code != http.StatusOK {
 		t.Fatalf("expected status 200 OK, got %d: %s", recGet.Code, recGet.Body.String())
 	}
-	if recGet.Body.String() != "dummy-png-bytes" {
-		t.Errorf("expected asset body 'dummy-png-bytes', got '%s'", recGet.Body.String())
+	if recGet.Body.String() != string(pngBytes) {
+		t.Errorf("expected asset body to match pngBytes")
 	}
 
 	// Test Generate Image

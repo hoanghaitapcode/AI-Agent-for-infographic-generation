@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/platform/httpapi"
+	"infocraft.local/api/internal/platform/identity"
 )
 
 type Handler struct {
@@ -17,11 +18,18 @@ func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
+func ownerIDFromContext(r *http.Request) string {
+	if uid, ok := identity.UserID(r.Context()); ok {
+		return uid.String()
+	}
+	return ""
+}
+
 // UploadAssetHandler (POST /api/v1/assets/upload)
 func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 	// Parse multipart form (max 10MB)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to parse multipart form.")
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds 10 MiB limit.")
 		return
 	}
 
@@ -48,19 +56,25 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mimeType := header.Header.Get("Content-Type")
-	if mimeType == "" {
-		mimeType = http.DetectContentType(fileBytes)
-	}
+	headerMime := header.Header.Get("Content-Type")
 
 	var promptPtr *string
 	if prompt := r.FormValue("prompt"); prompt != "" {
 		promptPtr = &prompt
 	}
 
-	asset, url, err := h.service.UploadAsset(r.Context(), fileBytes, mimeType, projUUID.String(), promptPtr)
+	ownerID := ownerIDFromContext(r)
+	asset, url, err := h.service.UploadAsset(r.Context(), ownerID, projUUID.String(), fileBytes, headerMime, promptPtr)
 	if err != nil {
-		httpapi.ServiceError(w, r, err)
+		if errors.Is(err, ErrProjectNotFound) {
+			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
+		} else if errors.Is(err, ErrFileTooLarge) {
+			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds maximum allowed size of 10 MiB.")
+		} else if errors.Is(err, ErrInvalidMediaType) {
+			httpapi.Error(w, http.StatusUnprocessableEntity, "invalid_media_type", "Unsupported image format. Only PNG and JPEG are allowed.")
+		} else {
+			httpapi.ServiceError(w, r, err)
+		}
 		return
 	}
 
@@ -82,7 +96,8 @@ func (h *Handler) GetAssetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asset, data, err := h.service.GetAssetData(r.Context(), assetUUID.String())
+	ownerID := ownerIDFromContext(r)
+	asset, data, err := h.service.GetAssetData(r.Context(), ownerID, assetUUID.String())
 	if err != nil {
 		if errors.Is(err, ErrAssetNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Asset not found.")
