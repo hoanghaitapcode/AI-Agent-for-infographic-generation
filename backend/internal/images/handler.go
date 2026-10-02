@@ -143,9 +143,16 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.service.GenerateImage(r.Context(), projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey)
+	ownerID := ownerIDFromContext(r)
+	job, err := h.service.GenerateImage(r.Context(), ownerID, projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey)
 	if err != nil {
-		httpapi.ServiceError(w, r, err)
+		if errors.Is(err, ErrIdempotencyConflict) {
+			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
+		} else if errors.Is(err, ErrProjectNotFound) {
+			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
+		} else {
+			httpapi.ServiceError(w, r, err)
+		}
 		return
 	}
 
@@ -167,7 +174,8 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, assetURL, err := h.service.GetJobStatus(r.Context(), jobUUID.String())
+	ownerID := ownerIDFromContext(r)
+	job, assetURL, err := h.service.GetJobStatus(r.Context(), ownerID, jobUUID.String())
 	if err != nil {
 		if errors.Is(err, ErrJobNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Job not found.")

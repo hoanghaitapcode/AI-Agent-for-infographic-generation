@@ -14,6 +14,7 @@ type Querier interface {
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
+	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
 	DeleteProjectByIDAndOwner(ctx context.Context, arg DeleteProjectByIDAndOwnerParams) (pgtype.UUID, error)
 	GetAssetByID(ctx context.Context, id pgtype.UUID) (Asset, error)
@@ -21,7 +22,12 @@ type Querier interface {
 	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
 	GetAssetsForDocument(ctx context.Context, arg GetAssetsForDocumentParams) ([]pgtype.UUID, error)
 	GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (Document, error)
+	GetDocumentIDByProject(ctx context.Context, projectID pgtype.UUID) (pgtype.UUID, error)
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)
+	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
+	GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwnerParams) (Job, error)
+	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
+	GetNextQueuedJob(ctx context.Context) (Job, error)
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
@@ -29,6 +35,7 @@ type Querier interface {
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (Document, error)
+	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)
 }
 
 var _ Querier = (*Queries)(nil)

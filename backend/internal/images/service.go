@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,11 +19,12 @@ import (
 )
 
 var (
-	ErrAssetNotFound    = errors.New("asset not found")
-	ErrJobNotFound      = errors.New("job not found")
-	ErrProjectNotFound  = errors.New("project not found")
-	ErrFileTooLarge     = errors.New("file exceeds 10 MiB limit")
-	ErrInvalidMediaType = errors.New("unsupported image format")
+	ErrAssetNotFound       = errors.New("asset not found")
+	ErrJobNotFound         = errors.New("job not found")
+	ErrProjectNotFound     = errors.New("project not found")
+	ErrFileTooLarge        = errors.New("file exceeds 10 MiB limit")
+	ErrInvalidMediaType    = errors.New("unsupported image format")
+	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 )
 
 func newUUID() string {
@@ -58,6 +60,7 @@ type Job struct {
 	Status          string    `json:"status"` // "queued" | "running" | "succeeded" | "failed" | "cancelled"
 	ResultAssetID   *string   `json:"resultAssetId,omitempty"`
 	ErrorMessage    string    `json:"error,omitempty"`
+	Prompt          string    `json:"prompt,omitempty"`
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
@@ -67,9 +70,11 @@ type Repository interface {
 	GetAssetByIDAndOwner(ctx context.Context, id string, ownerID string) (*Asset, error)
 	GetAssetByID(ctx context.Context, id string) (*Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, projectID string, contentHash string) (*Asset, error)
+	CreateJob(ctx context.Context, job *Job) error
 	SaveJob(ctx context.Context, job *Job) error
-	GetJob(ctx context.Context, id string) (*Job, error)
-	GetJobByIdempotencyKey(ctx context.Context, key string) (*Job, error)
+	GetJobByIDAndOwner(ctx context.Context, id string, ownerID string) (*Job, error)
+	GetJobByID(ctx context.Context, id string) (*Job, error)
+	GetJobByIdempotencyKey(ctx context.Context, projectID string, key string) (*Job, error)
 	VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool
 }
 
@@ -127,17 +132,22 @@ func (r *MemoryRepository) GetAssetByProjectAndHash(ctx context.Context, project
 	return nil, ErrAssetNotFound
 }
 
+func (r *MemoryRepository) CreateJob(ctx context.Context, job *Job) error {
+	return r.SaveJob(ctx, job)
+}
+
 func (r *MemoryRepository) SaveJob(ctx context.Context, job *Job) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.jobs[job.ID] = job
 	if job.IdempotencyKey != "" {
-		r.jobsByIdempKey[job.IdempotencyKey] = job
+		mapKey := job.ProjectID + ":" + job.IdempotencyKey
+		r.jobsByIdempKey[mapKey] = job
 	}
 	return nil
 }
 
-func (r *MemoryRepository) GetJob(ctx context.Context, id string) (*Job, error) {
+func (r *MemoryRepository) GetJobByIDAndOwner(ctx context.Context, id string, ownerID string) (*Job, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	job, exists := r.jobs[id]
@@ -147,10 +157,21 @@ func (r *MemoryRepository) GetJob(ctx context.Context, id string) (*Job, error) 
 	return job, nil
 }
 
-func (r *MemoryRepository) GetJobByIdempotencyKey(ctx context.Context, key string) (*Job, error) {
+func (r *MemoryRepository) GetJobByID(ctx context.Context, id string) (*Job, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	job, exists := r.jobsByIdempKey[key]
+	job, exists := r.jobs[id]
+	if !exists {
+		return nil, ErrJobNotFound
+	}
+	return job, nil
+}
+
+func (r *MemoryRepository) GetJobByIdempotencyKey(ctx context.Context, projectID string, key string) (*Job, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	mapKey := projectID + ":" + key
+	job, exists := r.jobsByIdempKey[mapKey]
 	if !exists {
 		return nil, ErrJobNotFound
 	}
@@ -254,16 +275,131 @@ func (r *DBRepository) GetAssetByProjectAndHash(ctx context.Context, projectID s
 	return mapDBAssetToAsset(row), nil
 }
 
+func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
+	var jobUUID, projUUID pgtype.UUID
+	if err := jobUUID.Scan(job.ID); err != nil {
+		return fmt.Errorf("invalid job UUID: %w", err)
+	}
+	if err := projUUID.Scan(job.ProjectID); err != nil {
+		return fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	docUUID, err := r.queries.GetDocumentIDByProject(ctx, projUUID)
+	if err != nil {
+		return fmt.Errorf("failed to get document for project: %w", err)
+	}
+
+	payloadMap := map[string]any{
+		"targetId":     job.TargetID,
+		"baseRevision": job.BaseRevision,
+		"prompt":       job.Prompt,
+	}
+	payloadBytes, _ := json.Marshal(payloadMap)
+
+	providerJobID := pgtype.Text{}
+	if job.ProviderJobID != "" {
+		providerJobID = pgtype.Text{String: job.ProviderJobID, Valid: true}
+	}
+
+	_, err = r.queries.CreateJob(ctx, dbgen.CreateJobParams{
+		ID:             jobUUID,
+		ProjectID:      projUUID,
+		DocumentID:     docUUID,
+		Kind:           "image_generation",
+		Status:         job.Status,
+		IdempotencyKey: job.IdempotencyKey,
+		RequestPayload: payloadBytes,
+		Provider:       "mock",
+		ProviderJobID:  providerJobID,
+		TargetID:       job.TargetID,
+		BaseRevision:   int32(job.BaseRevision),
+	})
+	return err
+}
+
 func (r *DBRepository) SaveJob(ctx context.Context, job *Job) error {
-	return nil
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(job.ID); err != nil {
+		return fmt.Errorf("invalid job UUID: %w", err)
+	}
+
+	providerJobID := pgtype.Text{}
+	if job.ProviderJobID != "" {
+		providerJobID = pgtype.Text{String: job.ProviderJobID, Valid: true}
+	}
+
+	resultAssetID := pgtype.UUID{}
+	if job.ResultAssetID != nil && *job.ResultAssetID != "" {
+		_ = resultAssetID.Scan(*job.ResultAssetID)
+	}
+
+	errMsg := pgtype.Text{}
+	if job.ErrorMessage != "" {
+		errMsg = pgtype.Text{String: job.ErrorMessage, Valid: true}
+	}
+
+	_, err := r.queries.UpdateJobStatus(ctx, dbgen.UpdateJobStatusParams{
+		ID:            jobUUID,
+		Status:        job.Status,
+		ProviderJobID: providerJobID,
+		ResultAssetID: resultAssetID,
+		ErrorMessage:  errMsg,
+	})
+	return err
 }
 
-func (r *DBRepository) GetJob(ctx context.Context, id string) (*Job, error) {
-	return nil, ErrJobNotFound
+func (r *DBRepository) GetJobByIDAndOwner(ctx context.Context, id string, ownerID string) (*Job, error) {
+	var jobUUID, ownerUUID pgtype.UUID
+	if err := jobUUID.Scan(id); err != nil {
+		return nil, ErrJobNotFound
+	}
+	if err := ownerUUID.Scan(ownerID); err != nil {
+		return nil, ErrJobNotFound
+	}
+	row, err := r.queries.GetJobByIDAndOwner(ctx, dbgen.GetJobByIDAndOwnerParams{
+		ID:      jobUUID,
+		OwnerID: ownerUUID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrJobNotFound
+		}
+		return nil, err
+	}
+	return mapDBJobToJob(row), nil
 }
 
-func (r *DBRepository) GetJobByIdempotencyKey(ctx context.Context, key string) (*Job, error) {
-	return nil, ErrJobNotFound
+func (r *DBRepository) GetJobByID(ctx context.Context, id string) (*Job, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(id); err != nil {
+		return nil, ErrJobNotFound
+	}
+	row, err := r.queries.GetJobByID(ctx, jobUUID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrJobNotFound
+		}
+		return nil, err
+	}
+	return mapDBJobToJob(row), nil
+}
+
+func (r *DBRepository) GetJobByIdempotencyKey(ctx context.Context, projectID string, key string) (*Job, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(projectID); err != nil {
+		return nil, ErrJobNotFound
+	}
+	row, err := r.queries.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
+		ProjectID:      projUUID,
+		IdempotencyKey: key,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrJobNotFound
+		}
+		return nil, err
+	}
+	return mapDBJobToJob(row), nil
 }
 
 func (r *DBRepository) VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool {
@@ -295,6 +431,55 @@ func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 		StoragePath: row.StoragePath,
 		Prompt:      prompt,
 		CreatedAt:   row.CreatedAt.Time,
+	}
+}
+
+func mapDBJobToJob(row dbgen.Job) *Job {
+	var idStr, projStr string
+	_ = row.ID.Scan(&idStr)
+	_ = row.ProjectID.Scan(&projStr)
+
+	var providerJobID string
+	if row.ProviderJobID.Valid {
+		providerJobID = row.ProviderJobID.String
+	}
+
+	var resultAssetID *string
+	if row.ResultAssetID.Valid {
+		var assetStr string
+		if err := row.ResultAssetID.Scan(&assetStr); err == nil && assetStr != "" {
+			resultAssetID = &assetStr
+		}
+	}
+
+	var errMsg string
+	if row.ErrorMessage.Valid {
+		errMsg = row.ErrorMessage.String
+	}
+
+	var promptStr string
+	if len(row.RequestPayload) > 0 {
+		var payload map[string]any
+		if json.Unmarshal(row.RequestPayload, &payload) == nil {
+			if p, ok := payload["prompt"].(string); ok {
+				promptStr = p
+			}
+		}
+	}
+
+	return &Job{
+		ID:             idStr,
+		ProjectID:      projStr,
+		TargetID:       row.TargetID,
+		BaseRevision:   int64(row.BaseRevision),
+		IdempotencyKey: row.IdempotencyKey,
+		ProviderJobID:  providerJobID,
+		Status:         row.Status,
+		ResultAssetID:  resultAssetID,
+		ErrorMessage:   errMsg,
+		Prompt:         promptStr,
+		CreatedAt:      row.CreatedAt.Time,
+		UpdatedAt:      row.UpdatedAt.Time,
 	}
 }
 
@@ -407,7 +592,7 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 }
 
 // GenerateImage tạo một job sinh ảnh minh họa.
-func (s *Service) GenerateImage(ctx context.Context, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string) (*Job, error) {
+func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string) (*Job, error) {
 	if projectID == "" {
 		return nil, errors.New("projectId is required")
 	}
@@ -415,8 +600,17 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetID 
 		return nil, errors.New("targetId is required")
 	}
 
+	if ownerID != "" {
+		if !s.repo.VerifyProjectOwner(ctx, projectID, ownerID) {
+			return nil, ErrProjectNotFound
+		}
+	}
+
 	if idempotencyKey != "" {
-		if existing, err := s.repo.GetJobByIdempotencyKey(ctx, idempotencyKey); err == nil {
+		if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
+			if existing.TargetID != targetID || existing.BaseRevision != baseRevision || (existing.Prompt != "" && prompt != "" && existing.Prompt != prompt) {
+				return nil, ErrIdempotencyConflict
+			}
 			return existing, nil
 		}
 	} else {
@@ -445,11 +639,12 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetID 
 		IdempotencyKey: idempotencyKey,
 		ProviderJobID:  submitRes.ProviderJobID,
 		Status:         status,
+		Prompt:         prompt,
 		CreatedAt:      time.Now(),
 		UpdatedAt:      time.Now(),
 	}
 
-	if err := s.repo.SaveJob(ctx, job); err != nil {
+	if err := s.repo.CreateJob(ctx, job); err != nil {
 		return nil, fmt.Errorf("failed to save job: %w", err)
 	}
 
@@ -457,10 +652,16 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetID 
 }
 
 // GetJobStatus kiểm tra trạng thái job và tự động poll adapter nếu queued/running.
-func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string, error) {
-	job, err := s.repo.GetJob(ctx, jobID)
+func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string) (*Job, string, error) {
+	var job *Job
+	var err error
+	if ownerID != "" {
+		job, err = s.repo.GetJobByIDAndOwner(ctx, jobID, ownerID)
+	} else {
+		job, err = s.repo.GetJobByID(ctx, jobID)
+	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", ErrJobNotFound
 	}
 
 	if (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
@@ -468,6 +669,9 @@ func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string,
 		if err == nil {
 			if (pollRes.Status == "succeeded" || pollRes.Status == "done") && len(pollRes.ImageBytes) > 0 {
 				prompt := "generated illustration"
+				if job.Prompt != "" {
+					prompt = job.Prompt
+				}
 				asset, _, err := s.UploadAsset(ctx, "", job.ProjectID, pollRes.ImageBytes, "image/png", &prompt)
 				if err == nil {
 					job.Status = "succeeded"
@@ -497,3 +701,4 @@ func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string,
 
 	return job, assetURL, nil
 }
+
