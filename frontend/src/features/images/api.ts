@@ -1,0 +1,140 @@
+export type AssetResponse = {
+  assetId: string;
+  projectId: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+};
+
+export type GenerateJobRequest = {
+  targetId: string;
+  baseRevision: number;
+  prompt: string;
+  idempotencyKey?: string;
+};
+
+export type JobResponse = {
+  jobId: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  projectId: string;
+  targetId: string;
+  baseRevision: number;
+  providerJobId?: string;
+};
+
+export type JobStatusResponse = {
+  jobId: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  projectId: string;
+  targetId: string;
+  baseRevision: number;
+  resultAssetId?: string;
+  assetUrl?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export class ImageAPIError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ImageAPIError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const defaultMessages: Record<string, string> = {
+  idempotency_conflict: "Yêu cầu sinh ảnh trùng idempotencyKey nhưng khác thông tin gửi.",
+  not_found: "Không tìm thấy dự án hoặc phần tử mục tiêu.",
+  payload_too_large: "File vượt quá giới hạn 10 MiB.",
+  invalid_media_type: "Định dạng file không được hỗ trợ (chỉ chấp nhận PNG và JPEG).",
+  invalid_request: "Thông tin yêu cầu không hợp lệ.",
+};
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function createImageAPI(request: typeof fetch = (...args) => fetch(...args)) {
+  async function uploadAsset(
+    projectId: string,
+    file: File,
+    prompt?: string,
+    signal?: AbortSignal
+  ): Promise<AssetResponse> {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("projectId", projectId);
+    if (prompt) {
+      formData.append("prompt", prompt);
+    }
+
+    const response = await request("/api/v1/assets/upload", {
+      method: "POST",
+      credentials: "same-origin",
+      body: formData,
+      signal,
+    });
+
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = record(body) && record(body.error) ? body.error : {};
+      const code = typeof errObj.code === "string" ? errObj.code : "upload_failed";
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể upload file.");
+      throw new ImageAPIError(response.status, code, message);
+    }
+
+    return body as AssetResponse;
+  }
+
+  async function generateImage(
+    projectId: string,
+    req: GenerateJobRequest,
+    signal?: AbortSignal
+  ): Promise<JobResponse> {
+    const response = await request(`/api/v1/projects/${encodeURIComponent(projectId)}/images/generate`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+      signal,
+    });
+
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = record(body) && record(body.error) ? body.error : {};
+      const code = typeof errObj.code === "string" ? errObj.code : "generate_failed";
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể khởi tạo job sinh ảnh.");
+      throw new ImageAPIError(response.status, code, message);
+    }
+
+    return body as JobResponse;
+  }
+
+  async function getJobStatus(jobId: string, signal?: AbortSignal): Promise<JobStatusResponse> {
+    const response = await request(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = record(body) && record(body.error) ? body.error : {};
+      const code = typeof errObj.code === "string" ? errObj.code : "job_status_failed";
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể kiểm tra trạng thái job.");
+      throw new ImageAPIError(response.status, code, message);
+    }
+
+    return body as JobStatusResponse;
+  }
+
+  return { uploadAsset, generateImage, getJobStatus };
+}
+
+export const imageAPI = createImageAPI();
