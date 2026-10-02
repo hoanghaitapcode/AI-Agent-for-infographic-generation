@@ -32,8 +32,8 @@ func TestMockAdapter_SubmitAndPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit returned unexpected error: %v", err)
 	}
-	if resSubmit.Status != "pending" {
-		t.Errorf("expected status 'pending', got '%s'", resSubmit.Status)
+	if resSubmit.Status != "queued" && resSubmit.Status != "running" {
+		t.Errorf("expected status 'queued' or 'running', got '%s'", resSubmit.Status)
 	}
 	if !strings.HasPrefix(resSubmit.ProviderJobID, "mock-test-key-123") {
 		t.Errorf("expected ProviderJobID to start with 'mock-test-key-123', got '%s'", resSubmit.ProviderJobID)
@@ -44,8 +44,8 @@ func TestMockAdapter_SubmitAndPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Poll returned unexpected error: %v", err)
 	}
-	if resPoll.Status != "done" {
-		t.Errorf("expected status 'done', got '%s'", resPoll.Status)
+	if resPoll.Status != "succeeded" {
+		t.Errorf("expected status 'succeeded', got '%s'", resPoll.Status)
 	}
 	if string(resPoll.ImageBytes) != string(expectedBytes) {
 		t.Errorf("expected image bytes to match placeholder content")

@@ -25,7 +25,7 @@ func NewMockAdapter(placeholderPath string) *MockAdapter {
 }
 
 func (m *MockAdapter) Submit(ctx context.Context, req images.GenerateRequest) (images.GenerateResult, error) {
-	// Giả lập async: trả "pending" ngay với providerJobID
+	// Giả lập async: trả "queued" ngay với providerJobID
 	key := req.IdempotencyKey
 	if key == "" {
 		key = "default"
@@ -33,7 +33,7 @@ func (m *MockAdapter) Submit(ctx context.Context, req images.GenerateRequest) (i
 	jobID := fmt.Sprintf("mock-%s-%d", key, time.Now().UnixMilli())
 	return images.GenerateResult{
 		ProviderJobID: jobID,
-		Status:        "pending",
+		Status:        "queued",
 	}, nil
 }
 
@@ -52,7 +52,7 @@ func (m *MockAdapter) Poll(ctx context.Context, providerJobID string) (images.Ge
 	}
 	return images.GenerateResult{
 		ProviderJobID: providerJobID,
-		Status:        "done",
+		Status:        "succeeded",
 		ImageBytes:    data,
 	}, nil
 }
