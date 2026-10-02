@@ -1,6 +1,7 @@
 # TV2 — Persistence và chỉnh sửa tiêu đề
 
 Owner TV2; review FE/planner bởi TV1, transaction bởi TV4. [Spec chung](SHARED_SPEC.md).
+Hướng dẫn triển khai theo source và branch mới: [Implementation guide](TV2_IMPLEMENTATION_GUIDE.md).
 Không viết lại schema/CRUD/save/version read đã có trên main local.
 
 | Ticket | Ước lượng | Dependency chính |
