@@ -56,7 +56,7 @@ func run() error {
 	}
 
 	server := &http.Server{
-		Addr: address, Handler: httpserver.New(dbPool, nil),
+		Addr: address, Handler: httpserver.New(dbPool, auth.RequireAuth),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
