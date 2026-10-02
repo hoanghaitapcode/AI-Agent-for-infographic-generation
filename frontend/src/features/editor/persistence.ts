@@ -8,6 +8,7 @@ export type PersistenceState = {
   dirty: boolean;
   error: string | null;
   currentRevision: number | null;
+  errorStatus?: number;
 };
 
 function canonical(value: unknown): string {
@@ -64,12 +65,13 @@ export class DocumentPersistence {
       phase: conflict ? "conflict" : "error",
       error: error instanceof DocumentAPIError ? error.message : "Mất kết nối hoặc yêu cầu chưa hoàn tất. Bản nháp vẫn được giữ.",
       currentRevision: conflict ? (error.currentRevision ?? this.state.savedRevision) : this.state.currentRevision,
+      errorStatus: error instanceof DocumentAPIError ? error.status : undefined,
     });
   }
   private begin(phase: "loading" | "saving") {
     this.beforeRequest = this.state;
     this.controller = new AbortController();
-    this.publish({ ...this.state, phase, error: null });
+    this.publish({ ...this.state, phase, error: null, errorStatus: undefined });
     return { id: ++this.requestID, signal: this.controller.signal };
   }
 
