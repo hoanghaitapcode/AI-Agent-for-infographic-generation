@@ -94,7 +94,7 @@ func TestService_GenerateImageAndPollJob(t *testing.T) {
 	idempKey := "11111111-2222-3333-4444-555555555555"
 
 	// 1. Generate image (submit job)
-	job, err := svc.GenerateImage(ctx, testProjUUID, targetID, baseRevision, prompt, idempKey)
+	job, err := svc.GenerateImage(ctx, "", testProjUUID, targetID, baseRevision, prompt, idempKey)
 	if err != nil {
 		t.Fatalf("GenerateImage failed: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestService_GenerateImageAndPollJob(t *testing.T) {
 	}
 
 	// Idempotency test: submitting again with same key returns same job
-	jobAgain, err := svc.GenerateImage(ctx, testProjUUID, targetID, baseRevision, prompt, idempKey)
+	jobAgain, err := svc.GenerateImage(ctx, "", testProjUUID, targetID, baseRevision, prompt, idempKey)
 	if err != nil {
 		t.Fatalf("GenerateImage again failed: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestService_GenerateImageAndPollJob(t *testing.T) {
 	}
 
 	// 2. Poll job status (should transition from queued to succeeded via MockAdapter)
-	polledJob, assetURL, err := svc.GetJobStatus(ctx, job.ID)
+	polledJob, assetURL, err := svc.GetJobStatus(ctx, "", job.ID)
 	if err != nil {
 		t.Fatalf("GetJobStatus failed: %v", err)
 	}
@@ -129,6 +129,40 @@ func TestService_GenerateImageAndPollJob(t *testing.T) {
 	}
 	if assetURL == "" {
 		t.Errorf("expected assetUrl to be populated")
+	}
+}
+
+func TestService_IdempotencyConflict(t *testing.T) {
+	svc, _ := setupTestService(t)
+	ctx := context.Background()
+
+	idempKey := "22222222-3333-4444-5555-666666666666"
+
+	// Initial request
+	job1, err := svc.GenerateImage(ctx, "", testProjUUID, "target-1", 1, "prompt 1", idempKey)
+	if err != nil {
+		t.Fatalf("initial GenerateImage failed: %v", err)
+	}
+
+	// Identical request -> returns same job
+	job2, err := svc.GenerateImage(ctx, "", testProjUUID, "target-1", 1, "prompt 1", idempKey)
+	if err != nil {
+		t.Fatalf("identical GenerateImage failed: %v", err)
+	}
+	if job1.ID != job2.ID {
+		t.Errorf("expected same job ID %s, got %s", job1.ID, job2.ID)
+	}
+
+	// Request with different targetId -> ErrIdempotencyConflict
+	_, errConflictTarget := svc.GenerateImage(ctx, "", testProjUUID, "target-2", 1, "prompt 1", idempKey)
+	if errConflictTarget != images.ErrIdempotencyConflict {
+		t.Errorf("expected ErrIdempotencyConflict for targetId mismatch, got %v", errConflictTarget)
+	}
+
+	// Request with different baseRevision -> ErrIdempotencyConflict
+	_, errConflictRev := svc.GenerateImage(ctx, "", testProjUUID, "target-1", 2, "prompt 1", idempKey)
+	if errConflictRev != images.ErrIdempotencyConflict {
+		t.Errorf("expected ErrIdempotencyConflict for baseRevision mismatch, got %v", errConflictRev)
 	}
 }
 
@@ -199,6 +233,17 @@ func TestHTTPHandlers(t *testing.T) {
 	jobID, ok := genResp["jobId"].(string)
 	if !ok || len(jobID) != 36 {
 		t.Fatalf("expected valid 36-char UUID jobId, got %v", genResp["jobId"])
+	}
+
+	// Test Generate Image Idempotency Conflict HTTP 409
+	conflictGenBody := []byte(`{"targetId":"elem-2-different","baseRevision":1,"prompt":"make an illustration","idempotencyKey":"11111111-2222-3333-4444-555555555555"}`)
+	reqGenConflict := httptest.NewRequest("POST", "/api/v1/projects/"+testProjUUID+"/images/generate", bytes.NewReader(conflictGenBody))
+	reqGenConflict.Header.Set("Content-Type", "application/json")
+	recGenConflict := httptest.NewRecorder()
+	r.ServeHTTP(recGenConflict, reqGenConflict)
+
+	if recGenConflict.Code != http.StatusConflict {
+		t.Fatalf("expected status 409 Conflict, got %d: %s", recGenConflict.Code, recGenConflict.Body.String())
 	}
 
 	// Test Poll Job
