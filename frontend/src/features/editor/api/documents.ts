@@ -30,7 +30,7 @@ const messages: Record<string, string> = {
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function readDocument(value: unknown): DocumentSpec {
+export function readDocument(value: unknown): DocumentSpec {
   // Server validates the complete JSON Schema. Check the response envelope and
   // persistence identity before replacing a local draft.
   if (!record(value) || value.schemaVersion !== 1 || typeof value.documentId !== "string" ||
