@@ -2,6 +2,7 @@ package images
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,10 +17,20 @@ var (
 	ErrJobNotFound   = errors.New("job not found")
 )
 
+func newUUID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%08x-%04x-4%03x-%04x-%012x", time.Now().UnixNano(), 0, 0, 0, 0)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
 // Asset record metadata.
 type Asset struct {
-	ID          string    `json:"id"`
-	ProjectID   *string   `json:"projectId,omitempty"`
+	ID          string    `json:"assetId"`
+	ProjectID   string    `json:"projectId"`
 	ContentHash string    `json:"contentHash"`
 	MIMEType    string    `json:"mimeType"`
 	SizeBytes   int64     `json:"sizeBytes"`
@@ -30,30 +41,31 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
-	ID              string    `json:"id"`
-	DocumentID      *string   `json:"documentId,omitempty"`
-	TargetElementID *string   `json:"targetElementId,omitempty"`
+	ID              string    `json:"jobId"`
+	ProjectID       string    `json:"projectId"`
+	TargetID        string    `json:"targetId"`
+	BaseRevision    int64     `json:"baseRevision"`
 	IdempotencyKey  string    `json:"idempotencyKey"`
 	ProviderJobID   string    `json:"providerJobId"`
-	Status          string    `json:"status"` // "pending" | "done" | "failed"
+	Status          string    `json:"status"` // "queued" | "running" | "succeeded" | "failed" | "cancelled"
 	ResultAssetID   *string   `json:"resultAssetId,omitempty"`
-	ErrorMessage    string    `json:"errorMessage,omitempty"`
+	ErrorMessage    string    `json:"error,omitempty"`
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 // MemoryRepository là bộ lưu trữ in-memory cho Asset và Job (threadsafety với RWMutex).
 type MemoryRepository struct {
-	mu            sync.RWMutex
-	assets        map[string]*Asset
-	jobs          map[string]*Job
+	mu             sync.RWMutex
+	assets         map[string]*Asset
+	jobs           map[string]*Job
 	jobsByIdempKey map[string]*Job
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		assets:        make(map[string]*Asset),
-		jobs:          make(map[string]*Job),
+		assets:         make(map[string]*Asset),
+		jobs:           make(map[string]*Job),
 		jobsByIdempKey: make(map[string]*Job),
 	}
 }
@@ -124,7 +136,11 @@ func NewService(store AssetStore, adapter ImageAdapter, repo *MemoryRepository) 
 }
 
 // UploadAsset lưu trữ file asset byte và metadata.
-func (s *Service) UploadAsset(ctx context.Context, data []byte, mimeType string, projectID *string, prompt *string) (*Asset, string, error) {
+func (s *Service) UploadAsset(ctx context.Context, data []byte, mimeType string, projectID string, prompt *string) (*Asset, string, error) {
+	if projectID == "" {
+		return nil, "", errors.New("projectId is required")
+	}
+
 	if mimeType == "" {
 		mimeType = http.DetectContentType(data)
 	}
@@ -137,12 +153,7 @@ func (s *Service) UploadAsset(ctx context.Context, data []byte, mimeType string,
 		return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
 	}
 
-	assetID := fmt.Sprintf("asset-%s", contentHash[:16])
-
-	// Nếu asset đã tồn tại trong repo, trả về trực tiếp
-	if existing, err := s.repo.GetAsset(assetID); err == nil {
-		return existing, s.store.URL(existing.StoragePath), nil
-	}
+	assetID := newUUID()
 
 	asset := &Asset{
 		ID:          assetID,
@@ -162,7 +173,7 @@ func (s *Service) UploadAsset(ctx context.Context, data []byte, mimeType string,
 	return asset, s.store.URL(storagePath), nil
 }
 
-// GetAsset Data trả về byte của asset.
+// GetAssetData trả về byte của asset.
 func (s *Service) GetAssetData(ctx context.Context, id string) (*Asset, []byte, error) {
 	asset, err := s.repo.GetAsset(id)
 	if err != nil {
@@ -178,13 +189,20 @@ func (s *Service) GetAssetData(ctx context.Context, id string) (*Asset, []byte, 
 }
 
 // GenerateImage tạo một job sinh ảnh minh họa.
-func (s *Service) GenerateImage(ctx context.Context, projectID string, targetElementID, prompt, idempotencyKey string) (*Job, error) {
+func (s *Service) GenerateImage(ctx context.Context, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string) (*Job, error) {
+	if projectID == "" {
+		return nil, errors.New("projectId is required")
+	}
+	if targetID == "" {
+		return nil, errors.New("targetId is required")
+	}
+
 	if idempotencyKey != "" {
 		if existing, err := s.repo.GetJobByIdempotencyKey(idempotencyKey); err == nil {
 			return existing, nil
 		}
 	} else {
-		idempotencyKey = fmt.Sprintf("idemp-%d", time.Now().UnixNano())
+		idempotencyKey = newUUID()
 	}
 
 	submitRes, err := s.adapter.Submit(ctx, GenerateRequest{
@@ -195,16 +213,22 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetEle
 		return nil, fmt.Errorf("failed to submit image generation job: %w", err)
 	}
 
-	jobID := fmt.Sprintf("job-%s-%d", idempotencyKey, time.Now().UnixMilli())
+	status := submitRes.Status
+	if status == "" || status == "pending" {
+		status = "queued"
+	}
+
+	jobID := newUUID()
 	job := &Job{
-		ID:              jobID,
-		DocumentID:      &projectID,
-		TargetElementID: &targetElementID,
-		IdempotencyKey:  idempotencyKey,
-		ProviderJobID:   submitRes.ProviderJobID,
-		Status:          submitRes.Status,
-		CreatedAt:       time.Now(),
-		UpdatedAt:       time.Now(),
+		ID:             jobID,
+		ProjectID:      projectID,
+		TargetID:       targetID,
+		BaseRevision:   baseRevision,
+		IdempotencyKey: idempotencyKey,
+		ProviderJobID:  submitRes.ProviderJobID,
+		Status:         status,
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
 	}
 
 	if err := s.repo.SaveJob(job); err != nil {
@@ -214,21 +238,21 @@ func (s *Service) GenerateImage(ctx context.Context, projectID string, targetEle
 	return job, nil
 }
 
-// GetJobStatus kiểm tra trạng thái job và tự động poll adapter nếu pending.
+// GetJobStatus kiểm tra trạng thái job và tự động poll adapter nếu queued/running.
 func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string, error) {
 	job, err := s.repo.GetJob(jobID)
 	if err != nil {
 		return nil, "", err
 	}
 
-	if job.Status == "pending" && job.ProviderJobID != "" {
+	if (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		if err == nil {
-			if pollRes.Status == "done" && len(pollRes.ImageBytes) > 0 {
+			if (pollRes.Status == "succeeded" || pollRes.Status == "done") && len(pollRes.ImageBytes) > 0 {
 				prompt := "generated illustration"
-				asset, _, err := s.UploadAsset(ctx, pollRes.ImageBytes, "image/png", job.DocumentID, &prompt)
+				asset, _, err := s.UploadAsset(ctx, pollRes.ImageBytes, "image/png", job.ProjectID, &prompt)
 				if err == nil {
-					job.Status = "done"
+					job.Status = "succeeded"
 					job.ResultAssetID = &asset.ID
 					job.UpdatedAt = time.Now()
 					_ = s.repo.SaveJob(job)
@@ -236,6 +260,10 @@ func (s *Service) GetJobStatus(ctx context.Context, jobID string) (*Job, string,
 			} else if pollRes.Status == "failed" {
 				job.Status = "failed"
 				job.ErrorMessage = pollRes.Error
+				job.UpdatedAt = time.Now()
+				_ = s.repo.SaveJob(job)
+			} else if pollRes.Status == "cancelled" {
+				job.Status = "cancelled"
 				job.UpdatedAt = time.Now()
 				_ = s.repo.SaveJob(job)
 			}

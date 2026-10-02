@@ -1,14 +1,12 @@
 package images
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"infocraft.local/api/internal/platform/httpapi"
 )
 
 type Handler struct {
@@ -23,24 +21,30 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 	// Parse multipart form (max 10MB)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"failed to parse form: %v"}`, err), http.StatusBadRequest)
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to parse multipart form.")
+		return
+	}
+
+	projStr := r.FormValue("projectId")
+	if projStr == "" {
+		projStr = r.FormValue("project_id")
+	}
+
+	projUUID, ok := httpapi.UUID(w, projStr)
+	if !ok {
 		return
 	}
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "missing 'file' field in multipart body"})
+		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
 		return
 	}
 	defer file.Close()
 
 	fileBytes, err := io.ReadAll(file)
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "failed to read file bytes"})
+		httpapi.Error(w, http.StatusInternalServerError, "read_error", "Failed to read uploaded file content.")
 		return
 	}
 
@@ -49,28 +53,20 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 		mimeType = http.DetectContentType(fileBytes)
 	}
 
-	var projectIDPtr *string
-	if proj := r.FormValue("project_id"); proj != "" {
-		projectIDPtr = &proj
-	}
-
 	var promptPtr *string
 	if prompt := r.FormValue("prompt"); prompt != "" {
 		promptPtr = &prompt
 	}
 
-	asset, url, err := h.service.UploadAsset(r.Context(), fileBytes, mimeType, projectIDPtr, promptPtr)
+	asset, url, err := h.service.UploadAsset(r.Context(), fileBytes, mimeType, projUUID.String(), promptPtr)
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		httpapi.ServiceError(w, r, err)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	httpapi.JSON(w, http.StatusCreated, map[string]any{
 		"assetId":   asset.ID,
+		"projectId": asset.ProjectID,
 		"url":       url,
 		"mimeType":  asset.MIMEType,
 		"sizeBytes": asset.SizeBytes,
@@ -80,96 +76,100 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 // GetAssetHandler (GET /api/v1/assets/{id})
 func (h *Handler) GetAssetHandler(w http.ResponseWriter, r *http.Request) {
-	assetID := chi.URLParam(r, "id")
-	if assetID == "" {
-		// Fallback nếu lấy từ path
-		parts := strings.Split(r.URL.Path, "/")
-		assetID = parts[len(parts)-1]
+	assetIDStr := chi.URLParam(r, "id")
+	assetUUID, ok := httpapi.UUID(w, assetIDStr)
+	if !ok {
+		return
 	}
 
-	asset, data, err := h.service.GetAssetData(r.Context(), assetID)
+	asset, data, err := h.service.GetAssetData(r.Context(), assetUUID.String())
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
 		if errors.Is(err, ErrAssetNotFound) {
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "asset not found"})
+			httpapi.Error(w, http.StatusNotFound, "not_found", "Asset not found.")
 		} else {
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			httpapi.ServiceError(w, r, err)
 		}
 		return
 	}
 
 	w.Header().Set("Content-Type", asset.MIMEType)
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }
 
 type GenerateImageReq struct {
+	TargetID        string `json:"targetId"`
 	TargetElementID string `json:"targetElementId"`
+	BaseRevision    int64  `json:"baseRevision"`
 	Prompt          string `json:"prompt"`
 	IdempotencyKey  string `json:"idempotencyKey"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
 func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
-	projectID := chi.URLParam(r, "id")
-	if projectID == "" {
-		projectID = "default-project"
+	projIDStr := chi.URLParam(r, "id")
+	projUUID, ok := httpapi.UUID(w, projIDStr)
+	if !ok {
+		return
 	}
 
 	var req GenerateImageReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid json body"})
+	if !httpapi.Decode(w, r, &req) {
 		return
 	}
 
-	job, err := h.service.GenerateImage(r.Context(), projectID, req.TargetElementID, req.Prompt, req.IdempotencyKey)
+	targetID := req.TargetID
+	if targetID == "" {
+		targetID = req.TargetElementID
+	}
+	if targetID == "" {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "targetId is required.")
+		return
+	}
+
+	job, err := h.service.GenerateImage(r.Context(), projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey)
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		httpapi.ServiceError(w, r, err)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	httpapi.JSON(w, http.StatusAccepted, map[string]any{
 		"jobId":         job.ID,
 		"status":        job.Status,
+		"projectId":     job.ProjectID,
+		"targetId":      job.TargetID,
+		"baseRevision":  job.BaseRevision,
 		"providerJobId": job.ProviderJobID,
 	})
 }
 
 // GetJobHandler (GET /api/v1/jobs/{jobId})
 func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
-	jobID := chi.URLParam(r, "jobId")
-	if jobID == "" {
-		parts := strings.Split(r.URL.Path, "/")
-		jobID = parts[len(parts)-1]
+	jobIDStr := chi.URLParam(r, "jobId")
+	jobUUID, ok := httpapi.UUID(w, jobIDStr)
+	if !ok {
+		return
 	}
 
-	job, assetURL, err := h.service.GetJobStatus(r.Context(), jobID)
+	job, assetURL, err := h.service.GetJobStatus(r.Context(), jobUUID.String())
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
 		if errors.Is(err, ErrJobNotFound) {
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "job not found"})
+			httpapi.Error(w, http.StatusNotFound, "not_found", "Job not found.")
 		} else {
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			httpapi.ServiceError(w, r, err)
 		}
 		return
 	}
 
 	resp := map[string]any{
-		"jobId":     job.ID,
-		"status":    job.Status,
-		"createdAt": job.CreatedAt,
-		"updatedAt": job.UpdatedAt,
+		"jobId":        job.ID,
+		"status":       job.Status,
+		"projectId":    job.ProjectID,
+		"targetId":     job.TargetID,
+		"baseRevision": job.BaseRevision,
+		"createdAt":    job.CreatedAt,
+		"updatedAt":    job.UpdatedAt,
 	}
 
 	if job.ResultAssetID != nil {
@@ -180,7 +180,5 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		resp["error"] = job.ErrorMessage
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(resp)
+	httpapi.JSON(w, http.StatusOK, resp)
 }

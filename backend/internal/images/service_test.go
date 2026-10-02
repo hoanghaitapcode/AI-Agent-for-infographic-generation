@@ -23,24 +23,30 @@ func setupTestService(t *testing.T) (*images.Service, string) {
 	return svc, tmpDir
 }
 
+const (
+	testProjUUID = "11111111-1111-1111-1111-111111111111"
+)
+
 func TestService_UploadAndGetAsset(t *testing.T) {
 	svc, _ := setupTestService(t)
 	ctx := context.Background()
 
 	data := []byte("test-image-content-12345")
-	projectID := "proj-01"
 	prompt := "Test image prompt"
 
-	asset, url, err := svc.UploadAsset(ctx, data, "image/png", &projectID, &prompt)
+	asset, url, err := svc.UploadAsset(ctx, data, "image/png", testProjUUID, &prompt)
 	if err != nil {
 		t.Fatalf("UploadAsset failed: %v", err)
 	}
 
-	if asset.ID == "" {
-		t.Errorf("expected non-empty asset ID")
+	if len(asset.ID) != 36 {
+		t.Errorf("expected 36-character UUID for asset ID, got '%s'", asset.ID)
 	}
 	if url == "" {
 		t.Errorf("expected non-empty asset URL")
+	}
+	if asset.ProjectID != testProjUUID {
+		t.Errorf("expected project ID '%s', got '%s'", testProjUUID, asset.ProjectID)
 	}
 
 	fetchedAsset, fetchedData, err := svc.GetAssetData(ctx, asset.ID)
@@ -60,23 +66,26 @@ func TestService_GenerateImageAndPollJob(t *testing.T) {
 	svc, _ := setupTestService(t)
 	ctx := context.Background()
 
-	projectID := "proj-01"
-	targetElementID := "element-title-img"
+	targetID := "element-title-img"
+	baseRevision := int64(1)
 	prompt := "Generate a flowchart icon"
-	idempKey := "idemp-test-999"
+	idempKey := "11111111-2222-3333-4444-555555555555"
 
 	// 1. Generate image (submit job)
-	job, err := svc.GenerateImage(ctx, projectID, targetElementID, prompt, idempKey)
+	job, err := svc.GenerateImage(ctx, testProjUUID, targetID, baseRevision, prompt, idempKey)
 	if err != nil {
 		t.Fatalf("GenerateImage failed: %v", err)
 	}
 
-	if job.Status != "pending" {
-		t.Errorf("expected initial status 'pending', got '%s'", job.Status)
+	if job.Status != "queued" && job.Status != "running" {
+		t.Errorf("expected initial status 'queued' or 'running', got '%s'", job.Status)
+	}
+	if len(job.ID) != 36 {
+		t.Errorf("expected 36-character UUID for job ID, got '%s'", job.ID)
 	}
 
 	// Idempotency test: submitting again with same key returns same job
-	jobAgain, err := svc.GenerateImage(ctx, projectID, targetElementID, prompt, idempKey)
+	jobAgain, err := svc.GenerateImage(ctx, testProjUUID, targetID, baseRevision, prompt, idempKey)
 	if err != nil {
 		t.Fatalf("GenerateImage again failed: %v", err)
 	}
@@ -84,14 +93,14 @@ func TestService_GenerateImageAndPollJob(t *testing.T) {
 		t.Errorf("idempotency check failed: expected job ID '%s', got '%s'", job.ID, jobAgain.ID)
 	}
 
-	// 2. Poll job status (should transition from pending to done via MockAdapter)
+	// 2. Poll job status (should transition from queued to succeeded via MockAdapter)
 	polledJob, assetURL, err := svc.GetJobStatus(ctx, job.ID)
 	if err != nil {
 		t.Fatalf("GetJobStatus failed: %v", err)
 	}
 
-	if polledJob.Status != "done" {
-		t.Errorf("expected polled status 'done', got '%s'", polledJob.Status)
+	if polledJob.Status != "succeeded" {
+		t.Errorf("expected polled status 'succeeded', got '%s'", polledJob.Status)
 	}
 	if polledJob.ResultAssetID == nil || *polledJob.ResultAssetID == "" {
 		t.Errorf("expected resultAssetId to be populated")
@@ -119,7 +128,7 @@ func TestHTTPHandlers(t *testing.T) {
 		t.Fatalf("CreateFormFile failed: %v", err)
 	}
 	_, _ = part.Write([]byte("dummy-png-bytes"))
-	_ = writer.WriteField("project_id", "p1")
+	_ = writer.WriteField("projectId", testProjUUID)
 	_ = writer.Close()
 
 	reqUpload := httptest.NewRequest("POST", "/api/v1/assets/upload", body)
@@ -136,8 +145,8 @@ func TestHTTPHandlers(t *testing.T) {
 		t.Fatalf("failed to decode upload response: %v", err)
 	}
 	assetID, ok := uploadResp["assetId"].(string)
-	if !ok || assetID == "" {
-		t.Fatalf("expected valid assetId in upload response")
+	if !ok || len(assetID) != 36 {
+		t.Fatalf("expected valid 36-char UUID assetId in upload response, got %v", uploadResp["assetId"])
 	}
 
 	// Test GET asset
@@ -153,8 +162,8 @@ func TestHTTPHandlers(t *testing.T) {
 	}
 
 	// Test Generate Image
-	genBody := []byte(`{"targetElementId":"elem-1","prompt":"make an illustration","idempotencyKey":"test-key-http"}`)
-	reqGen := httptest.NewRequest("POST", "/api/v1/projects/p1/images/generate", bytes.NewReader(genBody))
+	genBody := []byte(`{"targetId":"elem-1","baseRevision":1,"prompt":"make an illustration","idempotencyKey":"11111111-2222-3333-4444-555555555555"}`)
+	reqGen := httptest.NewRequest("POST", "/api/v1/projects/"+testProjUUID+"/images/generate", bytes.NewReader(genBody))
 	reqGen.Header.Set("Content-Type", "application/json")
 	recGen := httptest.NewRecorder()
 	r.ServeHTTP(recGen, reqGen)
@@ -165,7 +174,10 @@ func TestHTTPHandlers(t *testing.T) {
 
 	var genResp map[string]any
 	_ = json.Unmarshal(recGen.Body.Bytes(), &genResp)
-	jobID := genResp["jobId"].(string)
+	jobID, ok := genResp["jobId"].(string)
+	if !ok || len(jobID) != 36 {
+		t.Fatalf("expected valid 36-char UUID jobId, got %v", genResp["jobId"])
+	}
 
 	// Test Poll Job
 	reqJob := httptest.NewRequest("GET", "/api/v1/jobs/"+jobID, nil)
@@ -178,7 +190,7 @@ func TestHTTPHandlers(t *testing.T) {
 
 	var jobResp map[string]any
 	_ = json.Unmarshal(recJob.Body.Bytes(), &jobResp)
-	if jobResp["status"] != "done" {
-		t.Errorf("expected job status 'done', got '%v'", jobResp["status"])
+	if jobResp["status"] != "succeeded" {
+		t.Errorf("expected job status 'succeeded', got '%v'", jobResp["status"])
 	}
 }

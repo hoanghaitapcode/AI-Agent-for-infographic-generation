@@ -12,8 +12,8 @@ type GenerateRequest struct {
 // GenerateResult kết quả nhận được từ provider sinh ảnh.
 type GenerateResult struct {
 	ProviderJobID string
-	Status        string // "pending" | "done" | "failed"
-	ImageBytes    []byte // non-nil khi Status == "done"
+	Status        string // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ImageBytes    []byte // non-nil khi Status == "succeeded"
 	Error         string
 }
 

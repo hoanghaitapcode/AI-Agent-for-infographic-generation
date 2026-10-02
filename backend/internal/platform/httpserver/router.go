@@ -53,23 +53,15 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 	})
 
 
-	// Khởi tạo ImageAdapter (Tuần 1 dùng MockAdapter)
+	// Khởi tạo ImageAdapter (Tuần 1/2 mặc định dùng MockAdapter)
 	var imgAdapter images.ImageAdapter = mock.NewMockAdapter("testdata/placeholder.png")
 
-	// Khởi tạo AssetStore (Ưu tiên SupabaseStore nếu có cấu hình env, mặc định dùng FileStore)
-	var store images.AssetStore
-	sbURL := os.Getenv("SUPABASE_URL")
-	sbKey := os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
-	sbBucket := os.Getenv("SUPABASE_STORAGE_BUCKET")
-
-	if sbURL != "" && sbKey != "" {
-		if sbBucket == "" {
-			sbBucket = "assets"
-		}
-		store = images.NewSupabaseStore(sbURL, sbBucket, sbKey)
-	} else {
-		store = images.NewFileStore("./storage/assets", "/api/v1/assets/")
+	// W2-TV3-01: Chỉ dùng FileStore, không dùng Supabase Storage cho file bytes
+	assetDir := os.Getenv("ASSET_STORAGE_DIR")
+	if assetDir == "" {
+		assetDir = "./storage/assets"
 	}
+	var store images.AssetStore = images.NewFileStore(assetDir, "/api/v1/assets/")
 
 	imageService := images.NewService(store, imgAdapter, nil)
 	imageHandler := images.NewHandler(imageService)

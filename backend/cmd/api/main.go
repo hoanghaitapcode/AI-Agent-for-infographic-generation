@@ -42,35 +42,21 @@ func run() error {
 	defer stop()
 
 	// 1. Create a timeout context (5 seconds) for DB initialization
-	dbCtx, cancelDB := context.WithTimeout(ctx, 5*time.Second)
-	defer cancelDB()
-
-	// 2. Retrieve the Database URL from environment variables
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
-		// Default for local
 		dbURL = "postgres://infocraft:infocraft_local@localhost:5433/infocraft?sslmode=disable"
 	}
 
-	// 3. Initialize the connection pool using the timeout context
-	dbPool, err := database.NewPool(dbCtx, dbURL)
+	// 3. Initialize the connection pool
+	dbPool, err := database.Open(ctx, dbURL)
 	if err != nil {
-		// Print log instead of terminating the server
 		slog.Warn("Failed to connect to DB, continuing without it (dev mode)", "error", err)
 	} else {
-		// Ensure the pool closed
 		defer dbPool.Close()
 	}
 
-	// 4. Create HTTP server with refined timeouts
-	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"))
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-
 	server := &http.Server{
-		Addr: address, Handler: httpserver.New(pool, nil),
+		Addr: address, Handler: httpserver.New(dbPool, nil),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
