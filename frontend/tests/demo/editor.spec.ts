@@ -1,7 +1,20 @@
 import { expect, test } from "@playwright/test";
 
-test("demo save, conflict, preview cancel and confirmed apply work in the Next app", async ({ page, context }, info) => {
+test("projects keeps the real login boundary when no session exists", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    status: 401, json: { error: { code: "unauthenticated", message: "Authentication required." } },
+  }));
   await page.goto("/projects");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("demo save, conflict, preview cancel and confirmed apply work in the Next app", async ({ page, context }, info) => {
+  // UI fixture only: this suite does not claim to validate real session authentication.
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    json: { user: { id: "demo-user", email: "demo@infocraft.invalid", displayName: "Demo user" } },
+  }));
+  await page.goto("/projects");
+  await expect(page.getByText("Demo user", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Mở demo editor TV2" }).click();
   await expect(page.getByRole("status")).toHaveText("Đã lưu · phiên bản 1");
   const b = await context.newPage(); await b.goto("/editor-demo");

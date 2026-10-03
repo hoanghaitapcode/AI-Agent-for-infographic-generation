@@ -36,9 +36,6 @@ func run() error {
 		address = "127.0.0.1:18080"
 	}
 
-	// Initialize cookie store
-	auth.InitSession()
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -60,8 +57,9 @@ func run() error {
 	if os.Getenv("INFOCRAFT_TEXT_PROVIDER") == "mock" {
 		provider = textprovider.LiteralMock{}
 	}
+	authService := auth.NewService(dbPool)
 	server := &http.Server{
-		Addr: address, Handler: httpserver.NewWithTextProvider(dbPool, nil, provider),
+		Addr: address, Handler: httpserver.NewWithTextProvider(dbPool, auth.RequireAuth(authService), provider),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}

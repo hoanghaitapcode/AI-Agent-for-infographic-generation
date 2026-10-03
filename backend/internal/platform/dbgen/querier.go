@@ -16,7 +16,12 @@ type Querier interface {
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
+	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	DeleteExpiredSessions(ctx context.Context) error
 	DeleteProjectByIDAndOwner(ctx context.Context, arg DeleteProjectByIDAndOwnerParams) (pgtype.UUID, error)
+	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
+	DeleteSessionsByUserID(ctx context.Context, userID pgtype.UUID) error
 	GetAssetByID(ctx context.Context, id pgtype.UUID) (Asset, error)
 	GetAssetByIDAndOwner(ctx context.Context, arg GetAssetByIDAndOwnerParams) (Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
@@ -29,6 +34,9 @@ type Querier interface {
 	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
 	GetNextQueuedJob(ctx context.Context) (Job, error)
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
+	GetSessionWithUserByTokenHash(ctx context.Context, tokenHash string) (GetSessionWithUserByTokenHashRow, error)
+	GetUserByEmail(ctx context.Context, email string) (User, error)
+	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (Document, error)
@@ -36,6 +44,7 @@ type Querier interface {
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (Document, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)
+	UpdateUserLastLogin(ctx context.Context, id pgtype.UUID) error
 }
 
 var _ Querier = (*Queries)(nil)

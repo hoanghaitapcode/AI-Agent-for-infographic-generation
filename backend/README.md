@@ -2,55 +2,98 @@
 
 Go + chi. Entrypoint: `cmd/api/main.go`. Router và health endpoint: `internal/platform/httpserver`.
 
-Chạy trong thư mục `backend`:
+Auth dùng `public.users` trong PostgreSQL; **không dùng Supabase Auth**.
+Bytes ảnh ở kho file riêng của module `images` (TV3).
 
-```sh
+## Chạy local
+
+Từ thư mục `backend`:
+
+```powershell
 go mod download
 go run ./cmd/api
 ```
 
 Kiểm tra: `GET http://127.0.0.1:18080/api/healthz`.
 
-`API_ADDR` mặc định `127.0.0.1:18080`. Có thể đặt biến này trong terminal trước khi chạy; backend không phụ thuộc vào npm hay frontend.
+`API_ADDR` mặc định `127.0.0.1:18080`. Backend tự đọc `backend/.env` (bị ignore trong
+`.gitignore`). Tạo từ `backend/.env.example` rồi điền `DATABASE_URL`.
 
-Backend tự đọc `backend/.env` khi chạy từ thư mục `backend`. `DATABASE_URL` là bắt buộc từ task kết nối database; dùng Session pooler cho local nếu Direct connection không truy cập được.
+## Cài công cụ (chạy một lần mỗi máy)
 
-Các module `projects`, `generation`, `editing`, `images`, `datasets`, `versions` chưa có nghiệp vụ hoàn chỉnh. Migration khởi tạo đã có; kết nối database, repository, worker và AI integration được triển khai ở các task tiếp theo.
+Project dùng các phiên bản được pin cụ thể để cả nhóm nhất quán:
 
-Sinh lại lớp truy vấn sau khi sửa SQL hoặc migration:
+```powershell
+go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+```
+
+Sau khi cài, kiểm tra:
+
+```powershell
+goose -version   # phải thấy v3.27.3
+sqlc version     # phải thấy v1.31.1
+```
+
+## Chạy migration
+
+Migration Goose nằm trong `db/migrations`. Nạp connection string rồi chạy:
+
+```powershell
+$env:MIGRATION_DATABASE_URL = '<PostgreSQL connection string, sslmode=require>'
+goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" status
+goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" up
+```
+
+**Quy tắc:**
+- Luôn dùng `sslmode=require`; không commit connection string thật.
+- Chỉ chạy `down`, `redo` hoặc `reset` trên **DB test** có thể xóa.
+- Direct connection được ưu tiên cho migration; nếu không có IPv6 dùng Session pooler.
+- Mọi thay đổi schema phải nằm trong migration mới (số tiếp theo), không sửa migration cũ.
+
+## Seed fixture
+
+Sau migration, nạp fixture dùng chung:
+
+```powershell
+psql "$env:MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+```
+
+Seed tạo một user `disabled`, một project, một document và snapshot revision 1.
+File seed chạy lại an toàn và **không ghi đè document đã chỉnh sửa**. Tài khoản
+fixture không thể đăng nhập; TV1 tạo tài khoản dev thật qua luồng auth của ứng dụng.
+
+## Sinh lại lớp truy vấn (sqlc)
+
+Sau khi sửa SQL query hoặc migration:
 
 ```powershell
 sqlc generate
 ```
 
-Project dùng sqlc `v1.31.1`; code sinh nằm trong `internal/platform/dbgen` và được commit cùng query nguồn.
-
-## Chạy migration
-
-Migration Goose nằm trong `db/migrations`. Cài đúng phiên bản dùng chung:
+Code sinh nằm trong `internal/platform/dbgen` và được commit cùng query nguồn.
+Kiểm tra drift (dùng trong CI):
 
 ```powershell
-go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+sqlc vet
 ```
 
-Nạp connection string từ môi trường rồi kiểm tra và chạy migration:
+## Kiểm thử Go
+
+Unit tests (không cần DB):
 
 ```powershell
-$env:MIGRATION_DATABASE_URL = '<PostgreSQL connection string>'
-goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" status
-goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" up
+go test ./...
+go vet ./...
 ```
 
-Direct connection được ưu tiên cho migration. Nếu máy local không có IPv6, có thể dùng Session pooler cổng `5432`. Luôn dùng `sslmode=require`; không commit connection string thật.
-
-Chỉ chạy `down`, `redo` hoặc `reset` trên database test có thể xóa. Sau khi migration đã chạy ở môi trường dùng chung, mọi thay đổi schema phải nằm trong migration mới.
-
-## Seed fixture
-
-Sau migration, có thể nạp fixture dùng chung bằng `psql`:
+Integration tests cần `TEST_DATABASE_URL` trỏ đến **DB test riêng** (không phải DB dev):
 
 ```powershell
-psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+$env:TEST_DATABASE_URL = '<PostgreSQL test DB connection string>'
+go test ./... -v
 ```
 
-Seed tạo một user `disabled`, một project, một document và snapshot revision 1. File seed chạy lại an toàn và không ghi đè document đã chỉnh sửa. Tài khoản fixture không thể đăng nhập; TV1 tạo tài khoản dev thật qua luồng auth của ứng dụng.
+Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qua với `t.Skip`.
+Đây **không** được tính là đã kiểm tra DB — cần evidence thật khi nghiệm thu.
+

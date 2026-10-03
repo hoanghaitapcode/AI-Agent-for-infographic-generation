@@ -1,0 +1,323 @@
+"use client";
+
+import { useState } from "react";
+import type { DocumentPersistence } from "../../editor/persistence";
+import type { ImageElement } from "../../editor/types";
+import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
+import { imageAPI, ImageAPIError } from "../api";
+import { useImageJobPolling } from "../hooks/useImageJobPolling";
+
+export type ImageGenerationPanelProps = {
+  projectId: string;
+  targetElement: ImageElement | null;
+  baseRevision: number;
+  persistence: DocumentPersistence;
+  api?: typeof imageAPI;
+  onApplied?: (assetId: string) => void;
+};
+
+export function ImageGenerationPanel({
+  projectId,
+  targetElement,
+  baseRevision,
+  persistence,
+  api = imageAPI,
+  onApplied,
+}: ImageGenerationPanelProps) {
+  const [prompt, setPrompt] = useState("");
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [applyConflict, setApplyConflict] = useState<ApplyImageResultConflict | null>(null);
+
+  // Upload states
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadedAsset, setUploadedAsset] = useState<{ assetId: string; url: string } | null>(null);
+
+  const { job, polling, error: pollError } = useImageJobPolling({
+    jobId: activeJobId,
+    enabled: Boolean(activeJobId),
+    api,
+  });
+
+  if (!targetElement) {
+    return (
+      <div className="p-4 text-sm text-gray-500 border border-dashed rounded-lg bg-gray-50">
+        Chọn một phần tử hình ảnh (image layer) để tải ảnh hoặc sinh ảnh minh họa.
+      </div>
+    );
+  }
+
+  const isContentLocked = targetElement.locks?.content ?? false;
+
+  const handleGenerate = async () => {
+    if (!prompt.trim() || submitting || isContentLocked) return;
+
+    setSubmitting(true);
+    setSubmitError(null);
+    setApplyConflict(null);
+
+    // Generate or reuse idempotency key for retries
+    const key = idempotencyKey ?? `idemp-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    setIdempotencyKey(key);
+
+    try {
+      const res = await api.generateImage(projectId, {
+        targetId: targetElement.id,
+        baseRevision,
+        prompt: prompt.trim(),
+        idempotencyKey: key,
+      }, undefined);
+
+      setActiveJobId(res.jobId);
+    } catch (err: unknown) {
+      if (err instanceof ImageAPIError && err.code === "idempotency_conflict") {
+        setSubmitError("Lỗi idempotency: Key này đã được gửi trước đó với payload khác (targetId/revision/prompt).");
+      } else if (err instanceof Error) {
+        setSubmitError(err.message);
+      } else {
+        setSubmitError("Không thể tạo yêu cầu sinh ảnh.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRetry = () => {
+    // Retrying uses the same idempotency key to prevent duplicate job creation
+    void handleGenerate();
+  };
+
+  const handleNewJob = () => {
+    setActiveJobId(null);
+    setIdempotencyKey(null);
+    setSubmitError(null);
+    setApplyConflict(null);
+  };
+
+  const handleApply = async (assetId: string) => {
+    setApplyConflict(null);
+    const outcome = await applyImageResult(persistence, targetElement.id, baseRevision, assetId);
+    if (outcome.success) {
+      if (onApplied) onApplied(assetId);
+    } else {
+      setApplyConflict(outcome);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    setUploadError(null);
+    setUploadedAsset(null);
+
+    try {
+      const res = await api.uploadAsset(projectId, file, prompt || undefined, undefined);
+      setUploadedAsset({ assetId: res.assetId, url: res.url });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Upload thất bại.";
+      setUploadError(msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="p-4 border rounded-xl bg-white shadow-sm space-y-4 max-w-md">
+      {/* Provider & Element Header Badge */}
+      <div className="flex items-center justify-between pb-2 border-b">
+        <h3 className="font-semibold text-gray-800 text-base">Image Studio</h3>
+        <span className="px-2 py-0.5 text-xs font-medium bg-purple-100 text-purple-800 rounded-full border border-purple-200">
+          Provider: Mock Generator
+        </span>
+      </div>
+
+      {/* Target Element Info */}
+      <div className="text-xs text-gray-600 bg-gray-50 p-2.5 rounded-md space-y-1">
+        <div className="flex justify-between">
+          <span className="font-medium">Target Element:</span>
+          <code className="bg-gray-200 px-1 rounded">{targetElement.id}</code>
+        </div>
+        <div className="flex justify-between">
+          <span className="font-medium">Base Revision:</span>
+          <span>r{baseRevision}</span>
+        </div>
+        {isContentLocked && (
+          <div className="text-amber-700 font-semibold mt-1">
+            🔒 Nội dung phần tử đang bị khóa (Content Locked).
+          </div>
+        )}
+      </div>
+
+      {/* Upload Section */}
+      <div className="space-y-2 pt-1 border-t">
+        <label className="block text-xs font-semibold text-gray-700">Tải ảnh lên trực tiếp (Upload Asset)</label>
+        <input
+          type="file"
+          accept="image/png,image/jpeg"
+          onChange={handleFileUpload}
+          disabled={uploading || isContentLocked}
+          className="block w-full text-xs text-gray-500 file:mr-2 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
+        />
+        {uploading && <p className="text-xs text-emerald-600">Đang tải ảnh lên...</p>}
+        {uploadError && <p className="text-xs text-red-600">{uploadError}</p>}
+        {uploadedAsset && (
+          <div className="p-2 border border-emerald-200 bg-emerald-50 rounded-md space-y-2">
+            <p className="text-xs text-emerald-800 font-medium">Tải ảnh thành công!</p>
+            <div className="flex items-center justify-between gap-2">
+              <img src={uploadedAsset.url} alt="Uploaded" className="w-12 h-12 object-cover rounded border" />
+              <button
+                type="button"
+                onClick={() => void handleApply(uploadedAsset.assetId)}
+                disabled={isContentLocked}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md disabled:opacity-50"
+              >
+                Gắn ảnh đã upload
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* AI Generate Form Section */}
+      <div className="space-y-2 pt-2 border-t">
+        <label htmlFor="prompt-input" className="block text-xs font-semibold text-gray-700">
+          Sinh ảnh AI (Mock Prompt)
+        </label>
+        <textarea
+          id="prompt-input"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Mô tả hình ảnh muốn sinh (vd: Icon minh họa biểu đồ tăng trưởng...)"
+          disabled={submitting || polling || isContentLocked}
+          className="w-full text-xs p-2.5 border rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-none disabled:bg-gray-100"
+          rows={3}
+        />
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={!prompt.trim() || submitting || polling || isContentLocked}
+            className="flex-1 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg shadow-sm disabled:opacity-50 transition-colors"
+          >
+            {submitting ? "Đang gửi yêu cầu..." : polling ? "Đang xử lý (Polling)..." : "Sinh ảnh mới"}
+          </button>
+          {activeJobId && (
+            <button
+              type="button"
+              onClick={handleNewJob}
+              className="px-3 py-2 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg"
+            >
+              Yêu cầu mới
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Submit Error */}
+      {submitError && (
+        <div className="p-3 border border-red-200 bg-red-50 text-red-700 text-xs rounded-lg space-y-1">
+          <p className="font-semibold">Lỗi tạo Job:</p>
+          <p>{submitError}</p>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="mt-1 px-2.5 py-1 text-xs bg-red-600 text-white rounded hover:bg-red-700"
+          >
+            Thử lại (Retry với cùng Key)
+          </button>
+        </div>
+      )}
+
+      {/* Polling Error */}
+      {pollError && (
+        <div className="p-3 border border-amber-200 bg-amber-50 text-amber-800 text-xs rounded-lg">
+          <p className="font-semibold">Lỗi kiểm tra trạng thái Job:</p>
+          <p>{pollError}</p>
+        </div>
+      )}
+
+      {/* Job Status & Progress */}
+      {job && (
+        <div className="p-3 border rounded-lg bg-gray-50 space-y-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-gray-700">Trạng thái Job:</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                job.status === "succeeded"
+                  ? "bg-green-100 text-green-800"
+                  : job.status === "failed" || job.status === "cancelled"
+                  ? "bg-red-100 text-red-800"
+                  : "bg-blue-100 text-blue-800"
+              }`}
+            >
+              {job.status.toUpperCase()}
+            </span>
+          </div>
+
+          {(job.status === "queued" || job.status === "running") && (
+            <div className="flex items-center gap-2 text-xs text-blue-700 animate-pulse">
+              <div className="w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+              <span>Đang sinh ảnh từ mock provider...</span>
+            </div>
+          )}
+
+          {job.status === "succeeded" && job.assetUrl && (
+            <div className="space-y-2.5 pt-1 border-t">
+              <p className="text-xs font-semibold text-green-800">Ảnh sinh hoàn tất!</p>
+              <div className="flex items-center gap-3">
+                <img
+                  src={job.assetUrl}
+                  alt="Generated Result"
+                  className="w-20 h-20 object-cover rounded-lg border shadow-sm"
+                />
+                <div className="flex-1 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => job.resultAssetId && void handleApply(job.resultAssetId)}
+                    disabled={isContentLocked}
+                    className="w-full px-3 py-2 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-sm disabled:opacity-50"
+                  >
+                    Gắn vào phần tử ({targetElement.id})
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {job.status === "failed" && (
+            <div className="text-xs text-red-600 space-y-1">
+              <p className="font-semibold">Sinh ảnh thất bại:</p>
+              <p>{job.error || "Có lỗi xảy ra tại adapter."}</p>
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="mt-1 px-3 py-1 bg-red-600 text-white rounded text-xs hover:bg-red-700"
+              >
+                Thử lại (Retry)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Apply Conflict Warning */}
+      {applyConflict && (
+        <div className="p-3 border border-amber-300 bg-amber-50 text-amber-900 text-xs rounded-lg space-y-1">
+          <p className="font-bold flex items-center gap-1">
+            ⚠️ Xung đột khi gắn ảnh (Chưa tự động áp dụng):
+          </p>
+          <p>{applyConflict.message}</p>
+          <p className="text-[11px] text-amber-700 italic">
+            Kết quả sinh ảnh được giữ lại trong danh sách chờ. Bạn có thể kiểm tra lại tài liệu trước khi thử áp dụng lại.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
