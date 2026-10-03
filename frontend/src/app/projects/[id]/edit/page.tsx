@@ -1,6 +1,6 @@
-import { EditorHost } from "../../../../features/editor/components/EditorHost";
+import { ConnectedEditor } from "../../../../features/editor/components/ConnectedEditor";
 
 export default async function EditorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <EditorHost projectId={id} />;
+  return <ConnectedEditor projectId={id} />;
 }

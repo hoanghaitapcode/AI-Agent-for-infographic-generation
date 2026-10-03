@@ -9,12 +9,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"infocraft.local/api/internal/auth"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/auth"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	"infocraft.local/api/internal/platform/httpapi"
+	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
 	"infocraft.local/api/internal/versions"
 )
@@ -22,6 +23,10 @@ import (
 // authenticate is TV1's verified-account middleware. With nil, feature routes
 // remain closed unless a trusted upstream middleware supplies identity context.
 func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.Handler {
+	return NewWithTextProvider(pool, authenticate, nil)
+}
+
+func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
 	router := chi.NewRouter()
 	// Cấu hình CORS (Mở cửa cho Frontend)
 	router.Use(cors.Handler(cors.Options{
@@ -52,7 +57,6 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 		r.Post("/api/v1/auth/logout", auth.LogoutHandler)
 	})
 
-
 	// Khởi tạo ImageAdapter (Tuần 1/2 mặc định dùng MockAdapter)
 	var imgAdapter images.ImageAdapter = mock.NewMockAdapter("testdata/placeholder.png")
 
@@ -80,7 +84,7 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 		}
 		r.Use(httpapi.RequireUser)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
-		editing.NewHandler(editing.NewService(pool)).Routes(r)
+		editing.NewHandlerWithProvider(editing.NewService(pool), provider).Routes(r)
 		versions.NewHandler(versions.NewRepository(pool)).Routes(r)
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
