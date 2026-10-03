@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  # ── Go backend: vet, unit tests, sqlc drift check, optional DB migration ──
+  go-ci:
+    name: Go CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Unit tests (no DB required)
+        run: go test ./...
+
+      # ── sqlc: install pinned version, generate, check drift, and vet ──
+      - name: Install sqlc v1.31.1
+        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+      - name: sqlc generate
+        run: sqlc generate
+
+      - name: Check sqlc codegen drift
+        run: git diff --exit-code internal/platform/dbgen
+
+      - name: sqlc vet
+        run: sqlc vet
+
+      # ── DB integration: migration up/down/up on a disposable test DB ──
+      # If TEST_DATABASE_URL secret is absent (e.g. fork PRs) this step is
+      # skipped with a clear message; the job still passes.
+      - name: Install goose v3.27.3
+        run: go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+
+      - name: DB migration up/down/up (skipped without secret)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then
+            echo "::notice::TEST_DATABASE_URL secret absent — DB migration step skipped. This is expected for fork PRs. Set the secret in repository settings to enable the integration check."
+            exit 0
+          fi
+          echo "Running migration on test DB (not dev DB)"
+          goose -dir db/migrations postgres "$TEST_DATABASE_URL" up
+          goose -dir db/migrations postgres "$TEST_DATABASE_URL" down
+          goose -dir db/migrations postgres "$TEST_DATABASE_URL" up
+          echo "Migration up/down/up: PASS"
+
+      - name: Seed idempotency check (skipped without secret)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then
+            echo "::notice::TEST_DATABASE_URL secret absent — seed check step skipped."
+            exit 0
+          fi
+          echo "Running seed twice to verify idempotency"
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+          echo "Seed idempotency: PASS"
+
+      - name: Integration tests with DB (skipped without secret)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then
+            echo "::notice::TEST_DATABASE_URL secret absent — DB integration tests skipped."
+            exit 0
+          fi
+          go test -run TestIntegration ./... -v
+
+  # ── Frontend: install, lint, typecheck, unit tests, production build ──
+  fe-ci:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests (Vitest)
+        run: npm run test
+
+      - name: Production build
+        run: npm run build

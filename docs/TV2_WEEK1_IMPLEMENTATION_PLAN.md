@@ -30,17 +30,20 @@ Các quyết định dưới đây là **đề xuất để nhóm thống nhất
 
 | Điểm chưa thống nhất | Đề xuất thực hiện |
 |---|---|
-| Đầu hướng dẫn ghi TV2 làm auth; mục TV1-2 giao auth cho TV1 | Vì nhóm đã chọn Supabase, dùng Supabase Auth: TV1 làm login/logout và FE token flow; TV1/TV4 làm Go middleware kiểm tra JWT; TV2 chỉ làm schema dữ liệu nghiệp vụ và seed project/document. Không tạo thêm custom session song song. |
+| Đầu hướng dẫn ghi TV2 làm auth; mục TV1-2 giao auth cho TV1 | **Tuần 2 đã chốt:** không dùng Supabase Auth. TV1 làm login/logout với Go session cookie HttpOnly và bảng `public.users`; TV2 chỉ làm schema dữ liệu nghiệp vụ và seed project/document. Không dùng JWT Supabase hay chạy hai cơ chế auth song song. |
 | Phân công cũ giao canvas cho TV2; hướng dẫn tuần 1 giao spike cho TV1 | Tuần 1 TV1 làm canvas spike, TV2 làm lưu tài liệu và UI trạng thái lưu. Cuối tuần bàn giao adapter/state để TV2 tiếp tục editor tuần 2. |
 | Hướng dẫn có `contracts/`, `deploy/` ở root; repo yêu cầu tách FE/BE | Đề xuất contract chung ở `docs/contracts/`, SQL ở `backend/db/`; TV4 chọn vị trí Compose trong backend và ghi lệnh từ đúng thư mục. Không tạo project npm ở root. |
 | Ví dụ dùng `PORT=8080`, starter đọc `API_ADDR` và chạy 18080 | Giữ local `API_ADDR=127.0.0.1:18080`; TV4 đặt `API_ADDR=0.0.0.0:18080` trong container và đồng bộ proxy. Chưa cần đổi code sang biến PORT. |
 | Health ví dụ có `/health`, `/api/v1/health`; hiện tại là `/api/healthz` | Giữ endpoint hiện có; thống nhất probe với TV4. Các API nghiệp vụ mới dùng `/api/v1`. |
 | Hướng dẫn cũ có Docker/CI mẫu dùng Go 1.23, Node 22; repo khai báo Go 1.27.0/toolchain 1.27.1, Node 24 trong README | Bỏ Docker. TV4 đồng bộ CI với Supabase project test và secrets; TV2 ghi phiên bản Goose/sqlc đã chạy được để cả nhóm dùng cùng. |
-| Seed trong hướng dẫn có `elements: []`, tài khoản Auth chưa có UUID | Tạo test account trong Supabase Auth trước; bảng `users` chỉ lưu mapping `auth_user_id` và email. Seed nhận UUID qua biến psql; fixture có text tiếng Việt + shape + image. Asset ảnh thật được TV3 cấp khi tích hợp. |
+| Seed trong hướng dẫn có `elements: []`, tài khoản Auth chưa có UUID | Bảng `public.users` lưu `id`, `email`, `password_hash`, `display_name`, `status` — không có `auth_user_id`. Seed dùng UUID cố định; tài khoản seed bị `disabled` và không thể đăng nhập. Fixture có text tiếng Việt + shape + image. Asset ảnh thật được TV3 cấp khi tích hợp. |
 | Hướng dẫn nói 409 thì retry bằng revision mới | Không tự thay revision rồi gửi lại toàn bộ bản cũ: sẽ ghi đè thay đổi của người khác. Giữ bản nháp, báo xung đột, cho tải bản mới có xác nhận bỏ nháp. |
 | Supabase đã có database nhưng migration/seed vẫn chạy thủ công | TV4 tài liệu hóa project dev/test và secrets; TV2 cung cấp lệnh Goose/seed chạy được từ máy thành viên và seed chạy lại an toàn. Không chạy migration test trên project dev dùng chung. |
 
-Đầu buổi cần chốt thêm: mỗi project có **một document** trong MVP; Supabase Auth access token được gửi qua `Authorization: Bearer`; DTO và mã lỗi thống nhất. TV1/TV4 chịu trách nhiệm kiểm tra JWT, issuer/audience và Origin cho request thay đổi dữ liệu; TV2 đăng ký API dưới middleware này.
+> **Cập nhật tuần 2:** Mỗi project có **một document** trong MVP. Auth dùng opaque
+> session cookie HttpOnly (Go + `public.users`), không phải Supabase Auth JWT.
+> TV1 cung cấp middleware `authenticate`; TV2 đăng ký API dưới middleware này.
+> DTO và mã lỗi thống nhất theo SHARED_SPEC.
 
 ## 3. Khối lượng và lịch triển khai
 

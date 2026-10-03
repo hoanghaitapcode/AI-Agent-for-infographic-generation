@@ -38,7 +38,6 @@ export function useImageJobPolling({
 
   useEffect(() => {
     if (!enabled || !jobId) {
-      setPolling(false);
       return;
     }
 
@@ -93,7 +92,7 @@ export function useImageJobPolling({
       }
       setPolling(false);
     };
-  }, [jobId, enabled, intervalMs, api]);
+  }, [jobId, enabled, intervalMs, api, onStatusUpdate]);
 
   return { job, polling, error, reset };
 }

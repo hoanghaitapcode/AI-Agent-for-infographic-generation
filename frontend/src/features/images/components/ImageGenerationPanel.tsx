@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
 import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
-import { imageAPI, ImageAPIError, type JobStatusResponse } from "../api";
+import { imageAPI, ImageAPIError } from "../api";
 import { useImageJobPolling } from "../hooks/useImageJobPolling";
 
 export type ImageGenerationPanelProps = {
