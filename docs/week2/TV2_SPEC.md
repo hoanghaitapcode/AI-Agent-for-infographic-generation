@@ -19,9 +19,11 @@ refetch trên focus; readOnly trong load/save; chỉ accept revision mới sau r
 đúng documentId và revision+1. 409 giữ draft, không tự retry. API client nhận shared
 fetch từ TV1. Canvas không được có bản draft thứ hai tự đồng bộ qua effect.
 
-Working tree hiện có tests/state/UI, nhưng browser test chưa pass được xác nhận.
-Ticket TV2-01 hoàn tất evidence trước; **người dùng đã yêu cầu giữ chưa merge**.
-Chỉ chuyển TV2-02 sang nghiệm thu tích hợp sau khi cổng này được gỡ.
+Ghi chú cập nhật 2026-10-03: FE save đã có trên main và browser DB test đã pass.
+Các mô tả “giữ FE ngoài main” ở kế hoạch ban đầu là trạng thái lịch sử. Thay đổi
+Week 2 mới nằm trên branch riêng, chờ review; TV2-02/04 dùng placeholder tại
+dependency chưa bàn giao. Xem [báo cáo bàn giao](reports/TV2_DELIVERY.md) và báo cáo
+từng ticket để phân biệt phần đã kiểm chứng với auth/canvas/provider thật còn chờ.
 
 ## EditOperation v1 đề xuất
 
