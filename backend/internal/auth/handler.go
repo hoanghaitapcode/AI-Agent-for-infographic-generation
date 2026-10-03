@@ -1,98 +1,119 @@
 package auth
 
 import (
-	"encoding/json"
+	"errors"
 	"net/http"
+
+	"infocraft.local/api/internal/platform/httpapi"
 )
 
-// LoginRequest represents the JSON payload sent from the Frontend.
+type RegisterRequest struct {
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	DisplayName string `json:"displayName"`
+}
+
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
-// LoginHandler handles the POST /api/v1/auth/login API route.
-func LoginHandler(w http.ResponseWriter, r *http.Request) {
-	// 1. Parse the JSON payload from the incoming request body.
+type Handler struct {
+	service *Service
+}
+
+func NewHandler(service *Service) *Handler {
+	return &Handler{service: service}
+}
+
+// RegisterHandler handles POST /api/v1/auth/register
+func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
+	var req RegisterRequest
+	if !httpapi.Decode(w, r, &req) {
+		return
+	}
+
+	user, rawToken, expiresAt, err := h.service.Register(r.Context(), req.Email, req.Password, req.DisplayName)
+	if err != nil {
+		if errors.Is(err, ErrEmailExists) {
+			httpapi.Error(w, http.StatusConflict, "email_exists", "Email này đã được sử dụng.")
+			return
+		}
+		if errors.Is(err, ErrInvalidInput) {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_input", err.Error())
+			return
+		}
+		httpapi.ServiceError(w, r, err)
+		return
+	}
+
+	SetSessionCookie(w, r, rawToken, expiresAt)
+	httpapi.JSON(w, http.StatusCreated, map[string]any{
+		"message": "User registered successfully",
+		"user":    user,
+	})
+}
+
+// LoginHandler handles POST /api/v1/auth/login
+func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	var req LoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+	if !httpapi.Decode(w, r, &req) {
 		return
 	}
 
-	// 2. Authenticate the user.
-	// (Hardcoded temporarily until the Users table is implemented in the DB).
-	if req.Email != "test@infocraft.local" || req.Password != "local123" {
-		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+	user, rawToken, expiresAt, err := h.service.Login(r.Context(), req.Email, req.Password)
+	if err != nil {
+		if errors.Is(err, ErrAccountDisabled) {
+			httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
+			return
+		}
+		if errors.Is(err, ErrInvalidCredentials) {
+			httpapi.Error(w, http.StatusUnauthorized, "invalid_credentials", "Email hoặc mật khẩu không chính xác.")
+			return
+		}
+		httpapi.ServiceError(w, r, err)
 		return
 	}
 
-	// 3. Request a session instance named "infocraft_session" from the CookieStore.
-	session, _ := Store.Get(r, "infocraft_session")
-
-	// 4. Store user identifiers inside the session's internal map.
-	session.Values["userID"] = "00000000-0000-0000-0000-000000000001"
-	session.Values["email"] = req.Email
-
-	// 5. Encrypt the data, generate a signature, and inject it as a Set-Cookie header.
-	if err := session.Save(r, w); err != nil {
-		http.Error(w, "Failed to initialize session", http.StatusInternalServerError)
-		return
-	}
-
-	// 6. Return a successful JSON response to the client.
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	SetSessionCookie(w, r, rawToken, expiresAt)
+	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"message": "Login successful",
-		"user": map[string]interface{}{
-			"id":    "00000000-0000-0000-0000-000000000001",
-			"email": req.Email,
-		},
+		"user":    user,
 	})
 }
 
-// MeHandler handles the GET /api/v1/auth/me API route.
-func MeHandler(w http.ResponseWriter, r *http.Request) {
-	// 1. Lấy cái hộp Cookie từ Trình duyệt gửi lên
-	session, _ := Store.Get(r, "infocraft_session")
-
-	// 2. Kiểm tra xem trong hộp có thẻ bài "userID" không?
-	userID, ok := session.Values["userID"]
-	if !ok {
-		// Nếu không có (hoặc hộp rỗng), đuổi về ngay lập tức
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+// MeHandler handles GET /api/v1/auth/me
+func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
+	rawToken := GetSessionToken(r)
+	if rawToken == "" {
+		httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
 		return
 	}
 
-	// 3. Nếu có, móc nốt email ra
-	email := session.Values["email"]
+	user, _, err := h.service.ValidateSession(r.Context(), rawToken)
+	if err != nil {
+		if errors.Is(err, ErrAccountDisabled) {
+			httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
+			return
+		}
+		httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
+		return
+	}
 
-	// 4. Trả lời bằng JSON báo danh tính người dùng
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"user": map[string]interface{}{
-			"id":    userID,
-			"email": email,
-		},
+	httpapi.JSON(w, http.StatusOK, map[string]any{
+		"user": user,
 	})
 }
 
-// LogoutHandler handles the POST /api/v1/auth/logout API route.
-func LogoutHandler(w http.ResponseWriter, r *http.Request) {
-	session, _ := Store.Get(r, "infocraft_session")
-
-	// 1. Chỉnh tuổi thọ của Cookie thành số âm (-1)
-	session.Options.MaxAge = -1
-
-	// 2. Lưu lại (Lệnh này sẽ tạo ra thẻ Set-Cookie bắt trình duyệt xóa tem đi)
-	if err := session.Save(r, w); err != nil {
-		http.Error(w, "Failed to clear session", http.StatusInternalServerError)
-		return
+// LogoutHandler handles POST /api/v1/auth/logout
+func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
+	rawToken := GetSessionToken(r)
+	if rawToken != "" {
+		_ = h.service.Logout(r.Context(), rawToken)
 	}
 
-	// 3. Báo thành công
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
+	ClearSessionCookie(w, r)
+	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"message": "Logged out successfully",
 	})
 }

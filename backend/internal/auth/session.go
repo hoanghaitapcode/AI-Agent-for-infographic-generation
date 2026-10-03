@@ -1,36 +1,80 @@
 package auth
 
 import (
-	"log/slog"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"os"
-
-	"github.com/gorilla/sessions"
+	"time"
 )
 
-// Store là bộ quản lý Cookie Session toàn cục
-var Store *sessions.CookieStore
+const (
+	SessionCookieName = "infocraft_session"
+	SessionTTL        = 7 * 24 * time.Hour
+)
 
-// InitSession khởi tạo bộ quản lý Cookie với Chìa khóa bí mật
-func InitSession() {
-	secretKey := os.Getenv("SESSION_SECRET")
-	if secretKey == "" {
-		slog.Warn("SESSION_SECRET is empty, using a default hardcoded key (UNSAFE for production)")
-		// Trong thực tế, Secret Key phải là một chuỗi ngẫu nhiên siêu dài và được bảo mật tuyệt đối.
-		secretKey = "super-secret-key-for-infocraft-vi-do-not-use-in-prod"
+// GenerateToken creates a secure random raw token (32 bytes) and its SHA-256 hash in hex (64 chars).
+func GenerateToken() (rawToken string, tokenHash string, err error) {
+	bytes := make([]byte, 32)
+	if _, err := rand.Read(bytes); err != nil {
+		return "", "", err
 	}
+	rawToken = hex.EncodeToString(bytes)
+	tokenHash = HashToken(rawToken)
+	return rawToken, tokenHash, nil
+}
 
-	// Tạo một CookieStore mới với cái Chìa khóa bí mật đó
-	Store = sessions.NewCookieStore([]byte(secretKey))
+// HashToken calculates the SHA-256 hex digest of a raw token.
+func HashToken(rawToken string) string {
+	sum := sha256.Sum256([]byte(rawToken))
+	return hex.EncodeToString(sum[:])
+}
 
-	// Cấu hình các thuộc tính bảo mật cho Cookie
-	Store.Options = &sessions.Options{
-		Path:     "/",                  // Cookie này có hiệu lực trên toàn bộ API
-		MaxAge:   86400 * 7,            // Hết hạn sau 7 ngày (Tính bằng giây)
-		HttpOnly: true,                 // Bảo mật XSS: Javascript ở trình duyệt KHÔNG THỂ đọc được Cookie này
-		Secure:   false,                // Đặt = true nếu chạy HTTPS. Ở localhost (HTTP) thì phải để false.
-		SameSite: http.SameSiteLaxMode, // Bảo mật CSRF: Tránh bị tấn công giả mạo từ trang web khác
+// isCookieSecure checks whether the cookie should have the Secure flag.
+func isCookieSecure(r *http.Request) bool {
+	if os.Getenv("COOKIE_SECURE") == "true" {
+		return true
 	}
+	if r != nil && r.TLS != nil {
+		return true
+	}
+	return false
+}
 
-	slog.Info("Session store initialized successfully")
+// SetSessionCookie injects the HttpOnly session cookie into the ResponseWriter.
+func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, expiresAt time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    rawToken,
+		Path:     "/",
+		Expires:  expiresAt,
+		MaxAge:   int(time.Until(expiresAt).Seconds()),
+		HttpOnly: true,
+		Secure:   isCookieSecure(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ClearSessionCookie sets MaxAge to -1 to instruct the browser to discard the cookie.
+func ClearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   isCookieSecure(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// GetSessionToken retrieves the raw token from the request cookie if present.
+func GetSessionToken(r *http.Request) string {
+	cookie, err := r.Cookie(SessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return ""
+	}
+	return cookie.Value
 }

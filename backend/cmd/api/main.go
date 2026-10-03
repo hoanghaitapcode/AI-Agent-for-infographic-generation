@@ -35,9 +35,6 @@ func run() error {
 		address = "127.0.0.1:18080"
 	}
 
-	// Initialize cookie store
-	auth.InitSession()
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -55,8 +52,9 @@ func run() error {
 		defer dbPool.Close()
 	}
 
+	authService := auth.NewService(dbPool)
 	server := &http.Server{
-		Addr: address, Handler: httpserver.New(dbPool, auth.RequireAuth),
+		Addr: address, Handler: httpserver.New(dbPool, auth.RequireAuth(authService)),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
