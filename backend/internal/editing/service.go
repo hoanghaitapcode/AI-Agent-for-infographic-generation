@@ -36,6 +36,12 @@ func (s *Service) Save(ctx context.Context, owner, project pgtype.UUID, baseRevi
 	if baseRevision < 1 || next.Revision != baseRevision {
 		return nil, &InvalidDocument{"spec.revision must equal baseRevision (at least 1)."}
 	}
+	return s.commit(ctx, owner, project, baseRevision, func(Spec) (Spec, error) { return next, nil })
+}
+
+// commit is the single transaction boundary for full saves and scoped edits.
+// build runs against the locked current document, without external I/O.
+func (s *Service) commit(ctx context.Context, owner, project pgtype.UUID, baseRevision int32, build func(Spec) (Spec, error)) (json.RawMessage, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -53,9 +59,6 @@ func (s *Service) Save(ctx context.Context, owner, project pgtype.UUID, baseRevi
 	if doc.Revision != baseRevision {
 		return nil, &Conflict{doc.Revision}
 	}
-	if doc.ID != next.DocumentID {
-		return nil, &InvalidDocument{"documentId does not match the project's document."}
-	}
 	if doc.Revision == math.MaxInt32 {
 		return nil, &InvalidDocument{"Document has reached the maximum revision."}
 	}
@@ -65,6 +68,21 @@ func (s *Service) Save(ctx context.Context, owner, project pgtype.UUID, baseRevi
 	}
 	if previous.DocumentID != doc.ID || previous.Revision != doc.Revision {
 		return nil, fmt.Errorf("stored document identity/revision differs from its row")
+	}
+	next, err := build(previous)
+	if err != nil {
+		return nil, err
+	}
+	candidate, err := json.Marshal(next)
+	if err != nil {
+		return nil, err
+	}
+	next, err = Parse(candidate)
+	if err != nil {
+		return nil, err
+	}
+	if doc.ID != next.DocumentID || next.Revision != baseRevision {
+		return nil, &InvalidDocument{"Document identity/revision must match the current document."}
 	}
 	if err := ValidateLocks(previous, next); err != nil {
 		return nil, err

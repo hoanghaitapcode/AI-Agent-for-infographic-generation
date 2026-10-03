@@ -39,6 +39,19 @@ test("save persists, second tab gets 409, network errors keep the draft", async 
   await expect(b.getByRole("alert")).toContainText("Bản nháp vẫn được giữ");
   await expect(b.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Bản nháp khi mất mạng");
   await expect(b.getByLabel("Tiêu đề", { exact: true })).toBeEnabled();
+  // Planning and Cancel are read-only; only an explicit Apply writes revision 4.
+  await page.getByLabel("Yêu cầu chỉnh sửa", { exact: true }).fill("Đổi tiêu đề thành: Tiêu đề đã xác nhận");
+  await page.getByRole("button", { name: "Tạo đề xuất", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Xem trước thay đổi" })).toContainText("Tiêu đề đã xác nhận");
+  await expect(page.getByRole("status")).toHaveText("Đã lưu · phiên bản 3");
+  await expect(page.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Tiêu đề A đã lưu qua Go và Supabase");
+  await page.getByRole("button", { name: "Hủy đề xuất", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Đã lưu · phiên bản 3");
+  await page.getByRole("button", { name: "Tạo đề xuất", exact: true }).click();
+  await page.getByRole("button", { name: "Xác nhận áp dụng", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Đã lưu · phiên bản 4");
+  await page.reload();
+  await expect(page.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Tiêu đề đã xác nhận");
   expect(browserErrors).toEqual([]);
   await b.close();
 });

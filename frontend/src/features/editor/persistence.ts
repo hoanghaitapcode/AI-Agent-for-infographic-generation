@@ -8,6 +8,7 @@ export type PersistenceState = {
   dirty: boolean;
   error: string | null;
   currentRevision: number | null;
+  errorStatus?: number;
 };
 
 function canonical(value: unknown): string {
@@ -64,12 +65,13 @@ export class DocumentPersistence {
       phase: conflict ? "conflict" : "error",
       error: error instanceof DocumentAPIError ? error.message : "Mất kết nối hoặc yêu cầu chưa hoàn tất. Bản nháp vẫn được giữ.",
       currentRevision: conflict ? (error.currentRevision ?? this.state.savedRevision) : this.state.currentRevision,
+      errorStatus: error instanceof DocumentAPIError ? error.status : undefined,
     });
   }
   private begin(phase: "loading" | "saving") {
     this.beforeRequest = this.state;
     this.controller = new AbortController();
-    this.publish({ ...this.state, phase, error: null });
+    this.publish({ ...this.state, phase, error: null, errorStatus: undefined });
     return { id: ++this.requestID, signal: this.controller.signal };
   }
 
@@ -96,10 +98,21 @@ export class DocumentPersistence {
 
   save = async (): Promise<boolean> => {
     if (isBusy(this.state) || !this.state.dirty || !this.state.draft || this.state.currentRevision !== null) return false;
-    const submitted = this.state.draft;
+    return this.commit((spec, signal) => this.api.save(this.projectId, spec, signal));
+  };
+
+  // Scoped Apply starts from a clean saved revision; its server response becomes
+  // the one shared document state only after identity/revision verification.
+  applyOperation = async (submit: (spec: DocumentSpec, signal: AbortSignal) => Promise<DocumentSpec>): Promise<boolean> => {
+    if (isBusy(this.state) || this.state.dirty || !this.state.draft || this.state.currentRevision !== null) return false;
+    return this.commit(submit);
+  };
+
+  private commit = async (submit: (spec: DocumentSpec, signal: AbortSignal) => Promise<DocumentSpec>): Promise<boolean> => {
+    const submitted = this.state.draft!;
     const request = this.begin("saving");
     try {
-      const spec = await this.api.save(this.projectId, submitted, request.signal);
+      const spec = await submit(submitted, request.signal);
       if (request.id !== this.requestID) return false;
       if (spec.documentId !== submitted.documentId || spec.revision !== submitted.revision + 1) {
         throw new DocumentAPIError(0, "invalid_response", "Phản hồi lưu không khớp tài liệu hoặc revision. Bản nháp vẫn được giữ.");

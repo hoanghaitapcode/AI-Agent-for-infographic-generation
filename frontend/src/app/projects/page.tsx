@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getMe, logout, type User } from "@/features/auth";
@@ -67,6 +68,8 @@ export default function ProjectsPage() {
         <div className="text-4xl mb-4">🎨</div>
         <h2 className="text-xl font-semibold mb-2">Trang làm việc của bạn</h2>
         <p className="text-slate-500">Các ảnh Infographic sẽ xuất hiện ở đây (Chúng ta sẽ làm ở Bước tiếp theo).</p>
+        <Link className="mt-5 inline-block rounded bg-emerald-800 px-5 py-3 text-white" href="/editor-demo">Mở demo editor TV2</Link>
+        <p className="mt-3 text-sm text-slate-600">Demo lưu trong trình duyệt, không lưu vào dự án thật; thay đổi chưa lưu sẽ mất khi đóng trang.</p>
       </div>
     </main>
   );

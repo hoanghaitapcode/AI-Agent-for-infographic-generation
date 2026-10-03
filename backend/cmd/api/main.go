@@ -14,6 +14,7 @@ import (
 	"infocraft.local/api/internal/auth"
 	"infocraft.local/api/internal/platform/database"
 	"infocraft.local/api/internal/platform/httpserver"
+	"infocraft.local/api/internal/platform/textprovider"
 
 	"github.com/joho/godotenv"
 )
@@ -52,9 +53,13 @@ func run() error {
 		defer dbPool.Close()
 	}
 
+	var provider textprovider.Provider
+	if os.Getenv("INFOCRAFT_TEXT_PROVIDER") == "mock" {
+		provider = textprovider.LiteralMock{}
+	}
 	authService := auth.NewService(dbPool)
 	server := &http.Server{
-		Addr: address, Handler: httpserver.New(dbPool, auth.RequireAuth(authService)),
+		Addr: address, Handler: httpserver.NewWithTextProvider(dbPool, auth.RequireAuth(authService), provider),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
