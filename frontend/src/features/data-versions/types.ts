@@ -27,4 +27,10 @@ export interface VersionAPI {
     revision: number,
     signal?: AbortSignal
   ): Promise<DocumentSpec>;
+  restore(
+    projectId: string,
+    sourceRevision: number,
+    baseRevision: number,
+    signal?: AbortSignal
+  ): Promise<DocumentSpec>;
 }

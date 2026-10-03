@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentSpec } from "../../editor/types";
 import { useVersionHistory } from "../hooks/useVersionHistory";
 import type { VersionAPI } from "../types";
 import { VersionList } from "./VersionList";
@@ -8,22 +9,26 @@ import { VersionPreviewModal } from "./VersionPreviewModal";
 export interface VersionHistoryPanelProps {
   projectId: string;
   userId?: string;
+  baseRevision?: number;
   api?: VersionAPI;
   pageSize?: number;
   isOpen?: boolean;
   onClose?: () => void;
   onRestore?: (revision: number) => void;
+  onRestoreSuccess?: (newDoc: DocumentSpec) => void;
   className?: string;
 }
 
 export function VersionHistoryPanel({
   projectId,
   userId = "default-user",
+  baseRevision,
   api,
   pageSize = 20,
   isOpen = true,
   onClose,
   onRestore,
+  onRestoreSuccess,
   className = "",
 }: VersionHistoryPanelProps) {
   const {
@@ -36,10 +41,15 @@ export function VersionHistoryPanel({
     previewSpec,
     loadingPreview,
     previewError,
+    isRestoring,
+    restoreError,
+    restoreErrorCode,
+    clearRestoreError,
     loadMore,
     refresh,
     selectRevision,
     closePreview,
+    restore,
   } = useVersionHistory({
     projectId,
     userId,
@@ -48,6 +58,24 @@ export function VersionHistoryPanel({
   });
 
   if (!isOpen) return null;
+
+  const effectiveBaseRevision =
+    baseRevision ?? (versions.length > 0 ? versions[0].revision : 1);
+
+  const handleRestore = async (sourceRevision: number) => {
+    try {
+      const newDoc = await restore(sourceRevision, effectiveBaseRevision);
+      if (onRestoreSuccess) {
+        onRestoreSuccess(newDoc);
+      }
+      if (onRestore) {
+        onRestore(sourceRevision);
+      }
+      closePreview();
+    } catch {
+      // Error is tracked in hook state and displayed inside VersionPreviewModal
+    }
+  };
 
   return (
     <aside
@@ -104,11 +132,16 @@ export function VersionHistoryPanel({
       {/* Snapshot Preview Modal */}
       <VersionPreviewModal
         revision={selectedRevision}
+        baseRevision={effectiveBaseRevision}
         spec={previewSpec}
         loading={loadingPreview}
         error={previewError}
+        isRestoring={isRestoring}
+        restoreError={restoreError}
+        restoreErrorCode={restoreErrorCode}
+        onClearRestoreError={clearRestoreError}
         onClose={closePreview}
-        onRestore={onRestore}
+        onRestore={handleRestore}
       />
     </aside>
   );

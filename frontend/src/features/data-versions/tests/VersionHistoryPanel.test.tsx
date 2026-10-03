@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { VersionAPIError } from "../api";
 import { versionCache } from "../cache";
 import { VersionHistoryPanel } from "../components/VersionHistoryPanel";
 import type { VersionAPI, VersionListResponse } from "../types";
@@ -98,6 +99,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
         if (revision === 2) return mockSnapshotR2;
         throw new Error("Not found");
       }),
+      restore: vi.fn(),
     };
 
     render(
@@ -158,6 +160,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
         offset: 0,
       })),
       get: vi.fn(async () => mockSnapshotR1),
+      restore: vi.fn(),
     };
 
     render(
@@ -209,6 +212,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
       get: vi.fn(async () => {
         throw new Error("Not found");
       }),
+      restore: vi.fn(),
     };
 
     render(
@@ -260,6 +264,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
         };
       }),
       get: vi.fn(async () => mockSnapshotR1),
+      restore: vi.fn(),
     };
 
     render(
@@ -288,5 +293,259 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
     });
 
     expect(mockApi.list).toHaveBeenCalledTimes(2);
+  });
+
+  // W2-TV4-03 AC: Yêu cầu người dùng xác nhận trước khi thay draft; hủy bỏ không gọi API
+  it("W2-TV4-03 AC: Người dùng phải xác nhận trước khi thay draft; bấm Hủy bỏ giữ nguyên trạng thái", async () => {
+    const mockRestore = vi.fn();
+    const mockOnRestoreSuccess = vi.fn();
+
+    const mockApi: VersionAPI = {
+      list: vi.fn(async () => ({
+        items: [{ revision: 1, createdAt: "2026-10-03T09:00:00Z" }],
+        limit: 20,
+        offset: 0,
+      })),
+      get: vi.fn(async () => mockSnapshotR1),
+      restore: mockRestore,
+    };
+
+    render(
+      <VersionHistoryPanel
+        projectId="test-proj-restore-1"
+        userId="user-test"
+        baseRevision={5}
+        api={mockApi}
+        onRestoreSuccess={mockOnRestoreSuccess}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Phiên bản r1")).toBeTruthy();
+    });
+
+    // Mở preview r1
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước phiên bản r1" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Khôi phục bản này (r1)" })).toBeTruthy();
+    });
+
+    // Bấm nút khôi phục
+    fireEvent.click(screen.getByRole("button", { name: "Khôi phục bản này (r1)" }));
+
+    // Hiển thị khung xác nhận thay thế bản nháp với thông tin revision mới r6
+    await waitFor(() => {
+      expect(screen.getByText("Xác nhận khôi phục phiên bản r1")).toBeTruthy();
+      expect(screen.getByText(/thay thế bản nháp hiện tại/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Hủy bỏ" })).toBeTruthy();
+    });
+
+    // Bấm Hủy bỏ
+    fireEvent.click(screen.getByRole("button", { name: "Hủy bỏ" }));
+
+    // Modal trở lại trạng thái xem trước ban đầu, API restore không bị gọi
+    await waitFor(() => {
+      expect(screen.queryByText("Xác nhận khôi phục phiên bản r1")).toBeNull();
+      expect(screen.getByRole("button", { name: "Khôi phục bản này (r1)" })).toBeTruthy();
+    });
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(mockOnRestoreSuccess).not.toHaveBeenCalled();
+  });
+
+  // W2-TV4-03 AC: Current r5 restore source r1 tạo r6; cập nhật draft và làm mới history
+  it("W2-TV4-03 AC: Khôi phục r1 từ bản hiện tại r5 thành r6 thành công, cập nhật draft và làm mới danh sách", async () => {
+    const mockSnapshotR6: DocumentSpec = {
+      ...mockSnapshotR1,
+      revision: 6,
+    };
+
+    let listCount = 0;
+    const mockList = vi.fn(async () => {
+      listCount++;
+      if (listCount === 1) {
+        return {
+          items: [{ revision: 5, createdAt: "2026-10-03T11:00:00Z" }, { revision: 1, createdAt: "2026-10-03T09:00:00Z" }],
+          limit: 20,
+          offset: 0,
+        };
+      }
+      return {
+        items: [
+          { revision: 6, createdAt: "2026-10-03T12:00:00Z" },
+          { revision: 5, createdAt: "2026-10-03T11:00:00Z" },
+          { revision: 1, createdAt: "2026-10-03T09:00:00Z" },
+        ],
+        limit: 20,
+        offset: 0,
+      };
+    });
+
+    const mockRestore = vi.fn(async () => mockSnapshotR6);
+    const mockOnRestoreSuccess = vi.fn();
+
+    const mockApi: VersionAPI = {
+      list: mockList,
+      get: vi.fn(async () => mockSnapshotR1),
+      restore: mockRestore,
+    };
+
+    render(
+      <VersionHistoryPanel
+        projectId="test-proj-restore-2"
+        userId="user-test"
+        baseRevision={5}
+        api={mockApi}
+        onRestoreSuccess={mockOnRestoreSuccess}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Phiên bản r5")).toBeTruthy();
+    });
+
+    // Mở preview r1
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước phiên bản r1" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Khôi phục bản này (r1)" })).toBeTruthy();
+    });
+
+    // Bấm nút khôi phục và xác nhận
+    fireEvent.click(screen.getByRole("button", { name: "Khôi phục bản này (r1)" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" }));
+
+    // Gọi đúng API với sourceRevision=1, baseRevision=5
+    await waitFor(() => {
+      expect(mockRestore).toHaveBeenCalledWith("test-proj-restore-2", 1, 5);
+      expect(mockOnRestoreSuccess).toHaveBeenCalledWith(mockSnapshotR6);
+    });
+
+    // Modal đóng và danh sách được làm mới hiển thị r6
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText("Phiên bản r6")).toBeTruthy();
+    });
+  });
+
+  // W2-TV4-03 AC: Nếu restore đụng thuộc tính hiện đang khóa thì trả 422; UI hướng dẫn mở khóa và giữ draft cũ
+  it("W2-TV4-03 AC: Restore đụng lock trả 422 hiển thị hướng dẫn mở khóa và không thay thế draft", async () => {
+    const mockRestoreError = vi.fn(async () => {
+      throw new VersionAPIError(
+        422,
+        "invalid_document",
+        "lock violation: element position locked"
+      );
+    });
+    const mockOnRestoreSuccess = vi.fn();
+
+    const mockApi: VersionAPI = {
+      list: vi.fn(async () => ({
+        items: [{ revision: 1, createdAt: "2026-10-03T09:00:00Z" }],
+        limit: 20,
+        offset: 0,
+      })),
+      get: vi.fn(async () => mockSnapshotR1),
+      restore: mockRestoreError,
+    };
+
+    render(
+      <VersionHistoryPanel
+        projectId="test-proj-restore-3"
+        userId="user-test"
+        baseRevision={3}
+        api={mockApi}
+        onRestoreSuccess={mockOnRestoreSuccess}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Phiên bản r1")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước phiên bản r1" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Khôi phục bản này (r1)" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Khôi phục bản này (r1)" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" }));
+
+    // Hiển thị thông báo lỗi và hướng dẫn mở khóa
+    await waitFor(() => {
+      expect(screen.getByText(/lock violation: element position locked/)).toBeTruthy();
+      expect(screen.getByText(/Một số thuộc tính trên bản nháp hiện tại đang bị khóa/)).toBeTruthy();
+    });
+
+    // Không thay thế draft
+    expect(mockOnRestoreSuccess).not.toHaveBeenCalled();
+  });
+
+  // W2-TV4-03 AC: baseRevision cũ trả 409 conflict; hiển thị hướng dẫn và không thay thế draft
+  it("W2-TV4-03 AC: Restore gặp xung đột 409 hiển thị cảnh báo conflict và không thay thế draft", async () => {
+    const mockRestoreConflict = vi.fn(async () => {
+      throw new VersionAPIError(
+        409,
+        "revision_conflict",
+        "conflict: document revision changed from 3 to 4",
+        4
+      );
+    });
+    const mockOnRestoreSuccess = vi.fn();
+
+    const mockApi: VersionAPI = {
+      list: vi.fn(async () => ({
+        items: [{ revision: 1, createdAt: "2026-10-03T09:00:00Z" }],
+        limit: 20,
+        offset: 0,
+      })),
+      get: vi.fn(async () => mockSnapshotR1),
+      restore: mockRestoreConflict,
+    };
+
+    render(
+      <VersionHistoryPanel
+        projectId="test-proj-restore-4"
+        userId="user-test"
+        baseRevision={3}
+        api={mockApi}
+        onRestoreSuccess={mockOnRestoreSuccess}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Phiên bản r1")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước phiên bản r1" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Khôi phục bản này (r1)" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Khôi phục bản này (r1)" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" }));
+
+    // Hiển thị thông báo lỗi conflict
+    await waitFor(() => {
+      expect(screen.getByText(/conflict: document revision changed from 3 to 4/)).toBeTruthy();
+      expect(screen.getByText(/Phiên bản trên máy chủ đã thay đổi/)).toBeTruthy();
+    });
+
+    // Không thay thế draft
+    expect(mockOnRestoreSuccess).not.toHaveBeenCalled();
   });
 });

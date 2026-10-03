@@ -38,6 +38,11 @@ export function useVersionHistory({
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
+  // Restore state
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreErrorCode, setRestoreErrorCode] = useState<string | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Hàm load trang đầu tiên (offset 0)
@@ -182,12 +187,58 @@ export function useVersionHistory({
     [api, projectId, userId]
   );
 
+  const clearRestoreError = useCallback(() => {
+    setRestoreError(null);
+    setRestoreErrorCode(null);
+  }, []);
+
   // Đóng xem trước để quay lại draft hiện tại
   const closePreview = useCallback(() => {
     setSelectedRevision(null);
     setPreviewSpec(null);
     setPreviewError(null);
-  }, []);
+    clearRestoreError();
+  }, [clearRestoreError]);
+
+  // Khôi phục snapshot thành revision mới qua Save chung
+  const restore = useCallback(
+    async (
+      sourceRevision: number,
+      baseRevision: number
+    ): Promise<DocumentSpec> => {
+      setIsRestoring(true);
+      setRestoreError(null);
+      setRestoreErrorCode(null);
+
+      try {
+        const restoredSpec = await api.restore(
+          projectId,
+          sourceRevision,
+          baseRevision
+        );
+        // Làm mới lịch sử sau khi restore thành công để có revision mới
+        await loadInitial(true);
+        return restoredSpec;
+      } catch (err: unknown) {
+        const code = err instanceof VersionAPIError ? err.code : "error";
+        let msg =
+          err instanceof Error
+            ? err.message
+            : "Khôi phục phiên bản thất bại. Vui lòng thử lại.";
+        if (err instanceof VersionAPIError && err.status === 422) {
+          msg =
+            err.message ||
+            "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.";
+        }
+        setRestoreError(msg);
+        setRestoreErrorCode(code);
+        throw err;
+      } finally {
+        setIsRestoring(false);
+      }
+    },
+    [api, loadInitial, projectId]
+  );
 
   // Tự động load khi mount hoặc khi projectId/userId thay đổi
   useEffect(() => {
@@ -261,11 +312,16 @@ export function useVersionHistory({
     previewSpec,
     loadingPreview,
     previewError,
+    isRestoring,
+    restoreError,
+    restoreErrorCode,
+    clearRestoreError,
     loadInitial,
     loadMore,
     refresh,
     selectRevision,
     closePreview,
+    restore,
   };
 }
 

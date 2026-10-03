@@ -1,24 +1,41 @@
 "use client";
 
+import { useState } from "react";
 import type { DocumentElement, DocumentSpec } from "../../editor/types";
 
 export interface VersionPreviewModalProps {
   revision: number | null;
+  baseRevision?: number;
   spec: DocumentSpec | null;
   loading?: boolean;
   error?: string | null;
+  isRestoring?: boolean;
+  restoreError?: string | null;
+  restoreErrorCode?: string | null;
+  onClearRestoreError?: () => void;
   onClose: () => void;
-  onRestore?: (revision: number) => void;
+  onRestore?: (revision: number) => Promise<void> | void;
 }
 
 export function VersionPreviewModal({
   revision,
+  baseRevision,
   spec,
   loading = false,
   error = null,
+  isRestoring = false,
+  restoreError = null,
+  restoreErrorCode = null,
+  onClearRestoreError,
   onClose,
   onRestore,
 }: VersionPreviewModalProps) {
+  const [confirmingRevision, setConfirmingRevision] = useState<number | null>(
+    null
+  );
+  const confirmingRestore =
+    revision !== null && confirmingRevision === revision;
+
   if (revision === null) return null;
 
   return (
@@ -190,29 +207,106 @@ export function VersionPreviewModal({
         </div>
 
         {/* Footer actions */}
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3 rounded-b-xl">
-          <p className="text-xs text-slate-500">
-            Đóng xem trước để tiếp tục chỉnh sửa bản nháp hiện tại.
-          </p>
-          <div className="flex items-center gap-3">
-            {onRestore && (
+        {confirmingRestore ? (
+          <div
+            role="region"
+            aria-label="Xác nhận khôi phục"
+            className="border-t border-amber-200 bg-amber-50/90 p-5 rounded-b-xl space-y-3"
+          >
+            <div className="flex items-start gap-3">
+              <span className="text-xl shrink-0" aria-hidden="true">
+                ⚠️
+              </span>
+              <div className="text-xs text-amber-950 space-y-1">
+                <p className="font-bold text-sm">
+                  Xác nhận khôi phục phiên bản r{revision}
+                </p>
+                <p className="text-amber-900 leading-relaxed">
+                  Thao tác này sẽ tạo một phiên bản mới (
+                  <strong>r{(baseRevision ?? revision) + 1}</strong>) từ nội dung của bản sao r{revision} và{" "}
+                  <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.
+                </p>
+              </div>
+            </div>
+
+            {restoreError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900 space-y-1.5"
+              >
+                <div className="flex items-center gap-1.5 font-bold text-red-800">
+                  <span>❌ Lỗi khôi phục:</span>
+                  <span>{restoreError}</span>
+                </div>
+                {(restoreErrorCode === "invalid_document" ||
+                  restoreError.includes("khóa") ||
+                  restoreError.includes("lock")) && (
+                  <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
+                    💡 <strong>Hướng dẫn:</strong> Một số thuộc tính trên bản nháp hiện tại đang bị khóa (Locked). Vui lòng đóng cửa sổ này, mở khóa các phần tử bị khóa trên canvas, lưu lại (Save) rồi tiến hành khôi phục.
+                  </p>
+                )}
+                {restoreErrorCode === "revision_conflict" && (
+                  <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
+                    💡 <strong>Hướng dẫn:</strong> Phiên bản trên máy chủ đã thay đổi. Vui lòng làm mới danh sách phiên bản và thử lại.
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => onRestore(revision)}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                disabled={isRestoring}
+                onClick={() => {
+                  setConfirmingRevision(null);
+                  onClearRestoreError?.();
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-50"
               >
-                Khôi phục bản này (r{revision})
+                Hủy bỏ
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-100 transition-colors"
-            >
-              Đóng xem trước
-            </button>
+              <button
+                type="button"
+                disabled={isRestoring}
+                onClick={() => onRestore?.(revision)}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isRestoring ? (
+                  <>
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Đang khôi phục...
+                  </>
+                ) : (
+                  "Xác nhận thay thế bản nháp"
+                )}
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3 rounded-b-xl">
+            <p className="text-xs text-slate-500">
+              Đóng xem trước để tiếp tục chỉnh sửa bản nháp hiện tại.
+            </p>
+            <div className="flex items-center gap-3">
+              {onRestore && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRevision(revision)}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                >
+                  Khôi phục bản này (r{revision})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-100 transition-colors"
+              >
+                Đóng xem trước
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

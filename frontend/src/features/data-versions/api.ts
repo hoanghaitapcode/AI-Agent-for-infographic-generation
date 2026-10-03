@@ -9,12 +9,19 @@ import type {
 export class VersionAPIError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly currentRevision?: number;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    currentRevision?: number
+  ) {
     super(message);
     this.name = "VersionAPIError";
     this.status = status;
     this.code = code;
+    this.currentRevision = currentRevision;
   }
 }
 
@@ -22,6 +29,8 @@ const errorMessages: Record<string, string> = {
   unauthenticated: "Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại.",
   not_found: "Không tìm thấy dự án hoặc phiên bản, hoặc bạn không có quyền truy cập.",
   invalid_request: "Yêu cầu không hợp lệ. Số revision phải là số nguyên dương.",
+  revision_conflict: "Phiên bản đã thay đổi trên máy chủ. Vui lòng làm mới danh sách trước khi khôi phục.",
+  invalid_document: "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.",
   request_failed: "Không thể tải dữ liệu lịch sử phiên bản. Vui lòng thử lại sau.",
 };
 
@@ -154,6 +163,77 @@ export function createVersionAPI(
             ? error.message
             : errorMessages[code] ?? errorMessages.request_failed;
         throw new VersionAPIError(response.status, code, message);
+      }
+
+      return validateDocumentSpec(body);
+    },
+
+    async restore(
+      projectId: string,
+      sourceRevision: number,
+      baseRevision: number,
+      signal?: AbortSignal
+    ): Promise<DocumentSpec> {
+      if (
+        !Number.isInteger(sourceRevision) ||
+        sourceRevision < 1 ||
+        !Number.isInteger(baseRevision) ||
+        baseRevision < 1
+      ) {
+        throw new VersionAPIError(
+          400,
+          "invalid_request",
+          "Yêu cầu không hợp lệ. Số revision phải là số nguyên dương."
+        );
+      }
+
+      const url = `/api/v1/projects/${encodeURIComponent(projectId)}/restore`;
+
+      const response = await request(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({
+          sourceRevision,
+          baseRevision,
+        }),
+        signal,
+      });
+
+      const body: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const error = record(body) && record(body.error) ? body.error : {};
+        const code =
+          typeof error.code === "string" ? error.code : "request_failed";
+        const currentRevision =
+          typeof error.currentRevision === "number"
+            ? error.currentRevision
+            : undefined;
+
+        let message =
+          typeof error.message === "string" && error.message
+            ? error.message
+            : errorMessages[code] ?? errorMessages.request_failed;
+
+        if (response.status === 422 && !error.message) {
+          message =
+            "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.";
+        } else if (response.status === 409 && !error.message) {
+          message = `Xung đột phiên bản: Máy chủ hiện tại đã có phiên bản mới hơn${
+            currentRevision ? ` (r${currentRevision})` : ""
+          }. Vui lòng làm mới danh sách.`;
+        }
+
+        throw new VersionAPIError(
+          response.status,
+          code,
+          message,
+          currentRevision
+        );
       }
 
       return validateDocumentSpec(body);

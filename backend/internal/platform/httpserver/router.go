@@ -80,8 +80,10 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 		}
 		r.Use(httpapi.RequireUser)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
-		editing.NewHandler(editing.NewService(pool)).Routes(r)
-		versions.NewHandler(versions.NewRepository(pool)).Routes(r)
+		editingService := editing.NewService(pool)
+		editing.NewHandler(editingService).Routes(r)
+		versionRepo := versions.NewRepository(pool)
+		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
