@@ -15,6 +15,10 @@ export interface VersionPreviewModalProps {
   onClearRestoreError?: () => void;
   onClose: () => void;
   onRestore?: (revision: number) => Promise<void> | void;
+  onExport?: (revision: number) => Promise<void> | void;
+  isExporting?: boolean;
+  exportError?: string | null;
+  onClearExportError?: () => void;
 }
 
 export function VersionPreviewModal({
@@ -29,6 +33,10 @@ export function VersionPreviewModal({
   onClearRestoreError,
   onClose,
   onRestore,
+  onExport,
+  isExporting = false,
+  exportError = null,
+  onClearExportError,
 }: VersionPreviewModalProps) {
   const [confirmingRevision, setConfirmingRevision] = useState<number | null>(
     null
@@ -37,6 +45,11 @@ export function VersionPreviewModal({
     revision !== null && confirmingRevision === revision;
 
   if (revision === null) return null;
+
+  const handleClose = () => {
+    onClearExportError?.();
+    onClose();
+  };
 
   return (
     <div
@@ -61,7 +74,7 @@ export function VersionPreviewModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Đóng cửa sổ xem trước"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
           >
@@ -106,6 +119,21 @@ export function VersionPreviewModal({
             >
               <p className="font-semibold">Lỗi tải bản sao:</p>
               <p className="mt-1">{error}</p>
+            </div>
+          )}
+
+          {exportError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-300 bg-red-50 p-3.5 text-xs text-red-900 space-y-1"
+            >
+              <div className="flex items-center gap-1.5 font-bold text-red-800">
+                <span>❌ Lỗi xuất ảnh PNG:</span>
+                <span>{exportError}</span>
+              </div>
+              <p className="text-red-700 leading-relaxed">
+                Không thể hoàn tất xuất file do tài nguyên (ảnh hoặc font) không tải được hoặc bị lỗi CORS.
+              </p>
             </div>
           )}
 
@@ -288,6 +316,38 @@ export function VersionPreviewModal({
               Đóng xem trước để tiếp tục chỉnh sửa bản nháp hiện tại.
             </p>
             <div className="flex items-center gap-3">
+              {onExport && (
+                <button
+                  type="button"
+                  disabled={isExporting || loading || !!error}
+                  onClick={() => onExport(revision)}
+                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isExporting ? (
+                    <>
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-600 border-t-transparent" />
+                      Đang xuất PNG...
+                    </>
+                  ) : (
+                    <>
+                      <svg
+                        className="w-3.5 h-3.5"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                        />
+                      </svg>
+                      Xuất PNG (r{revision})
+                    </>
+                  )}
+                </button>
+              )}
               {onRestore && (
                 <button
                   type="button"
@@ -299,7 +359,7 @@ export function VersionPreviewModal({
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-100 transition-colors"
               >
                 Đóng xem trước

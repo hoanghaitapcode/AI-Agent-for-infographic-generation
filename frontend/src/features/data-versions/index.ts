@@ -6,3 +6,4 @@ export * from "./components/VersionItem";
 export * from "./components/VersionList";
 export * from "./components/VersionPreviewModal";
 export * from "./components/VersionHistoryPanel";
+export * from "./export";

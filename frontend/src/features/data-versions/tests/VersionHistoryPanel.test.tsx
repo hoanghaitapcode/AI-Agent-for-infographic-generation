@@ -548,4 +548,49 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
     // Không thay thế draft
     expect(mockOnRestoreSuccess).not.toHaveBeenCalled();
   });
+
+  // W2-TV4-04 AC: Hiển thị nút Xuất PNG trong modal xem trước và gọi export đúng revision
+  it("W2-TV4-04 AC: Hiển thị nút Xuất PNG trong modal xem trước và gọi onExport với đúng revision", async () => {
+    const mockOnExport = vi.fn();
+
+    const mockApi: VersionAPI = {
+      list: vi.fn(async () => ({
+        items: [{ revision: 2, createdAt: "2026-10-03T10:00:00Z" }],
+        limit: 20,
+        offset: 0,
+      })),
+      get: vi.fn(async () => mockSnapshotR2),
+      restore: vi.fn(),
+    };
+
+    render(
+      <VersionHistoryPanel
+        projectId="test-proj-export-1"
+        userId="user-test"
+        api={mockApi}
+        onExport={mockOnExport}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Phiên bản r2")).toBeTruthy();
+    });
+
+    // Mở preview r2
+    fireEvent.click(screen.getByRole("button", { name: "Xem trước phiên bản r2" }));
+
+    // Modal xuất hiện và có nút Xuất PNG (r2)
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xuất PNG (r2)" })).toBeTruthy();
+    });
+
+    // Bấm nút Xuất PNG
+    fireEvent.click(screen.getByRole("button", { name: "Xuất PNG (r2)" }));
+
+    // onExport được gọi với revision=2
+    await waitFor(() => {
+      expect(mockOnExport).toHaveBeenCalledWith(2);
+    });
+  });
 });
+

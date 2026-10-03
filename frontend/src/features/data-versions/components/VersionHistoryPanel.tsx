@@ -1,6 +1,7 @@
 "use client";
 
 import type { DocumentSpec } from "../../editor/types";
+import { useExportPng, type AssetLoader } from "../export";
 import { useVersionHistory } from "../hooks/useVersionHistory";
 import type { VersionAPI } from "../types";
 import { VersionList } from "./VersionList";
@@ -16,6 +17,8 @@ export interface VersionHistoryPanelProps {
   onClose?: () => void;
   onRestore?: (revision: number) => void;
   onRestoreSuccess?: (newDoc: DocumentSpec) => void;
+  onExport?: (revision: number) => Promise<void> | void;
+  loadAsset?: AssetLoader;
   className?: string;
 }
 
@@ -29,6 +32,8 @@ export function VersionHistoryPanel({
   onClose,
   onRestore,
   onRestoreSuccess,
+  onExport,
+  loadAsset,
   className = "",
 }: VersionHistoryPanelProps) {
   const {
@@ -57,6 +62,11 @@ export function VersionHistoryPanel({
     pageSize,
   });
 
+  const { exportPng, isExporting, exportError, clearExportError } = useExportPng({
+    projectId,
+    loadAsset,
+  });
+
   if (!isOpen) return null;
 
   const effectiveBaseRevision =
@@ -75,6 +85,29 @@ export function VersionHistoryPanel({
     } catch {
       // Error is tracked in hook state and displayed inside VersionPreviewModal
     }
+  };
+
+  const handleExport = async (revision: number) => {
+    if (onExport) {
+      await onExport(revision);
+      return;
+    }
+
+    let targetSpec = previewSpec;
+    if (!targetSpec || targetSpec.revision !== revision) {
+      if (api) {
+        targetSpec = await api.get(projectId, revision);
+      }
+    }
+
+    if (targetSpec) {
+      await exportPng(targetSpec, false);
+    }
+  };
+
+  const handleClosePreview = () => {
+    clearExportError();
+    closePreview();
   };
 
   return (
@@ -140,8 +173,12 @@ export function VersionHistoryPanel({
         restoreError={restoreError}
         restoreErrorCode={restoreErrorCode}
         onClearRestoreError={clearRestoreError}
-        onClose={closePreview}
+        onClose={handleClosePreview}
         onRestore={handleRestore}
+        onExport={handleExport}
+        isExporting={isExporting}
+        exportError={exportError}
+        onClearExportError={clearExportError}
       />
     </aside>
   );
