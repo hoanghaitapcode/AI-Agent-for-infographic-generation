@@ -14,6 +14,7 @@ import (
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/httpserver"
 	"infocraft.local/api/internal/platform/identity"
+	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
 	"infocraft.local/api/internal/testutil"
 )
@@ -52,11 +53,11 @@ func TestEditorBrowserIntegration(t *testing.T) {
 	if _, err := editing.NewService(pool).Save(ctx, owner, created.Project.ID, 1, raw); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(httpserver.New(pool, func(next http.Handler) http.Handler {
+	server := httptest.NewServer(httpserver.NewWithTextProvider(pool, func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			next.ServeHTTP(w, r.WithContext(identity.WithUserID(r.Context(), owner)))
 		})
-	}))
+	}, textprovider.LiteralMock{}))
 	defer server.Close()
 	frontend, err := filepath.Abs("../../../frontend")
 	if err != nil {
@@ -70,10 +71,10 @@ func TestEditorBrowserIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("browser integration failed: %v", err)
 	}
-	// Assert the browser actually committed exactly one save in PostgreSQL.
+	// The browser commits one full save and one confirmed scoped operation.
 	var revision, count int
 	if err := pool.QueryRow(ctx, `SELECT d.revision,(SELECT count(*) FROM document_versions v WHERE v.document_id=d.id)
-		FROM documents d WHERE project_id=$1`, created.Project.ID).Scan(&revision, &count); err != nil || revision != 3 || count != 3 {
+		FROM documents d WHERE project_id=$1`, created.Project.ID).Scan(&revision, &count); err != nil || revision != 4 || count != 4 {
 		t.Fatalf("browser save persistence: revision=%d snapshots=%d err=%v", revision, count, err)
 	}
 }

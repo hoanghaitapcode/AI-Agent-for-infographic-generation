@@ -23,6 +23,7 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
     canSave: state.dirty && state.phase !== "saving" && state.phase !== "loading" && state.currentRevision === null,
     updateDraft: store.updateDraft,
     save: store.save,
+    applyOperation: store.applyOperation,
     reload: store.load,
   };
 }
