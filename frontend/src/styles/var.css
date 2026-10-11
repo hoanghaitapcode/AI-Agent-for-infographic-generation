@@ -1,0 +1,51 @@
+/* Shared semantic tokens. Use Tailwind's bg-primary/text-muted-foreground, etc.
+   Apply .dark to a route or shell to opt into the dark palette. */
+:root {
+  --background: #f7f8f5;
+  --foreground: #172a24;
+  --card: #ffffff;
+  --card-foreground: #172a24;
+  --popover: #ffffff;
+  --popover-foreground: #172a24;
+  --primary: #176b51;
+  --primary-foreground: #ffffff;
+  --secondary: #e8efeb;
+  --secondary-foreground: #172a24;
+  --muted: #eef2ef;
+  --muted-foreground: #58675f;
+  --accent: #e0eee7;
+  --accent-foreground: #172a24;
+  --destructive: #c53030;
+  --border: #d8e2dc;
+  --input: #d8e2dc;
+  --ring: #176b51;
+  --radius: 0.75rem;
+  --font-ui: Arial, Helvetica, sans-serif;
+  --page-width: 76rem;
+  --chart-mint: #50e3aa;
+  --chart-blue: #91b5ff;
+  --chart-lilac: #c4b0f1;
+  --chart-peach: #efb99b;
+  --ink: #173c35;
+}
+
+.dark {
+  --background: #0b100f;
+  --foreground: #f3f6f4;
+  --card: #121a17;
+  --card-foreground: #f3f6f4;
+  --popover: #151e1a;
+  --popover-foreground: #f3f6f4;
+  --primary: #62e9b2;
+  --primary-foreground: #082c1e;
+  --secondary: #1c2822;
+  --secondary-foreground: #edf5f0;
+  --muted: #17211c;
+  --muted-foreground: #a5b7ad;
+  --accent: #22372c;
+  --accent-foreground: #f3f6f4;
+  --destructive: #ff8989;
+  --border: #29362f;
+  --input: #34483d;
+  --ring: #62e9b2;
+}

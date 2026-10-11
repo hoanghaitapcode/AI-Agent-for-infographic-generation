@@ -1,19 +1,15 @@
 import type { Metadata } from "next";
-import { Noto_Sans } from "next/font/google";
 import "./globals.css";
 
-// Cấu hình font Noto Sans tiếng Việt
-const notoSans = Noto_Sans({ subsets: ["vietnamese"], weight: ["400", "600"] });
-
 export const metadata: Metadata = {
-  title: "InfoCraft VI | Team starter",
-  description: "Khung Next.js/React và Go dành cho nhóm 4 người",
+  title: "InfoCraft VI — Kể câu chuyện bằng infographic",
+  description: "Biến nội dung tiếng Việt thành infographic có cấu trúc. Khám phá mẫu thiết kế và trải nghiệm chỉnh sửa cùng InfoCraft VI.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi">
-      <body className={notoSans.className}>{children}</body>
+      <body>{children}</body>
     </html>
   );
 }
