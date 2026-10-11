@@ -19,6 +19,35 @@ Kiểm tra: `GET http://127.0.0.1:18080/api/healthz`.
 `API_ADDR` mặc định `127.0.0.1:18080`. Backend tự đọc `backend/.env` (bị ignore trong
 `.gitignore`). Tạo từ `backend/.env.example` rồi điền `DATABASE_URL`.
 
+Có thể chạy từ các thư mục khác:
+
+```powershell
+# Từ root repo D:\DATN
+go -C backend run ./cmd/api
+# Từ backend\cmd\api
+go run .
+# Từ bất kỳ thư mục nào, dùng đường dẫn tuyệt đối tới script
+& D:\DATN\run-backend.ps1
+```
+
+Backend tìm module `infocraft.local/api` và nạp đúng `.env` của backend,
+kể cả khi thư mục hiện tại là root repo hoặc thư mục con. Log
+`Loaded backend environment` cho biết đường dẫn file đã nạp.
+`go run .` chỉ chạy package trong thư mục hiện tại; ở root repo hãy dùng
+lệnh `go -C` hoặc script phía trên.
+
+Biến môi trường trong shell được ưu tiên hơn `.env`. Nếu log vẫn trỏ tới
+`localhost:5433` trong khi `.env` cấu hình DB khác, xóa biến cũ ở PowerShell
+rồi chạy lại:
+
+```powershell
+Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+```
+
+Lỗi `SQLSTATE 28P01` nghĩa là PostgreSQL đã từ chối mật khẩu. Nếu bạn muốn
+dùng DB local, cần điền đúng tài khoản/mật khẩu của DB đó vào `DATABASE_URL`.
+Log `API listening` chỉ xác nhận HTTP server chạy, không xác nhận DB kết nối được.
+
 ## Cài công cụ (chạy một lần mỗi máy)
 
 Project dùng các phiên bản được pin cụ thể để cả nhóm nhất quán:

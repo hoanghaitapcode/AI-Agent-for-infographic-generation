@@ -4,24 +4,31 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getMe, logout, type User } from "@/features/auth";
+import { APIError } from "@/lib/api/client";
 
 export default function ProjectsPage() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const router = useRouter();
 
   // Chạy 1 lần duy nhất ngay khi mở trang Projects
   useEffect(() => {
-    getMe()
+    const controller = new AbortController();
+    getMe(controller.signal)
       .then((currentUser) => {
+        if (controller.signal.aborted) return;
         setUser(currentUser);
         setIsLoading(false);
       })
       .catch((err) => {
-        console.error("Chưa đăng nhập:", err);
-        router.push("/login");
+        if (controller.signal.aborted) return;
+        if (err instanceof APIError && err.status === 401) router.replace("/login");
+        else { setAuthError(true); setIsLoading(false); }
       });
-  }, [router]);
+    return () => controller.abort();
+  }, [router, attempt]);
 
   // Xử lý nút Đăng xuất
   const handleLogout = async () => {
@@ -37,10 +44,15 @@ export default function ProjectsPage() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-pulse text-slate-500">Đang kiểm tra thẻ ra vào...</div>
+        <div className="animate-pulse text-slate-500" role="status">Đang kiểm tra phiên đăng nhập…</div>
       </div>
     );
   }
+
+  if (authError) return <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+    <p role="alert">Không kiểm tra được phiên đăng nhập. Kiểm tra kết nối rồi thử lại.</p>
+    <button className="rounded-lg bg-primary px-5 py-3 text-primary-foreground" onClick={() => { setAuthError(false); setIsLoading(true); setAttempt(value => value + 1); }}>Thử lại</button>
+  </main>;
 
   return (
     <main className="p-8 max-w-4xl mx-auto">

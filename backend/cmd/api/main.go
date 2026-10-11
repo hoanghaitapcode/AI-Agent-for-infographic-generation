@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,8 +29,8 @@ func main() {
 }
 
 func run() error {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("load .env: %w", err)
+	if err := loadDotEnv(); err != nil {
+		return err
 	}
 
 	address := os.Getenv("API_ADDR")
@@ -75,6 +77,43 @@ func run() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdownCtx)
+	}
+	return nil
+}
+
+func loadDotEnv() error {
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("get working directory: %w", err)
+	}
+
+	for directory := workingDirectory; ; directory = filepath.Dir(directory) {
+		for _, candidate := range []string{directory, filepath.Join(directory, "backend")} {
+			module, err := os.ReadFile(filepath.Join(candidate, "go.mod"))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("locate backend module: %w", err)
+			}
+			fields := strings.Fields(string(module))
+			if len(fields) < 2 || fields[0] != "module" || fields[1] != "infocraft.local/api" {
+				continue
+			}
+			path := filepath.Join(candidate, ".env")
+			if err := godotenv.Load(path); err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
+				return fmt.Errorf("load %s: %w", path, err)
+			}
+			slog.Info("Loaded backend environment", "path", path)
+			return nil
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			break
+		}
 	}
 	return nil
 }
