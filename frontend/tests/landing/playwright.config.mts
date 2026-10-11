@@ -7,7 +7,7 @@ export default defineConfig({
   reporter: "list",
   outputDir: "../../test-results/landing",
   use: {
-    baseURL: procegss.env.LANDING_BASE_URL || "http://localhost:3000",
+    baseURL: process.env.LANDING_BASE_URL || "http://localhost:3000",
     channel: process.env.PLAYWRIGHT_CHANNEL || "chrome",
     screenshot: "only-on-failure",
   },

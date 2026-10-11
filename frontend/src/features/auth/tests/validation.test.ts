@@ -26,10 +26,10 @@ describe("auth validation and redirect boundaries", () => {
     expect(safeAuthDestination("/projects/abc/edit?tab=layers#canvas")).toBe("/projects/abc/edit?tab=layers#canvas");
   });
   it("maps server codes while preserving the difference between auth and service errors", () => {
-    expect(authFailure(new APIError(409, "email_exists", "server")).fields?.email).toContain("đã được sử dụng");
-    expect(authFailure(new APIError(401, "invalid_credentials", "server")).message).toContain("không chính xác");
-    expect(authFailure(new APIError(401, "account_disabled", "server")).message).toContain("vô hiệu hóa");
-    expect(authFailure(new APIError(500, "internal_error", "server")).message).toContain("gián đoạn");
-    expect(authFailure(new TypeError("Failed to fetch")).message).toContain("Không kết nối");
+    expect(authFailure(new APIError(409, "email_exists", "server")).fields?.email).toBe("auth.errors.emailExists");
+    expect(authFailure(new APIError(401, "invalid_credentials", "server")).message).toBe("auth.errors.credentials");
+    expect(authFailure(new APIError(401, "account_disabled", "server")).message).toBe("auth.errors.disabled");
+    expect(authFailure(new APIError(500, "internal_error", "server")).message).toBe("auth.errors.server");
+    expect(authFailure(new TypeError("Failed to fetch")).message).toBe("auth.errors.network");
   });
 });

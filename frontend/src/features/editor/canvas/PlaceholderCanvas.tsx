@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import type { DocumentSpec } from "../types";
 import { useId } from "react";
 
@@ -13,26 +15,27 @@ export type CanvasProps = {
 
 // Replaceable TV1 canvas boundary. No Fabric JSON or independent document store.
 export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChange }: CanvasProps) {
+  const t = useTranslations();
   const selected = spec.elements.find((element) => element.id === selectedId);
   const inputId = useId();
-  return <section aria-label="Canvas tài liệu" className="space-y-4">
-    <p className="text-sm text-amber-800">Canvas tạm: xem bố cục và sửa text. Canvas đầy đủ chờ TV1 bàn giao.</p>
-    <div className="flex flex-wrap gap-2" aria-label="Chọn layer">
+  return <section aria-label={t("editor.canvas")} className="space-y-4">
+    <p className="text-sm text-amber-800">{t("editor.canvasNotice")}</p>
+    <div className="flex flex-wrap gap-2" aria-label={t("editor.selectLayer")}>
       {spec.elements.map((element) => <button key={element.id} type="button" disabled={readOnly}
         aria-pressed={selectedId === element.id} onClick={() => onSelect(element.id)}
         className="rounded border border-slate-300 px-3 py-1 disabled:opacity-50">
-        {element.id}{element.locks.content ? " · khóa nội dung" : ""}
+        {element.id}{element.locks.content ? t("editor.locked") : ""}
       </button>)}
     </div>
     {selected?.kind === "text" && <div className="block space-y-2">
-      <label htmlFor={inputId}>{selected.role === "heading" ? "Tiêu đề" : "Nội dung text"}</label>
+      <label htmlFor={inputId}>{selected.role === "heading" ? t("landing.title") : t("editor.text")}</label>
       <textarea id={inputId} value={selected.text} disabled={readOnly || selected.locks.content}
         className="block w-full rounded border border-slate-300 p-3" rows={3}
         onChange={(event) => onChange({ ...spec, elements: spec.elements.map((element) =>
           element.id === selected.id && element.kind === "text" ? { ...element, text: event.target.value } : element) })} />
     </div>}
-    {!spec.elements.length && <p>Tài liệu chưa có layer. Cần template hoặc document mẫu để sửa tiêu đề.</p>}
-    <svg role="img" aria-label="Bản xem trước infographic" viewBox={`0 0 ${spec.canvas.width} ${spec.canvas.height}`}
+    {!spec.elements.length && <p>{t("editor.empty")}</p>}
+    <svg role="img" aria-label={t("editor.preview")} viewBox={`0 0 ${spec.canvas.width} ${spec.canvas.height}`}
       className="mx-auto w-full max-w-xl border border-slate-200 shadow-sm" style={{ backgroundColor: spec.canvas.backgroundColor }}>
       {spec.elements.map((element) => {
         const { x, y, width, height, rotation = 0, opacity = 1 } = element.frame;
@@ -48,7 +51,7 @@ export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChan
               color: element.style.color, textAlign: element.style.textAlign }}>{element.text}</div>
           </foreignObject>}
           {element.kind === "image" && <><rect x={x} y={y} width={width} height={height} fill="#E2E8F0" />
-            <text x={x + 10} y={y + 30} fontSize={18} fill="#475569">Ảnh placeholder</text></>}
+            <text x={x + 10} y={y + 30} fontSize={18} fill="#475569">{t("editor.placeholder")}</text></>}
         </g>;
       })}
     </svg>

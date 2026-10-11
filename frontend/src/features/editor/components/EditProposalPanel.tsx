@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { useEffect, useRef, useState } from "react";
 import { editAPI, type EditAPI, type EditProposal } from "../api/edits";
 import { DocumentAPIError } from "../api/documents";
@@ -9,6 +11,7 @@ import type { DocumentSpec } from "../types";
 export function EditProposalPanel({ projectId, targetId, persistence, api = editAPI, mock = false }: {
   projectId: string; targetId: string | null; persistence: DocumentPersistenceControls; api?: EditAPI; mock?: boolean;
 }) {
+  const t = useTranslations();
   const [instruction, setInstruction] = useState("");
   const [preview, setPreview] = useState<{ proposal: EditProposal; source: DocumentSpec } | null>(null);
   const [pending, setPending] = useState(false);
@@ -51,25 +54,25 @@ export function EditProposalPanel({ projectId, targetId, persistence, api = edit
     });
     if (success) setPreview(null);
   };
-  return <aside className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label="Chat sửa tiêu đề">
-    <h2 className="text-lg font-semibold">Chat sửa tiêu đề</h2>
-    {mock && <p className="text-sm text-amber-800">Mock, chưa dùng LLM. Nhập: Đổi tiêu đề thành: nội dung mới</p>}
-    {persistence.dirty && <p>Lưu thay đổi hiện tại trước khi tạo hoặc áp dụng đề xuất.</p>}
-    {!targetId && <p>Chọn một text layer để bắt đầu.</p>}
-    <label className="block" htmlFor="edit-instruction">Yêu cầu chỉnh sửa</label>
+  return <aside className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label={t("editor.chat")}>
+    <h2 className="text-lg font-semibold">{t("editor.chat")}</h2>
+    {mock && <p className="text-sm text-amber-800">{t("editor.mock")}</p>}
+    {persistence.dirty && <p>{t("editor.saveFirst")}</p>}
+    {!targetId && <p>{t("editor.selectText")}</p>}
+    <label className="block" htmlFor="edit-instruction">{t("editor.instruction")}</label>
     <textarea id="edit-instruction" value={instruction} disabled={pending || persistence.readOnly}
       onChange={(event) => setInstruction(event.target.value)} className="w-full rounded border border-slate-300 p-3" rows={4} />
-    {Array.from(instruction).length > 2000 && <p role="alert">Yêu cầu tối đa 2000 ký tự.</p>}
+    {Array.from(instruction).length > 2000 && <p role="alert">{t("editor.instructionLimit")}</p>}
     <button type="button" disabled={!eligible || pending || !instruction.trim() || Array.from(instruction).length > 2000}
-      onClick={() => void propose()} className="rounded bg-emerald-800 px-4 py-2 text-white disabled:opacity-50">{pending ? "Đang tạo đề xuất…" : "Tạo đề xuất"}</button>
+      onClick={() => void propose()} className="rounded bg-emerald-800 px-4 py-2 text-white disabled:opacity-50">{pending ? t("editor.proposing") : t("editor.propose")}</button>
     {error && <p role="alert">{error}</p>}
-    {preview && <section aria-label="Xem trước thay đổi" className="space-y-3">
-      <p className="text-sm">Nguồn: {preview.proposal.providerSource} · revision {preview.proposal.baseRevision}</p>
-      <h3>Trước</h3><p className="whitespace-pre-wrap break-words rounded bg-slate-50 p-2">{preview.proposal.diff.before}</p>
-      <h3>Sau</h3><p className="whitespace-pre-wrap break-words rounded bg-emerald-50 p-2">{preview.proposal.diff.after}</p>
-      {!applicable && <p>Đề xuất cần đối chiếu lại với tài liệu hiện tại. Hãy tải bản mới hoặc tạo lại đề xuất sau khi xử lý bản nháp.</p>}
-      <button type="button" disabled={!applicable} onClick={() => void apply()} className="rounded bg-emerald-800 px-4 py-2 text-white disabled:opacity-50">Xác nhận áp dụng</button>
+    {preview && <section aria-label={t("editor.previewChanges")} className="space-y-3">
+      <p className="text-sm">{t("editor.source", { provider: preview.proposal.providerSource, revision: preview.proposal.baseRevision })}</p>
+      <h3>{t("editor.before")}</h3><p className="whitespace-pre-wrap break-words rounded bg-slate-50 p-2">{preview.proposal.diff.before}</p>
+      <h3>{t("editor.after")}</h3><p className="whitespace-pre-wrap break-words rounded bg-emerald-50 p-2">{preview.proposal.diff.after}</p>
+      {!applicable && <p>{t("editor.stale")}</p>}
+      <button type="button" disabled={!applicable} onClick={() => void apply()} className="rounded bg-emerald-800 px-4 py-2 text-white disabled:opacity-50">{t("editor.apply")}</button>
     </section>}
-    {(preview || pending || error) && <button type="button" disabled={persistence.phase === "saving"} onClick={cancel} className="ml-2 rounded border px-4 py-2">Hủy đề xuất</button>}
+    {(preview || pending || error) && <button type="button" disabled={persistence.phase === "saving"} onClick={cancel} className="ml-2 rounded border px-4 py-2">{t("editor.cancel")}</button>}
   </aside>;
 }

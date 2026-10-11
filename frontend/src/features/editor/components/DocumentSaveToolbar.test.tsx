@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
+import { renderWithI18n as render } from "@/i18n/testing";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { DocumentAPIError, type DocumentAPI } from "../api/documents";
 import { useDocumentPersistence } from "../hooks/useDocumentPersistence";
 import { deferred, fixture, titled } from "../tests/fixture";
