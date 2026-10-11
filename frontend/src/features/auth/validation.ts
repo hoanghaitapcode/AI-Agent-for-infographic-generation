@@ -11,32 +11,32 @@ export function validateAuth(values: AuthValues, mode: AuthMode): AuthErrors {
   const errors: AuthErrors = {};
   const email = values.email.trim();
   if (mode === "register") {
-    if (!values.displayName.trim()) errors.displayName = "Nhập tên hiển thị của bạn.";
-    else if (bytes(values.displayName.trim()) > 100) errors.displayName = "Tên hiển thị quá dài. Hãy dùng tên ngắn hơn.";
+    if (!values.displayName.trim()) errors.displayName = "auth.errors.nameRequired";
+    else if (bytes(values.displayName.trim()) > 100) errors.displayName = "auth.errors.nameTooLong";
   }
-  if (!email) errors.email = "Nhập địa chỉ email của bạn.";
-  else if (bytes(email) > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Địa chỉ email chưa hợp lệ.";
-  if (!values.password) errors.password = "Nhập mật khẩu của bạn.";
+  if (!email) errors.email = "auth.errors.emailRequired";
+  else if (bytes(email) > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "auth.errors.emailInvalid";
+  if (!values.password) errors.password = "auth.errors.passwordRequired";
   else if (mode === "register") {
-    if (Array.from(values.password).length < 8) errors.password = "Mật khẩu cần ít nhất 8 ký tự.";
-    else if (bytes(values.password) > 72) errors.password = "Mật khẩu quá dài. Hãy dùng mật khẩu ngắn hơn.";
+    if (Array.from(values.password).length < 8) errors.password = "auth.errors.passwordShort";
+    else if (bytes(values.password) > 72) errors.password = "auth.errors.passwordLong";
   }
   if (mode === "register") {
-    if (!values.confirmPassword) errors.confirmPassword = "Nhập lại mật khẩu để xác nhận.";
-    else if (values.password !== values.confirmPassword) errors.confirmPassword = "Mật khẩu xác nhận không khớp.";
+    if (!values.confirmPassword) errors.confirmPassword = "auth.errors.confirmRequired";
+    else if (values.password !== values.confirmPassword) errors.confirmPassword = "auth.errors.confirmMismatch";
   }
   return errors;
 }
 
 export function authFailure(error: unknown): { fields?: AuthErrors; message?: string } {
-  if (!(error instanceof APIError)) return { message: "Không kết nối được với máy chủ. Kiểm tra mạng rồi thử lại; thông tin bạn nhập vẫn được giữ." };
-  if (error.code === "email_exists") return { fields: { email: "Email này đã được sử dụng. Hãy đăng nhập hoặc dùng email khác." } };
-  if (error.code === "invalid_credentials") return { message: "Email hoặc mật khẩu không chính xác. Hãy kiểm tra và thử lại." };
-  if (error.code === "account_disabled") return { message: "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ người quản trị." };
-  if (error.status === 429) return { message: "Bạn đã thử quá nhiều lần. Vui lòng đợi một chút rồi thử lại." };
-  if (error.status >= 500) return { message: "Dịch vụ đang tạm thời gián đoạn. Vui lòng thử lại sau; thông tin bạn nhập vẫn được giữ." };
-  if (error.status === 400 || error.status === 422) return { message: "Thông tin chưa hợp lệ. Kiểm tra các trường rồi thử lại." };
-  return { message: "Chưa thể hoàn tất yêu cầu. Vui lòng thử lại." };
+  if (!(error instanceof APIError)) return { message: "auth.errors.network" };
+  if (error.code === "email_exists") return { fields: { email: "auth.errors.emailExists" } };
+  if (error.code === "invalid_credentials") return { message: "auth.errors.credentials" };
+  if (error.code === "account_disabled") return { message: "auth.errors.disabled" };
+  if (error.status === 429) return { message: "auth.errors.rateLimit" };
+  if (error.status >= 500) return { message: "auth.errors.server" };
+  if (error.status === 400 || error.status === 422) return { message: "auth.errors.invalid" };
+  return { message: "auth.errors.generic" };
 }
 
 export function safeAuthDestination(value?: string): string {

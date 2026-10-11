@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -12,6 +14,7 @@ import { PasswordInput } from "./PasswordInput";
 import styles from "../auth.module.css";
 
 export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; destination?: string }) {
+  const t = useTranslations();
   const router = useRouter();
   const registering = mode === "register";
   const [values, setValues] = useState<AuthValues>({ displayName: "", email: "", password: "", confirmPassword: "" });
@@ -70,7 +73,7 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
     } catch (cause) {
       if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
       const failure = controller.signal.reason === "timeout"
-        ? { message: "Máy chủ phản hồi chậm. Vui lòng thử lại; thông tin bạn nhập vẫn được giữ." }
+        ? { message: "auth.errors.timeout" }
         : authFailure(cause);
       setErrors(failure.fields ?? {});
       setError(failure.message ?? "");
@@ -90,40 +93,40 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
 
   return (
     <div className={styles.formCard}>
-      <span className={styles.formEyebrow}>{registering ? "BẮT ĐẦU MỘT CÂU CHUYỆN MỚI" : "KHÔNG GIAN SÁNG TẠO CỦA BẠN"}</span>
-      <h1>{registering ? "Tạo tài khoản" : "Chào mừng trở lại."}</h1>
-      <p className={styles.subtitle}>{registering ? "Một bước nhỏ để bắt đầu cùng InfoCraft." : "Đăng nhập để tiếp tục câu chuyện của bạn."}</p>
+      <span className={styles.formEyebrow}>{registering ? t("auth.registerEyebrow") : t("auth.loginEyebrow")}</span>
+      <h1>{registering ? t("auth.registerTitle") : t("auth.loginTitle")}</h1>
+      <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : t("auth.loginDescription")}</p>
       <form ref={form} noValidate onSubmit={submit} aria-busy={pending} className={styles.form}>
-        {error && <div ref={alert} role="alert" tabIndex={-1} className={styles.errorAlert}><CircleAlert size={18} /><p>{error}</p></div>}
+        {error && <div ref={alert} role="alert" tabIndex={-1} className={styles.errorAlert}><CircleAlert size={18} /><p>{t(error)}</p></div>}
         {registering && <div className={styles.field}>
-          <label htmlFor="auth-displayName">Tên hiển thị</label>
-          <Input {...fieldProps("displayName")} autoComplete="nickname" placeholder="Tên bạn muốn mọi người biết đến" />
-          {errors.displayName && <p id="auth-displayName-error" className={styles.fieldError}>{errors.displayName}</p>}
+          <label htmlFor="auth-displayName">{t("auth.displayName")}</label>
+          <Input {...fieldProps("displayName")} autoComplete="nickname" placeholder={t("auth.namePlaceholder")} />
+          {errors.displayName && <p id="auth-displayName-error" className={styles.fieldError}>{t(errors.displayName)}</p>}
         </div>}
         <div className={styles.field}>
-          <label htmlFor="auth-email">Email</label>
-          <Input {...fieldProps("email")} type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="ban@example.com" />
-          {errors.email && <p id="auth-email-error" className={styles.fieldError}>{errors.email}</p>}
+          <label htmlFor="auth-email">{t("auth.email")}</label>
+          <Input {...fieldProps("email")} type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder={t("auth.emailPlaceholder")} />
+          {errors.email && <p id="auth-email-error" className={styles.fieldError}>{t(errors.email)}</p>}
         </div>
         <div className={styles.field}>
-          <label htmlFor="auth-password">Mật khẩu</label>
-          <PasswordInput {...fieldProps("password")} label="Mật khẩu" autoComplete={registering ? "new-password" : "current-password"} placeholder={registering ? "Tạo mật khẩu của bạn" : "Nhập mật khẩu của bạn"} />
-          {registering && <p id="password-hint" className={styles.hint}>Ít nhất 8 ký tự. Bạn có thể dùng chữ, số và ký hiệu.</p>}
-          {errors.password && <p id="auth-password-error" className={styles.fieldError}>{errors.password}</p>}
+          <label htmlFor="auth-password">{t("auth.password")}</label>
+          <PasswordInput {...fieldProps("password")} label={t("auth.password")} autoComplete={registering ? "new-password" : "current-password"} placeholder={registering ? t("auth.newPassword") : t("auth.enterPassword")} />
+          {registering && <p id="password-hint" className={styles.hint}>{t("auth.passwordHint")}</p>}
+          {errors.password && <p id="auth-password-error" className={styles.fieldError}>{t(errors.password)}</p>}
         </div>
         {registering && <div className={styles.field}>
-          <label htmlFor="auth-confirmPassword">Xác nhận mật khẩu</label>
-          <PasswordInput {...fieldProps("confirmPassword")} label="Mật khẩu xác nhận" autoComplete="new-password" placeholder="Nhập lại mật khẩu" />
-          {errors.confirmPassword && <p id="auth-confirmPassword-error" className={styles.fieldError}>{errors.confirmPassword}</p>}
+          <label htmlFor="auth-confirmPassword">{t("auth.confirmPassword")}</label>
+          <PasswordInput {...fieldProps("confirmPassword")} label={t("auth.confirmPasswordLabel")} autoComplete="new-password" placeholder={t("auth.repeatPassword")} />
+          {errors.confirmPassword && <p id="auth-confirmPassword-error" className={styles.fieldError}>{t(errors.confirmPassword)}</p>}
         </div>}
         <Button type="submit" size="lg" disabled={pending} className={styles.submit}>
-          {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? "Đang tạo tài khoản…" : "Đang đăng nhập…"}</> : <>{registering ? "Tạo tài khoản" : "Đăng nhập"}<ArrowRight /></>}
+          {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? t("auth.creating") : t("auth.loggingIn")}</> : <>{registering ? t("auth.registerTitle") : t("common.login")}<ArrowRight /></>}
         </Button>
-        <span role="status" className="sr-only">{pending ? "Đang xử lý yêu cầu. Vui lòng đợi." : ""}</span>
+        <span role="status" className="sr-only">{pending ? t("auth.pending") : ""}</span>
       </form>
-      <p className={styles.switch}>{registering ? "Đã có tài khoản?" : "Chưa có tài khoản?"} <Link href={switchHref}>{registering ? "Đăng nhập" : "Đăng ký ngay"}</Link></p>
-      <div className={styles.formFooter}><LockKeyhole size={14} /><span>{registering ? "Tạo tài khoản để truy cập không gian dự án của bạn." : "Không gian riêng cho những ý tưởng của bạn."}</span></div>
-      <Link className={styles.demoLink} href="/editor-demo">Bạn muốn khám phá trước? Xem demo <ArrowRight size={13} /></Link>
+      <p className={styles.switch}>{registering ? t("auth.hasAccount") : t("auth.noAccount")} <Link href={switchHref}>{registering ? t("common.login") : t("auth.registerNow")}</Link></p>
+      <div className={styles.formFooter}><LockKeyhole size={14} /><span>{registering ? t("auth.registerFooter") : t("auth.loginFooter")}</span></div>
+      <Link className={styles.demoLink} href="/editor-demo">{t("auth.tryFirst")} <ArrowRight size={13} /></Link>
     </div>
   );
 }

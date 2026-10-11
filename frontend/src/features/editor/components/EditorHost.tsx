@@ -1,5 +1,8 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+
 import { useState, type ComponentType, type ReactNode, type MouseEvent } from "react";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
 import { authenticatedFetch } from "../api/authenticated-fetch";
@@ -23,6 +26,7 @@ export function EditorHost(props: EditorHostProps) {
 }
 
 function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, demo = false, renderTools }: EditorHostProps) {
+  const t = useTranslations();
   const persistence = useDocumentPersistence(projectId, api);
   const [selection, setSelection] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -35,26 +39,26 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
   const checkSession = async () => {
     try {
       const response = await authenticatedFetch("/api/v1/auth/me", { cache: "no-store" });
-      setSessionMessage(response.ok ? "Phiên đăng nhập đã sẵn sàng. Bạn có thể thử lưu lại." :
-        response.status === 501 ? "Auth thật đang chờ TV1 bàn giao. Bản nháp vẫn được giữ ở trang này." : "Phiên chưa hợp lệ. Đăng nhập ở tab khác rồi kiểm tra lại.");
-    } catch { setSessionMessage("Không kiểm tra được phiên. Bản nháp vẫn được giữ."); }
+      setSessionMessage(response.ok ? t("editor.sessionReady") :
+        response.status === 501 ? t("editor.authPending") : t("editor.sessionInvalid"));
+    } catch { setSessionMessage(t("editor.sessionNetwork")); }
   };
   return <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
-    <header className="flex items-center justify-between gap-4">
-      <h1 className="text-2xl font-semibold">InfoCraft · Chỉnh sửa tài liệu</h1>
-      <a href="/projects" onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">Về dự án</a>
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <h1 className="text-2xl font-semibold">{t("editor.title")}</h1>
+      <div className="flex items-center gap-3"><LanguageSwitcher /><a href="/projects" onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</a></div>
     </header>
-    {demo && <p className="rounded bg-amber-50 p-3 text-amber-900">Demo TV2 — dữ liệu mẫu lưu trong trình duyệt. Chưa dùng tài khoản hoặc database thật.</p>}
+    {demo && <p className="rounded bg-amber-50 p-3 text-amber-900">{t("editor.demo")}</p>}
     <DocumentSaveToolbar persistence={persistence} />
-    {persistence.errorStatus === 401 && <section className="rounded border border-amber-300 p-4" aria-label="Khôi phục phiên">
-      <p>Hãy đăng nhập lại ở tab khác để giữ bản nháp đang mở. Auth ứng dụng chờ TV1 bàn giao.</p>
-      <button type="button" onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2">Kiểm tra phiên đăng nhập</button>
+    {persistence.errorStatus === 401 && <section className="rounded border border-amber-300 p-4" aria-label={t("editor.restoreSession")}>
+      <p>{t("editor.relogin")}</p>
+      <button type="button" onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2">{t("editor.checkSession")}</button>
       {sessionMessage && <p>{sessionMessage}</p>}
     </section>}
-    {leaving && <section role="alertdialog" aria-label="Rời editor" className="rounded border border-amber-300 p-4">
-      <p>Rời trang sẽ bỏ thay đổi chưa lưu.</p>
-      <button type="button" onClick={() => setLeaving(false)} className="m-2 rounded border px-3 py-2">Ở lại chỉnh sửa</button>
-      <a href="/projects" className="m-2 rounded border px-3 py-2">Bỏ thay đổi và rời</a>
+    {leaving && <section role="alertdialog" aria-label={t("editor.leaveTitle")} className="rounded border border-amber-300 p-4">
+      <p>{t("editor.leaveNotice")}</p>
+      <button type="button" onClick={() => setLeaving(false)} className="m-2 rounded border px-3 py-2">{t("editor.stay")}</button>
+      <a href="/projects" className="m-2 rounded border px-3 py-2">{t("editor.leave")}</a>
     </section>}
     {persistence.draft && <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelect={setSelection} onChange={persistence.updateDraft} />

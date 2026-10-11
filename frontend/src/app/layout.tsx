@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
 import { MockProvider } from "@/mocks/MockProvider";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "InfoCraft VI — Kể câu chuyện bằng infographic",
-  description: "Biến nội dung tiếng Việt thành infographic có cấu trúc. Khám phá mẫu thiết kế và trải nghiệm chỉnh sửa cùng InfoCraft VI.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("metadata");
+  return { title: t("title"), description: t("description") };
+}
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const locale = await getLocale();
   return (
-    <html lang="vi">
-      <body><MockProvider>{children}</MockProvider></body>
+    <html lang={locale}>
+      <body><NextIntlClientProvider><MockProvider>{children}</MockProvider></NextIntlClientProvider></body>
     </html>
   );
 }
