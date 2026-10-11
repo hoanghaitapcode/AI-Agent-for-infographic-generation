@@ -15,6 +15,12 @@
     "backHome": "Về trang chủ",
     "closeMenu": "Đóng menu",
     "language": "Ngôn ngữ",
+    "theme": "Giao diện",
+    "themeLight": "Sáng",
+    "themeDark": "Tối",
+    "themeSwitchToLight": "Chuyển sang giao diện sáng",
+    "themeSwitchToDark": "Chuyển sang giao diện tối",
+    "themeError": "Không lưu được giao diện. Vui lòng thử lại.",
     "languageError": "Không đổi được ngôn ngữ. Vui lòng thử lại."
   },
   "landing": {

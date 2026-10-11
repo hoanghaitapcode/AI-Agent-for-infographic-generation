@@ -12,8 +12,8 @@ export function LanguageSwitcher() {
   const [pending, startTransition] = useTransition();
   const [failed, setFailed] = useState(false);
   return <div className="relative shrink-0">
-    <label className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border px-2 text-xs text-foreground">
-      <Languages size={15} aria-hidden="true" />
+    <label className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-foreground">
+      <Languages size={13} aria-hidden="true" />
       <span className="sr-only">{t("language")}</span>
       <select aria-label={t("language")} value={locale} disabled={pending}
         className="max-w-16 cursor-pointer bg-background py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait"

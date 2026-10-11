@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -47,8 +48,8 @@ export default function ProjectsPage() {
   // Hiệu ứng "Đang tải" cực chuyên nghiệp
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-pulse text-slate-500" role="status">{t("projects.checking")}</div>
+      <div className="min-h-screen flex items-center justify-center bg-muted">
+        <div className="animate-pulse text-muted-foreground" role="status">{t("projects.checking")}</div>
       </div>
     );
   }
@@ -61,32 +62,32 @@ export default function ProjectsPage() {
   return (
     <main className="p-8 max-w-4xl mx-auto">
       <div className="flex flex-wrap justify-between items-center gap-4 mb-8 pb-4 border-b">
-        <h1 className="text-2xl font-bold text-slate-800">{t("projects.title")}</h1>
+        <h1 className="text-2xl font-bold text-foreground">{t("projects.title")}</h1>
 
         {/* THANH CÔNG CỤ HIỂN THỊ THÔNG TIN NGƯỜI DÙNG */}
         <div className="flex flex-wrap items-center gap-4">
-          <LanguageSwitcher />
+          <LanguageSwitcher /><ThemeSwitcher />
           <div className="text-sm">
-            <span className="text-slate-500">{t("projects.signedIn")} </span>
-            <span className="font-semibold text-emerald-600">{user?.displayName || user?.email}</span>
-            {user?.displayName && <span className="text-xs text-slate-400 ml-1">({user?.email})</span>}
+            <span className="text-muted-foreground">{t("projects.signedIn")} </span>
+            <span className="font-semibold text-primary">{user?.displayName || user?.email}</span>
+            {user?.displayName && <span className="text-xs text-muted-foreground ml-1">({user?.email})</span>}
           </div>
 
           <button
             onClick={handleLogout}
-            className="px-4 py-2 text-sm bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-red-600 rounded-md transition-all shadow-sm"
+            className="px-4 py-2 text-sm bg-card border border-input text-foreground hover:bg-accent hover:text-destructive rounded-md transition-all shadow-sm"
           >
             {t("projects.logout")}
           </button>
         </div>
       </div>
 
-      <div className="bg-white p-8 rounded-xl shadow-sm border border-slate-200 text-center">
+      <div className="bg-card p-8 rounded-xl shadow-sm border border-border text-center">
         <div className="text-4xl mb-4">🎨</div>
         <h2 className="text-xl font-semibold mb-2">{t("projects.workspace")}</h2>
-        <p className="text-slate-500">{t("projects.empty")}</p>
-        <Link className="mt-5 inline-block rounded bg-emerald-800 px-5 py-3 text-white" href="/editor-demo">{t("projects.openDemo")}</Link>
-        <p className="mt-3 text-sm text-slate-600">{t("projects.demoNotice")}</p>
+        <p className="text-muted-foreground">{t("projects.empty")}</p>
+        <Link className="mt-5 inline-block rounded bg-primary px-5 py-3 text-primary-foreground" href="/editor-demo">{t("projects.openDemo")}</Link>
+        <p className="mt-3 text-sm text-muted-foreground">{t("projects.demoNotice")}</p>
       </div>
     </main>
   );

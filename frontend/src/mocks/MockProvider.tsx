@@ -21,5 +21,5 @@ export function MockProvider({ children }: { children: ReactNode }) {
   if (!ready) return <div className="flex min-h-screen items-center justify-center p-6 text-center" role={failed ? "alert" : "status"}>
     {failed ? t("mock.failed") : t("mock.preparing")}
   </div>;
-  return <>{enabled && <div className="bg-amber-100 px-4 py-2 text-center text-xs text-amber-950" role="status">{t("mock.banner")}</div>}{children}</>;
+  return <>{enabled && <div className="bg-warning/10 px-4 py-2 text-center text-xs text-warning" role="status">{t("mock.banner")}</div>}{children}</>;
 }

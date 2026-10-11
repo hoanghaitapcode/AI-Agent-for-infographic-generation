@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { CanvasHost } from "../canvas/CanvasHost";
 import type { CanvasHostRef } from "../canvas/types";
 import { standardDocumentFixture } from "../fixtures/standardFixture";
@@ -55,27 +56,28 @@ export function CanvasDemoView() {
   const selectedElement = spec.elements.find((el) => el.id === selectedId);
 
   return (
-    <div className="flex flex-col h-screen bg-slate-900 text-slate-100">
+    <div className="flex flex-col h-screen bg-background text-foreground">
       {/* Top Navbar */}
-      <header className="flex items-center justify-between px-6 py-3 bg-slate-800 border-b border-slate-700 shadow-md">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-card border-b border-border shadow-md">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-teal-600 flex items-center justify-center font-bold text-white shadow-sm">
+          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center font-bold text-primary-foreground shadow-sm">
             IC
           </div>
           <div>
-            <h1 className="text-base font-bold text-slate-100 tracking-tight">
+            <h1 className="text-base font-bold text-foreground tracking-tight">
               InfoCraft Canvas Host Demo
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               Ticket W2-TV1-02 · Fixture DocumentSpec v1 · Interface handoff cho TV2
             </p>
           </div>
         </div>
 
         {/* Toolbar Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <ThemeSwitcher />
           {/* ReadOnly toggle */}
-          <label className="flex items-center gap-2 text-xs font-medium cursor-pointer px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 transition-colors">
+          <label className="flex items-center gap-2 text-xs font-medium cursor-pointer px-3 py-1.5 rounded-lg bg-secondary hover:bg-accent transition-colors">
             <input
               type="checkbox"
               checked={readOnly}
@@ -83,17 +85,17 @@ export function CanvasDemoView() {
                 setReadOnly(e.target.checked);
                 logEvent(`readOnly set to: ${e.target.checked}`);
               }}
-              className="accent-teal-500 rounded cursor-pointer"
+              className="accent-primary rounded cursor-pointer"
             />
-            <span>readOnly: <strong className={readOnly ? "text-amber-400" : "text-emerald-400"}>{readOnly ? "TRUE" : "FALSE"}</strong></span>
+            <span>readOnly: <strong className={readOnly ? "text-warning" : "text-primary"}>{readOnly ? "TRUE" : "FALSE"}</strong></span>
           </label>
 
           {/* Scale selector */}
-          <div className="flex items-center gap-1 bg-slate-700 rounded-lg p-1 text-xs">
+          <div className="flex items-center gap-1 bg-secondary rounded-lg p-1 text-xs">
             <button
               onClick={() => setScale("fit")}
               className={`px-2 py-1 rounded transition-colors ${
-                scale === "fit" ? "bg-teal-600 text-white font-semibold" : "text-slate-300 hover:text-white"
+                scale === "fit" ? "bg-primary text-primary-foreground font-semibold" : "text-foreground hover:text-foreground"
               }`}
             >
               Fit
@@ -101,7 +103,7 @@ export function CanvasDemoView() {
             <button
               onClick={() => setScale(0.5)}
               className={`px-2 py-1 rounded transition-colors ${
-                scale === 0.5 ? "bg-teal-600 text-white font-semibold" : "text-slate-300 hover:text-white"
+                scale === 0.5 ? "bg-primary text-primary-foreground font-semibold" : "text-foreground hover:text-foreground"
               }`}
             >
               50%
@@ -109,7 +111,7 @@ export function CanvasDemoView() {
             <button
               onClick={() => setScale(0.75)}
               className={`px-2 py-1 rounded transition-colors ${
-                scale === 0.75 ? "bg-teal-600 text-white font-semibold" : "text-slate-300 hover:text-white"
+                scale === 0.75 ? "bg-primary text-primary-foreground font-semibold" : "text-foreground hover:text-foreground"
               }`}
             >
               75%
@@ -117,7 +119,7 @@ export function CanvasDemoView() {
             <button
               onClick={() => setScale(1)}
               className={`px-2 py-1 rounded transition-colors ${
-                scale === 1 ? "bg-teal-600 text-white font-semibold" : "text-slate-300 hover:text-white"
+                scale === 1 ? "bg-primary text-primary-foreground font-semibold" : "text-foreground hover:text-foreground"
               }`}
             >
               100%
@@ -127,7 +129,7 @@ export function CanvasDemoView() {
           {/* Reset button */}
           <button
             onClick={handleReset}
-            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition-colors"
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-secondary hover:bg-accent text-foreground transition-colors"
           >
             Nạp lại Fixture
           </button>
@@ -135,7 +137,7 @@ export function CanvasDemoView() {
           {/* Export button */}
           <button
             onClick={handleExport}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-teal-600 hover:bg-teal-500 text-white transition-colors shadow-sm"
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors shadow-sm"
           >
             Xuất Canvas (Export)
           </button>
@@ -145,7 +147,7 @@ export function CanvasDemoView() {
       {/* Main Content Workspace */}
       <div className="flex flex-1 overflow-hidden">
         {/* Canvas Host Center Viewport */}
-        <main className="flex-1 overflow-auto bg-slate-950 p-6 flex flex-col items-center justify-center">
+        <main className="flex-1 overflow-auto bg-muted p-6 flex flex-col items-center justify-center">
           <div className="w-full h-full max-h-[85vh] flex items-center justify-center">
             <CanvasHost
               ref={canvasRef}
@@ -161,63 +163,63 @@ export function CanvasDemoView() {
         </main>
 
         {/* Right Inspection & Telemetry Sidebar */}
-        <aside className="w-96 bg-slate-800 border-l border-slate-700 flex flex-col overflow-hidden text-xs">
+        <aside className="w-96 bg-card border-l border-border flex flex-col overflow-hidden text-xs">
           {/* Selected Element Header */}
-          <div className="p-4 border-b border-slate-700 bg-slate-800/80">
+          <div className="p-4 border-b border-border bg-card">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-semibold text-slate-300 uppercase tracking-wider text-[11px]">
+              <span className="font-semibold text-foreground uppercase tracking-wider text-[11px]">
                 Phần tử đang chọn
               </span>
               {selectedId ? (
-                <span className="px-2 py-0.5 rounded bg-teal-900/60 text-teal-300 font-mono text-[11px] border border-teal-700">
+                <span className="px-2 py-0.5 rounded bg-accent text-primary font-mono text-[11px] border border-border">
                   {selectedId}
                 </span>
               ) : (
-                <span className="text-slate-500 italic text-[11px]">Không có</span>
+                <span className="text-muted-foreground italic text-[11px]">Không có</span>
               )}
             </div>
 
             {selectedElement ? (
-              <div className="space-y-1.5 text-slate-300 bg-slate-900/50 p-2.5 rounded border border-slate-700/60 font-mono text-[11px]">
-                <div><span className="text-slate-500">kind:</span> <span className="text-teal-400 font-semibold">{selectedElement.kind}</span></div>
-                <div><span className="text-slate-500">tọa độ:</span> ({selectedElement.frame.x}, {selectedElement.frame.y}) · {selectedElement.frame.width}×{selectedElement.frame.height}</div>
+              <div className="space-y-1.5 text-foreground bg-muted p-2.5 rounded border border-border font-mono text-[11px]">
+                <div><span className="text-muted-foreground">kind:</span> <span className="text-primary font-semibold">{selectedElement.kind}</span></div>
+                <div><span className="text-muted-foreground">tọa độ:</span> ({selectedElement.frame.x}, {selectedElement.frame.y}) · {selectedElement.frame.width}×{selectedElement.frame.height}</div>
                 <div>
-                  <span className="text-slate-500">locks:</span>{" "}
-                  {selectedElement.locks.position && <span className="text-red-400 mr-1">🔒vị_trí</span>}
-                  {selectedElement.locks.size && <span className="text-red-400 mr-1">🔒kích_thước</span>}
-                  {selectedElement.locks.content && <span className="text-red-400">🔒nội_dung</span>}
+                  <span className="text-muted-foreground">locks:</span>{" "}
+                  {selectedElement.locks.position && <span className="text-destructive mr-1">🔒vị_trí</span>}
+                  {selectedElement.locks.size && <span className="text-destructive mr-1">🔒kích_thước</span>}
+                  {selectedElement.locks.content && <span className="text-destructive">🔒nội_dung</span>}
                   {!selectedElement.locks.position && !selectedElement.locks.size && !selectedElement.locks.content && (
-                    <span className="text-emerald-400">mở khóa</span>
+                    <span className="text-primary">mở khóa</span>
                   )}
                 </div>
                 {selectedElement.kind === "text" && (
-                  <div className="truncate"><span className="text-slate-500">text:</span> &quot;{selectedElement.text}&quot;</div>
+                  <div className="truncate"><span className="text-muted-foreground">text:</span> &quot;{selectedElement.text}&quot;</div>
                 )}
                 {selectedElement.kind === "shape" && (
-                  <div><span className="text-slate-500">shapeType:</span> {selectedElement.shapeType} · fill: {selectedElement.style.fill}</div>
+                  <div><span className="text-muted-foreground">shapeType:</span> {selectedElement.shapeType} · fill: {selectedElement.style.fill}</div>
                 )}
                 {selectedElement.kind === "image" && (
-                  <div><span className="text-slate-500">assetId:</span> {selectedElement.assetId ?? "null (placeholder)"}</div>
+                  <div><span className="text-muted-foreground">assetId:</span> {selectedElement.assetId ?? "null (placeholder)"}</div>
                 )}
               </div>
             ) : (
-              <p className="text-slate-400 text-[11px]">
+              <p className="text-muted-foreground text-[11px]">
                 Click vào bất kỳ phần tử nào trên canvas để chọn và xem thuộc tính. Double-click vào text để sửa trực tiếp.
               </p>
             )}
           </div>
 
           {/* Event Log */}
-          <div className="p-4 border-b border-slate-700 flex-1 flex flex-col min-h-[160px] overflow-hidden">
-            <span className="font-semibold text-slate-300 uppercase tracking-wider text-[11px] mb-2">
+          <div className="p-4 border-b border-border flex-1 flex flex-col min-h-[160px] overflow-hidden">
+            <span className="font-semibold text-foreground uppercase tracking-wider text-[11px] mb-2">
               Event Log (onChange & Selection)
             </span>
-            <div className="flex-1 overflow-auto bg-slate-950 p-2 rounded border border-slate-700/60 font-mono text-[10px] space-y-1">
+            <div className="flex-1 overflow-auto bg-muted p-2 rounded border border-border font-mono text-[10px] space-y-1">
               {events.length === 0 ? (
-                <span className="text-slate-600 italic">Chưa có sự kiện nào...</span>
+                <span className="text-muted-foreground italic">Chưa có sự kiện nào...</span>
               ) : (
                 events.map((ev, i) => (
-                  <div key={i} className="text-slate-300 border-b border-slate-800/60 pb-0.5">
+                  <div key={i} className="text-foreground border-b border-border pb-0.5">
                     {ev}
                   </div>
                 ))
@@ -228,31 +230,31 @@ export function CanvasDemoView() {
           {/* Document Spec JSON Preview */}
           <div className="p-4 flex-1 flex flex-col min-h-[180px] overflow-hidden">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-semibold text-slate-300 uppercase tracking-wider text-[11px]">
+              <span className="font-semibold text-foreground uppercase tracking-wider text-[11px]">
                 DocumentSpec v1 (Realtime)
               </span>
-              <span className="text-[10px] text-slate-400">rev: {spec.revision}</span>
+              <span className="text-[10px] text-muted-foreground">rev: {spec.revision}</span>
             </div>
-            <pre className="flex-1 overflow-auto bg-slate-950 p-2.5 rounded border border-slate-700/60 font-mono text-[10px] text-teal-300/90 leading-tight">
+            <pre className="flex-1 overflow-auto bg-muted p-2.5 rounded border border-border font-mono text-[10px] text-primary leading-tight">
               {JSON.stringify(spec, null, 2)}
             </pre>
           </div>
 
           {/* Export Result Preview Modal / Link */}
           {exportUrl && (
-            <div className="p-3 bg-teal-950 border-t border-teal-800 flex items-center justify-between">
-              <span className="text-[11px] text-teal-300">Đã xuất PNG thành công!</span>
+            <div className="p-3 bg-accent border-t border-border flex items-center justify-between">
+              <span className="text-[11px] text-primary">Đã xuất PNG thành công!</span>
               <div className="flex items-center gap-2">
                 <a
                   href={exportUrl}
                   download="infographic-export.png"
-                  className="px-2.5 py-1 bg-teal-600 hover:bg-teal-500 text-white rounded text-[11px] font-semibold"
+                  className="px-2.5 py-1 bg-primary hover:bg-primary/90 text-primary-foreground rounded text-[11px] font-semibold"
                 >
                   Tải về PNG
                 </a>
                 <button
                   onClick={() => setExportUrl(null)}
-                  className="text-slate-400 hover:text-white text-xs px-1"
+                  className="text-muted-foreground hover:text-foreground text-xs px-1"
                 >
                   ✕
                 </button>
