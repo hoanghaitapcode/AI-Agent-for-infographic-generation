@@ -13,5 +13,5 @@ export function SaveStatus({ state }: { state: PersistenceState }) {
   else if (state.dirty) message = t("editor.dirty", { revision: state.savedRevision ?? 0 });
   else message = t("editor.saved", { revision: state.savedRevision ?? 0 });
   return <p role={state.error ? "alert" : "status"} aria-live="polite"
-    className={`text-sm ${state.error ? "text-amber-900" : "text-slate-600"}`}>{message}</p>;
+    className={`text-sm ${state.error ? "text-warning" : "text-muted-foreground"}`}>{message}</p>;
 }

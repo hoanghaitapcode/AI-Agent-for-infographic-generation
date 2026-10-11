@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 import { useState, type ComponentType, type ReactNode, type MouseEvent } from "react";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
@@ -46,16 +47,16 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
   return <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
     <header className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">{t("editor.title")}</h1>
-      <div className="flex items-center gap-3"><LanguageSwitcher /><a href="/projects" onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</a></div>
+      <div className="flex flex-wrap items-center gap-2"><LanguageSwitcher /><ThemeSwitcher /><a href="/projects" onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</a></div>
     </header>
-    {demo && <p className="rounded bg-amber-50 p-3 text-amber-900">{t("editor.demo")}</p>}
+    {demo && <p className="rounded bg-warning/10 p-3 text-warning">{t("editor.demo")}</p>}
     <DocumentSaveToolbar persistence={persistence} />
-    {persistence.errorStatus === 401 && <section className="rounded border border-amber-300 p-4" aria-label={t("editor.restoreSession")}>
+    {persistence.errorStatus === 401 && <section className="rounded border border-warning/30 p-4" aria-label={t("editor.restoreSession")}>
       <p>{t("editor.relogin")}</p>
       <button type="button" onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2">{t("editor.checkSession")}</button>
       {sessionMessage && <p>{sessionMessage}</p>}
     </section>}
-    {leaving && <section role="alertdialog" aria-label={t("editor.leaveTitle")} className="rounded border border-amber-300 p-4">
+    {leaving && <section role="alertdialog" aria-label={t("editor.leaveTitle")} className="rounded border border-warning/30 p-4">
       <p>{t("editor.leaveNotice")}</p>
       <button type="button" onClick={() => setLeaving(false)} className="m-2 rounded border px-3 py-2">{t("editor.stay")}</button>
       <a href="/projects" className="m-2 rounded border px-3 py-2">{t("editor.leave")}</a>

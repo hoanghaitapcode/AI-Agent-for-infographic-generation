@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import { MockProvider } from "@/mocks/MockProvider";
+import { ThemeProvider } from "@/components/ThemeSwitcher";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -11,9 +13,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = await getLocale();
+  const preference = (await cookies()).get("infocraft_theme")?.value;
+  const theme = preference === "dark" ? "dark" : "light";
   return (
-    <html lang={locale}>
-      <body><NextIntlClientProvider><MockProvider>{children}</MockProvider></NextIntlClientProvider></body>
+    <html lang={locale} data-theme={theme}>
+      <body><NextIntlClientProvider><ThemeProvider initialTheme={theme}><MockProvider>{children}</MockProvider></ThemeProvider></NextIntlClientProvider></body>
     </html>
   );
 }

@@ -1,6 +1,6 @@
-/* Shared semantic tokens. Use Tailwind's bg-primary/text-muted-foreground, etc.
-   Apply .dark to a route or shell to opt into the dark palette. */
+/* Shared semantic tokens. The root data-theme follows the saved preference. */
 :root {
+  color-scheme: light;
   --background: #f7f8f5;
   --foreground: #172a24;
   --card: #ffffff;
@@ -16,6 +16,7 @@
   --accent: #e0eee7;
   --accent-foreground: #172a24;
   --destructive: #c53030;
+  --warning: #875500;
   --border: #d8e2dc;
   --input: #d8e2dc;
   --ring: #176b51;
@@ -29,7 +30,8 @@
   --ink: #173c35;
 }
 
-.dark {
+:root[data-theme="dark"] {
+  color-scheme: dark;
   --background: #0b100f;
   --foreground: #f3f6f4;
   --card: #121a17;
@@ -45,7 +47,9 @@
   --accent: #22372c;
   --accent-foreground: #f3f6f4;
   --destructive: #ff8989;
+  --warning: #ffd68a;
   --border: #29362f;
   --input: #34483d;
   --ring: #62e9b2;
 }
+

@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Check, Layers3, Sparkles } from "lucide-react";
@@ -9,12 +10,12 @@ import styles from "../auth.module.css";
 export function AuthShell({ children }: { children: ReactNode }) {
   const t = useTranslations();
   return (
-    <div className={`dark ${styles.shell}`}>
+    <div className={styles.shell}>
       <header className={styles.header}>
         <Link href="/" className={styles.brand} aria-label={t("common.home")}>
           <span><Layers3 size={22} /></span>InfoCraft <small>VI</small>
         </Link>
-        <div className={styles.headerActions}><LanguageSwitcher /><Link href="/" className={styles.back}><ArrowLeft size={16} /><span>{t("common.backHome")}</span></Link></div>
+        <div className={styles.headerActions}><LanguageSwitcher /><ThemeSwitcher /><Link href="/" className={styles.back}><ArrowLeft size={16} /><span>{t("common.backHome")}</span></Link></div>
       </header>
       <main className={styles.main}>
         <aside className={styles.story} aria-label={t("auth.workspace")}>
