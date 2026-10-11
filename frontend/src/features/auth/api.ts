@@ -1,25 +1,29 @@
 import { apiClient } from "@/lib/api/client";
 import type { User, LoginCredentials, RegisterCredentials, AuthResponse } from "./types";
 
-export async function login(credentials: LoginCredentials): Promise<User> {
+export async function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<User> {
   const data = await apiClient<AuthResponse>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify(credentials),
+    signal,
   });
   return data.user;
 }
 
-export async function register(credentials: RegisterCredentials): Promise<User> {
+export async function register(credentials: RegisterCredentials, signal?: AbortSignal): Promise<User> {
   const data = await apiClient<AuthResponse>("/api/v1/auth/register", {
     method: "POST",
     body: JSON.stringify(credentials),
+    signal,
   });
   return data.user;
 }
 
-export async function getMe(): Promise<User> {
+export async function getMe(signal?: AbortSignal): Promise<User> {
   const data = await apiClient<{ user: User }>("/api/v1/auth/me", {
     method: "GET",
+    cache: "no-store",
+    signal,
   });
   return data.user;
 }

@@ -5,6 +5,13 @@
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
+export class APIError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+    this.name = "APIError";
+  }
+}
+
 export async function apiClient<T>(
   endpoint: string,
   options: RequestInit = {}
@@ -24,14 +31,16 @@ export async function apiClient<T>(
   });
 
   if (!response.ok) {
-    let errorMsg = "API Error";
+    let errorMsg = response.statusText || "API Error";
+    let errorCode = "unknown_error";
     try {
       const errorData = await response.json();
       errorMsg = errorData.error?.message || errorData.message || errorMsg;
+      errorCode = errorData.error?.code || errorCode;
     } catch {
-      errorMsg = response.statusText;
+      // Non-JSON responses still retain their HTTP status.
     }
-    throw new Error(errorMsg);
+    throw new APIError(response.status, errorCode, errorMsg);
   }
 
   // Handle empty responses
