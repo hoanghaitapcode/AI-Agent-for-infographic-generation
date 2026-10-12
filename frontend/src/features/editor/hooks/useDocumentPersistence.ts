@@ -19,6 +19,7 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
   }, [state.dirty]);
   return {
     ...state,
+    store,
     readOnly: !state.draft || state.phase === "saving" || state.phase === "loading",
     canSave: state.dirty && state.phase !== "saving" && state.phase !== "loading" && state.currentRevision === null,
     updateDraft: store.updateDraft,
