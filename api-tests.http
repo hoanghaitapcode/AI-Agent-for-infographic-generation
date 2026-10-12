@@ -1,0 +1,153 @@
+### InfoCraft API Testing Collection
+### Base URL: http://127.0.0.1:18080
+### Sử dụng được với VS Code extension "REST Client" hoặc import vào Postman
+
+@baseUrl = http://127.0.0.1:18080
+
+###############################################################################
+# 1. SYSTEM HEALTH CHECK
+###############################################################################
+
+### Health check (Không cần đăng nhập)
+GET {{baseUrl}}/api/healthz
+
+###############################################################################
+# 2. AUTHENTICATION (QUẢN LÝ TÀI KHOẢN & PHIÊN ĐĂNG NHẬP)
+###############################################################################
+
+### Đăng ký tài khoản mới (Tự động set session cookie)
+# @name register
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "testuser@infocraft.vn",
+  "password": "Password123!",
+  "displayName": "Người Dùng Thử Nghiệm"
+}
+
+### Đăng nhập (Set session cookie: infocraft_session)
+# @name login
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "testuser@infocraft.vn",
+  "password": "Password123!"
+}
+
+### Lấy thông tin tài khoản hiện tại (Yêu cầu cookie phiên)
+# @name getMe
+GET {{baseUrl}}/api/v1/auth/me
+
+###############################################################################
+# 3. PROJECTS (QUẢN LÝ DỰ ÁN INFOGRAPHIC)
+###############################################################################
+
+### Tạo dự án Infographic mới (Tự động tạo Document revision 1)
+# @name createProject
+POST {{baseUrl}}/api/v1/projects
+Content-Type: application/json
+
+{
+  "name": "Infographic Quy trình Nghiên cứu Khoa học"
+}
+
+### Lưu projectId từ response tạo dự án ở trên
+@projectId = {{createProject.response.body.project.id}}
+
+### Lấy danh sách dự án (Có phân trang limit/offset)
+GET {{baseUrl}}/api/v1/projects?limit=10&offset=0
+
+### Xem chi tiết dự án theo ID
+GET {{baseUrl}}/api/v1/projects/{{projectId}}
+
+###############################################################################
+# 4. DOCUMENT EDITING & AI TEXT EDIT
+###############################################################################
+
+### Lấy DocumentSpec hiện tại của dự án
+# @name getDoc
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/document
+
+### Đề xuất sửa văn bản bằng AI (Edit Proposal)
+# @name proposeEdit
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/edit-proposals
+Content-Type: application/json
+
+{
+  "baseRevision": 1,
+  "targetId": "title-01",
+  "instruction": "Đổi tiêu đề thành: 4 Bước Nghiên Cứu Đột Phá 2026"
+}
+
+### Áp dụng thao tác sửa (Edit Operation) - Tăng revision lên 2
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/edit-operations
+Content-Type: application/json
+
+{
+  "baseRevision": 1,
+  "targetId": "title-01",
+  "operations": [
+    {
+      "type": "replace_text",
+      "targetId": "title-01",
+      "text": "4 Bước Nghiên Cứu Đột Phá 2026"
+    }
+  ]
+}
+
+###############################################################################
+# 5. ASSETS & AI IMAGE GENERATION
+###############################################################################
+
+### Yêu cầu sinh ảnh AI (Async Job - Mức giá 50đ nếu dùng GPTi2)
+# @name generateImage
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/images/generate
+Content-Type: application/json
+
+{
+  "targetId": "illustration-01",
+  "baseRevision": 2,
+  "prompt": "vector icon chiếc kính hiển vi và bóng đèn sáng tạo, màu sắc tối giản",
+  "idempotencyKey": "req-test-img-01"
+}
+
+### Lưu jobId từ kết quả khởi tạo job
+@jobId = {{generateImage.response.body.jobId}}
+
+### Kiểm tra tiến độ Job sinh ảnh (Polling cho đến khi status = succeeded)
+GET {{baseUrl}}/api/v1/jobs/{{jobId}}
+
+### Lấy nội dung byte của ảnh đã upload / sinh ra
+# Thay :assetId bằng id nhận được sau khi Job thành công
+GET {{baseUrl}}/api/v1/assets/00000000-0000-0000-0000-000000000001
+
+###############################################################################
+# 6. VERSION HISTORY & RESTORE (LỊCH SỬ & KHÔI PHỤC)
+###############################################################################
+
+### Danh sách các revision đã lưu của dự án
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/versions?limit=20&offset=0
+
+### Xem snapshot cụ thể của revision 1
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/versions/1
+
+### Khôi phục (Restore) bản r1 cũ thành một revision mới
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/restore
+Content-Type: application/json
+
+{
+  "sourceRevision": 1,
+  "baseRevision": 2
+}
+
+###############################################################################
+# 7. CLEANUP
+###############################################################################
+
+### Xóa dự án (Cascade xóa toàn bộ document, snapshots, jobs)
+DELETE {{baseUrl}}/api/v1/projects/{{projectId}}
+
+### Đăng xuất
+POST {{baseUrl}}/api/v1/auth/logout

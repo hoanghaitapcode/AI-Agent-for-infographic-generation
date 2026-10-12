@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getMe, logout, type User } from "@/features/auth";
+import { ProjectList } from "@/features/projects";
 import { APIError } from "@/lib/api/client";
 
 export default function ProjectsPage() {
@@ -30,7 +31,10 @@ export default function ProjectsPage() {
       .catch((err) => {
         if (controller.signal.aborted) return;
         if (err instanceof APIError && err.status === 401) router.replace("/login");
-        else { setAuthError(true); setIsLoading(false); }
+        else {
+          setAuthError(true);
+          setIsLoading(false);
+        }
       });
     return () => controller.abort();
   }, [router, attempt]);
@@ -45,49 +49,77 @@ export default function ProjectsPage() {
     }
   };
 
-  // Hiệu ứng "Đang tải" cực chuyên nghiệp
+  // Hiệu ứng "Đang tải"
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted">
-        <div className="animate-pulse text-muted-foreground" role="status">{t("projects.checking")}</div>
+        <div className="animate-pulse text-muted-foreground" role="status">
+          {t("projects.checking")}
+        </div>
       </div>
     );
   }
 
-  if (authError) return <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
-    <p role="alert">{t("projects.checkError")}</p>
-    <button className="rounded-lg bg-primary px-5 py-3 text-primary-foreground" onClick={() => { setAuthError(false); setIsLoading(true); setAttempt(value => value + 1); }}>{t("projects.retry")}</button>
-  </main>;
+  if (authError) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+        <p role="alert">{t("projects.checkError")}</p>
+        <button
+          className="rounded-lg bg-primary px-5 py-3 text-primary-foreground"
+          onClick={() => {
+            setAuthError(false);
+            setIsLoading(true);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          {t("projects.retry")}
+        </button>
+      </main>
+    );
+  }
 
   return (
-    <main className="p-8 max-w-4xl mx-auto">
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-8 pb-4 border-b">
-        <h1 className="text-2xl font-bold text-foreground">{t("projects.title")}</h1>
-
-        {/* THANH CÔNG CỤ HIỂN THỊ THÔNG TIN NGƯỜI DÙNG */}
-        <div className="flex flex-wrap items-center gap-4">
-          <LanguageSwitcher /><ThemeSwitcher />
-          <div className="text-sm">
-            <span className="text-muted-foreground">{t("projects.signedIn")} </span>
+    <main className="p-6 md:p-10 max-w-6xl mx-auto space-y-8">
+      {/* HEADER BAR */}
+      <div className="flex flex-wrap justify-between items-center gap-4 pb-6 border-b border-border">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+            {t("projects.title")}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("projects.signedIn")}{" "}
             <span className="font-semibold text-primary">{user?.displayName || user?.email}</span>
-            {user?.displayName && <span className="text-xs text-muted-foreground ml-1">({user?.email})</span>}
-          </div>
+            {user?.displayName && (
+              <span className="text-xs text-muted-foreground ml-1">({user?.email})</span>
+            )}
+          </p>
+        </div>
 
+        {/* THANH CÔNG CỤ */}
+        <div className="flex flex-wrap items-center gap-3">
+          <LanguageSwitcher />
+          <ThemeSwitcher />
           <button
             onClick={handleLogout}
-            className="px-4 py-2 text-sm bg-card border border-input text-foreground hover:bg-accent hover:text-destructive rounded-md transition-all shadow-sm"
+            className="px-4 py-2 text-sm bg-card border border-input text-foreground hover:bg-accent hover:text-destructive rounded-lg transition-all shadow-xs"
           >
             {t("projects.logout")}
           </button>
         </div>
       </div>
 
-      <div className="bg-card p-8 rounded-xl shadow-sm border border-border text-center">
-        <div className="text-4xl mb-4">🎨</div>
-        <h2 className="text-xl font-semibold mb-2">{t("projects.workspace")}</h2>
-        <p className="text-muted-foreground">{t("projects.empty")}</p>
-        <Link className="mt-5 inline-block rounded bg-primary px-5 py-3 text-primary-foreground" href="/editor-demo">{t("projects.openDemo")}</Link>
-        <p className="mt-3 text-sm text-muted-foreground">{t("projects.demoNotice")}</p>
+      {/* DANH SÁCH DỰ ÁN THỰC TẾ */}
+      <ProjectList />
+
+      {/* LIÊN KẾT NHANH SANG BẢN DEMO */}
+      <div className="rounded-xl border border-border/60 bg-muted/30 p-4 flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
+        <span>{t("projects.demoNotice")}</span>
+        <Link
+          href="/editor-demo"
+          className="font-medium text-primary hover:underline"
+        >
+          {t("projects.openDemo")} →
+        </Link>
       </div>
     </main>
   );

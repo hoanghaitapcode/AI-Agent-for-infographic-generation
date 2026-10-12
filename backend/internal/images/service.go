@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,6 +38,15 @@ func newUUID() string {
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
+func uuidToString(u pgtype.UUID) string {
+	if !u.Valid {
+		return ""
+	}
+	src := u.Bytes
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		src[0:4], src[4:6], src[6:8], src[8:10], src[10:16])
+}
+
 // Asset record metadata.
 type Asset struct {
 	ID          string    `json:"assetId"`
@@ -45,6 +55,7 @@ type Asset struct {
 	MIMEType    string    `json:"mimeType"`
 	SizeBytes   int64     `json:"sizeBytes"`
 	StoragePath string    `json:"storagePath"`
+	Source      string    `json:"source"`
 	Prompt      *string   `json:"prompt,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
@@ -207,6 +218,10 @@ func (r *DBRepository) CreateAsset(ctx context.Context, asset *Asset) error {
 	if asset.Prompt != nil {
 		prompt = pgtype.Text{String: *asset.Prompt, Valid: true}
 	}
+	source := asset.Source
+	if source == "" {
+		source = "upload"
+	}
 	_, err := r.queries.CreateAsset(ctx, dbgen.CreateAssetParams{
 		ID:            assetUUID,
 		ProjectID:     projUUID,
@@ -215,7 +230,7 @@ func (r *DBRepository) CreateAsset(ctx context.Context, asset *Asset) error {
 		MimeType:      asset.MIMEType,
 		SizeBytes:     asset.SizeBytes,
 		ContentHash:   asset.ContentHash,
-		Source:        "upload",
+		Source:        source,
 		Prompt:        prompt,
 	})
 	return err
@@ -301,15 +316,21 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		providerJobID = pgtype.Text{String: job.ProviderJobID, Valid: true}
 	}
 
+	kind := "generate_image"
+	provider := "mock"
+	if job.ProviderJobID != "" && !strings.HasPrefix(job.ProviderJobID, "mock-") {
+		provider = "gpti2"
+	}
+
 	_, err = r.queries.CreateJob(ctx, dbgen.CreateJobParams{
 		ID:             jobUUID,
 		ProjectID:      projUUID,
 		DocumentID:     docUUID,
-		Kind:           "image_generation",
+		Kind:           kind,
 		Status:         job.Status,
 		IdempotencyKey: job.IdempotencyKey,
 		RequestPayload: payloadBytes,
-		Provider:       "mock",
+		Provider:       provider,
 		ProviderJobID:  providerJobID,
 		TargetID:       job.TargetID,
 		BaseRevision:   int32(job.BaseRevision),
@@ -419,9 +440,8 @@ func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 	if row.Prompt.Valid {
 		prompt = &row.Prompt.String
 	}
-	var idStr, projStr string
-	_ = row.ID.Scan(&idStr)
-	_ = row.ProjectID.Scan(&projStr)
+	idStr := uuidToString(row.ID)
+	projStr := uuidToString(row.ProjectID)
 	return &Asset{
 		ID:          idStr,
 		ProjectID:   projStr,
@@ -435,9 +455,8 @@ func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 }
 
 func mapDBJobToJob(row dbgen.Job) *Job {
-	var idStr, projStr string
-	_ = row.ID.Scan(&idStr)
-	_ = row.ProjectID.Scan(&projStr)
+	idStr := uuidToString(row.ID)
+	projStr := uuidToString(row.ProjectID)
 
 	var providerJobID string
 	if row.ProviderJobID.Valid {
@@ -446,9 +465,9 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 	var resultAssetID *string
 	if row.ResultAssetID.Valid {
-		var assetStr string
-		if err := row.ResultAssetID.Scan(&assetStr); err == nil && assetStr != "" {
-			resultAssetID = &assetStr
+		s := uuidToString(row.ResultAssetID)
+		if s != "" {
+			resultAssetID = &s
 		}
 	}
 
@@ -501,8 +520,12 @@ func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Servic
 	}
 }
 
-// UploadAsset lưu trữ file asset byte và metadata.
 func (s *Service) UploadAsset(ctx context.Context, ownerID string, projectID string, data []byte, headerMime string, prompt *string) (*Asset, string, error) {
+	return s.UploadAssetWithSource(ctx, ownerID, projectID, data, headerMime, prompt, "upload")
+}
+
+// UploadAssetWithSource lưu trữ file asset byte và metadata với source cụ thể ('upload' hoặc 'generated').
+func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, projectID string, data []byte, headerMime string, prompt *string, source string) (*Asset, string, error) {
 	if projectID == "" {
 		return nil, "", errors.New("projectId is required")
 	}
@@ -543,6 +566,10 @@ func (s *Service) UploadAsset(ctx context.Context, ownerID string, projectID str
 		return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
 	}
 
+	if source == "" {
+		source = "upload"
+	}
+
 	assetID := newUUID()
 	asset := &Asset{
 		ID:          assetID,
@@ -551,6 +578,7 @@ func (s *Service) UploadAsset(ctx context.Context, ownerID string, projectID str
 		MIMEType:    finalMime,
 		SizeBytes:   int64(len(data)),
 		StoragePath: storagePath,
+		Source:      source,
 		Prompt:      prompt,
 		CreatedAt:   time.Now(),
 	}
@@ -664,24 +692,35 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 		return nil, "", ErrJobNotFound
 	}
 
+	log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s providerJobID=%q", job.ID, job.Status, job.ProviderJobID)
+
 	if (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
+		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {
 			if (pollRes.Status == "succeeded" || pollRes.Status == "done") && len(pollRes.ImageBytes) > 0 {
 				prompt := "generated illustration"
 				if job.Prompt != "" {
 					prompt = job.Prompt
 				}
-				asset, _, err := s.UploadAsset(ctx, "", job.ProjectID, pollRes.ImageBytes, "image/png", &prompt)
-				if err == nil {
+				asset, _, err := s.UploadAssetWithSource(ctx, "", job.ProjectID, pollRes.ImageBytes, "image/png", &prompt, "generated")
+				if err != nil {
+					log.Printf("[ImagesService] Failed to save generated asset: %v", err)
+				} else {
 					job.Status = "succeeded"
 					job.ResultAssetID = &asset.ID
 					job.UpdatedAt = time.Now()
-					_ = s.repo.SaveJob(ctx, job)
+					if saveErr := s.repo.SaveJob(ctx, job); saveErr != nil {
+						log.Printf("[ImagesService] Failed to update job status to succeeded: %v", saveErr)
+					}
 				}
 			} else if pollRes.Status == "failed" {
 				job.Status = "failed"
 				job.ErrorMessage = pollRes.Error
+				job.UpdatedAt = time.Now()
+				_ = s.repo.SaveJob(ctx, job)
+			} else if pollRes.Status == "running" && job.Status != "running" {
+				job.Status = "running"
 				job.UpdatedAt = time.Now()
 				_ = s.repo.SaveJob(ctx, job)
 			} else if pollRes.Status == "cancelled" {
@@ -689,6 +728,8 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 				job.UpdatedAt = time.Now()
 				_ = s.repo.SaveJob(ctx, job)
 			}
+		} else {
+			log.Printf("[ImagesService] Poll error for job %s: %v", job.ProviderJobID, err)
 		}
 	}
 
