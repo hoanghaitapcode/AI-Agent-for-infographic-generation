@@ -62,8 +62,8 @@ func run() error {
 	authService := auth.NewService(dbPool)
 	server := &http.Server{
 		Addr: address, Handler: httpserver.NewWithTextProvider(dbPool, auth.RequireAuth(authService), provider),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
-		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second,
+		WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second,
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()

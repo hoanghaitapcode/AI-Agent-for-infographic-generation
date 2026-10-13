@@ -43,7 +43,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	}))
 
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
-	router.Use(middleware.Timeout(10 * time.Second))
+	router.Use(middleware.Timeout(60 * time.Second))
 	router.Use(auth.CSRFProtection(allowedOrigins))
 
 	router.Get("/api/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +102,13 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	}
 
 	imageService := images.NewService(store, imgAdapter, repo)
+	if geminiKey := os.Getenv("GEMINI_API_KEY"); geminiKey != "" {
+		geminiModel := os.Getenv("GEMINI_MODEL")
+		imageService.SetEnhancer(images.NewGeminiEnhancer(images.GeminiConfig{
+			APIKey: geminiKey,
+			Model:  geminiModel,
+		}))
+	}
 	imageHandler := images.NewHandler(imageService)
 
 	// Tất cả feature routes dùng cùng cơ chế xác thực và identity context.
@@ -118,6 +125,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
+		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
 		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
