@@ -504,9 +504,10 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 // Service chứa nghiệp vụ xử lý Asset và Job sinh ảnh.
 type Service struct {
-	store   AssetStore
-	adapter ImageAdapter
-	repo    Repository
+	store    AssetStore
+	adapter  ImageAdapter
+	repo     Repository
+	enhancer PromptEnhancer
 }
 
 func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Service {
@@ -518,6 +519,17 @@ func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Servic
 		adapter: adapter,
 		repo:    repo,
 	}
+}
+
+func (s *Service) SetEnhancer(enhancer PromptEnhancer) {
+	s.enhancer = enhancer
+}
+
+func (s *Service) EnhancePrompt(ctx context.Context, rawPrompt string) (string, error) {
+	if s.enhancer == nil {
+		return "", ErrGeminiKeyMissing
+	}
+	return s.enhancer.Enhance(ctx, rawPrompt)
 }
 
 func (s *Service) UploadAsset(ctx context.Context, ownerID string, projectID string, data []byte, headerMime string, prompt *string) (*Asset, string, error) {

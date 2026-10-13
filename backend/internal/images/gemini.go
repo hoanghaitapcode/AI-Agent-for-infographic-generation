@@ -1,0 +1,161 @@
+package images
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+var (
+	ErrGeminiKeyMissing = errors.New("GEMINI_API_KEY chưa được cấu hình")
+)
+
+// PromptEnhancer định nghĩa contract cho việc tối ưu hóa prompt tạo ảnh.
+type PromptEnhancer interface {
+	Enhance(ctx context.Context, rawPrompt string) (string, error)
+}
+
+// GeminiConfig chứa cấu hình kết nối tới Google Gemini API.
+type GeminiConfig struct {
+	APIKey     string
+	Model      string
+	HTTPClient *http.Client
+}
+
+// GeminiEnhancer triển khai PromptEnhancer sử dụng Google Gemini REST API.
+type GeminiEnhancer struct {
+	cfg GeminiConfig
+}
+
+// NewGeminiEnhancer khởi tạo một instance của GeminiEnhancer.
+func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
+	if cfg.Model == "" {
+		cfg.Model = "gemini-3.1-flash-lite"
+	}
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+	}
+	return &GeminiEnhancer{cfg: cfg}
+}
+
+type geminiPart struct {
+	Text string `json:"text"`
+}
+
+type geminiContent struct {
+	Parts []geminiPart `json:"parts"`
+}
+
+type geminiRequest struct {
+	Contents []geminiContent `json:"contents"`
+}
+
+type geminiResponse struct {
+	Candidates []struct {
+		Content struct {
+			Parts []geminiPart `json:"parts"`
+		} `json:"content"`
+	} `json:"candidates"`
+	Error *struct {
+		Message string `json:"message"`
+		Code    int    `json:"code"`
+	} `json:"error,omitempty"`
+}
+
+// Enhance gửi prompt thô sang Google Gemini để viết lại thành prompt infographic chuyên nghiệp.
+func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string, error) {
+	if strings.TrimSpace(g.cfg.APIKey) == "" {
+		return "", ErrGeminiKeyMissing
+	}
+	trimmed := strings.TrimSpace(rawPrompt)
+	if trimmed == "" {
+		return "", errors.New("prompt không được để trống")
+	}
+
+	instruction := "Rewrite and enhance the following user request into a clear, detailed, and professional image generation prompt suitable for an infographic illustration. Keep the essence of the user's idea, make it visually descriptive. Output ONLY the improved prompt without any introductory greetings, conversational filler, markdown formatting, or surrounding quotes:\n\n" + trimmed
+
+	reqPayload := geminiRequest{
+		Contents: []geminiContent{
+			{
+				Parts: []geminiPart{
+					{Text: instruction},
+				},
+			},
+		},
+	}
+
+	bodyBytes, err := json.Marshal(reqPayload)
+	if err != nil {
+		return "", fmt.Errorf("marshal gemini request: %w", err)
+	}
+
+	modelsToTry := []string{g.cfg.Model}
+	if g.cfg.Model != "gemini-3.1-flash-lite" {
+		modelsToTry = append(modelsToTry, "gemini-3.1-flash-lite")
+	}
+
+	var lastErr error
+	for _, model := range modelsToTry {
+		url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, g.cfg.APIKey)
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return "", fmt.Errorf("create gemini request: %w", err)
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+
+		resp, err := g.cfg.HTTPClient.Do(httpReq)
+		if err != nil {
+			lastErr = fmt.Errorf("call gemini api: %w", err)
+			continue
+		}
+
+		respBytes, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			lastErr = fmt.Errorf("read gemini response: %w", err)
+			continue
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			var gErr geminiResponse
+			_ = json.Unmarshal(respBytes, &gErr)
+			var errMsg string
+			if gErr.Error != nil && gErr.Error.Message != "" {
+				errMsg = fmt.Sprintf("Gemini API error (HTTP %d): %s", resp.StatusCode, gErr.Error.Message)
+			} else {
+				errMsg = fmt.Sprintf("Gemini API returned HTTP %d: %s", resp.StatusCode, string(respBytes))
+			}
+			lastErr = errors.New(errMsg)
+
+			// Nếu model chính bị 404 (not found) hoặc 503 (quá tải), tiếp tục thử model fallback
+			if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusServiceUnavailable {
+				continue
+			}
+			return "", lastErr
+		}
+
+		var gResp geminiResponse
+		if err := json.Unmarshal(respBytes, &gResp); err != nil {
+			return "", fmt.Errorf("unmarshal gemini response: %w", err)
+		}
+
+		if len(gResp.Candidates) == 0 || len(gResp.Candidates[0].Content.Parts) == 0 {
+			return "", errors.New("Gemini không trả về kết quả")
+		}
+
+		enhanced := strings.TrimSpace(gResp.Candidates[0].Content.Parts[0].Text)
+		enhanced = strings.Trim(enhanced, `"'`+"`")
+		return enhanced, nil
+	}
+
+	return "", lastErr
+}
+
+// Đảm bảo GeminiEnhancer thỏa mãn PromptEnhancer interface
+var _ PromptEnhancer = (*GeminiEnhancer)(nil)

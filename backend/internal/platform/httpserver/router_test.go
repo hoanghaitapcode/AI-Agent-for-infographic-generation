@@ -46,6 +46,7 @@ func TestProjectRoutesRequireVerifiedIdentity(t *testing.T) {
 		{"POST", "/api/v1/projects/00000000-0000-0000-0000-000000000001/restore"},
 		{"GET", "/api/v1/projects/00000000-0000-0000-0000-000000000001/versions"},
 		{"GET", "/api/v1/projects/00000000-0000-0000-0000-000000000001/versions/1"},
+		{"POST", "/api/v1/projects/00000000-0000-0000-0000-000000000001/images/enhance-prompt"},
 	} {
 		t.Run(route.method+route.path, func(t *testing.T) {
 			req := httptest.NewRequest(route.method, route.path, nil)

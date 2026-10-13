@@ -134,7 +134,43 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     return body as JobStatusResponse;
   }
 
-  return { uploadAsset, generateImage, getJobStatus };
+  async function enhancePrompt(
+    projectId: string,
+    prompt: string,
+    signal?: AbortSignal
+  ): Promise<EnhancePromptResponse> {
+    const response = await request(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/images/enhance-prompt`,
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+        signal,
+      }
+    );
+
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = record(body) && record(body.error) ? body.error : {};
+      const code = typeof errObj.code === "string" ? errObj.code : "enhance_failed";
+      const message =
+        typeof errObj.message === "string"
+          ? errObj.message
+          : defaultMessages[code] ?? "Không thể tối ưu prompt bằng AI.";
+      throw new ImageAPIError(response.status, code, message);
+    }
+
+    return body as EnhancePromptResponse;
+  }
+
+  return { uploadAsset, generateImage, getJobStatus, enhancePrompt };
 }
 
+export type EnhancePromptResponse = {
+  originalPrompt: string;
+  enhancedPrompt: string;
+};
+
 export const imageAPI = createImageAPI();
+

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/platform/httpapi"
@@ -205,3 +206,50 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 
 	httpapi.JSON(w, http.StatusOK, resp)
 }
+
+type EnhancePromptReq struct {
+	Prompt string `json:"prompt"`
+}
+
+// EnhancePromptHandler (POST /api/v1/projects/{id}/images/enhance-prompt)
+func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
+	projIDStr := chi.URLParam(r, "id")
+	projUUID, ok := httpapi.UUID(w, projIDStr)
+	if !ok {
+		return
+	}
+
+	ownerID := ownerIDFromContext(r)
+	if ownerID != "" {
+		if !h.service.repo.VerifyProjectOwner(r.Context(), projUUID.String(), ownerID) {
+			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
+			return
+		}
+	}
+
+	var req EnhancePromptReq
+	if !httpapi.Decode(w, r, &req) {
+		return
+	}
+
+	if strings.TrimSpace(req.Prompt) == "" {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_prompt", "Prompt không được để trống.")
+		return
+	}
+
+	enhanced, err := h.service.EnhancePrompt(r.Context(), req.Prompt)
+	if err != nil {
+		if errors.Is(err, ErrGeminiKeyMissing) {
+			httpapi.Error(w, http.StatusBadRequest, "gemini_not_configured", "GEMINI_API_KEY chưa được cấu hình trong backend/.env.")
+			return
+		}
+		httpapi.Error(w, http.StatusInternalServerError, "enhance_failed", err.Error())
+		return
+	}
+
+	httpapi.JSON(w, http.StatusOK, map[string]string{
+		"originalPrompt": req.Prompt,
+		"enhancedPrompt": enhanced,
+	})
+}
+
