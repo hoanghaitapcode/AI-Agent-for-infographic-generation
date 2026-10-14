@@ -7,15 +7,17 @@ import { editAPI, type EditAPI, type EditProposal } from "../api/edits";
 import { DocumentAPIError } from "../api/documents";
 import type { DocumentPersistenceControls } from "../hooks/useDocumentPersistence";
 import type { DocumentSpec } from "../types";
+import { useToast } from "@/components/ui/toast";
 
 export function EditProposalPanel({ projectId, targetId, persistence, api = editAPI, mock = false }: {
   projectId: string; targetId: string | null; persistence: DocumentPersistenceControls; api?: EditAPI; mock?: boolean;
 }) {
   const t = useTranslations();
+  const notify = useToast();
   const [instruction, setInstruction] = useState("");
   const [preview, setPreview] = useState<{ proposal: EditProposal; source: DocumentSpec } | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const sequence = useRef(0);
   useEffect(() => () => { ++sequence.current; controller.current?.abort(); }, []);
@@ -31,19 +33,29 @@ export function EditProposalPanel({ projectId, targetId, persistence, api = edit
     const id = ++sequence.current;
     controller.current?.abort();
     controller.current = new AbortController();
-    setPending(true); setError(null); setPreview(null);
+    setPending(true); setFailed(false); setPreview(null);
     try {
       const proposal = await api.propose(projectId, { targetId, baseRevision: source.revision, instruction }, controller.current.signal);
       if (id !== sequence.current) return;
       const selected = source.elements.find((element) => element.id === targetId);
       if (selected?.kind !== "text" || selected.text !== proposal.diff.before) throw new Error("Đề xuất không khớp nội dung đã chọn.");
       setPreview({ proposal, source });
+      notify({ id: `proposal:${projectId}`, kind: "success", message: "notifications.proposalReady" });
     } catch (cause) {
-      if (id === sequence.current) setError(cause instanceof Error ? cause.message : "Không tạo được đề xuất.");
+      if (id === sequence.current) {
+        setFailed(true);
+        const message = cause instanceof DocumentAPIError && cause.code === "clarification_required"
+          ? "notifications.proposalClarification"
+          : cause instanceof DocumentAPIError && cause.code === "provider_timeout"
+            ? "notifications.proposalTimeout"
+            : cause instanceof DocumentAPIError && cause.status === 401
+              ? "notifications.documentSessionExpired" : "notifications.proposalFailed";
+        notify({ id: `proposal:${projectId}`, kind: "error", message });
+      }
     } finally { if (id === sequence.current) setPending(false); }
   };
   const cancel = () => {
-    ++sequence.current; controller.current?.abort(); setPending(false); setPreview(null); setError(null);
+    ++sequence.current; controller.current?.abort(); setPending(false); setPreview(null); setFailed(false);
   };
   const apply = async () => {
     if (!applicable || !preview) return;
@@ -65,7 +77,6 @@ export function EditProposalPanel({ projectId, targetId, persistence, api = edit
     {Array.from(instruction).length > 2000 && <p role="alert">{t("editor.instructionLimit")}</p>}
     <button type="button" disabled={!eligible || pending || !instruction.trim() || Array.from(instruction).length > 2000}
       onClick={() => void propose()} className="rounded bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{pending ? t("editor.proposing") : t("editor.propose")}</button>
-    {error && <p role="alert">{error}</p>}
     {preview && <section aria-label={t("editor.previewChanges")} className="space-y-3">
       <p className="text-sm">{t("editor.source", { provider: preview.proposal.providerSource, revision: preview.proposal.baseRevision })}</p>
       <h3>{t("editor.before")}</h3><p className="whitespace-pre-wrap break-words rounded bg-muted p-2">{preview.proposal.diff.before}</p>
@@ -73,6 +84,6 @@ export function EditProposalPanel({ projectId, targetId, persistence, api = edit
       {!applicable && <p>{t("editor.stale")}</p>}
       <button type="button" disabled={!applicable} onClick={() => void apply()} className="rounded bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{t("editor.apply")}</button>
     </section>}
-    {(preview || pending || error) && <button type="button" disabled={persistence.phase === "saving"} onClick={cancel} className="ml-2 rounded border px-4 py-2">{t("editor.cancel")}</button>}
+    {(preview || pending || failed) && <button type="button" disabled={persistence.phase === "saving"} onClick={cancel} className="ml-2 rounded border px-4 py-2">{t("editor.cancel")}</button>}
   </aside>;
 }

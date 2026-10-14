@@ -5,9 +5,10 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, CircleAlert, LoaderCircle, LockKeyhole } from "lucide-react";
+import { ArrowRight, LoaderCircle, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useToast } from "@/components/ui/toast";
 import { getMe, login, register } from "../api";
 import { authFailure, validateAuth, type AuthMode, type AuthValues, type AuthErrors } from "../validation";
 import { PasswordInput } from "./PasswordInput";
@@ -19,13 +20,12 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
   const registering = mode === "register";
   const [values, setValues] = useState<AuthValues>({ displayName: "", email: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<AuthErrors>({});
-  const [error, setError] = useState("");
+  const notify = useToast();
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const request = useRef<AbortController | null>(null);
   const sessionCheck = useRef<AbortController | null>(null);
   const form = useRef<HTMLFormElement>(null);
-  const alert = useRef<HTMLDivElement>(null);
   const switchRoute = registering ? "/login" : "/register";
   const switchHref = destination === "/projects" ? switchRoute : `${switchRoute}?next=${encodeURIComponent(destination)}`;
 
@@ -38,14 +38,9 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
     return () => { controller.abort(); request.current?.abort(); };
   }, [router, destination]);
 
-  useEffect(() => {
-    if (error) alert.current?.focus();
-  }, [error]);
-
   const change = (field: keyof AuthValues, value: string) => {
     setValues(current => ({ ...current, [field]: value }));
     setErrors(current => ({ ...current, [field]: undefined, ...(field === "password" ? { confirmPassword: undefined } : {}) }));
-    setError("");
   };
   const focusError = (fields: AuthErrors) => {
     const first = Object.keys(fields)[0];
@@ -57,7 +52,6 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
     if (submitting.current) return;
     const fields = validateAuth(values, mode);
     setErrors(fields);
-    setError("");
     if (Object.keys(fields).length) { requestAnimationFrame(() => focusError(fields)); return; }
     submitting.current = true;
     sessionCheck.current?.abort();
@@ -69,14 +63,17 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
       const credentials = { email: values.email.trim().toLowerCase(), password: values.password };
       if (registering) await register({ ...credentials, displayName: values.displayName.trim() }, controller.signal);
       else await login(credentials, controller.signal);
-      if (!controller.signal.aborted) router.replace(destination);
+      if (!controller.signal.aborted) {
+        notify({ id: "auth", kind: "success", message: registering ? "notifications.registered" : "notifications.loggedIn" });
+        router.replace(destination);
+      }
     } catch (cause) {
       if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
       const failure = controller.signal.reason === "timeout"
         ? { message: "auth.errors.timeout" }
         : authFailure(cause);
       setErrors(failure.fields ?? {});
-      setError(failure.message ?? "");
+      if (failure.message) notify({ id: "auth", kind: "error", message: failure.message });
       if (failure.fields) requestAnimationFrame(() => focusError(failure.fields!));
     } finally {
       window.clearTimeout(timeout);
@@ -97,7 +94,6 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
       <h1>{registering ? t("auth.registerTitle") : t("auth.loginTitle")}</h1>
       <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : t("auth.loginDescription")}</p>
       <form ref={form} noValidate onSubmit={submit} aria-busy={pending} className={styles.form}>
-        {error && <div ref={alert} role="alert" tabIndex={-1} className={styles.errorAlert}><CircleAlert size={18} /><p>{t(error)}</p></div>}
         {registering && <div className={styles.field}>
           <label htmlFor="auth-displayName">{t("auth.displayName")}</label>
           <Input {...fieldProps("displayName")} autoComplete="nickname" placeholder={t("auth.namePlaceholder")} />

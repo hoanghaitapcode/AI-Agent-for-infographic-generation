@@ -4,7 +4,8 @@ import { useTranslations } from "next-intl";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
-import { useState, type ComponentType, type ReactNode, type MouseEvent } from "react";
+import { useRef, useState, type ComponentType, type ReactNode, type MouseEvent } from "react";
+import { useToast } from "@/components/ui/toast";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
 import { authenticatedFetch } from "../api/authenticated-fetch";
 import { PlaceholderCanvas, type CanvasProps } from "../canvas/PlaceholderCanvas";
@@ -31,18 +32,28 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
   const persistence = useDocumentPersistence(projectId, api);
   const [selection, setSelection] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [sessionMessage, setSessionMessage] = useState("");
+  const notify = useToast();
+  const checkingSession = useRef(false);
+  const [sessionPending, setSessionPending] = useState(false);
   const selectedId = selection ?? persistence.draft?.elements.find((element) => element.kind === "text")?.id ?? null;
   const leave = (event: MouseEvent<HTMLAnchorElement>) => {
     if (persistence.readOnly && persistence.draft) { event.preventDefault(); return; }
     if (persistence.dirty) { event.preventDefault(); setLeaving(true); }
   };
   const checkSession = async () => {
+    if (checkingSession.current) return;
+    checkingSession.current = true;
+    setSessionPending(true);
     try {
       const response = await authenticatedFetch("/api/v1/auth/me", { cache: "no-store" });
-      setSessionMessage(response.ok ? t("editor.sessionReady") :
-        response.status === 501 ? t("editor.authPending") : t("editor.sessionInvalid"));
-    } catch { setSessionMessage(t("editor.sessionNetwork")); }
+      notify({ id: "session", kind: response.ok ? "success" : "error", message: response.ok ? "editor.sessionReady"
+        : response.status === 501 ? "editor.authPending" : "editor.sessionInvalid" });
+    } catch {
+      notify({ id: "session", kind: "error", message: "editor.sessionNetwork" });
+    } finally {
+      checkingSession.current = false;
+      setSessionPending(false);
+    }
   };
   return <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
     <header className="flex flex-wrap items-center justify-between gap-4">
@@ -53,8 +64,7 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
     <DocumentSaveToolbar persistence={persistence} />
     {persistence.errorStatus === 401 && <section className="rounded border border-warning/30 p-4" aria-label={t("editor.restoreSession")}>
       <p>{t("editor.relogin")}</p>
-      <button type="button" onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2">{t("editor.checkSession")}</button>
-      {sessionMessage && <p>{sessionMessage}</p>}
+      <button type="button" disabled={sessionPending} onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2 disabled:opacity-50">{t("editor.checkSession")}</button>
     </section>}
     {leaving && <section role="alertdialog" aria-label={t("editor.leaveTitle")} className="rounded border border-warning/30 p-4">
       <p>{t("editor.leaveNotice")}</p>
