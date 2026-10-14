@@ -14,6 +14,7 @@ import (
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
+	imgprovider "infocraft.local/api/internal/images/provider"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
@@ -42,7 +43,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	}))
 
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
-	router.Use(middleware.Timeout(10 * time.Second))
+	router.Use(middleware.Timeout(60 * time.Second))
 	router.Use(auth.CSRFProtection(allowedOrigins))
 
 	router.Get("/api/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -63,15 +64,35 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		r.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	})
 
-	// Khởi tạo ImageAdapter (Tuần 1/2 mặc định dùng MockAdapter)
-	var imgAdapter images.ImageAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+	// Khởi tạo ImageAdapter: ưu tiên GPTi2Adapter nếu có GPTI2_API_KEY, fallback về MockAdapter
+	var imgAdapter images.ImageAdapter
+	if gpti2Key := os.Getenv("GPTI2_API_KEY"); gpti2Key != "" {
+		imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
+			APIKey:  gpti2Key,
+			BaseURL: os.Getenv("GPTI2_BASE_URL"),
+			Model:   os.Getenv("GPTI2_MODEL"),   // mặc định gpt-image-2
+			Size:    "1024x1024",
+			Quality: "low",                     // cố định mức 50đ để test theo yêu cầu
+		})
+	} else {
+		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+	}
 
-	// W2-TV3-01: Chỉ dùng FileStore, không dùng Supabase Storage cho file bytes
 	assetDir := os.Getenv("ASSET_STORAGE_DIR")
 	if assetDir == "" {
 		assetDir = "./storage/assets"
 	}
-	var store images.AssetStore = images.NewFileStore(assetDir, "/api/v1/assets/")
+	fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
+
+	var store images.AssetStore = fileStore
+	if cloudName := os.Getenv("CLOUDINARY_CLOUD_NAME"); cloudName != "" {
+		store = images.NewCloudinaryStore(images.CloudinaryConfig{
+			CloudName: cloudName,
+			APIKey:    os.Getenv("CLOUDINARY_API_KEY"),
+			APISecret: os.Getenv("CLOUDINARY_API_SECRET"),
+			Folder:    os.Getenv("CLOUDINARY_FOLDER"),
+		}, fileStore)
+	}
 
 	var repo images.Repository
 	if pool != nil {
@@ -81,6 +102,13 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	}
 
 	imageService := images.NewService(store, imgAdapter, repo)
+	if geminiKey := os.Getenv("GEMINI_API_KEY"); geminiKey != "" {
+		geminiModel := os.Getenv("GEMINI_MODEL")
+		imageService.SetEnhancer(images.NewGeminiEnhancer(images.GeminiConfig{
+			APIKey: geminiKey,
+			Model:  geminiModel,
+		}))
+	}
 	imageHandler := images.NewHandler(imageService)
 
 	// Tất cả feature routes dùng cùng cơ chế xác thực và identity context.
@@ -97,6 +125,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
+		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
 		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

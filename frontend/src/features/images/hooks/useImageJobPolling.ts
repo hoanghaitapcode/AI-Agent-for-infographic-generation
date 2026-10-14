@@ -5,7 +5,7 @@ export type UseImageJobPollingOptions = {
   jobId: string | null;
   enabled: boolean;
   intervalMs?: number;
-  api?: typeof imageAPI;
+  api?: Pick<typeof imageAPI, "getJobStatus">;
   onStatusUpdate?: (job: JobStatusResponse) => void;
 };
 

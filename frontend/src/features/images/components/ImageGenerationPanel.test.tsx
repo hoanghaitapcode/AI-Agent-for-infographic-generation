@@ -153,4 +153,55 @@ describe("ImageGenerationPanel component", () => {
     const imgEl = updatedDraft?.elements.find((e) => e.id === "elem-img-1") as ImageElement;
     expect(imgEl.assetId).toBe("asset-generated-999");
   });
+
+  it("enhances prompt using AI and allows undoing back to original prompt", async () => {
+    const api = createMockDocumentAPI();
+    const persistence = new DocumentPersistence("proj-1", api);
+    await persistence.load();
+
+    const mockEnhancePrompt = vi.fn().mockResolvedValue({
+      originalPrompt: "kính hiển vi",
+      enhancedPrompt: "A detailed 2D flat vector infographic of a microscope",
+    });
+
+    const mockImageAPI = {
+      uploadAsset: vi.fn(),
+      generateImage: vi.fn(),
+      getJobStatus: vi.fn(),
+      enhancePrompt: mockEnhancePrompt,
+    };
+
+    render(
+      <ImageGenerationPanel
+        projectId="proj-1"
+        targetElement={sampleDoc.elements[0] as ImageElement}
+        baseRevision={1}
+        persistence={persistence}
+        api={mockImageAPI}
+      />
+    );
+
+    const textarea = screen.getByPlaceholderText(/Mô tả hình ảnh muốn sinh/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "kính hiển vi" } });
+
+    const enhanceBtn = screen.getByRole("button", { name: /Tối ưu với AI/i });
+    fireEvent.click(enhanceBtn);
+
+    await waitFor(() => {
+      expect(mockEnhancePrompt).toHaveBeenCalledWith("proj-1", "kính hiển vi");
+    });
+
+    await waitFor(() => {
+      expect(textarea.value).toBe("A detailed 2D flat vector infographic of a microscope");
+      expect(screen.getByText(/Đã tối ưu bằng AI/i)).toBeTruthy();
+    });
+
+    // Test undo functionality
+    const undoBtn = screen.getByRole("button", { name: /Hoàn tác prompt gốc/i });
+    fireEvent.click(undoBtn);
+
+    expect(textarea.value).toBe("kính hiển vi");
+    expect(screen.queryByText(/Đã tối ưu bằng AI/i)).toBeNull();
+  });
 });
+

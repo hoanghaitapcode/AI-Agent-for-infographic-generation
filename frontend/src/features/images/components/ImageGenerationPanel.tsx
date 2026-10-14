@@ -12,7 +12,7 @@ export type ImageGenerationPanelProps = {
   targetElement: ImageElement | null;
   baseRevision: number;
   persistence: DocumentPersistence;
-  api?: typeof imageAPI;
+  api?: Pick<typeof imageAPI, "uploadAsset" | "generateImage" | "getJobStatus"> & Partial<Pick<typeof imageAPI, "enhancePrompt">>;
   onApplied?: (assetId: string) => void;
 };
 
@@ -31,10 +31,16 @@ export function ImageGenerationPanel({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [applyConflict, setApplyConflict] = useState<ApplyImageResultConflict | null>(null);
 
+  // Prompt enhancement states (Gemini)
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhanceError, setEnhanceError] = useState<string | null>(null);
+  const [originalPromptBackup, setOriginalPromptBackup] = useState<string | null>(null);
+
   // Upload states
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadedAsset, setUploadedAsset] = useState<{ assetId: string; url: string } | null>(null);
+  const [addingFrame, setAddingFrame] = useState(false);
 
   const { job, polling, error: pollError } = useImageJobPolling({
     jobId: activeJobId,
@@ -42,10 +48,79 @@ export function ImageGenerationPanel({
     api,
   });
 
+  const handleAddImageFrame = async () => {
+    const draft = persistence.snapshot().draft;
+    if (!draft) return;
+
+    setAddingFrame(true);
+    try {
+      const newElement: ImageElement = {
+        id: `illustration-${Date.now().toString(36)}`,
+        kind: "image",
+        assetId: null,
+        fit: "contain",
+        altText: "Khung ảnh minh họa",
+        frame: {
+          x: Math.max(40, Math.round((draft.canvas.width - 320) / 2)),
+          y: Math.max(40, Math.round((draft.canvas.height - 320) / 2)),
+          width: 320,
+          height: 320,
+          rotation: 0,
+          opacity: 1,
+        },
+        locks: {
+          position: false,
+          size: false,
+          content: false,
+        },
+      };
+
+      const updated = persistence.updateDraft({
+        ...draft,
+        elements: [...draft.elements, newElement],
+      });
+
+      if (updated) {
+        await persistence.save();
+        if (onApplied) {
+          onApplied("");
+        }
+      }
+    } finally {
+      setAddingFrame(false);
+    }
+  };
+
   if (!targetElement) {
     return (
-      <div className="p-4 text-sm text-gray-500 border border-dashed rounded-lg bg-gray-50">
-        Chọn một phần tử hình ảnh (image layer) để tải ảnh hoặc sinh ảnh minh họa.
+      <div className="p-4 border rounded-xl bg-card shadow-sm space-y-3">
+        <div className="p-4 text-center border-2 border-dashed border-purple-200 dark:border-purple-800 rounded-lg bg-purple-50/50 dark:bg-purple-950/20 space-y-3">
+          <div className="text-3xl">🖼️</div>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-foreground">Chưa có khung ảnh trên Canvas</p>
+            <p className="text-xs text-muted-foreground">
+              Chọn một phần tử hình ảnh (image layer) hoặc bấm nút bên dưới để thêm khung ảnh vào infographic.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAddImageFrame}
+            disabled={addingFrame}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg shadow-sm disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {addingFrame ? (
+              <>
+                <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <span>Đang thêm khung ảnh...</span>
+              </>
+            ) : (
+              <>
+                <span>➕</span>
+                <span>Thêm khung ảnh vào Canvas</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     );
   }
@@ -95,7 +170,41 @@ export function ImageGenerationPanel({
     setIdempotencyKey(null);
     setSubmitError(null);
     setApplyConflict(null);
+    setEnhanceError(null);
+    setOriginalPromptBackup(null);
   };
+
+  const handleEnhance = async () => {
+    if (!prompt.trim() || enhancing || submitting || polling || isContentLocked) return;
+
+    setEnhancing(true);
+    setEnhanceError(null);
+    try {
+      if (!api.enhancePrompt) {
+        throw new Error("Tính năng tối ưu prompt chưa được hỗ trợ.");
+      }
+      const res = await api.enhancePrompt(projectId, prompt.trim());
+      setOriginalPromptBackup(prompt.trim());
+      setPrompt(res.enhancedPrompt);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setEnhanceError(err.message);
+      } else {
+        setEnhanceError("Không thể tối ưu prompt bằng AI.");
+      }
+    } finally {
+      setEnhancing(false);
+    }
+  };
+
+  const handleUndoEnhance = () => {
+    if (originalPromptBackup) {
+      setPrompt(originalPromptBackup);
+      setOriginalPromptBackup(null);
+      setEnhanceError(null);
+    }
+  };
+
 
   const handleApply = async (assetId: string) => {
     setApplyConflict(null);
@@ -185,24 +294,72 @@ export function ImageGenerationPanel({
 
       {/* AI Generate Form Section */}
       <div className="space-y-2 pt-2 border-t">
-        <label htmlFor="prompt-input" className="block text-xs font-semibold text-gray-700">
-          Sinh ảnh AI (Mock Prompt)
-        </label>
+        <div className="flex items-center justify-between">
+          <label htmlFor="prompt-input" className="block text-xs font-semibold text-gray-700">
+            Mô tả hình ảnh (Prompt)
+          </label>
+          {originalPromptBackup && (
+            <span className="text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+              ✓ Đã tối ưu bằng AI
+            </span>
+          )}
+        </div>
         <textarea
           id="prompt-input"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Mô tả hình ảnh muốn sinh (vd: Icon minh họa biểu đồ tăng trưởng...)"
-          disabled={submitting || polling || isContentLocked}
+          placeholder="Mô tả hình ảnh muốn sinh (vd: Icon kính hiển vi và bóng đèn, màu sắc tối giản...)"
+          disabled={enhancing || submitting || polling || isContentLocked}
           className="w-full text-xs p-2.5 border rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-none disabled:bg-gray-100"
           rows={3}
         />
 
-        <div className="flex gap-2">
+        {/* Nút tối ưu prompt với AI & nút hoàn tác */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleEnhance}
+            disabled={!prompt.trim() || enhancing || submitting || polling || isContentLocked}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-purple-900 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg shadow-2xs disabled:opacity-50 transition-colors"
+          >
+            {enhancing ? (
+              <>
+                <div className="w-3 h-3 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
+                <span>Đang tối ưu với Gemini...</span>
+              </>
+            ) : (
+              <>
+                <span>✨</span>
+                <span>Tối ưu với AI</span>
+              </>
+            )}
+          </button>
+
+          {originalPromptBackup && (
+            <button
+              type="button"
+              onClick={handleUndoEnhance}
+              disabled={enhancing || submitting || polling}
+              className="text-xs text-gray-500 hover:text-gray-800 underline transition-colors"
+              title="Khôi phục lại prompt ban đầu trước khi tối ưu"
+            >
+              ↩️ Hoàn tác prompt gốc
+            </button>
+          )}
+        </div>
+
+        {enhanceError && (
+          <div className="p-2 border border-red-200 bg-red-50 text-red-700 text-xs rounded-lg space-y-1">
+            <p className="font-semibold">Lỗi tối ưu prompt:</p>
+            <p>{enhanceError}</p>
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-1">
           <button
             type="button"
             onClick={handleGenerate}
-            disabled={!prompt.trim() || submitting || polling || isContentLocked}
+            disabled={!prompt.trim() || enhancing || submitting || polling || isContentLocked}
             className="flex-1 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg shadow-sm disabled:opacity-50 transition-colors"
           >
             {submitting ? "Đang gửi yêu cầu..." : polling ? "Đang xử lý (Polling)..." : "Sinh ảnh mới"}
