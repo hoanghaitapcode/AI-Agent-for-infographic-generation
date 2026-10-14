@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { documentAPI, type DocumentAPI } from "../api/documents";
 import { DocumentPersistence } from "../persistence";
+import { useToast } from "@/components/ui/toast";
 
 export function useDocumentPersistence(projectId: string, api: DocumentAPI = documentAPI) {
+  const notify = useToast();
   const store = useMemo(() => new DocumentPersistence(projectId, api), [projectId, api]);
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   useEffect(() => {
@@ -17,14 +19,33 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state.dirty]);
+
+  async function report(operation: () => Promise<boolean>, message: string) {
+    const before = store.snapshot();
+    if (before.phase === "saving" || before.phase === "loading") return false;
+    const success = await operation();
+    const after = store.snapshot();
+    if (success) {
+      notify({ id: `document:${projectId}`, kind: "success", message });
+    } else if (after !== before && after.error) {
+      const failure = after.errorStatus === 401 ? "notifications.documentSessionExpired"
+        : after.errorStatus === 409 ? "notifications.documentConflict"
+        : after.errorStatus === 404 ? "notifications.documentNotFound"
+        : "notifications.documentFailed";
+      notify({ id: `document:${projectId}`, kind: "error", message: failure });
+    }
+    return success;
+  }
+
   return {
     ...state,
     readOnly: !state.draft || state.phase === "saving" || state.phase === "loading",
     canSave: state.dirty && state.phase !== "saving" && state.phase !== "loading" && state.currentRevision === null,
     updateDraft: store.updateDraft,
-    save: store.save,
-    applyOperation: store.applyOperation,
-    reload: store.load,
+    save: () => report(store.save, "notifications.documentSaved"),
+    applyOperation: (submit: Parameters<DocumentPersistence["applyOperation"]>[0]) =>
+      report(() => store.applyOperation(submit), "notifications.proposalApplied"),
+    reload: (discardDraft = false) => report(() => store.load(discardDraft), "notifications.documentReloaded"),
   };
 }
 

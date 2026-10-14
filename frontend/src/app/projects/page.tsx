@@ -5,10 +5,11 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getMe, logout, type User } from "@/features/auth";
 import { APIError } from "@/lib/api/client";
+import { useToast } from "@/components/ui/toast";
 
 export default function ProjectsPage() {
   const t = useTranslations();
@@ -17,6 +18,9 @@ export default function ProjectsPage() {
   const [authError, setAuthError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const router = useRouter();
+  const notify = useToast();
+  const loggingOut = useRef(false);
+  const [logoutPending, setLogoutPending] = useState(false);
 
   // Chạy 1 lần duy nhất ngay khi mở trang Projects
   useEffect(() => {
@@ -37,11 +41,18 @@ export default function ProjectsPage() {
 
   // Xử lý nút Đăng xuất
   const handleLogout = async () => {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
+    setLogoutPending(true);
     try {
       await logout();
+      notify({ id: "auth", kind: "success", message: "notifications.loggedOut" });
       router.push("/login");
     } catch {
-      alert(t("projects.logoutError"));
+      notify({ id: "auth", kind: "error", message: "projects.logoutError" });
+    } finally {
+      loggingOut.current = false;
+      setLogoutPending(false);
     }
   };
 
@@ -75,7 +86,8 @@ export default function ProjectsPage() {
 
           <button
             onClick={handleLogout}
-            className="px-4 py-2 text-sm bg-card border border-input text-foreground hover:bg-accent hover:text-destructive rounded-md transition-all shadow-sm"
+            disabled={logoutPending}
+            className="px-4 py-2 text-sm bg-card border border-input text-foreground hover:bg-accent hover:text-destructive rounded-md transition-all shadow-sm disabled:opacity-50"
           >
             {t("projects.logout")}
           </button>

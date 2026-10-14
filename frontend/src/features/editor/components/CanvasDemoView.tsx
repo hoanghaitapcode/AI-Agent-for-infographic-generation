@@ -2,12 +2,16 @@
 
 import React, { useRef, useState } from "react";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { useToast } from "@/components/ui/toast";
 import { CanvasHost } from "../canvas/CanvasHost";
 import type { CanvasHostRef } from "../canvas/types";
 import { standardDocumentFixture } from "../fixtures/standardFixture";
 import type { DocumentSpec } from "../types";
 
 export function CanvasDemoView() {
+  const notify = useToast();
+  const exporting = useRef(false);
+  const [exportPending, setExportPending] = useState(false);
   const canvasRef = useRef<CanvasHostRef>(null);
   const [spec, setSpec] = useState<DocumentSpec>(standardDocumentFixture);
   const [readOnly, setReadOnly] = useState<boolean>(false);
@@ -41,15 +45,22 @@ export function CanvasDemoView() {
   };
 
   const handleExport = async () => {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || exporting.current) return;
+    exporting.current = true;
+    setExportPending(true);
     try {
       logEvent("Exporting canvas to PNG...");
       const canvas = await canvasRef.current.exportToCanvas();
       const url = canvas.toDataURL("image/png");
       setExportUrl(url);
+      notify({ id: "canvas-export", kind: "success", message: "notifications.exportReady" });
       logEvent(`Export success: ${canvas.width}x${canvas.height}px PNG generated`);
     } catch (err) {
       logEvent(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+      notify({ id: "canvas-export", kind: "error", message: "notifications.exportFailed" });
+    } finally {
+      exporting.current = false;
+      setExportPending(false);
     }
   };
 
@@ -137,7 +148,8 @@ export function CanvasDemoView() {
           {/* Export button */}
           <button
             onClick={handleExport}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors shadow-sm"
+            disabled={exportPending}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors shadow-sm disabled:opacity-50"
           >
             Xuất Canvas (Export)
           </button>
@@ -243,7 +255,6 @@ export function CanvasDemoView() {
           {/* Export Result Preview Modal / Link */}
           {exportUrl && (
             <div className="p-3 bg-accent border-t border-border flex items-center justify-between">
-              <span className="text-[11px] text-primary">Đã xuất PNG thành công!</span>
               <div className="flex items-center gap-2">
                 <a
                   href={exportUrl}
