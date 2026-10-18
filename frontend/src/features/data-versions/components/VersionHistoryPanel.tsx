@@ -43,11 +43,16 @@ export function VersionHistoryPanel({
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportFailure, setExportFailure] = useState<string | null>(null);
-  useEffect(() => {
-    exporting.current = false;
+  const [exportScope, setExportScope] = useState({ projectId, userId, api });
+  if (exportScope.projectId !== projectId || exportScope.userId !== userId || exportScope.api !== api) {
+    setExportScope({ projectId, userId, api });
     setExportPending(false);
     setExportFailure(null);
-    return () => { ++lifetime.current; };
+  }
+  useEffect(() => {
+    const currentLifetime = lifetime;
+    exporting.current = false;
+    return () => { ++currentLifetime.current; };
   }, [projectId, userId, api]);
   const {
     versions,

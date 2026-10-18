@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
 import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
@@ -303,7 +304,7 @@ function ImageGenerationSession({
           <div className="p-2 border border-emerald-200 bg-emerald-50 rounded-md space-y-2">
             <p className="text-xs text-emerald-800 font-medium">Tải ảnh thành công!</p>
             <div className="flex items-center justify-between gap-2">
-              <img src={uploadedAsset.url} alt="Uploaded" className="w-12 h-12 object-cover rounded border" />
+              <Image src={uploadedAsset.url} alt="Uploaded" width={48} height={48} unoptimized className="w-12 h-12 object-cover rounded border" />
               <button
                 type="button"
                 onClick={() => void handleApply(uploadedAsset.assetId)}
@@ -453,9 +454,12 @@ function ImageGenerationSession({
             <div className="space-y-2.5 pt-1 border-t">
               <p className="text-xs font-semibold text-green-800">Ảnh sinh hoàn tất!</p>
               <div className="flex items-center gap-3">
-                <img
+                <Image
                   src={job.assetUrl}
                   alt="Generated Result"
+                  width={80}
+                  height={80}
+                  unoptimized
                   className="w-20 h-20 object-cover rounded-lg border shadow-sm"
                 />
                 <div className="flex-1 space-y-1">

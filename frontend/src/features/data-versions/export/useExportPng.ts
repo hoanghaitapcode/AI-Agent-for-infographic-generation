@@ -21,10 +21,15 @@ export function useExportPng({
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const lifetime = useRef(0);
-  useEffect(() => {
+  const [exportScope, setExportScope] = useState({ projectId, loadAsset, assetBaseUrl });
+  if (exportScope.projectId !== projectId || exportScope.loadAsset !== loadAsset || exportScope.assetBaseUrl !== assetBaseUrl) {
+    setExportScope({ projectId, loadAsset, assetBaseUrl });
     setIsExporting(false);
     setExportError(null);
-    return () => { ++lifetime.current; };
+  }
+  useEffect(() => {
+    const currentLifetime = lifetime;
+    return () => { ++currentLifetime.current; };
   }, [projectId, loadAsset, assetBaseUrl]);
 
   const clearExportError = useCallback(() => {

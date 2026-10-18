@@ -73,6 +73,31 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
   const [pollRetry, setPollRetry] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [appliedJob, setAppliedJob] = useState<string | null>(null);
+  const [loadScope, setLoadScope] = useState({ projectId, initialTargetId, reload, router });
+  if (loadScope.projectId !== projectId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.router !== router) {
+    setLoadScope({ projectId, initialTargetId, reload, router });
+    setLoading(true);
+    setLoadError(null);
+    setBusy(null);
+    setAttempt(null);
+    setJob(null);
+    setDocument(null);
+    setProject(null);
+    setPollError(null);
+    setActionError(null);
+    setOriginalPrompt(null);
+    setPrompt("");
+    setTargetId("");
+    setAppliedJob(null);
+  }
+  const jobId = attempt?.jobId;
+  const [pollScope, setPollScope] = useState({ jobId, projectId, pollRetry, notify });
+  if (pollScope.jobId !== jobId || pollScope.projectId !== projectId || pollScope.pollRetry !== pollRetry || pollScope.notify !== notify) {
+    setPollScope({ jobId, projectId, pollRetry, notify });
+    setJob(null);
+    setPolling(Boolean(jobId));
+    setPollError(null);
+  }
 
   function remember(next: Attempt) {
     currentAttempt.current = next;
@@ -87,25 +112,13 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
 
   useEffect(() => {
     let active = true;
+    const currentVersion = version;
     ++version.current;
     operation.current = null;
     currentAttempt.current = null;
     storageKey.current = null;
     pendingFrame.current = null;
     const request = createTimedRequest();
-    setLoading(true);
-    setLoadError(null);
-    setBusy(null);
-    setAttempt(null);
-    setJob(null);
-    setDocument(null);
-    setProject(null);
-    setPollError(null);
-    setActionError(null);
-    setOriginalPrompt(null);
-    setPrompt("");
-    setTargetId("");
-    setAppliedJob(null);
     async function load() {
       try {
         const user = await getMe(request.signal);
@@ -156,20 +169,16 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
       }
     }
     void load();
-    return () => { active = false; ++version.current; };
+    return () => { active = false; ++currentVersion.current; };
   }, [projectId, initialTargetId, reload, router]);
 
-  const jobId = attempt?.jobId;
   useEffect(() => {
-    if (!jobId) { setPolling(false); return; }
+    if (!jobId) return;
     const context = currentAttempt.current;
     if (!context) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
-    setJob(null);
-    setPolling(true);
-    setPollError(null);
     const poll = async () => {
       const request = createTimedRequest();
       try {
@@ -334,7 +343,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
       if (!isCurrent()) return;
       signal.throwIfAborted();
       setDocument(saved);
-      setAppliedJob(context.jobId);
+      setAppliedJob(context.jobId ?? null);
       notify({ id: `generation:${projectId}`, kind: "success", message: "generation.appliedToast" });
     }, "applyFailed");
   }

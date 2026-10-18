@@ -18,6 +18,12 @@ export function useWorkspaceSession() {
   const notify = useToast();
   const router = useRouter();
   const pathname = usePathname() || ROUTES.projects;
+  const [sessionRequest, setSessionRequest] = useState({ retry, router });
+  if (sessionRequest.retry !== retry || sessionRequest.router !== router) {
+    setSessionRequest({ retry, router });
+    setLoading(true);
+    setFailed(false);
+  }
   const destination = useRef(pathname);
   useEffect(() => { destination.current = pathname; }, [pathname]);
   useEffect(() => {
@@ -28,8 +34,6 @@ export function useWorkspaceSession() {
     let active = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
-    setLoading(true);
-    setFailed(false);
     getMe(controller.signal).then(value => {
       if (!active || leaving.current) return;
       controller.signal.throwIfAborted();

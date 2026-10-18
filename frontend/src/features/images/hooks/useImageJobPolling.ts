@@ -28,10 +28,17 @@ export function useImageJobPolling({
   onStatusUpdate,
 }: UseImageJobPollingOptions): UseImageJobPollingResult {
   const [job, setJob] = useState<JobStatusResponse | null>(null);
-  const [polling, setPolling] = useState<boolean>(false);
+  const [polling, setPolling] = useState(Boolean(enabled && jobId));
   const [error, setError] = useState<string | null>(null);
   const statusCallback = useRef(onStatusUpdate);
   useEffect(() => { statusCallback.current = onStatusUpdate; }, [onStatusUpdate]);
+  const [pollScope, setPollScope] = useState({ jobId, enabled, intervalMs, api });
+  if (pollScope.jobId !== jobId || pollScope.enabled !== enabled || pollScope.intervalMs !== intervalMs || pollScope.api !== api) {
+    setPollScope({ jobId, enabled, intervalMs, api });
+    setJob(null);
+    setPolling(Boolean(enabled && jobId));
+    setError(null);
+  }
 
   const reset = () => {
     setJob(null);
@@ -40,16 +47,12 @@ export function useImageJobPolling({
   };
 
   useEffect(() => {
-    setJob(null);
-    setPolling(false);
-    setError(null);
     if (!enabled || !jobId) {
       return;
     }
 
     let isMounted = true;
     let timerId: ReturnType<typeof setTimeout> | undefined;
-    setPolling(true);
 
     const fetchStatus = async () => {
       const request = createTimedRequest();

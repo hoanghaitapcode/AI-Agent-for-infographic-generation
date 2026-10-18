@@ -25,6 +25,11 @@ export function useProjects() {
   const redirectSession = useCallback((cause: unknown) => {
     if (cause instanceof APIError && cause.status === 401) router.replace(`${ROUTES.login}?next=${encodeURIComponent(ROUTES.projects)}`);
   }, [router]);
+  const [listScope, setListScope] = useState({ reload, redirectSession });
+  if (listScope.reload !== reload || listScope.redirectSession !== redirectSession) {
+    setListScope({ reload, redirectSession });
+    setLoading(true); setError(false); setMoreError(false); setLoadingMore(false);
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -37,7 +42,6 @@ export function useProjects() {
     pageRequest.current = null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
-    setLoading(true); setError(false); setMoreError(false); setLoadingMore(false);
     async function load() {
       try {
         const result = await listProjects({ limit: PROJECT_PAGE_SIZE, offset: 0 }, controller.signal);

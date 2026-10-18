@@ -24,7 +24,7 @@ export function useVersionHistory({
 }: UseVersionHistoryOptions) {
   // Hydrate the browser cache in an effect so SSR and the first client render agree.
   const [versions, setVersions] = useState<VersionSummary[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(autoLoad && projectId));
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,48 +47,47 @@ export function useVersionHistory({
   const previewRequest = useRef(0);
   const pageRequest = useRef<AbortSignal | null>(null);
   const restoring = useRef(false);
+  const [historyScope, setHistoryScope] = useState({ projectId, userId, api, pageSize, autoLoad });
+  if (historyScope.projectId !== projectId || historyScope.userId !== userId || historyScope.api !== api || historyScope.pageSize !== pageSize || historyScope.autoLoad !== autoLoad) {
+    setHistoryScope({ projectId, userId, api, pageSize, autoLoad });
+    setVersions([]);
+    setHasMore(false);
+    setLoading(Boolean(autoLoad && projectId));
+    setLoadingMore(false);
+    setError(null);
+    setErrorCode(null);
+    setSelectedRevision(null);
+    setPreviewSpec(null);
+    setLoadingPreview(false);
+    setPreviewError(null);
+    setIsRestoring(false);
+    setRestoreError(null);
+    setRestoreErrorCode(null);
+  }
 
-  // Hàm load trang đầu tiên (offset 0)
-  const loadInitial = useCallback(
+  // Resolve cache hits and remote reads through the same async result path.
+  const readInitial = useCallback(
     async (bypassCache = false) => {
       if (!projectId || !mounted.current) return;
       const scope = lifetime.current;
       const id = ++listRequest.current;
       const isCurrent = () => mounted.current && scope === lifetime.current && id === listRequest.current;
       pageRequest.current = null;
-      setLoadingMore(false);
-
-      // Kiểm tra cache trước nếu không yêu cầu làm mới
-      if (!bypassCache) {
-        const cached = versionCache.get(userId, projectId);
-        if (cached && cached.versions.length > 0) {
-          setVersions(cached.versions);
-          setHasMore(cached.hasMore);
-          setError(null);
-          setErrorCode(null);
-          setLoading(false);
-          return;
-        }
-      }
-
       const request = createTimedRequest();
 
-      setLoading(true);
-      setError(null);
-      setErrorCode(null);
-
-      try {
-        const response = await api.list(
-          projectId,
-          { limit: pageSize, offset: 0 },
-          request.signal
-        );
+      const cached = bypassCache ? undefined : versionCache.get(userId, projectId);
+      const cacheHit = cached && cached.versions.length > 0;
+      return (cacheHit
+        ? Promise.resolve({ items: cached.versions })
+        : api.list(projectId, { limit: pageSize, offset: 0 }, request.signal)).then(response => {
         if (!isCurrent()) return;
         request.signal.throwIfAborted();
 
         setVersions(response.items);
-        const canLoadMore = response.items.length === pageSize;
+        const canLoadMore = cacheHit ? cached.hasMore : response.items.length === pageSize;
         setHasMore(canLoadMore);
+        setError(null);
+        setErrorCode(null);
 
         // Lưu vào cache theo phiên/tài khoản
         versionCache.set(userId, projectId, {
@@ -98,7 +97,7 @@ export function useVersionHistory({
           snapshots:
             versionCache.get(userId, projectId)?.snapshots ?? new Map(),
         });
-      } catch (err: unknown) {
+      }).catch((err: unknown) => {
         if (!isCurrent()) return;
         const msg =
           err instanceof Error
@@ -107,13 +106,23 @@ export function useVersionHistory({
         const code = err instanceof VersionAPIError ? err.code : "error";
         setError(msg);
         setErrorCode(code);
-      } finally {
+      }).finally(() => {
         request.finish();
         if (isCurrent()) setLoading(false);
-      }
+      });
     },
     [api, pageSize, projectId, userId]
   );
+
+  // Event-driven refreshes set pending state before starting the read.
+  const loadInitial = useCallback((bypassCache = false) => {
+    if (!projectId || !mounted.current) return Promise.resolve();
+    setLoading(true);
+    setLoadingMore(false);
+    setError(null);
+    setErrorCode(null);
+    return readInitial(bypassCache);
+  }, [projectId, readInitial]);
 
   // Hàm tải thêm trang tiếp theo (Load More pagination)
   const loadMore = useCallback(async () => {
@@ -285,28 +294,20 @@ export function useVersionHistory({
 
   // Tự động load khi mount hoặc khi projectId/userId thay đổi
   useEffect(() => {
+    const currentLifetime = lifetime;
+    const currentListRequest = listRequest;
+    const currentPreviewRequest = previewRequest;
     mounted.current = true;
-    setVersions([]);
-    setHasMore(false);
-    setLoading(false);
-    setLoadingMore(false);
-    setSelectedRevision(null);
-    setPreviewSpec(null);
-    setLoadingPreview(false);
-    setPreviewError(null);
-    setIsRestoring(false);
-    setRestoreError(null);
-    setRestoreErrorCode(null);
     restoring.current = false;
-    if (autoLoad && projectId) void loadInitial();
+    if (autoLoad && projectId) void readInitial();
     return () => {
       mounted.current = false;
-      ++lifetime.current;
-      ++listRequest.current;
-      ++previewRequest.current;
+      ++currentLifetime.current;
+      ++currentListRequest.current;
+      ++currentPreviewRequest.current;
       pageRequest.current = null;
     };
-  }, [autoLoad, loadInitial, projectId]);
+  }, [autoLoad, readInitial, projectId]);
 
   return {
     versions,

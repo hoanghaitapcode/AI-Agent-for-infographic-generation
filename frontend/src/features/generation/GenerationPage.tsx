@@ -198,14 +198,18 @@ function GeneratedResult({ assetId, projectId, applied, canApply, busy, onApply 
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [previewScope, setPreviewScope] = useState({ assetId, retry });
+  if (previewScope.assetId !== assetId || previewScope.retry !== retry) {
+    setPreviewScope({ assetId, retry });
+    setPreview(null);
+    setImageReady(false);
+    setFailed(false);
+  }
 
   useEffect(() => {
     const request = createTimedRequest();
     let active = true;
     let objectUrl: string | undefined;
-    setPreview(null);
-    setImageReady(false);
-    setFailed(false);
     async function loadImage() {
       try {
         const response = await fetch(`/api/v1/assets/${encodeURIComponent(assetId)}`, { credentials: "same-origin", cache: "no-store", signal: request.signal });
@@ -227,6 +231,8 @@ function GeneratedResult({ assetId, projectId, applied, canApply, busy, onApply 
   return <div className="space-y-5 p-5 sm:p-7">
     <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-3 sm:min-h-96">
       {failed ? <div className="p-4 text-center"><p role="alert" className="text-sm text-destructive">{t("imageLoadFailed")}</p><Button variant="outline" className="mt-4" onClick={() => setRetry(value => value + 1)}>{t("retry")}</Button></div>
+        // Blob URLs are already fetched with authentication and have no known dimensions.
+        // eslint-disable-next-line @next/next/no-img-element
         : preview ? <img src={preview.url} alt={t("resultAlt")} className="max-h-[34rem] max-w-full rounded-lg object-contain" onLoad={() => setImageReady(true)} onError={() => { setFailed(true); setImageReady(false); }} />
           : <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" />{t("loadingImage")}</span>}
     </div>

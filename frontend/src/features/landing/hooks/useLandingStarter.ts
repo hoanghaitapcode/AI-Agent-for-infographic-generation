@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { getMe } from "@/features/auth/api";
 import { createProject } from "@/features/projects/api";
@@ -9,9 +9,18 @@ import { readPromptDraft } from "@/lib/generation-draft";
 import { PROJECT_NAME_MAX_LENGTH } from "../constants";
 import type { PromptDraft } from "@/types/generation";
 
+const subscribeDraft = () => () => {};
+function getDraftPrompt() {
+  try { return readPromptDraft(sessionStorage.getItem(LANDING_DRAFT_KEY))?.prompt ?? ""; }
+  catch { return ""; }
+}
+const getServerPrompt = () => "";
+
 export function useLandingStarter() {
   const router = useRouter();
-  const [prompt, setPrompt] = useState("");
+  const draftPrompt = useSyncExternalStore(subscribeDraft, getDraftPrompt, getServerPrompt);
+  const [editedPrompt, setPrompt] = useState<string | null>(null);
+  const prompt = editedPrompt ?? draftPrompt;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -19,10 +28,6 @@ export function useLandingStarter() {
 
   useEffect(() => {
     mounted.current = true;
-    try {
-      const draft = readPromptDraft(sessionStorage.getItem(LANDING_DRAFT_KEY));
-      if (draft) setPrompt(draft.prompt);
-    } catch { /* A new idea can still be entered when storage is unavailable. */ }
     return () => { mounted.current = false; };
   }, []);
 

@@ -4,6 +4,41 @@ import { useImageJobPolling } from "./useImageJobPolling";
 import type { JobStatusResponse } from "../api";
 
 describe("useImageJobPolling hook", () => {
+  it("clears the previous job error and ignores late responses when switching jobs", async () => {
+    let rejectOld: (error: Error) => void = () => {};
+    let resolveNew: (job: JobStatusResponse) => void = () => {};
+    const api = {
+      getJobStatus: vi.fn()
+        .mockImplementationOnce(() => new Promise<JobStatusResponse>((_, reject) => { rejectOld = reject; }))
+        .mockRejectedValueOnce(new Error("Old job failed"))
+        .mockImplementationOnce(() => new Promise<JobStatusResponse>(resolve => { resolveNew = resolve; })),
+    };
+    const { result, rerender } = renderHook(
+      ({ jobId }) => useImageJobPolling({ jobId, enabled: true, api }),
+      { initialProps: { jobId: "old-pending" } },
+    );
+
+    rerender({ jobId: "old-failed" });
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.error).toBe("Old job failed");
+
+    rerender({ jobId: "new-job" });
+    expect(result.current.error).toBeNull();
+    expect(result.current.job).toBeNull();
+    expect(result.current.polling).toBe(true);
+
+    await act(async () => { rejectOld(new Error("Late failure")); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.polling).toBe(true);
+
+    await act(async () => {
+      resolveNew({ jobId: "new-job", status: "succeeded", projectId: "proj-1", targetId: "elem-1",
+        baseRevision: 1, createdAt: "2026-10-02T10:00:00Z", updatedAt: "2026-10-02T10:00:05Z" });
+    });
+    expect(result.current.job?.jobId).toBe("new-job");
+    expect(result.current.polling).toBe(false);
+  });
+
   it("polls job status until terminal state succeeded", async () => {
     let callCount = 0;
     const mockGetJobStatus = vi.fn().mockImplementation(async (): Promise<JobStatusResponse> => {

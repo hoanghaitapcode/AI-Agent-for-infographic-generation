@@ -12,9 +12,10 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
   const mounted = useRef(false);
   const lifetime = useRef(0);
   useEffect(() => {
+    const currentLifetime = lifetime;
     mounted.current = true;
     void store.load();
-    return () => { mounted.current = false; ++lifetime.current; store.cancelPending(); };
+    return () => { mounted.current = false; ++currentLifetime.current; store.cancelPending(); };
   }, [store]);
   useEffect(() => {
     if (!state.dirty) return;
