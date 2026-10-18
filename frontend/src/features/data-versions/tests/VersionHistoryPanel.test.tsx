@@ -132,7 +132,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
       expect(mockApi.list).toHaveBeenCalledWith(
         "test-proj-1",
         { limit: 2, offset: 2 },
-        undefined
+        expect.any(AbortSignal)
       );
     });
 
@@ -423,7 +423,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
 
     // Gọi đúng API với sourceRevision=1, baseRevision=5
     await waitFor(() => {
-      expect(mockRestore).toHaveBeenCalledWith("test-proj-restore-2", 1, 5);
+      expect(mockRestore).toHaveBeenCalledWith("test-proj-restore-2", 1, 5, expect.any(AbortSignal));
       expect(mockOnRestoreSuccess).toHaveBeenCalledWith(mockSnapshotR6);
     });
 

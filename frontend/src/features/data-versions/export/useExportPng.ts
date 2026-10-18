@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentSpec } from "../../editor/types";
 import { downloadBlob, exportDocumentAsPng } from "./exportPng";
 import type { AssetLoader, ExportPngResult } from "./types";
@@ -20,6 +20,17 @@ export function useExportPng({
 }: UseExportPngOptions) {
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const lifetime = useRef(0);
+  const [exportScope, setExportScope] = useState({ projectId, loadAsset, assetBaseUrl });
+  if (exportScope.projectId !== projectId || exportScope.loadAsset !== loadAsset || exportScope.assetBaseUrl !== assetBaseUrl) {
+    setExportScope({ projectId, loadAsset, assetBaseUrl });
+    setIsExporting(false);
+    setExportError(null);
+  }
+  useEffect(() => {
+    const currentLifetime = lifetime;
+    return () => { ++currentLifetime.current; };
+  }, [projectId, loadAsset, assetBaseUrl]);
 
   const clearExportError = useCallback(() => {
     setExportError(null);
@@ -30,6 +41,7 @@ export function useExportPng({
       spec: DocumentSpec,
       isDirty: boolean = false
     ): Promise<ExportPngResult> => {
+      const scope = lifetime.current;
       setIsExporting(true);
       setExportError(null);
 
@@ -42,7 +54,7 @@ export function useExportPng({
           assetBaseUrl,
         });
 
-        if (autoDownload) {
+        if (autoDownload && scope === lifetime.current) {
           downloadBlob(result.blob, result.filename);
         }
 
@@ -52,10 +64,10 @@ export function useExportPng({
           err instanceof Error
             ? err.message
             : "Đã xảy ra lỗi không xác định khi xuất tệp PNG.";
-        setExportError(msg);
+        if (scope === lifetime.current) setExportError(msg);
         throw err;
       } finally {
-        setIsExporting(false);
+        if (scope === lifetime.current) setIsExporting(false);
       }
     },
     [assetBaseUrl, autoDownload, loadAsset, projectId]

@@ -4,13 +4,15 @@ import type {
   ProjectListResponse,
   CreateProjectResponse,
   ProjectPaginationOptions,
+  ProjectResponse,
 } from "./types";
+import { PROJECT_API_DEFAULT_PAGE_SIZE } from "./constants";
 
 export async function listProjects(
   options: ProjectPaginationOptions = {},
   signal?: AbortSignal
 ): Promise<ProjectListResponse> {
-  const limit = options.limit ?? 20;
+  const limit = options.limit ?? PROJECT_API_DEFAULT_PAGE_SIZE;
   const offset = options.offset ?? 0;
   const params = new URLSearchParams({
     limit: String(limit),
@@ -25,7 +27,7 @@ export async function listProjects(
 }
 
 export async function getProject(id: string, signal?: AbortSignal): Promise<Project> {
-  const data = await apiClient<{ project: Project }>(
+  const data = await apiClient<ProjectResponse>(
     `/api/v1/projects/${encodeURIComponent(id)}`,
     {
       method: "GET",

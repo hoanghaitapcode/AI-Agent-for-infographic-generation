@@ -1,115 +1,67 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { createProject } from "../api";
+import { LoaderCircle } from "lucide-react";
+import { Modal } from "@/components/common/Modal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/components/ui/toast";
 import { APIError } from "@/lib/api/client";
+import { editorRoute, ROUTES } from "@/lib/constants/routes";
+import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
+import { createProject } from "../api";
+import { PROJECT_NAME_MAX_LENGTH } from "../constants";
+import type { CreateProjectModalProps } from "../types";
 
-export interface CreateProjectModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onCreated?: () => void;
-}
+export type { CreateProjectModalProps } from "../types";
 
 export function CreateProjectModal({ isOpen, onClose, onCreated }: CreateProjectModalProps) {
-  const t = useTranslations();
+  const t = useTranslations("projects");
   const router = useRouter();
+  const notify = useToast();
   const [name, setName] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError("Vui lòng nhập tên dự án.");
-      return;
-    }
-    if (trimmed.length > 120) {
-      setError("Tên dự án không được vượt quá 120 ký tự.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    setError(null);
-
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (request.current || !name.trim()) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
+    setPending(true); setFailed(false);
     try {
-      const result = await createProject(trimmed);
-      setName("");
-      onClose();
-      onCreated?.();
-      router.push(`/projects/${result.project.id}/edit`);
-    } catch (err) {
-      if (err instanceof APIError) {
-        setError(err.message);
-      } else {
-        setError("Có lỗi xảy ra khi tạo dự án. Vui lòng thử lại.");
-      }
+      const result = await createProject(name.trim(), controller.signal);
+      if (!mounted.current) return;
+      controller.signal.throwIfAborted();
+      notify({ id: "project-create", kind: "success", message: "projects.dashboard.created" });
+      setName(""); onClose(); onCreated?.(); router.push(editorRoute(result.project.id));
+    } catch (cause) {
+      if (!mounted.current) return;
+      if (cause instanceof APIError && cause.status === 401) router.replace(`${ROUTES.login}?next=${encodeURIComponent(ROUTES.projects)}`);
+      else setFailed(true);
     } finally {
-      setIsSubmitting(false);
+      clearTimeout(timer); request.current = null;
+      if (mounted.current) setPending(false);
     }
-  };
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-project-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in"
-    >
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl">
-        <h2 id="create-project-title" className="text-xl font-bold text-foreground">
-          {t("projects.createModalTitle")}
-        </h2>
-
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div>
-            <label htmlFor="project-name-input" className="block text-sm font-medium text-foreground">
-              {t("projects.projectName")}
-            </label>
-            <input
-              id="project-name-input"
-              type="text"
-              autoFocus
-              maxLength={120}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder={t("projects.projectNamePlaceholder")}
-              className="mt-1.5 w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20"
-              disabled={isSubmitting}
-            />
-            {error && (
-              <p role="alert" className="mt-1.5 text-xs text-destructive">
-                {error}
-              </p>
-            )}
-          </div>
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-            >
-              {t("projects.cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || !name.trim()}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"
-            >
-              {isSubmitting ? t("projects.creating") : t("projects.create")}
-            </button>
-          </div>
-        </form>
+  }
+  return <Modal open={isOpen} onOpenChange={open => { if (!open) { setFailed(false); onClose(); } }} title={t("createModalTitle")} description={t("dashboard.createDescription")} busy={pending}>
+    <form onSubmit={submit} className="mt-5 space-y-5">
+      <div><label htmlFor="project-name-input" className="mb-2 block text-sm font-medium">{t("projectName")}</label>
+        <Input id="project-name-input" autoFocus required maxLength={PROJECT_NAME_MAX_LENGTH} disabled={pending} value={name} placeholder={t("projectNamePlaceholder")}
+          onChange={event => { setName(event.target.value); setFailed(false); }} aria-describedby={failed ? "project-create-error" : undefined} />
+        {failed && <p id="project-create-error" role="alert" className="mt-3 text-sm leading-6 text-destructive">{t("dashboard.createFailed")}</p>}
       </div>
-    </div>
-  );
+      <div className="flex flex-wrap justify-end gap-3"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>{t("cancel")}</Button>
+        <Button type="submit" disabled={pending || !name.trim()}>{pending && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{pending ? t("creating") : t("create")}</Button>
+      </div>
+    </form>
+  </Modal>;
 }

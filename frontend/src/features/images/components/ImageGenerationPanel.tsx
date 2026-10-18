@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
 import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
@@ -16,7 +17,11 @@ export type ImageGenerationPanelProps = {
   onApplied?: (assetId: string) => void;
 };
 
-export function ImageGenerationPanel({
+export function ImageGenerationPanel(props: ImageGenerationPanelProps) {
+  return <ImageGenerationSession key={`${props.projectId}:${props.targetElement?.id ?? "new"}`} {...props} />;
+}
+
+function ImageGenerationSession({
   projectId,
   targetElement,
   baseRevision,
@@ -24,6 +29,11 @@ export function ImageGenerationPanel({
   api = imageAPI,
   onApplied,
 }: ImageGenerationPanelProps) {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [prompt, setPrompt] = useState("");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
@@ -81,19 +91,24 @@ export function ImageGenerationPanel({
       });
 
       if (updated) {
-        await persistence.save();
+        const saved = await persistence.save();
+        if (!mounted.current) return;
+        if (!saved) { setUploadError(persistence.snapshot().error ?? "Không thể lưu khung ảnh."); return; }
         if (onApplied) {
           onApplied("");
         }
       }
+    } catch (error) {
+      if (mounted.current) setUploadError(error instanceof Error ? error.message : "Không thể thêm khung ảnh.");
     } finally {
-      setAddingFrame(false);
+      if (mounted.current) setAddingFrame(false);
     }
   };
 
   if (!targetElement) {
     return (
       <div className="p-4 border rounded-xl bg-card shadow-sm space-y-3">
+        {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
         <div className="p-4 text-center border-2 border-dashed border-purple-200 dark:border-purple-800 rounded-lg bg-purple-50/50 dark:bg-purple-950/20 space-y-3">
           <div className="text-3xl">🖼️</div>
           <div className="space-y-1">
@@ -146,8 +161,10 @@ export function ImageGenerationPanel({
         idempotencyKey: key,
       }, undefined);
 
+      if (!mounted.current) return;
       setActiveJobId(res.jobId);
     } catch (err: unknown) {
+      if (!mounted.current) return;
       if (err instanceof ImageAPIError && err.code === "idempotency_conflict") {
         setSubmitError("Lỗi idempotency: Key này đã được gửi trước đó với payload khác (targetId/revision/prompt).");
       } else if (err instanceof Error) {
@@ -156,7 +173,7 @@ export function ImageGenerationPanel({
         setSubmitError("Không thể tạo yêu cầu sinh ảnh.");
       }
     } finally {
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   };
 
@@ -184,16 +201,18 @@ export function ImageGenerationPanel({
         throw new Error("Tính năng tối ưu prompt chưa được hỗ trợ.");
       }
       const res = await api.enhancePrompt(projectId, prompt.trim());
+      if (!mounted.current) return;
       setOriginalPromptBackup(prompt.trim());
       setPrompt(res.enhancedPrompt);
     } catch (err: unknown) {
+      if (!mounted.current) return;
       if (err instanceof Error) {
         setEnhanceError(err.message);
       } else {
         setEnhanceError("Không thể tối ưu prompt bằng AI.");
       }
     } finally {
-      setEnhancing(false);
+      if (mounted.current) setEnhancing(false);
     }
   };
 
@@ -208,11 +227,16 @@ export function ImageGenerationPanel({
 
   const handleApply = async (assetId: string) => {
     setApplyConflict(null);
-    const outcome = await applyImageResult(persistence, targetElement.id, baseRevision, assetId);
-    if (outcome.success) {
-      if (onApplied) onApplied(assetId);
-    } else {
-      setApplyConflict(outcome);
+    try {
+      const outcome = await applyImageResult(persistence, targetElement.id, baseRevision, assetId);
+      if (!mounted.current) return;
+      if (outcome.success) {
+        if (onApplied) onApplied(assetId);
+      } else {
+        setApplyConflict(outcome);
+      }
+    } catch (error) {
+      if (mounted.current) setApplyConflict({ success: false, reason: "update_failed", message: error instanceof Error ? error.message : "Không thể áp dụng ảnh." });
     }
   };
 
@@ -226,12 +250,14 @@ export function ImageGenerationPanel({
 
     try {
       const res = await api.uploadAsset(projectId, file, prompt || undefined, undefined);
+      if (!mounted.current) return;
       setUploadedAsset({ assetId: res.assetId, url: res.url });
     } catch (err: unknown) {
+      if (!mounted.current) return;
       const msg = err instanceof Error ? err.message : "Upload thất bại.";
       setUploadError(msg);
     } finally {
-      setUploading(false);
+      if (mounted.current) setUploading(false);
     }
   };
 
@@ -278,7 +304,7 @@ export function ImageGenerationPanel({
           <div className="p-2 border border-emerald-200 bg-emerald-50 rounded-md space-y-2">
             <p className="text-xs text-emerald-800 font-medium">Tải ảnh thành công!</p>
             <div className="flex items-center justify-between gap-2">
-              <img src={uploadedAsset.url} alt="Uploaded" className="w-12 h-12 object-cover rounded border" />
+              <Image src={uploadedAsset.url} alt="Uploaded" width={48} height={48} unoptimized className="w-12 h-12 object-cover rounded border" />
               <button
                 type="button"
                 onClick={() => void handleApply(uploadedAsset.assetId)}
@@ -428,9 +454,12 @@ export function ImageGenerationPanel({
             <div className="space-y-2.5 pt-1 border-t">
               <p className="text-xs font-semibold text-green-800">Ảnh sinh hoàn tất!</p>
               <div className="flex items-center gap-3">
-                <img
+                <Image
                   src={job.assetUrl}
                   alt="Generated Result"
+                  width={80}
+                  height={80}
+                  unoptimized
                   className="w-20 h-20 object-cover rounded-lg border shadow-sm"
                 />
                 <div className="flex-1 space-y-1">

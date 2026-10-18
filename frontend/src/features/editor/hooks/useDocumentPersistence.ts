@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { documentAPI, type DocumentAPI } from "../api/documents";
 import { DocumentPersistence } from "../persistence";
 import { useToast } from "@/components/ui/toast";
@@ -9,9 +9,13 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
   const notify = useToast();
   const store = useMemo(() => new DocumentPersistence(projectId, api), [projectId, api]);
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  const mounted = useRef(false);
+  const lifetime = useRef(0);
   useEffect(() => {
+    const currentLifetime = lifetime;
+    mounted.current = true;
     void store.load();
-    return store.cancelPending;
+    return () => { mounted.current = false; ++currentLifetime.current; store.cancelPending(); };
   }, [store]);
   useEffect(() => {
     if (!state.dirty) return;
@@ -21,9 +25,11 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
   }, [state.dirty]);
 
   async function report(operation: () => Promise<boolean>, message: string) {
+    const scope = lifetime.current;
     const before = store.snapshot();
     if (before.phase === "saving" || before.phase === "loading") return false;
     const success = await operation();
+    if (!mounted.current || scope !== lifetime.current) return false;
     const after = store.snapshot();
     if (success) {
       notify({ id: `document:${projectId}`, kind: "success", message });

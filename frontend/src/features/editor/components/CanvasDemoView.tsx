@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useToast } from "@/components/ui/toast";
 import { CanvasHost } from "../canvas/CanvasHost";
@@ -11,6 +11,11 @@ import type { DocumentSpec } from "../types";
 export function CanvasDemoView() {
   const notify = useToast();
   const exporting = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [exportPending, setExportPending] = useState(false);
   const canvasRef = useRef<CanvasHostRef>(null);
   const [spec, setSpec] = useState<DocumentSpec>(standardDocumentFixture);
@@ -51,16 +56,18 @@ export function CanvasDemoView() {
     try {
       logEvent("Exporting canvas to PNG...");
       const canvas = await canvasRef.current.exportToCanvas();
+      if (!mounted.current) return;
       const url = canvas.toDataURL("image/png");
       setExportUrl(url);
       notify({ id: "canvas-export", kind: "success", message: "notifications.exportReady" });
       logEvent(`Export success: ${canvas.width}x${canvas.height}px PNG generated`);
     } catch (err) {
+      if (!mounted.current) return;
       logEvent(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
       notify({ id: "canvas-export", kind: "error", message: "notifications.exportFailed" });
     } finally {
       exporting.current = false;
-      setExportPending(false);
+      if (mounted.current) setExportPending(false);
     }
   };
 

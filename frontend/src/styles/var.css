@@ -53,3 +53,41 @@
   --ring: #62e9b2;
 }
 
+/* Shared reference palette for the landing, dashboard, and their portals. */
+.landing-theme, .app-theme {
+  color-scheme: light;
+  --background: #f3f4f6;
+  --foreground: #10131c;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #00b14f;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f5ec;
+  --secondary-foreground: var(--foreground);
+  --muted: #edeff2;
+  --muted-foreground: #5c626d;
+  --accent: #e4f6eb;
+  --accent-foreground: var(--foreground);
+  --border: #dadde2;
+  --input: #d3d7dd;
+  --ring: var(--primary);
+}
+
+:root[data-theme="dark"] :is(.landing-theme, .app-theme) {
+  color-scheme: dark;
+  --background: #111315;
+  --foreground: #f5f6f7;
+  --card: #1b1e22;
+  --popover: #20242a;
+  --primary: #28cf76;
+  --primary-foreground: #082b17;
+  --secondary: #213b2b;
+  --muted: #25292f;
+  --muted-foreground: #a8afb9;
+  --accent: #193525;
+  --border: #343941;
+  --input: #454c56;
+}
+
