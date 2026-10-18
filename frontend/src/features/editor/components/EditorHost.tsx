@@ -4,8 +4,12 @@ import { useTranslations } from "next-intl";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
-import { useRef, useState, type ComponentType, type ReactNode, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, type MouseEvent } from "react";
 import { useToast } from "@/components/ui/toast";
+import Link from "next/link";
+import type { NavigationState } from "@/types/navigation";
+import { ROUTES } from "@/lib/constants/routes";
+import { createTimedRequest } from "@/lib/api/request";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
 import { authenticatedFetch } from "../api/authenticated-fetch";
 import { PlaceholderCanvas, type CanvasProps } from "../canvas/PlaceholderCanvas";
@@ -19,6 +23,7 @@ export type EditorHostProps = {
   api?: DocumentAPI;
   Canvas?: ComponentType<CanvasProps>;
   demo?: boolean;
+  onNavigationStateChange?: (state: NavigationState) => void;
   renderTools?: (persistence: DocumentPersistenceControls, selectedId: string | null) => ReactNode;
 };
 
@@ -27,14 +32,23 @@ export function EditorHost(props: EditorHostProps) {
   return <EditorSession key={props.projectId} {...props} />;
 }
 
-function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, demo = false, renderTools }: EditorHostProps) {
+function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, demo = false, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
   const persistence = useDocumentPersistence(projectId, api);
   const [selection, setSelection] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const notify = useToast();
   const checkingSession = useRef(false);
+  const mounted = useRef(false);
   const [sessionPending, setSessionPending] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    onNavigationStateChange?.({ dirty: persistence.dirty, busy: persistence.phase === "saving" || persistence.phase === "loading" });
+    return () => onNavigationStateChange?.({ dirty: false, busy: false });
+  }, [onNavigationStateChange, persistence.dirty, persistence.phase]);
   const selectedId = selection ?? persistence.draft?.elements.find((element) => element.kind === "text")?.id ?? null;
   const leave = (event: MouseEvent<HTMLAnchorElement>) => {
     if (persistence.readOnly && persistence.draft) { event.preventDefault(); return; }
@@ -43,22 +57,27 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
   const checkSession = async () => {
     if (checkingSession.current) return;
     checkingSession.current = true;
+    const request = createTimedRequest();
     setSessionPending(true);
     try {
-      const response = await authenticatedFetch("/api/v1/auth/me", { cache: "no-store" });
+      const response = await authenticatedFetch("/api/v1/auth/me", { cache: "no-store", signal: request.signal });
+      if (!mounted.current) return;
+      request.signal.throwIfAborted();
       notify({ id: "session", kind: response.ok ? "success" : "error", message: response.ok ? "editor.sessionReady"
         : response.status === 501 ? "editor.authPending" : "editor.sessionInvalid" });
     } catch {
+      if (!mounted.current) return;
       notify({ id: "session", kind: "error", message: "editor.sessionNetwork" });
     } finally {
+      request.finish();
       checkingSession.current = false;
-      setSessionPending(false);
+      if (mounted.current) setSessionPending(false);
     }
   };
   return <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
     <header className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">{t("editor.title")}</h1>
-      <div className="flex flex-wrap items-center gap-2"><LanguageSwitcher /><ThemeSwitcher /><a href="/projects" onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</a></div>
+      <div className="flex flex-wrap items-center gap-2"><LanguageSwitcher /><ThemeSwitcher /><Link href={ROUTES.projects} onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</Link></div>
     </header>
     {demo && <p className="rounded bg-warning/10 p-3 text-warning">{t("editor.demo")}</p>}
     <DocumentSaveToolbar persistence={persistence} />
@@ -69,7 +88,7 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
     {leaving && <section role="alertdialog" aria-label={t("editor.leaveTitle")} className="rounded border border-warning/30 p-4">
       <p>{t("editor.leaveNotice")}</p>
       <button type="button" onClick={() => setLeaving(false)} className="m-2 rounded border px-3 py-2">{t("editor.stay")}</button>
-      <a href="/projects" className="m-2 rounded border px-3 py-2">{t("editor.leave")}</a>
+      <Link href={ROUTES.projects} className="m-2 rounded border px-3 py-2">{t("editor.leave")}</Link>
     </section>}
     {persistence.draft && <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelect={setSelection} onChange={persistence.updateDraft} />

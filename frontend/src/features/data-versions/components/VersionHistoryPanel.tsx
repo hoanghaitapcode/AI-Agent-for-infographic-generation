@@ -1,9 +1,12 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { DocumentSpec } from "../../editor/types";
 import { useExportPng, type AssetLoader } from "../export";
 import { useVersionHistory } from "../hooks/useVersionHistory";
 import type { VersionAPI } from "../types";
+import { versionAPI } from "../api";
+import { createTimedRequest } from "@/lib/api/request";
 import { VersionList } from "./VersionList";
 import { VersionPreviewModal } from "./VersionPreviewModal";
 
@@ -36,6 +39,16 @@ export function VersionHistoryPanel({
   loadAsset,
   className = "",
 }: VersionHistoryPanelProps) {
+  const lifetime = useRef(0);
+  const exporting = useRef(false);
+  const [exportPending, setExportPending] = useState(false);
+  const [exportFailure, setExportFailure] = useState<string | null>(null);
+  useEffect(() => {
+    exporting.current = false;
+    setExportPending(false);
+    setExportFailure(null);
+    return () => { ++lifetime.current; };
+  }, [projectId, userId, api]);
   const {
     versions,
     loading,
@@ -73,8 +86,10 @@ export function VersionHistoryPanel({
     baseRevision ?? (versions.length > 0 ? versions[0].revision : 1);
 
   const handleRestore = async (sourceRevision: number) => {
+    const scope = lifetime.current;
     try {
       const newDoc = await restore(sourceRevision, effectiveBaseRevision);
+      if (scope !== lifetime.current) return;
       if (onRestoreSuccess) {
         onRestoreSuccess(newDoc);
       }
@@ -88,25 +103,39 @@ export function VersionHistoryPanel({
   };
 
   const handleExport = async (revision: number) => {
-    if (onExport) {
-      await onExport(revision);
-      return;
-    }
-
-    let targetSpec = previewSpec;
-    if (!targetSpec || targetSpec.revision !== revision) {
-      if (api) {
-        targetSpec = await api.get(projectId, revision);
+    if (exporting.current) return;
+    const scope = lifetime.current;
+    const isCurrent = () => scope === lifetime.current;
+    exporting.current = true;
+    setExportPending(true);
+    setExportFailure(null);
+    clearExportError();
+    try {
+      if (onExport) {
+        await onExport(revision);
+        return;
       }
-    }
 
-    if (targetSpec) {
+      let targetSpec = previewSpec;
+      if (!targetSpec || targetSpec.revision !== revision) {
+        const request = createTimedRequest();
+        try {
+          targetSpec = await (api ?? versionAPI).get(projectId, revision, request.signal);
+          request.signal.throwIfAborted();
+        } finally { request.finish(); }
+      }
+      if (!isCurrent()) return;
       await exportPng(targetSpec, false);
+    } catch (error) {
+      if (isCurrent()) setExportFailure(error instanceof Error ? error.message : "Không thể xuất ảnh PNG. Vui lòng thử lại.");
+    } finally {
+      if (isCurrent()) { exporting.current = false; setExportPending(false); }
     }
   };
 
+  const clearExportFailure = () => { setExportFailure(null); clearExportError(); };
   const handleClosePreview = () => {
-    clearExportError();
+    clearExportFailure();
     closePreview();
   };
 
@@ -176,9 +205,9 @@ export function VersionHistoryPanel({
         onClose={handleClosePreview}
         onRestore={handleRestore}
         onExport={handleExport}
-        isExporting={isExporting}
-        exportError={exportError}
-        onClearExportError={clearExportError}
+        isExporting={isExporting || exportPending}
+        exportError={exportFailure ?? exportError}
+        onClearExportError={clearExportFailure}
       />
     </aside>
   );

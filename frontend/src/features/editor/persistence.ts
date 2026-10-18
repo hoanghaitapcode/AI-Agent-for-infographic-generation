@@ -1,5 +1,6 @@
 import { DocumentAPIError, type DocumentAPI } from "./api/documents";
 import type { DocumentSpec } from "./types";
+import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 
 export type PersistenceState = {
   phase: "idle" | "loading" | "ready" | "saving" | "error" | "conflict";
@@ -40,7 +41,6 @@ export class DocumentPersistence {
   private saved: DocumentSpec | null = null;
   private listeners = new Set<() => void>();
   private requestID = 0;
-  private controller: AbortController | null = null;
   private beforeRequest: PersistenceState = this.state;
 
   constructor(private projectId: string, private api: DocumentAPI) {}
@@ -70,9 +70,10 @@ export class DocumentPersistence {
   }
   private begin(phase: "loading" | "saving") {
     this.beforeRequest = this.state;
-    this.controller = new AbortController();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
     this.publish({ ...this.state, phase, error: null, errorStatus: undefined });
-    return { id: ++this.requestID, signal: this.controller.signal };
+    return { id: ++this.requestID, signal: controller.signal, finish: () => clearTimeout(timer) };
   }
 
   load = async (discardDraft = false): Promise<boolean> => {
@@ -81,12 +82,13 @@ export class DocumentPersistence {
     try {
       const spec = await this.api.load(this.projectId, request.signal);
       if (request.id !== this.requestID) return false;
+      request.signal.throwIfAborted();
       this.accept(spec);
       return true;
     } catch (error) {
       if (request.id === this.requestID) this.failure(error);
       return false;
-    }
+    } finally { request.finish(); }
   };
 
   updateDraft = (next: DocumentSpec): boolean => {
@@ -114,6 +116,7 @@ export class DocumentPersistence {
     try {
       const spec = await submit(submitted, request.signal);
       if (request.id !== this.requestID) return false;
+      request.signal.throwIfAborted();
       if (spec.documentId !== submitted.documentId || spec.revision !== submitted.revision + 1) {
         throw new DocumentAPIError(0, "invalid_response", "Phản hồi lưu không khớp tài liệu hoặc revision. Bản nháp vẫn được giữ.");
       }
@@ -122,14 +125,13 @@ export class DocumentPersistence {
     } catch (error) {
       if (request.id === this.requestID) this.failure(error);
       return false;
-    }
+    } finally { request.finish(); }
   };
 
-  // Called when the editor unmounts or switches projects. Ignore late responses,
-  // including transports which resolve even after an AbortSignal is cancelled.
+  // Detach on unmount/project changes without aborting a transport during React
+  // cleanup. Late responses are ignored; each request retains its own timeout.
   cancelPending = () => {
     ++this.requestID;
-    this.controller?.abort();
     if (isBusy(this.state)) this.publish(this.beforeRequest);
   };
 }

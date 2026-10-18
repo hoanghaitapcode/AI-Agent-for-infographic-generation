@@ -1,29 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getHealth } from "@/lib/api/health";
+import { createTimedRequest } from "@/lib/api/request";
 
 export function ApiStatus() {
   const [result, setResult] = useState({ ok: false, message: "Chưa kiểm tra kết nối." });
   const [loading, setLoading] = useState(false);
+  const sequence = useRef(0);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void getHealth(controller.signal)
-      .then((health) => setResult({ ok: true, message: `Đã kết nối Go API · ${health.service}` }))
-      .catch((error: Error) => { if (error.name !== "AbortError") setResult({ ok: false, message: "Chạy npm run api:dev để kết nối backend." }); });
-    return () => controller.abort();
-  }, []);
-
-  async function check() {
+  const check = useCallback(async () => {
+    const id = ++sequence.current;
+    const request = createTimedRequest(5000);
     setLoading(true);
     try {
-      const health = await getHealth(AbortSignal.timeout(5000));
+      const health = await getHealth(request.signal);
+      if (id !== sequence.current) return;
+      request.signal.throwIfAborted();
       setResult({ ok: true, message: `Đã kết nối Go API · ${health.service}` });
     } catch {
+      if (id !== sequence.current) return;
       setResult({ ok: false, message: "Chưa kết nối được. Kiểm tra backend và API_INTERNAL_URL." });
-    } finally { setLoading(false); }
-  }
+    } finally { request.finish(); if (id === sequence.current) setLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    void check();
+    return () => { ++sequence.current; };
+  }, [check]);
 
   return <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
     <h2 className="text-lg font-semibold">Kiểm tra Frontend → Backend</h2>

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { imageAPI, type JobStatusResponse } from "../api";
+import { createTimedRequest } from "@/lib/api/request";
 
 export type UseImageJobPollingOptions = {
   jobId: string | null;
@@ -29,6 +30,8 @@ export function useImageJobPolling({
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [polling, setPolling] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const statusCallback = useRef(onStatusUpdate);
+  useEffect(() => { statusCallback.current = onStatusUpdate; }, [onStatusUpdate]);
 
   const reset = () => {
     setJob(null);
@@ -37,62 +40,50 @@ export function useImageJobPolling({
   };
 
   useEffect(() => {
+    setJob(null);
+    setPolling(false);
+    setError(null);
     if (!enabled || !jobId) {
       return;
     }
 
     let isMounted = true;
-    let timerId: ReturnType<typeof setInterval> | null = null;
-    const controller = new AbortController();
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    setPolling(true);
 
     const fetchStatus = async () => {
+      const request = createTimedRequest();
       try {
-        setPolling(true);
-        const data = await api.getJobStatus(jobId, controller.signal);
+        const data = await api.getJobStatus(jobId, request.signal);
         if (!isMounted) return;
+        request.signal.throwIfAborted();
 
         setJob(data);
         setError(null);
-        if (onStatusUpdate) {
-          onStatusUpdate(data);
-        }
+        statusCallback.current?.(data);
 
         if (isTerminalStatus(data.status)) {
           setPolling(false);
-          if (timerId !== null) {
-            clearInterval(timerId);
-            timerId = null;
-          }
+        } else {
+          // Schedule after settlement so slow requests cannot overlap.
+          timerId = setTimeout(() => { void fetchStatus(); }, intervalMs);
         }
       } catch (err: unknown) {
-        if (!isMounted || controller.signal.aborted) return;
+        if (!isMounted) return;
         const msg = err instanceof Error ? err.message : "Lỗi khi kiểm tra trạng thái job.";
         setError(msg);
         setPolling(false);
-        if (timerId !== null) {
-          clearInterval(timerId);
-          timerId = null;
-        }
-      }
+      } finally { request.finish(); }
     };
 
     // Initial fetch immediately
     void fetchStatus();
 
-    // Schedule polling interval
-    timerId = setInterval(() => {
-      void fetchStatus();
-    }, intervalMs);
-
     return () => {
       isMounted = false;
-      controller.abort();
-      if (timerId !== null) {
-        clearInterval(timerId);
-      }
-      setPolling(false);
+      clearTimeout(timerId);
     };
-  }, [jobId, enabled, intervalMs, api, onStatusUpdate]);
+  }, [jobId, enabled, intervalMs, api]);
 
-  return { job, polling, error, reset };
+  return { job: job?.jobId === jobId ? job : null, polling: enabled && Boolean(jobId) && polling, error, reset };
 }

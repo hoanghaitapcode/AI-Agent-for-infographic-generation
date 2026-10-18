@@ -1,6 +1,7 @@
 "use client";
 
 import type { VersionSummary } from "../types";
+import { appTimeZone } from "@/i18n/config";
 
 export interface VersionItemProps {
   version: VersionSummary;
@@ -21,6 +22,7 @@ export function formatDate(isoString: string): string {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
+      timeZone: appTimeZone,
     }).format(date);
   } catch {
     return isoString;

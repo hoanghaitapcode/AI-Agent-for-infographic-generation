@@ -9,6 +9,7 @@ import { ArrowRight, LoaderCircle, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
+import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 import { getMe, login, register } from "../api";
 import { authFailure, validateAuth, type AuthMode, type AuthValues, type AuthErrors } from "../validation";
 import { PasswordInput } from "./PasswordInput";
@@ -23,19 +24,27 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
   const notify = useToast();
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
-  const request = useRef<AbortController | null>(null);
-  const sessionCheck = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  const sessionCheck = useRef<{ active: boolean } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const switchRoute = registering ? "/login" : "/register";
   const switchHref = destination === "/projects" ? switchRoute : `${switchRoute}?next=${encodeURIComponent(destination)}`;
 
   useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
-    sessionCheck.current = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
+    const check = { active: true };
+    sessionCheck.current = check;
     getMe(controller.signal).then(() => {
-      if (!controller.signal.aborted) router.replace(destination);
-    }).catch(() => { /* The form stays usable when logged out or offline. */ });
-    return () => { controller.abort(); request.current?.abort(); };
+      if (check.active && !submitting.current && !controller.signal.aborted) router.replace(destination);
+    }).catch(() => { /* The form stays usable when logged out or offline. */ })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { check.active = false; };
   }, [router, destination]);
 
   const change = (field: keyof AuthValues, value: string) => {
@@ -54,30 +63,29 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
     setErrors(fields);
     if (Object.keys(fields).length) { requestAnimationFrame(() => focusError(fields)); return; }
     submitting.current = true;
-    sessionCheck.current?.abort();
+    if (sessionCheck.current) sessionCheck.current.active = false;
     const controller = new AbortController();
-    request.current = controller;
-    const timeout = window.setTimeout(() => controller.abort("timeout"), 15000);
+    const timeout = window.setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
     setPending(true);
     try {
       const credentials = { email: values.email.trim().toLowerCase(), password: values.password };
       if (registering) await register({ ...credentials, displayName: values.displayName.trim() }, controller.signal);
       else await login(credentials, controller.signal);
-      if (!controller.signal.aborted) {
-        notify({ id: "auth", kind: "success", message: registering ? "notifications.registered" : "notifications.loggedIn" });
-        router.replace(destination);
-      }
+      if (!mounted.current) return;
+      controller.signal.throwIfAborted();
+      notify({ id: "auth", kind: "success", message: registering ? "notifications.registered" : "notifications.loggedIn" });
+      router.replace(destination);
     } catch (cause) {
-      if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+      if (!mounted.current) return;
       const failure = controller.signal.reason === "timeout"
         ? { message: "auth.errors.timeout" }
         : authFailure(cause);
       setErrors(failure.fields ?? {});
       if (failure.message) notify({ id: "auth", kind: "error", message: failure.message });
-      if (failure.fields) requestAnimationFrame(() => focusError(failure.fields!));
+      if (failure.fields) requestAnimationFrame(() => { if (mounted.current) focusError(failure.fields!); });
     } finally {
       window.clearTimeout(timeout);
-      if (!controller.signal.aborted || controller.signal.reason === "timeout") setPending(false);
+      if (mounted.current) setPending(false);
       submitting.current = false;
     }
   };
