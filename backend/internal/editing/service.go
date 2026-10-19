@@ -17,13 +17,29 @@ type DB interface {
 }
 
 type Service struct {
-	db      DB
-	queries *dbgen.Queries
+	db       DB
+	queries  *dbgen.Queries
+	document pgtype.UUID
+	scoped   bool
 }
 
 func NewService(db DB) *Service { return &Service{db: db, queries: dbgen.New(db)} }
 
+// ForDocument returns an independent scope; the shared service is never mutated.
+func (s *Service) ForDocument(id pgtype.UUID) *Service {
+	scoped := *s
+	scoped.document = id
+	scoped.scoped = true
+	return &scoped
+}
+
 func (s *Service) Get(ctx context.Context, owner, project pgtype.UUID) (json.RawMessage, error) {
+	if s.scoped {
+		var spec json.RawMessage
+		err := s.db.QueryRow(ctx, `SELECT d.spec FROM documents d JOIN projects p ON p.id=d.project_id
+			WHERE d.id=$1 AND d.project_id=$2 AND p.owner_id=$3`, s.document, project, owner).Scan(&spec)
+		return spec, err
+	}
 	doc, err := s.queries.GetDocumentByProjectAndOwner(ctx, dbgen.GetDocumentByProjectAndOwnerParams{ProjectID: project, OwnerID: owner})
 	return doc.Spec, err
 }
@@ -52,7 +68,14 @@ func (s *Service) commit(ctx context.Context, owner, project pgtype.UUID, baseRe
 	if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{ID: project, OwnerID: owner}); err != nil {
 		return nil, err
 	}
-	doc, err := q.LockDocumentByProject(ctx, project)
+	var doc dbgen.Document
+	if s.scoped {
+		err = tx.QueryRow(ctx, `SELECT id, project_id, revision, spec, created_at, updated_at
+			FROM documents WHERE id=$1 AND project_id=$2 FOR UPDATE`, s.document, project).
+			Scan(&doc.ID, &doc.ProjectID, &doc.Revision, &doc.Spec, &doc.CreatedAt, &doc.UpdatedAt)
+	} else {
+		doc, err = q.LockDocumentByProject(ctx, project)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +139,12 @@ func (s *Service) commit(ctx context.Context, owner, project pgtype.UUID, baseRe
 	if err != nil {
 		return nil, err
 	}
-	saved, err := q.UpdateDocumentIfRevision(ctx, dbgen.UpdateDocumentIfRevisionParams{Spec: encoded, ProjectID: project, OwnerID: owner, BaseRevision: baseRevision})
+	// Bind the write to the exact locked row, even on the legacy project route.
+	var saved dbgen.Document
+	err = tx.QueryRow(ctx, `UPDATE documents d SET revision=d.revision+1, spec=$1, updated_at=statement_timestamp()
+		FROM projects p WHERE d.id=$2 AND d.project_id=$3 AND p.id=d.project_id AND p.owner_id=$4 AND d.revision=$5
+		RETURNING d.id,d.project_id,d.revision,d.spec,d.created_at,d.updated_at`, encoded, doc.ID, project, owner, baseRevision).
+		Scan(&saved.ID, &saved.ProjectID, &saved.Revision, &saved.Spec, &saved.CreatedAt, &saved.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}

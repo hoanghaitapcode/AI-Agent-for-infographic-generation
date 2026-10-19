@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/auth"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
@@ -70,9 +71,9 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
 			APIKey:  gpti2Key,
 			BaseURL: os.Getenv("GPTI2_BASE_URL"),
-			Model:   os.Getenv("GPTI2_MODEL"),   // mặc định gpt-image-2
+			Model:   os.Getenv("GPTI2_MODEL"), // mặc định gpt-image-2
 			Size:    "1024x1024",
-			Quality: "low",                     // cố định mức 50đ để test theo yêu cầu
+			Quality: "low", // cố định mức 50đ để test theo yêu cầu
 		})
 	} else {
 		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
@@ -118,6 +119,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		}
 		r.Use(httpapi.RequireUser)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
+		artifacts.NewHandler(artifacts.NewService(pool)).Routes(r)
 		editingService := editing.NewService(pool)
 		editing.NewHandlerWithProvider(editingService, provider).Routes(r)
 		versionRepo := versions.NewRepository(pool)
@@ -125,6 +127,9 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
+		r.Post("/projects/{id}/artifacts/{artifactId}/images/generate", imageHandler.GenerateImageHandler)
+		r.Post("/projects/{id}/artifacts/{artifactId}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
+		r.Get("/projects/{id}/artifacts/{artifactId}/jobs/latest", imageHandler.LatestArtifactJobHandler)
 		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
 		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})

@@ -39,6 +39,7 @@ var validPNG = []byte{
 // - Snapshot restore -> r1 restored as r5 via Save service, r1..r4 preserved
 // - Multi-account isolation -> Owner 2 gets 404 for project, document, versions, restore, and assets
 func TestIntegrationWeek2CrossTrackAcceptance(t *testing.T) {
+	t.Setenv("ASSET_STORAGE_DIR", t.TempDir())
 	pool := testutil.Database(t)
 	owner1 := testutil.Owner(t, pool)
 	owner2 := testutil.Owner(t, pool)
@@ -163,6 +164,10 @@ func TestIntegrationWeek2CrossTrackAcceptance(t *testing.T) {
 		body, _ := io.ReadAll(saveRes.Body)
 		t.Fatalf("expected 200 on save, got %d: %s", saveRes.StatusCode, string(body))
 	}
+	// Subsequent writes must use the committed spec revision returned by Save.
+	if err := json.NewDecoder(saveRes.Body).Decode(&modifiedDoc); err != nil {
+		t.Fatalf("decode saved revision 2: %v", err)
+	}
 
 	// Verify database state: revision=2, 2 snapshots
 	var rev2, snapCount2 int
@@ -248,10 +253,15 @@ func TestIntegrationWeek2CrossTrackAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lock save request failed: %v", err)
 	}
-	lockRes.Body.Close()
 	if lockRes.StatusCode != http.StatusOK {
+		lockRes.Body.Close()
 		t.Fatalf("expected 200 when adding locked element, got %d", lockRes.StatusCode)
 	}
+	if err := json.NewDecoder(lockRes.Body).Decode(&docWithLock); err != nil {
+		lockRes.Body.Close()
+		t.Fatalf("decode saved revision 3: %v", err)
+	}
+	lockRes.Body.Close()
 
 	// Now try to modify locked position with baseRevision=3 -> should be rejected with 422
 	violatingDoc := docWithLock

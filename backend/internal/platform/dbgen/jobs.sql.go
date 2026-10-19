@@ -70,7 +70,7 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 }
 
 const getDocumentIDByProject = `-- name: GetDocumentIDByProject :one
-SELECT id FROM documents WHERE project_id = $1
+SELECT id FROM documents WHERE project_id = $1 ORDER BY created_at ASC, id ASC LIMIT 1
 `
 
 func (q *Queries) GetDocumentIDByProject(ctx context.Context, projectID pgtype.UUID) (pgtype.UUID, error) {

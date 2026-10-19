@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getMe } from "@/features/auth/api";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
-import { documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
+import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
-import { imageAPI, type JobResponse, type JobStatusResponse } from "@/features/images/api";
+import { createImageAPI, imageAPI, type JobResponse, type JobStatusResponse } from "@/features/images/api";
+import { createArtifactFetch } from "@/lib/api/artifact-fetch";
+import { apiClient } from "@/lib/api/client";
 import { useToast } from "@/components/ui/toast";
 import { generationDraftKey } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
@@ -48,15 +50,25 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
   } catch { return null; }
 }
 
-export function useImageGeneration(projectId: string, initialTargetId?: string) {
+export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "") {
   const router = useRouter();
   const notify = useToast();
+  const clients = useMemo(() => {
+    if (!artifactId) return { document: documentAPI, image: imageAPI };
+    const request = createArtifactFetch(projectId, artifactId);
+    return { document: createDocumentAPI(request), image: createImageAPI(request) };
+  }, [projectId, artifactId]);
   const [project, setProject] = useState<Project | null>(null);
   const [document, setDocument] = useState<DocumentSpec | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(initialPrompt);
+  const [savedPrompt, setSavedPrompt] = useState(initialPrompt);
+  const [savingPrompt, setSavingPrompt] = useState(false);
+  const [draftError, setDraftError] = useState(false);
+  const [saveRetry, setSaveRetry] = useState(0);
+  const promptWrites = useRef<Promise<void>>(Promise.resolve());
   const [originalPrompt, setOriginalPrompt] = useState<string | null>(null);
   const [targetId, setTargetId] = useState("");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -73,9 +85,9 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
   const [pollRetry, setPollRetry] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [appliedJob, setAppliedJob] = useState<string | null>(null);
-  const [loadScope, setLoadScope] = useState({ projectId, initialTargetId, reload, router });
-  if (loadScope.projectId !== projectId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.router !== router) {
-    setLoadScope({ projectId, initialTargetId, reload, router });
+  const [loadScope, setLoadScope] = useState({ projectId, artifactId, initialTargetId, reload, router });
+  if (loadScope.projectId !== projectId || loadScope.artifactId !== artifactId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.router !== router) {
+    setLoadScope({ projectId, artifactId, initialTargetId, reload, router });
     setLoading(true);
     setLoadError(null);
     setBusy(null);
@@ -87,6 +99,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
     setActionError(null);
     setOriginalPrompt(null);
     setPrompt("");
+    setSavedPrompt(""); setSavingPrompt(false); setDraftError(false);
     setTargetId("");
     setAppliedJob(null);
   }
@@ -125,7 +138,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
         if (!active) return;
         request.signal.throwIfAborted();
         const [projectResult, documentResult] = await Promise.allSettled([
-          getProject(projectId, request.signal), documentAPI.load(projectId, request.signal),
+          getProject(projectId, request.signal), clients.document.load(projectId, request.signal),
         ]);
         if (!active) return;
         request.signal.throwIfAborted();
@@ -135,13 +148,29 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
         const spec = documentResult.value;
         setProject(projectData);
         setDocument(spec);
-        storageKey.current = `infocraft:generation:${user.id}:${projectId}`;
+        storageKey.current = `infocraft:generation:${user.id}:${projectId}${artifactId ? `:${artifactId}` : ""}`;
         let cached: Attempt | null = null;
         try { cached = readAttempt(sessionStorage.getItem(storageKey.current), projectId); } catch { /* Keep the form usable. */ }
+        if (artifactId) {
+          const base = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
+          const [metadata, latest] = await Promise.all([
+            apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
+            apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
+          ]);
+          if (!active) return;
+          request.signal.throwIfAborted();
+          setPrompt(metadata.artifact.prompt);
+          setSavedPrompt(metadata.artifact.prompt);
+          if (latest.job && (!cached || cached.jobId)) {
+            const last = latest.job;
+            cached = { projectId, targetId: last.targetId, baseRevision: last.baseRevision, prompt: last.prompt,
+              idempotencyKey: last.idempotencyKey, jobId: last.jobId, providerJobId: last.providerJobId };
+          }
+        }
         if (cached) {
           currentAttempt.current = cached;
           setAttempt(cached);
-          setPrompt(cached.prompt);
+          if (!artifactId || !cached.jobId) setPrompt(cached.prompt);
           setTargetId(cached.targetId);
         } else {
           try {
@@ -152,7 +181,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
               sessionStorage.removeItem(draftKey);
             }
           } catch { /* A landing draft is optional; the form remains usable. */ }
-          const selected = spec.elements.find(element => element.id === initialTargetId && element.kind === "image");
+          const selected = spec.elements.find(element => element.id === initialTargetId && element.kind === "image") ?? (artifactId ? spec.elements.find(element => element.kind === "image" && !element.locks.content) : undefined);
           setTargetId(selected && !selected.locks.content ? selected.id : "");
         }
       } catch (error) {
@@ -160,7 +189,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
         const key = errorKey(error, "loadFailed");
         setLoadError(key);
         if (key === "sessionExpired") {
-          const destination = `/projects/${projectId}/generate` + (initialTargetId ? `?target=${encodeURIComponent(initialTargetId)}` : "");
+          const destination = artifactId ? `/projects/${projectId}/artifacts/${artifactId}` : `/projects/${projectId}/generate` + (initialTargetId ? `?target=${encodeURIComponent(initialTargetId)}` : "");
           router.replace(`/login?next=${encodeURIComponent(destination)}`);
         }
       } finally {
@@ -170,7 +199,31 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
     }
     void load();
     return () => { active = false; ++currentVersion.current; };
-  }, [projectId, initialTargetId, reload, router]);
+  }, [projectId, artifactId, initialTargetId, reload, router, clients]);
+
+  const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
+    if (!artifactId) return;
+    await apiClient(`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`, {
+      method: "PATCH", body: JSON.stringify({ prompt: value }), signal,
+    });
+    signal.throwIfAborted();
+  }, [projectId, artifactId]);
+  useEffect(() => {
+    if (!artifactId || loading || prompt === savedPrompt) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      setSavingPrompt(true); setDraftError(false);
+      const write = promptWrites.current.catch(() => {}).then(async () => {
+        const request = createTimedRequest();
+        try { await persistPrompt(prompt, request.signal); } finally { request.finish(); }
+      });
+      promptWrites.current = write;
+      void write.then(() => { if (active) setSavedPrompt(prompt); })
+        .catch(() => { if (active) setDraftError(true); })
+        .finally(() => { if (active) setSavingPrompt(false); });
+    }, 600);
+    return () => { active = false; clearTimeout(timer); };
+  }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -182,7 +235,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
     const poll = async () => {
       const request = createTimedRequest();
       try {
-        const next = await imageAPI.getJobStatus(jobId!, request.signal);
+        const next = await clients.image.getJobStatus(jobId!, request.signal);
         if (stopped) return;
         request.signal.throwIfAborted();
         if (next.jobId !== jobId || next.projectId !== projectId || next.targetId !== context.targetId ||
@@ -209,7 +262,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
     };
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [jobId, projectId, pollRetry, notify]);
+  }, [jobId, projectId, pollRetry, notify, clients]);
 
   async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>, fallback: string) {
     if (!mounted.current || operation.current || loading) return false;
@@ -241,7 +294,8 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
     await run("generate", async (signal, isCurrent) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
-        let spec = await documentAPI.load(projectId, signal);
+        if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(prompt, signal); if (!isCurrent()) return; setSavedPrompt(prompt); }
+        let spec = await clients.document.load(projectId, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
         let selected = targetId;
@@ -254,7 +308,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
             const frame: ImageElement = { id, kind: "image", assetId: null, fit: "contain", altText: Array.from(prompt.trim()).slice(0, 100).join(""),
               frame: { x: Math.floor((spec.canvas.width - size) / 2), y: Math.floor((spec.canvas.height - size) / 2), width: size, height: size },
               locks: { position: false, size: false, content: false } };
-            const next = await documentAPI.save(projectId, { ...spec, elements: [...spec.elements, frame] }, signal);
+            const next = await clients.document.save(projectId, { ...spec, elements: [...spec.elements, frame] }, signal);
             if (!isCurrent()) return;
             signal.throwIfAborted();
             committed(spec, next);
@@ -277,7 +331,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
       }
       let response: JobResponse;
       try {
-        response = await imageAPI.generateImage(projectId, {
+        response = await clients.image.generateImage(projectId, {
           targetId: request.targetId, baseRevision: request.baseRevision, prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         }, signal);
       } catch (error) {
@@ -305,7 +359,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
   async function enhance() {
     if (!prompt.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
     await run("enhance", async (signal, isCurrent) => {
-      const response = await imageAPI.enhancePrompt(projectId, prompt.trim(), signal);
+      const response = await clients.image.enhancePrompt(projectId, prompt.trim(), signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
       if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length > 2000) {
@@ -321,7 +375,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
     const context = currentAttempt.current;
     if (!context?.jobId || !job?.resultAssetId || job.status !== "succeeded" || targetId !== context.targetId) return false;
     return run("apply", async (signal, isCurrent) => {
-      const latest = await documentAPI.load(projectId, signal);
+      const latest = await clients.document.load(projectId, signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
       const target = latest.elements.find(element => element.id === context.targetId);
@@ -331,7 +385,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
       let saved = latest;
       if (target.assetId !== job.resultAssetId) {
         if (latest.revision !== context.baseRevision) throw new DocumentAPIError(409, "revision_conflict", "Document changed");
-        saved = await documentAPI.save(projectId, { ...latest, elements: latest.elements.map(element =>
+        saved = await clients.document.save(projectId, { ...latest, elements: latest.elements.map(element =>
           element.id === target.id && element.kind === "image" ? { ...element, assetId: job.resultAssetId! } : element) }, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
@@ -349,6 +403,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string) 
   }
 
   return { project, document, loading, loadError, refresh: () => setReload(value => value + 1),
+    promptDirty: Boolean(artifactId && prompt !== savedPrompt), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
     prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
     attempt, job, busy, polling, pollError, retryPolling: () => setPollRetry(value => value + 1), actionError,

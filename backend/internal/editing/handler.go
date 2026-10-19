@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/platform/textprovider"
@@ -27,15 +28,34 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Put("/projects/{id}/document", h.save)
 	r.Post("/projects/{id}/edit-operations", h.applyOperations)
 	r.Post("/projects/{id}/edit-proposals", h.proposeEdit)
+	r.Get("/projects/{id}/artifacts/{artifactId}/document", h.get)
+	r.Put("/projects/{id}/artifacts/{artifactId}/document", h.save)
+	r.Post("/projects/{id}/artifacts/{artifactId}/edit-operations", h.applyOperations)
+	r.Post("/projects/{id}/artifacts/{artifactId}/edit-proposals", h.proposeEdit)
+}
+
+func (h *Handler) scope(w http.ResponseWriter, r *http.Request) (*Service, pgtype.UUID, bool) {
+	project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	if !ok {
+		return nil, project, false
+	}
+	if raw := chi.URLParam(r, "artifactId"); raw != "" {
+		document, ok := httpapi.UUID(w, raw)
+		if !ok {
+			return nil, project, false
+		}
+		return h.service.ForDocument(document), project, true
+	}
+	return h.service, project, true
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	service, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	spec, err := h.service.Get(r.Context(), owner, id)
+	spec, err := service.Get(r.Context(), owner, id)
 	if err != nil {
 		httpapi.ServiceError(w, r, err)
 		return
@@ -44,7 +64,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	service, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
@@ -56,12 +76,12 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	spec, err := h.service.Save(r.Context(), owner, id, input.BaseRevision, input.Spec)
+	spec, err := service.Save(r.Context(), owner, id, input.BaseRevision, input.Spec)
 	writeResult(w, r, spec, err)
 }
 
 func (h *Handler) applyOperations(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	service, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
@@ -70,7 +90,7 @@ func (h *Handler) applyOperations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	spec, err := h.service.ApplyOperations(r.Context(), owner, id, input)
+	spec, err := service.ApplyOperations(r.Context(), owner, id, input)
 	writeResult(w, r, spec, err)
 }
 
@@ -92,7 +112,7 @@ func writeResult(w http.ResponseWriter, r *http.Request, spec json.RawMessage, e
 }
 
 func (h *Handler) proposeEdit(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	service, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
@@ -101,7 +121,7 @@ func (h *Handler) proposeEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	proposal, err := h.service.ProposeEdit(r.Context(), owner, id, input, h.provider)
+	proposal, err := service.ProposeEdit(r.Context(), owner, id, input, h.provider)
 	if err != nil {
 		var planner *PlannerError
 		if errors.As(err, &planner) {

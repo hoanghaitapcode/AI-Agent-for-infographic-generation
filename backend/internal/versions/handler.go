@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
@@ -28,10 +29,33 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/projects/{id}/versions", h.list)
 	r.Get("/projects/{id}/versions/{revision}", h.get)
 	r.Post("/projects/{id}/restore", h.restore)
+	r.Get("/projects/{id}/artifacts/{artifactId}/versions", h.list)
+	r.Get("/projects/{id}/artifacts/{artifactId}/versions/{revision}", h.get)
+	r.Post("/projects/{id}/artifacts/{artifactId}/restore", h.restore)
+}
+
+func (h *Handler) scope(w http.ResponseWriter, r *http.Request) (*Handler, pgtype.UUID, bool) {
+	project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	if !ok {
+		return nil, project, false
+	}
+	if raw := chi.URLParam(r, "artifactId"); raw != "" {
+		document, ok := httpapi.UUID(w, raw)
+		if !ok {
+			return nil, project, false
+		}
+		scoped := *h
+		scoped.repository = h.repository.ForDocument(document)
+		if h.restoreService != nil {
+			scoped.restoreService = h.restoreService.ForDocument(document)
+		}
+		return &scoped, project, true
+	}
+	return h, project, true
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	scoped, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
@@ -40,7 +64,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	items, err := h.repository.List(r.Context(), owner, id, limit, offset)
+	items, err := scoped.repository.List(r.Context(), owner, id, limit, offset)
 	if err != nil {
 		httpapi.ServiceError(w, r, err)
 		return
@@ -49,7 +73,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	scoped, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
@@ -59,7 +83,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	spec, err := h.repository.Get(r.Context(), owner, id, int32(revision))
+	spec, err := scoped.repository.Get(r.Context(), owner, id, int32(revision))
 	if err != nil {
 		httpapi.ServiceError(w, r, err)
 		return
@@ -72,7 +96,7 @@ func (h *Handler) restore(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 501, "not_implemented", "Restore endpoint is not configured.")
 		return
 	}
-	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	scoped, id, ok := h.scope(w, r)
 	if !ok {
 		return
 	}
@@ -88,7 +112,7 @@ func (h *Handler) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	spec, err := h.restoreService.Restore(r.Context(), owner, id, input.SourceRevision, input.BaseRevision)
+	spec, err := scoped.restoreService.Restore(r.Context(), owner, id, input.SourceRevision, input.BaseRevision)
 	if err != nil {
 		var conflict *editing.Conflict
 		var invalid *editing.InvalidDocument
@@ -104,4 +128,3 @@ func (h *Handler) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, 200, spec)
 }
-
