@@ -304,6 +304,7 @@
   },
   "projects": {
     "dashboard": {
+      "openWorkspace": "Open project",
       "waitForSave": "The document is loading or saving. Wait for it to finish before leaving.",
       "eyebrow": "YOUR CREATIVE WORKSPACE",
       "title": "Your projects",
@@ -372,6 +373,35 @@
     "fetchError": "Failed to load projects. Please try again.",
     "noProjects": "You don't have any projects yet.",
     "noProjectsDesc": "Start creating your first infographic today!"
+  },
+  "generation": {
+    "draftSaveFailed": "Could not save your prompt draft. Retry before leaving this artifact.",
+    "entry": "Create an illustration",
+    "backProjects": "Projects", "backEditor": "Back to editor", "loading": "Opening your workspace…", "retry": "Try again",
+    "promptLabel": "What would you like to create?", "promptPlaceholder": "Describe your subject, the key ideas, and what you want your audience to see…",
+    "enhance": "Refine with AI", "undoEnhance": "Undo refinement", "target": "Add illustration to", "newFrame": "A new image frame", "targetUnavailable": "Selected frame is unavailable", "locked": "Content locked",
+    "generate": "Generate illustration", "generateAgain": "Generate again", "submitting": "Starting generation…", "retryRequest": "Retry same request",
+    "unconfirmed": "This request has not been confirmed. Retry to check its outcome without creating a duplicate.",
+    "login": "Log in again", "loadFailed": "Cannot open this project. Check your connection and try again.", "sessionExpired": "Your session has expired. Log in again to continue.", "notFound": "This project is unavailable or you do not have access.", "documentChanged": "The document has changed. Open the editor and check the latest version before trying again.",
+    "submitFailed": "Cannot confirm the generation request. Try the same request again.", "enhanceFailed": "Cannot refine your description right now. Your text has been kept.", "enhanceUnavailable": "AI refinement is not available right now. You can use your own description.", "applyFailed": "Cannot apply this illustration. Your document has been kept.", "pollFailed": "Checking the generation status was interrupted.", "pollTimedOut": "Generation is taking longer than expected. Check its status again.",
+    "checkStatus": "Check status", "waitingHelp": "Your illustration is being prepared. You can stay on this page while it finishes.",
+    "statuses": { "queued": "Your illustration is in the queue", "running": "Creating your illustration…", "succeeded": "Your illustration is ready", "failed": "Generation failed. You can try again.", "cancelled": "Generation was cancelled. You can try again." },
+    "mockNotice": "This is a sample image from the simulation provider, not a live AI result.", "readyToast": "Your illustration is ready to review.", "generationFailed": "The illustration could not be generated.", "enhancedToast": "Your description has been refined.", "appliedToast": "The illustration has been applied and saved.",
+    "resultHelp": "Review the result before applying it. Your document changes only when you confirm.", "resultAlt": "Generated illustration", "imageLoadFailed": "Cannot load this illustration. Try again.", "loadingImage": "Loading illustration…", "download": "Download", "downloadStarted": "Your download has started.", "apply": "Apply to document", "applied": "Applied", "applying": "Applying…", "confirmTitle": "Apply this illustration?", "confirmDescription": "This replaces the image in the selected frame and saves a new document version.", "confirmApply": "Apply and save", "cancel": "Cancel", "reselectTarget": "Select the original image frame in Options to apply this result.", "openEditor": "Open editor",
+    "studio": {
+      "workspace": "Workspace", "navigation": "Workspace navigation", "createImage": "Create an image", "editor": "Editor",
+      "sidebarTitle": "A few words. A new perspective.", "sidebarHelp": "Give your ideas a visual starting point, then make them part of your story.", "untitled": "New illustration",
+      "eyebrow": "YOUR CREATIVE SPACE", "title": "What will you imagine today?", "description": "Describe your idea. Create an illustration. Make it part of your story.",
+      "promptHeading": "Start with your words", "promptDescription": "A clear description is the beginning of a great image.", "promptHelp": "Include the subject, mood, colors, or style you have in mind. Your description guides the image.",
+      "inspiration": "Need a little inspiration?", "examples": { "nature": "A greener city", "education": "Learning together", "technology": "Future of work" },
+      "examplePrompts": { "nature": "A peaceful, greener city with tree-lined streets, bicycles, and rooftop gardens. Soft natural colors, warm morning light, clean flat illustration.", "education": "A diverse group of students learning together around a table, sharing ideas and books. Friendly hand-drawn illustration with warm colors and a welcoming atmosphere.", "technology": "An inspiring illustration of people collaborating with technology in a bright, modern workspace. Clean geometric shapes, blue and green accents, optimistic mood." },
+      "destinationHelp": "Choose where to add the result. You will review and confirm before the image is applied.", "oneImage": "One illustration per request", "creating": "Creating your illustration…",
+      "result": "Your illustration", "status": { "empty": "Not generated", "creating": "Creating", "ready": "Ready to review", "interrupted": "Check status" },
+      "emptyTitle": "Your next idea starts here", "emptyHelp": "Describe what you have in mind on the left. Your generated illustration will appear here.", "interruptedTitle": "Let's check on your illustration", "previewLabel": "A SPACE FOR YOUR IMAGINATION", "poweredBy": "CREATED WITH INFOCRAFT", "bottomNote": "A little detail in your description can make all the difference."
+    }
+  },
+  "artifacts": {
+    "workspace": "Project workspace", "listTitle": "Artifacts", "backProjects": "Back to projects", "openSidebar": "Open artifact list", "contentTabs": "Artifact tools", "generate": "Generate", "edit": "Edit", "create": "Create artifact", "createTitle": "Create artifact", "renameTitle": "Rename artifact", "renameNamed": "Rename {name}", "deleteNamed": "Delete {name}", "nameLabel": "Artifact name", "nameHelp": "Enter a name of up to 120 characters.", "save": "Save", "saving": "Saving…", "saveFailed": "Could not save. Please try again.", "cancel": "Cancel", "loading": "Loading workspace…", "loadFailed": "Could not load workspace data.", "retry": "Retry", "emptyTitle": "No artifacts yet", "emptyHelp": "Create your first artifact to get started.", "notFound": "Artifact unavailable", "notFoundHelp": "Select another artifact or create a new one.", "deleteTitle": "Delete artifact?", "deleteDescription": "Delete “{name}”? This cannot be undone.", "delete": "Delete", "deleting": "Deleting…", "deleteFailed": "Could not delete. Please try again.", "discardTitle": "Discard unsaved changes?", "discardDescription": "Continuing may discard your unsaved changes.", "discard": "Discard and continue", "stay": "Stay here", "leaving": "Continuing…", "waitForSave": "Please wait for the current operation to finish."
   },
   "mock": {
     "failed": "Cannot start the mock API. Check mockServiceWorker.js and reload the page.",

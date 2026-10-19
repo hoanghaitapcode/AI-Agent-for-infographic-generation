@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { APIError } from "@/lib/api/client";
-import { editorRoute, ROUTES } from "@/lib/constants/routes";
+import { projectRoute, ROUTES } from "@/lib/constants/routes";
 import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 import { createProject } from "../api";
 import { PROJECT_NAME_MAX_LENGTH } from "../constants";
@@ -42,7 +42,7 @@ export function CreateProjectModal({ isOpen, onClose, onCreated }: CreateProject
       if (!mounted.current) return;
       controller.signal.throwIfAborted();
       notify({ id: "project-create", kind: "success", message: "projects.dashboard.created" });
-      setName(""); onClose(); onCreated?.(); router.push(editorRoute(result.project.id));
+      setName(""); onClose(); onCreated?.(); router.push(projectRoute(result.project.id));
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof APIError && cause.status === 401) router.replace(`${ROUTES.login}?next=${encodeURIComponent(ROUTES.projects)}`);

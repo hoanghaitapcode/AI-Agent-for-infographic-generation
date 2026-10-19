@@ -7,7 +7,9 @@ RETURNING id, project_id, revision, spec, created_at, updated_at;
 SELECT d.id, d.project_id, d.revision, d.spec, d.created_at, d.updated_at
 FROM documents d
 JOIN projects p ON p.id = d.project_id
-WHERE d.project_id = $1 AND p.owner_id = $2;
+WHERE d.project_id = $1 AND p.owner_id = $2
+ORDER BY d.created_at ASC, d.id ASC
+LIMIT 1;
 
 -- name: UpdateDocumentIfRevision :one
 UPDATE documents AS d
@@ -17,6 +19,8 @@ SET revision = d.revision + 1,
 FROM projects AS p
 WHERE d.project_id = sqlc.arg(project_id)
   AND p.id = d.project_id
+  AND d.id = (SELECT first_doc.id FROM documents first_doc
+              WHERE first_doc.project_id = d.project_id ORDER BY first_doc.created_at ASC, first_doc.id ASC LIMIT 1)
   AND p.owner_id = sqlc.arg(owner_id)
   AND d.revision = sqlc.arg(base_revision)
 RETURNING d.id, d.project_id, d.revision, d.spec, d.created_at, d.updated_at;
@@ -30,6 +34,8 @@ RETURNING document_id, revision, spec, created_at;
 SELECT id, project_id, revision, spec, created_at, updated_at
 FROM documents
 WHERE project_id = $1
+ORDER BY created_at ASC, id ASC
+LIMIT 1
 FOR UPDATE;
 
 -- name: GetAssetsForDocument :many

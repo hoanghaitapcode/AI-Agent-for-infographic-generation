@@ -145,12 +145,22 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ownerID := ownerIDFromContext(r)
-	job, err := h.service.GenerateImage(r.Context(), ownerID, projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey)
+	artifactID := ""
+	if value := chi.URLParam(r, "artifactId"); value != "" {
+		id, ok := httpapi.UUID(w, value)
+		if !ok {
+			return
+		}
+		artifactID = id.String()
+	}
+	job, err := h.service.GenerateImage(r.Context(), ownerID, projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey, artifactID)
 	if err != nil {
 		if errors.Is(err, ErrIdempotencyConflict) {
 			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
 		} else if errors.Is(err, ErrProjectNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
+		} else if errors.Is(err, ErrDocumentChanged) {
+			httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
 		} else {
 			httpapi.ServiceError(w, r, err)
 		}
@@ -161,6 +171,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		"jobId":         job.ID,
 		"status":        job.Status,
 		"projectId":     job.ProjectID,
+		"artifactId":    job.DocumentID,
 		"targetId":      job.TargetID,
 		"baseRevision":  job.BaseRevision,
 		"providerJobId": job.ProviderJobID,
@@ -190,6 +201,7 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		"jobId":        job.ID,
 		"status":       job.Status,
 		"projectId":    job.ProjectID,
+		"artifactId":   job.DocumentID,
 		"targetId":     job.TargetID,
 		"baseRevision": job.BaseRevision,
 		"createdAt":    job.CreatedAt,
@@ -205,6 +217,28 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusOK, resp)
+}
+
+// LatestArtifactJobHandler restores a generation result without relying on browser storage.
+func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Request) {
+	project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	artifact, ok := httpapi.UUID(w, chi.URLParam(r, "artifactId"))
+	if !ok {
+		return
+	}
+	job, err := h.service.LatestArtifactJob(r.Context(), project.String(), ownerIDFromContext(r), artifact.String())
+	if err != nil {
+		if errors.Is(err, ErrProjectNotFound) {
+			httpapi.Error(w, 404, "not_found", "Artifact not found.")
+		} else {
+			httpapi.ServiceError(w, r, err)
+		}
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"job": job})
 }
 
 type EnhancePromptReq struct {
@@ -252,4 +286,3 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 		"enhancedPrompt": enhanced,
 	})
 }
-
