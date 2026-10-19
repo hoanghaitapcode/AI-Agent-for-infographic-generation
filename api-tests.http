@@ -5,11 +5,14 @@
 @baseUrl = http://127.0.0.1:18080
 
 ###############################################################################
-# 1. SYSTEM HEALTH CHECK
+# 1. SYSTEM HEALTH & READINESS CHECK
 ###############################################################################
 
-### Health check (Không cần đăng nhập)
+### Liveness check: kiểm tra tiến trình server đang chạy (không phụ thuộc DB)
 GET {{baseUrl}}/api/healthz
+
+### Readiness check: kiểm tra server đã sẵn sàng nhận traffic (kiểm tra kết nối DB, trả 503 nếu lỗi)
+GET {{baseUrl}}/api/readyz
 
 ###############################################################################
 # 2. AUTHENTICATION (QUẢN LÝ TÀI KHOẢN & PHIÊN ĐĂNG NHẬP)

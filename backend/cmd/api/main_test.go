@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadDotEnvFromRepositoryDirectories(t *testing.T) {
@@ -84,3 +86,63 @@ func writeEnvFixture(t *testing.T, root, name, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestCheckDBFallbackAllowed(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		envKey   string
+		envVal   string
+		expected bool
+	}{
+		{"default is false", "", "", false},
+		{"ALLOW_DB_FALLBACK=true", "ALLOW_DB_FALLBACK", "true", true},
+		{"ALLOW_DB_FALLBACK=1", "ALLOW_DB_FALLBACK", "1", true},
+		{"ALLOW_DB_FALLBACK=false", "ALLOW_DB_FALLBACK", "false", false},
+		{"DEV_MODE=true", "DEV_MODE", "true", true},
+		{"DEV_MODE=yes", "DEV_MODE", "yes", true},
+		{"DEV_MODE=false", "DEV_MODE", "false", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ALLOW_DB_FALLBACK", "")
+			t.Setenv("DEV_MODE", "")
+			if tc.envKey != "" {
+				t.Setenv(tc.envKey, tc.envVal)
+			}
+			if got := checkDBFallbackAllowed(); got != tc.expected {
+				t.Fatalf("checkDBFallbackAllowed() = %v, want %v", got, tc.expected)
+			}
+		})
+	}
+}
+
+func TestSetupDBRejectsFailureWhenFallbackNotAllowed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	invalidURL := "postgres://user:pass@127.0.0.1:59999/dbname?sslmode=disable"
+	pool, err := setupDB(ctx, invalidURL, false)
+	if err == nil {
+		if pool != nil {
+			pool.Close()
+		}
+		t.Fatal("expected setupDB to fail fast when allowFallback is false")
+	}
+	if pool != nil {
+		t.Fatal("expected nil pool on failure")
+	}
+}
+
+func TestSetupDBAllowsFailureWhenFallbackEnabled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	invalidURL := "postgres://user:pass@127.0.0.1:59999/dbname?sslmode=disable"
+	pool, err := setupDB(ctx, invalidURL, true)
+	if err != nil {
+		t.Fatalf("expected setupDB to allow failure without error, got: %v", err)
+	}
+	if pool != nil {
+		t.Fatal("expected nil pool on fallback")
+	}
+}
+

@@ -1,9 +1,12 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -46,11 +49,57 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	router.Use(middleware.Timeout(60 * time.Second))
 	router.Use(auth.CSRFProtection(allowedOrigins))
 
-	router.Get("/api/healthz", func(w http.ResponseWriter, r *http.Request) {
+	// Liveness probe (/api/healthz, /healthz): checks if the HTTP server process is running and responsive
+	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "infocraft-api"})
-	})
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":  "ok",
+			"service": "infocraft-api",
+		})
+	}
+	router.Get("/api/healthz", healthHandler)
+	router.Get("/healthz", healthHandler)
+
+	// Readiness probe (/api/readyz, /readyz): verifies DB connectivity and returns 503 when not ready
+	readyHandler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+
+		if pool == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":   "unavailable",
+				"service":  "infocraft-api",
+				"database": "disconnected",
+				"error":    "database pool is not initialized",
+			})
+			return
+		}
+
+		pingCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+
+		if err := pool.Ping(pingCtx); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":   "unavailable",
+				"service":  "infocraft-api",
+				"database": "unhealthy",
+				"error":    err.Error(),
+			})
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":   "ready",
+			"service":  "infocraft-api",
+			"database": "connected",
+		})
+	}
+	router.Get("/api/readyz", readyHandler)
+	router.Get("/readyz", readyHandler)
 
 	authService := auth.NewService(pool)
 	authHandler := auth.NewHandler(authService)
@@ -64,9 +113,12 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		r.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	})
 
-	// Khởi tạo ImageAdapter: ưu tiên GPTi2Adapter nếu có GPTI2_API_KEY, fallback về MockAdapter
+	// Khởi tạo ImageAdapter: cấu hình rõ ràng dev/mock, tránh tự fallback ngoài dự kiến
 	var imgAdapter images.ImageAdapter
-	if gpti2Key := os.Getenv("GPTI2_API_KEY"); gpti2Key != "" {
+	useMockImage := strings.ToLower(strings.TrimSpace(os.Getenv("USE_MOCK_IMAGE_ADAPTER")))
+	if useMockImage == "true" || useMockImage == "1" {
+		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+	} else if gpti2Key := os.Getenv("GPTI2_API_KEY"); gpti2Key != "" {
 		imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
 			APIKey:  gpti2Key,
 			BaseURL: os.Getenv("GPTI2_BASE_URL"),
@@ -75,6 +127,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 			Quality: "low",                     // cố định mức 50đ để test theo yêu cầu
 		})
 	} else {
+		slog.Warn("GPTI2_API_KEY is not configured, falling back to MockAdapter")
 		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
 	}
 
@@ -98,6 +151,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	if pool != nil {
 		repo = images.NewDBRepository(pool)
 	} else {
+		slog.Warn("Database pool is nil, using in-memory image repository")
 		repo = images.NewMemoryRepository()
 	}
 
