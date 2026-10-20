@@ -6,6 +6,9 @@ import type { ImageElement } from "../types";
 import { EditProposalPanel } from "./EditProposalPanel";
 import { ImageGenerationPanel } from "@/features/images/components/ImageGenerationPanel";
 import { VersionHistoryPanel } from "@/features/data-versions/components/VersionHistoryPanel";
+import type { EditAPI } from "../api/edits";
+import type { VersionAPI } from "@/features/data-versions/types";
+import type { imageAPI } from "@/features/images/api";
 
 export type EditorTab = "text" | "image" | "history";
 
@@ -13,9 +16,11 @@ export interface EditorSidebarProps {
   projectId: string;
   targetId: string | null;
   persistence: DocumentPersistenceControls;
+  artifactId?: string;
+  clients?: { edit: EditAPI; image: typeof imageAPI; version: VersionAPI };
 }
 
-export function EditorSidebar({ projectId, targetId, persistence }: EditorSidebarProps) {
+export function EditorSidebar({ projectId, targetId, persistence, clients, artifactId }: EditorSidebarProps) {
   const [overrideTab, setOverrideTab] = useState<EditorTab | null>(null);
   const [prevTargetId, setPrevTargetId] = useState<string | null>(targetId);
 
@@ -85,6 +90,7 @@ export function EditorSidebar({ projectId, targetId, persistence }: EditorSideba
       <div className="min-w-0">
         {activeTab === "text" && (
           <EditProposalPanel
+            api={clients?.edit}
             key={targetId}
             projectId={projectId}
             targetId={targetId}
@@ -96,6 +102,7 @@ export function EditorSidebar({ projectId, targetId, persistence }: EditorSideba
           <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold mb-3">Minh họa & Hình ảnh</h2>
             <ImageGenerationPanel
+              api={clients?.image}
               projectId={projectId}
               targetElement={targetImageElement}
               baseRevision={persistence.savedRevision ?? 1}
@@ -109,6 +116,8 @@ export function EditorSidebar({ projectId, targetId, persistence }: EditorSideba
 
         {activeTab === "history" && (
           <VersionHistoryPanel
+            api={clients?.version}
+            userId={artifactId ? `artifact:${artifactId}` : undefined}
             projectId={projectId}
             baseRevision={persistence.savedRevision ?? 1}
             onRestoreSuccess={(newDoc) => {

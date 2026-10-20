@@ -10,3 +10,5 @@ export const ROUTES = {
 
 export const generationRoute = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/generate`;
 export const editorRoute = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/edit`;
+export const projectRoute = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
+export const artifactRoute = (projectId: string, artifactId: string) => `${projectRoute(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;

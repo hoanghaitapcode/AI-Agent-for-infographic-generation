@@ -23,9 +23,18 @@ type CreateDocumentParams struct {
 	Spec      []byte      `json:"spec"`
 }
 
-func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error) {
+type CreateDocumentRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	Revision  int32              `json:"revision"`
+	Spec      []byte             `json:"spec"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error) {
 	row := q.db.QueryRow(ctx, createDocument, arg.ID, arg.ProjectID, arg.Spec)
-	var i Document
+	var i CreateDocumentRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectID,
@@ -98,6 +107,8 @@ SELECT d.id, d.project_id, d.revision, d.spec, d.created_at, d.updated_at
 FROM documents d
 JOIN projects p ON p.id = d.project_id
 WHERE d.project_id = $1 AND p.owner_id = $2
+ORDER BY d.created_at ASC, d.id ASC
+LIMIT 1
 `
 
 type GetDocumentByProjectAndOwnerParams struct {
@@ -105,9 +116,18 @@ type GetDocumentByProjectAndOwnerParams struct {
 	OwnerID   pgtype.UUID `json:"owner_id"`
 }
 
-func (q *Queries) GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (Document, error) {
+type GetDocumentByProjectAndOwnerRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	Revision  int32              `json:"revision"`
+	Spec      []byte             `json:"spec"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (GetDocumentByProjectAndOwnerRow, error) {
 	row := q.db.QueryRow(ctx, getDocumentByProjectAndOwner, arg.ProjectID, arg.OwnerID)
-	var i Document
+	var i GetDocumentByProjectAndOwnerRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectID,
@@ -123,12 +143,23 @@ const lockDocumentByProject = `-- name: LockDocumentByProject :one
 SELECT id, project_id, revision, spec, created_at, updated_at
 FROM documents
 WHERE project_id = $1
+ORDER BY created_at ASC, id ASC
+LIMIT 1
 FOR UPDATE
 `
 
-func (q *Queries) LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (Document, error) {
+type LockDocumentByProjectRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	Revision  int32              `json:"revision"`
+	Spec      []byte             `json:"spec"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error) {
 	row := q.db.QueryRow(ctx, lockDocumentByProject, projectID)
-	var i Document
+	var i LockDocumentByProjectRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectID,
@@ -148,6 +179,8 @@ SET revision = d.revision + 1,
 FROM projects AS p
 WHERE d.project_id = $2
   AND p.id = d.project_id
+  AND d.id = (SELECT first_doc.id FROM documents first_doc
+              WHERE first_doc.project_id = d.project_id ORDER BY first_doc.created_at ASC, first_doc.id ASC LIMIT 1)
   AND p.owner_id = $3
   AND d.revision = $4
 RETURNING d.id, d.project_id, d.revision, d.spec, d.created_at, d.updated_at
@@ -160,14 +193,23 @@ type UpdateDocumentIfRevisionParams struct {
 	BaseRevision int32       `json:"base_revision"`
 }
 
-func (q *Queries) UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (Document, error) {
+type UpdateDocumentIfRevisionRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	Revision  int32              `json:"revision"`
+	Spec      []byte             `json:"spec"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error) {
 	row := q.db.QueryRow(ctx, updateDocumentIfRevision,
 		arg.Spec,
 		arg.ProjectID,
 		arg.OwnerID,
 		arg.BaseRevision,
 	)
-	var i Document
+	var i UpdateDocumentIfRevisionRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectID,

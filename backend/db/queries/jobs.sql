@@ -37,4 +37,4 @@ FOR UPDATE SKIP LOCKED
 LIMIT 1;
 
 -- name: GetDocumentIDByProject :one
-SELECT id FROM documents WHERE project_id = $1;
+SELECT id FROM documents WHERE project_id = $1 ORDER BY created_at ASC, id ASC LIMIT 1;

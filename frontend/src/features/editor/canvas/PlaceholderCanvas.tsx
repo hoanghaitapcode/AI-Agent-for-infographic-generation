@@ -50,8 +50,11 @@ export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChan
               fontSize: element.style.fontSize, fontWeight: element.style.fontWeight,
               color: element.style.color, textAlign: element.style.textAlign }}>{element.text}</div>
           </foreignObject>}
-          {element.kind === "image" && <><rect x={x} y={y} width={width} height={height} fill="#E2E8F0" />
-            <text x={x + 10} y={y + 30} fontSize={18} fill="#475569">{t("editor.placeholder")}</text></>}
+          {element.kind === "image" && (element.assetId
+            ? <image data-asset-id={element.assetId} aria-label={element.altText} href={`/api/v1/assets/${encodeURIComponent(element.assetId)}`} x={x} y={y} width={width} height={height}
+              preserveAspectRatio={element.fit === "fill" ? "none" : element.fit === "cover" ? "xMidYMid slice" : "xMidYMid meet"} />
+            : <><rect x={x} y={y} width={width} height={height} fill="#E2E8F0" />
+              <text x={x + 10} y={y + 30} fontSize={18} fill="#475569">{t("editor.placeholder")}</text></>)}
         </g>;
       })}
     </svg>

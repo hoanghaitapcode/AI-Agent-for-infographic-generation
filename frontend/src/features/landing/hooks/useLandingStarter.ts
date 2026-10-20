@@ -4,7 +4,7 @@ import { getMe } from "@/features/auth/api";
 import { createProject } from "@/features/projects/api";
 import { APIError } from "@/lib/api/client";
 import { LANDING_DRAFT_KEY, REQUEST_TIMEOUT_MS, generationDraftKey } from "@/lib/constants/generation";
-import { ROUTES, generationRoute } from "@/lib/constants/routes";
+import { ROUTES, projectRoute } from "@/lib/constants/routes";
 import { readPromptDraft } from "@/lib/generation-draft";
 import { PROJECT_NAME_MAX_LENGTH } from "../constants";
 import type { PromptDraft } from "@/types/generation";
@@ -54,7 +54,7 @@ export function useLandingStarter() {
         sessionStorage.removeItem(LANDING_DRAFT_KEY);
       } catch { setError("storageError"); return; }
       navigating = true;
-      router.push(generationRoute(result.project.id));
+      router.push(projectRoute(result.project.id));
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof APIError && cause.status === 401) {

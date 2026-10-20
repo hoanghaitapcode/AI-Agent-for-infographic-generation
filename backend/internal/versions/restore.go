@@ -22,17 +22,38 @@ type VersionGetter interface {
 
 // RestoreService coordinates restoring a historical snapshot into a new revision.
 type RestoreService struct {
-	getter VersionGetter
-	saver  DocumentSaver
+	getter   VersionGetter
+	saver    DocumentSaver
+	scopeErr error
 }
 
 func NewRestoreService(getter VersionGetter, saver DocumentSaver) *RestoreService {
 	return &RestoreService{getter: getter, saver: saver}
 }
 
+// ForDocument binds both snapshot reads and CAS writes to the same artifact.
+// Custom implementations must explicitly support scoping; never fall back to legacy.
+func (s *RestoreService) ForDocument(id pgtype.UUID) *RestoreService {
+	scoped := *s
+	getter, getOK := s.getter.(interface{ ForDocument(pgtype.UUID) *Repository })
+	saver, saveOK := s.saver.(interface {
+		ForDocument(pgtype.UUID) *editing.Service
+	})
+	if !getOK || !saveOK {
+		scoped.scopeErr = fmt.Errorf("restore dependencies do not support document scoping")
+		return &scoped
+	}
+	scoped.getter = getter.ForDocument(id)
+	scoped.saver = saver.ForDocument(id)
+	return &scoped
+}
+
 // Restore reads the source snapshot, keeps the current document identity,
 // sets candidate.revision = baseRevision, and passes it through editing.Service.Save.
 func (s *RestoreService) Restore(ctx context.Context, owner, project pgtype.UUID, sourceRevision, baseRevision int32) (json.RawMessage, error) {
+	if s.scopeErr != nil {
+		return nil, s.scopeErr
+	}
 	if sourceRevision < 1 || baseRevision < 1 {
 		return nil, &editing.InvalidDocument{Message: "sourceRevision and baseRevision must be positive integers."}
 	}

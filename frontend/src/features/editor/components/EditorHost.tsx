@@ -23,6 +23,7 @@ export type EditorHostProps = {
   api?: DocumentAPI;
   Canvas?: ComponentType<CanvasProps>;
   demo?: boolean;
+  embedded?: boolean;
   onNavigationStateChange?: (state: NavigationState) => void;
   renderTools?: (persistence: DocumentPersistenceControls, selectedId: string | null) => ReactNode;
 };
@@ -32,7 +33,7 @@ export function EditorHost(props: EditorHostProps) {
   return <EditorSession key={props.projectId} {...props} />;
 }
 
-function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, demo = false, renderTools, onNavigationStateChange }: EditorHostProps) {
+function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, demo = false, embedded = false, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
   const persistence = useDocumentPersistence(projectId, api);
   const [selection, setSelection] = useState<string | null>(null);
@@ -74,11 +75,12 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
       if (mounted.current) setSessionPending(false);
     }
   };
-  return <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
-    <header className="flex flex-wrap items-center justify-between gap-4">
+  const Container = embedded ? "section" : "main";
+  return <Container className={embedded ? "space-y-6 p-4 sm:p-6" : "mx-auto max-w-6xl space-y-6 px-6 py-8"}>
+    {!embedded && <header className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">{t("editor.title")}</h1>
       <div className="flex flex-wrap items-center gap-2"><LanguageSwitcher /><ThemeSwitcher /><Link href={ROUTES.projects} onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</Link></div>
-    </header>
+    </header>}
     {demo && <p className="rounded bg-warning/10 p-3 text-warning">{t("editor.demo")}</p>}
     <DocumentSaveToolbar persistence={persistence} />
     {persistence.errorStatus === 401 && <section className="rounded border border-warning/30 p-4" aria-label={t("editor.restoreSession")}>
@@ -94,5 +96,5 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
       <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelect={setSelection} onChange={persistence.updateDraft} />
       {renderTools?.(persistence, selectedId)}
     </div>}
-  </main>;
+  </Container>;
 }

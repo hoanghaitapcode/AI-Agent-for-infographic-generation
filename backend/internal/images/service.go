@@ -26,6 +26,7 @@ var (
 	ErrFileTooLarge        = errors.New("file exceeds 10 MiB limit")
 	ErrInvalidMediaType    = errors.New("unsupported image format")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
+	ErrDocumentChanged     = errors.New("artifact document changed or target unavailable")
 )
 
 func newUUID() string {
@@ -62,18 +63,19 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
-	ID              string    `json:"jobId"`
-	ProjectID       string    `json:"projectId"`
-	TargetID        string    `json:"targetId"`
-	BaseRevision    int64     `json:"baseRevision"`
-	IdempotencyKey  string    `json:"idempotencyKey"`
-	ProviderJobID   string    `json:"providerJobId"`
-	Status          string    `json:"status"` // "queued" | "running" | "succeeded" | "failed" | "cancelled"
-	ResultAssetID   *string   `json:"resultAssetId,omitempty"`
-	ErrorMessage    string    `json:"error,omitempty"`
-	Prompt          string    `json:"prompt,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	ID             string    `json:"jobId"`
+	ProjectID      string    `json:"projectId"`
+	DocumentID     string    `json:"artifactId,omitempty"`
+	TargetID       string    `json:"targetId"`
+	BaseRevision   int64     `json:"baseRevision"`
+	IdempotencyKey string    `json:"idempotencyKey"`
+	ProviderJobID  string    `json:"providerJobId"`
+	Status         string    `json:"status"` // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ResultAssetID  *string   `json:"resultAssetId,omitempty"`
+	ErrorMessage   string    `json:"error,omitempty"`
+	Prompt         string    `json:"prompt,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type Repository interface {
@@ -299,9 +301,15 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		return fmt.Errorf("invalid project UUID: %w", err)
 	}
 
-	docUUID, err := r.queries.GetDocumentIDByProject(ctx, projUUID)
-	if err != nil {
-		return fmt.Errorf("failed to get document for project: %w", err)
+	var docUUID pgtype.UUID
+	if job.DocumentID != "" {
+		if err := docUUID.Scan(job.DocumentID); err != nil {
+			return err
+		}
+	} else {
+		if err := r.db.QueryRow(ctx, `SELECT id FROM documents WHERE project_id=$1 ORDER BY created_at,id LIMIT 1`, projUUID).Scan(&docUUID); err != nil {
+			return fmt.Errorf("failed to get document for project: %w", err)
+		}
 	}
 
 	payloadMap := map[string]any{
@@ -322,7 +330,7 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		provider = "gpti2"
 	}
 
-	_, err = r.queries.CreateJob(ctx, dbgen.CreateJobParams{
+	_, err := r.queries.CreateJob(ctx, dbgen.CreateJobParams{
 		ID:             jobUUID,
 		ProjectID:      projUUID,
 		DocumentID:     docUUID,
@@ -489,6 +497,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	return &Job{
 		ID:             idStr,
 		ProjectID:      projStr,
+		DocumentID:     uuidToString(row.DocumentID),
 		TargetID:       row.TargetID,
 		BaseRevision:   int64(row.BaseRevision),
 		IdempotencyKey: row.IdempotencyKey,
@@ -632,7 +641,7 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 }
 
 // GenerateImage tạo một job sinh ảnh minh họa.
-func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string) (*Job, error) {
+func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string, artifactIDs ...string) (*Job, error) {
 	if projectID == "" {
 		return nil, errors.New("projectId is required")
 	}
@@ -645,16 +654,60 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 			return nil, ErrProjectNotFound
 		}
 	}
+	artifactID := ""
+	if len(artifactIDs) > 0 {
+		artifactID = artifactIDs[0]
+	}
+	// Resolve artifact ownership before submitting any billable provider request.
+	var artifactSpec []byte
+	if artifactID != "" {
+		resolver, ok := s.repo.(interface {
+			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
+		})
+		if !ok {
+			return nil, ErrProjectNotFound
+		}
+		var err error
+		artifactSpec, err = resolver.ArtifactDocument(ctx, projectID, ownerID, artifactID)
+		if err != nil {
+			return nil, ErrProjectNotFound
+		}
+	}
 
 	if idempotencyKey != "" {
 		if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
-			if existing.TargetID != targetID || existing.BaseRevision != baseRevision || (existing.Prompt != "" && prompt != "" && existing.Prompt != prompt) {
+			if existing.DocumentID != artifactID && artifactID != "" || existing.TargetID != targetID || existing.BaseRevision != baseRevision || (existing.Prompt != "" && prompt != "" && existing.Prompt != prompt) {
 				return nil, ErrIdempotencyConflict
 			}
 			return existing, nil
 		}
 	} else {
 		idempotencyKey = newUUID()
+	}
+	if artifactID != "" {
+		var doc struct {
+			Revision int64 `json:"revision"`
+			Elements []struct {
+				ID    string `json:"id"`
+				Kind  string `json:"kind"`
+				Locks struct {
+					Content bool `json:"content"`
+				} `json:"locks"`
+			} `json:"elements"`
+		}
+		if json.Unmarshal(artifactSpec, &doc) != nil || doc.Revision != baseRevision {
+			return nil, ErrDocumentChanged
+		}
+		valid := false
+		for _, el := range doc.Elements {
+			if el.ID == targetID && el.Kind == "image" && !el.Locks.Content {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return nil, ErrDocumentChanged
+		}
 	}
 
 	submitRes, err := s.adapter.Submit(ctx, GenerateRequest{
@@ -674,6 +727,7 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 	job := &Job{
 		ID:             jobID,
 		ProjectID:      projectID,
+		DocumentID:     artifactID,
 		TargetID:       targetID,
 		BaseRevision:   baseRevision,
 		IdempotencyKey: idempotencyKey,
@@ -754,4 +808,3 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 
 	return job, assetURL, nil
 }
-

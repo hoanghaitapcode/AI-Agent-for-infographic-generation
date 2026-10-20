@@ -12,7 +12,7 @@ import (
 
 type Querier interface {
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
-	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
+	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
@@ -26,7 +26,7 @@ type Querier interface {
 	GetAssetByIDAndOwner(ctx context.Context, arg GetAssetByIDAndOwnerParams) (Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
 	GetAssetsForDocument(ctx context.Context, arg GetAssetsForDocumentParams) ([]pgtype.UUID, error)
-	GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (Document, error)
+	GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (GetDocumentByProjectAndOwnerRow, error)
 	GetDocumentIDByProject(ctx context.Context, projectID pgtype.UUID) (pgtype.UUID, error)
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)
 	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
@@ -39,10 +39,10 @@ type Querier interface {
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
-	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (Document, error)
+	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
-	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (Document, error)
+	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)
 	UpdateUserLastLogin(ctx context.Context, id pgtype.UUID) error
 }

@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { ArrowRight, Check, Download, LoaderCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/common/Modal";
+import { useToast } from "@/components/ui/toast";
+import { createTimedRequest } from "@/lib/api/request";
+
+export function GeneratedResult({ assetId, projectId, editorPath, applied, canApply, busy, onApply }: {
+  assetId: string; projectId: string; editorPath?: string; applied: boolean; canApply: boolean; busy: boolean; onApply: () => Promise<boolean>;
+}) {
+  const t = useTranslations("generation");
+  const notify = useToast();
+  const [preview, setPreview] = useState<{ url: string; extension: string } | null>(null);
+  const [imageReady, setImageReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [scope, setScope] = useState({ assetId, retry });
+  if (scope.assetId !== assetId || scope.retry !== retry) {
+    setScope({ assetId, retry }); setPreview(null); setImageReady(false); setFailed(false); setConfirmOpen(false);
+  }
+
+  useEffect(() => {
+    const request = createTimedRequest();
+    let active = true;
+    let objectUrl: string | undefined;
+    async function loadImage() {
+      try {
+        const response = await fetch(`/api/v1/assets/${encodeURIComponent(assetId)}`, { credentials: "same-origin", cache: "no-store", signal: request.signal });
+        if (!response.ok) throw new Error("Cannot load asset");
+        const blob = await response.blob();
+        if (!["image/png", "image/jpeg"].includes(blob.type) || !blob.size) throw new Error("Invalid image");
+        if (!active) return;
+        request.signal.throwIfAborted();
+        objectUrl = URL.createObjectURL(blob);
+        setPreview({ url: objectUrl, extension: blob.type === "image/jpeg" ? "jpg" : "png" });
+      } catch { if (active) setFailed(true); }
+      finally { request.finish(); }
+    }
+    void loadImage();
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [assetId, retry]);
+
+  return <div className="space-y-4">
+    <div className="flex min-h-64 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-3">
+      {failed ? <div className="p-4 text-center"><p role="alert" className="text-sm text-destructive">{t("imageLoadFailed")}</p><Button variant="outline" className="mt-4" onClick={() => setRetry(value => value + 1)}>{t("retry")}</Button></div>
+        // Authenticated blob URLs have no intrinsic dimensions available before loading.
+        // eslint-disable-next-line @next/next/no-img-element
+        : preview ? <img src={preview.url} alt={t("resultAlt")} className="max-h-[32rem] max-w-full rounded-lg object-contain" onLoad={() => setImageReady(true)} onError={() => { setFailed(true); setImageReady(false); }} />
+          : <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" />{t("loadingImage")}</span>}
+    </div>
+    <div className="flex flex-wrap gap-2">
+      {imageReady && preview && !failed && <Button asChild variant="outline" size="sm"><a href={preview.url} download={`infocraft-${assetId}.${preview.extension}`}
+        onClick={() => notify({ id: "generation-download", kind: "success", message: "generation.downloadStarted" })}><Download />{t("download")}</a></Button>}
+      <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={busy || applied || !canApply || !imageReady || failed}>{applied ? <Check /> : <ArrowRight />}{applied ? t("applied") : t("apply")}</Button>
+    </div>
+    <Modal open={confirmOpen} onOpenChange={setConfirmOpen} title={t("confirmTitle")} description={t("confirmDescription")} busy={busy}>
+      <div className="mt-6 flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(false)}>{t("cancel")}</Button>
+        <Button disabled={busy} onClick={async () => { if (await onApply()) setConfirmOpen(false); }}>{busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{busy ? t("applying") : t("confirmApply")}</Button></div>
+    </Modal>
+    {!canApply && !applied && <p className="text-xs leading-6 text-muted-foreground">{t("reselectTarget")}</p>}
+    <Button asChild variant="ghost" size="sm"><Link href={editorPath ?? `/projects/${projectId}/edit`}>{t("openEditor")}<ArrowRight /></Link></Button>
+  </div>;
+}
