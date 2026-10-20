@@ -167,8 +167,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 
 	// Phục hồi các job bị kẹt từ phiên chạy trước và khởi động background worker
 	imageService.RecoverOnStartup(context.Background(), 10*time.Minute)
-	workerCtx, _ := context.WithCancel(context.Background())
-	imageService.StartWorker(workerCtx, images.DefaultWorkerConfig())
+	imageService.StartWorker(context.Background(), images.DefaultWorkerConfig())
 
 	imageHandler := images.NewHandler(imageService)
 
