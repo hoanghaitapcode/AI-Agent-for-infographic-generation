@@ -74,7 +74,18 @@ func (s *Service) commit(ctx context.Context, owner, project pgtype.UUID, baseRe
 			FROM documents WHERE id=$1 AND project_id=$2 FOR UPDATE`, s.document, project).
 			Scan(&doc.ID, &doc.ProjectID, &doc.Revision, &doc.Spec, &doc.CreatedAt, &doc.UpdatedAt)
 	} else {
-		doc, err = q.LockDocumentByProject(ctx, project)
+		var row dbgen.LockDocumentByProjectRow
+		row, err = q.LockDocumentByProject(ctx, project)
+		if err == nil {
+			doc = dbgen.Document{
+				ID:        row.ID,
+				ProjectID: row.ProjectID,
+				Revision:  row.Revision,
+				Spec:      row.Spec,
+				CreatedAt: row.CreatedAt,
+				UpdatedAt: row.UpdatedAt,
+			}
+		}
 	}
 	if err != nil {
 		return nil, err

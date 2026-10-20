@@ -18,6 +18,7 @@ import (
 	"infocraft.local/api/internal/platform/httpserver"
 	"infocraft.local/api/internal/platform/textprovider"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
 
@@ -41,17 +42,17 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// 1. Create a timeout context (5 seconds) for DB initialization
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		dbURL = "postgres://infocraft:infocraft_local@localhost:5433/infocraft?sslmode=disable"
 	}
 
-	// 3. Initialize the connection pool
-	dbPool, err := database.Open(ctx, dbURL)
+	allowFallback := checkDBFallbackAllowed()
+	dbPool, err := setupDB(ctx, dbURL, allowFallback)
 	if err != nil {
-		slog.Warn("Failed to connect to DB, continuing without it (dev mode)", "error", err)
-	} else {
+		return err
+	}
+	if dbPool != nil {
 		defer dbPool.Close()
 	}
 
@@ -116,4 +117,32 @@ func loadDotEnv() error {
 		}
 	}
 	return nil
+}
+
+// checkDBFallbackAllowed checks if dev/mock mode is explicitly enabled
+// via ALLOW_DB_FALLBACK or DEV_MODE environment variables.
+// Defaults to false to prevent unintended fallback outside local dev.
+func checkDBFallbackAllowed() bool {
+	for _, env := range []string{"ALLOW_DB_FALLBACK", "DEV_MODE"} {
+		v := strings.ToLower(strings.TrimSpace(os.Getenv(env)))
+		if v == "true" || v == "1" || v == "yes" {
+			return true
+		}
+	}
+	return false
+}
+
+// setupDB initializes the database pool. If connection fails:
+// - returns error if allowFallback is false (fail-fast, preventing unintended fallback)
+// - returns nil, nil and logs warning if allowFallback is true (explicit dev/mock fallback mode)
+func setupDB(ctx context.Context, dbURL string, allowFallback bool) (*pgxpool.Pool, error) {
+	dbPool, err := database.Open(ctx, dbURL)
+	if err != nil {
+		if !allowFallback {
+			return nil, fmt.Errorf("failed to connect to database: %w (server aborted to prevent unintended fallback; set ALLOW_DB_FALLBACK=true or DEV_MODE=true to allow fallback during local development)", err)
+		}
+		slog.Warn("Failed to connect to DB, continuing without it because dev/fallback mode is explicitly enabled (ALLOW_DB_FALLBACK=true or DEV_MODE=true)", "error", err)
+		return nil, nil
+	}
+	return dbPool, nil
 }

@@ -1,28 +1,81 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/platform/textprovider"
 )
 
 func TestHealthIsAvailableWithoutExternalServices(t *testing.T) {
-	response := httptest.NewRecorder()
-	New(nil, nil).ServeHTTP(response, httptest.NewRequest("GET", "/api/healthz", nil))
-	if response.Code != 200 {
-		t.Fatalf("status: %d", response.Code)
+	for _, path := range []string{"/api/healthz", "/healthz"} {
+		t.Run(path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			New(nil, nil).ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("status: %d", response.Code)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body["status"] != "ok" || body["service"] != "infocraft-api" {
+				t.Fatalf("unexpected body: %+v", body)
+			}
+		})
 	}
-	var body map[string]string
+}
+
+func TestReadinessReturns503WhenDatabasePoolIsNil(t *testing.T) {
+	for _, path := range []string{"/api/readyz", "/readyz"} {
+		t.Run(path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			New(nil, nil).ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+			if response.Code != http.StatusServiceUnavailable {
+				t.Fatalf("expected status 503, got %d", response.Code)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body["status"] != "unavailable" || body["service"] != "infocraft-api" || body["database"] != "disconnected" {
+				t.Fatalf("unexpected body: %+v", body)
+			}
+		})
+	}
+}
+
+func TestReadinessReturns503WhenDatabasePingFails(t *testing.T) {
+	config, err := pgxpool.ParseConfig("postgres://user:pass@127.0.0.1:59999/infocraft?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close() // closing pool causes Ping to fail immediately
+
+	response := httptest.NewRecorder()
+	New(pool, nil).ServeHTTP(response, httptest.NewRequest("GET", "/api/readyz", nil))
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected status 503, got %d", response.Code)
+	}
+	var body map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body["status"] != "ok" || body["service"] != "infocraft-api" {
-		t.Fatal(body)
+	if body["status"] != "unavailable" || body["database"] != "unhealthy" {
+		t.Fatalf("unexpected body: %+v", body)
 	}
 }
 

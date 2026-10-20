@@ -31,9 +31,14 @@ function Print-Info($msg) {
 
 try {
     # 1. Health check
-    Print-Step "1. Kiem tra trang thai may chu (GET /api/healthz)"
+    Print-Step "1. Kiem tra trang thai may chu (GET /api/healthz - Liveness)"
     $health = Invoke-RestMethod -Uri "$BaseUrl/api/healthz" -Method Get
     Print-Success "Server online: status=$($health.status), service=$($health.service)"
+
+    # 1b. Readiness check
+    Print-Step "1b. Kiem tra tinh san sang (GET /api/readyz - Readiness)"
+    $readiness = Invoke-RestMethod -Uri "$BaseUrl/api/readyz" -Method Get
+    Print-Success "Server ready: status=$($readiness.status), database=$($readiness.database)"
 
     # 2. Dang ky tai khoan
     Print-Step "2. Dang ky tai khoan moi (POST /api/v1/auth/register)"
