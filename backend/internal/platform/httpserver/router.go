@@ -164,6 +164,12 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 			Model:  geminiModel,
 		}))
 	}
+
+	// Phục hồi các job bị kẹt từ phiên chạy trước và khởi động background worker
+	imageService.RecoverOnStartup(context.Background(), 10*time.Minute)
+	workerCtx, _ := context.WithCancel(context.Background())
+	imageService.StartWorker(workerCtx, images.DefaultWorkerConfig())
+
 	imageHandler := images.NewHandler(imageService)
 
 	// Tất cả feature routes dùng cùng cơ chế xác thực và identity context.

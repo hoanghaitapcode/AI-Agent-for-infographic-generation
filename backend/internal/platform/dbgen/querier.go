@@ -41,6 +41,7 @@ type Querier interface {
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
+	RecoverStaleJobs(ctx context.Context, arg RecoverStaleJobsParams) (int64, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)

@@ -443,6 +443,22 @@ func (r *DBRepository) VerifyProjectOwner(ctx context.Context, projectID string,
 	return err == nil
 }
 
+// RecoverStaleJobs chuyển tất cả job stuck sang failed. Gọi khi server khởi động.
+func (r *DBRepository) RecoverStaleJobs(ctx context.Context, staleBefore time.Time) (int64, error) {
+	return r.queries.RecoverStaleJobs(ctx, dbgen.RecoverStaleJobsParams{
+		ErrorMessage: pgtype.Text{String: "server restarted, job timed out", Valid: true},
+		StaleBefore:  pgtype.Timestamptz{Time: staleBefore, Valid: true},
+	})
+}
+
+func (r *DBRepository) GetNextQueuedJob(ctx context.Context) (*Job, error) {
+	row, err := r.queries.GetNextQueuedJob(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapDBJobToJob(row), nil
+}
+
 func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 	var prompt *string
 	if row.Prompt.Valid {
@@ -532,6 +548,24 @@ func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Servic
 
 func (s *Service) SetEnhancer(enhancer PromptEnhancer) {
 	s.enhancer = enhancer
+}
+
+// RecoverOnStartup đánh dấu các job bị kẹt (queued/running quá lâu) thành failed khi server khởi động.
+func (s *Service) RecoverOnStartup(ctx context.Context, staleThreshold time.Duration) {
+	recoverer, ok := s.repo.(interface {
+		RecoverStaleJobs(context.Context, time.Time) (int64, error)
+	})
+	if !ok {
+		return
+	}
+	count, err := recoverer.RecoverStaleJobs(ctx, time.Now().Add(-staleThreshold))
+	if err != nil {
+		log.Printf("[ImagesService] RecoverOnStartup error: %v", err)
+		return
+	}
+	if count > 0 {
+		log.Printf("[ImagesService] RecoverOnStartup: marked %d stale jobs as failed", count)
+	}
 }
 
 func (s *Service) EnhancePrompt(ctx context.Context, rawPrompt string) (string, error) {

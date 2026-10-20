@@ -210,6 +210,28 @@ func (q *Queries) GetNextQueuedJob(ctx context.Context) (Job, error) {
 	return i, err
 }
 
+const recoverStaleJobs = `-- name: RecoverStaleJobs :execrows
+UPDATE jobs
+SET status = 'failed',
+    error_message = $1,
+    updated_at = statement_timestamp()
+WHERE status IN ('queued', 'running')
+  AND updated_at < $2
+`
+
+type RecoverStaleJobsParams struct {
+	ErrorMessage pgtype.Text        `json:"error_message"`
+	StaleBefore  pgtype.Timestamptz `json:"stale_before"`
+}
+
+func (q *Queries) RecoverStaleJobs(ctx context.Context, arg RecoverStaleJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recoverStaleJobs, arg.ErrorMessage, arg.StaleBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateJobStatus = `-- name: UpdateJobStatus :one
 UPDATE jobs
 SET status = $2, provider_job_id = COALESCE($3, provider_job_id), result_asset_id = COALESCE($4, result_asset_id), error_message = COALESCE($5, error_message), updated_at = statement_timestamp()

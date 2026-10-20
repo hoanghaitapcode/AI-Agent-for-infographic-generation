@@ -38,3 +38,12 @@ LIMIT 1;
 
 -- name: GetDocumentIDByProject :one
 SELECT id FROM documents WHERE project_id = $1 ORDER BY created_at ASC, id ASC LIMIT 1;
+
+-- name: RecoverStaleJobs :execrows
+UPDATE jobs
+SET status = 'failed',
+    error_message = @error_message,
+    updated_at = statement_timestamp()
+WHERE status IN ('queued', 'running')
+  AND updated_at < @stale_before;
+
