@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +16,14 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 )
+
+func createValidPNG(w, h int) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
+}
 
 func setupTestService(t *testing.T) (*images.Service, string) {
 	t.Helper()
@@ -28,7 +39,7 @@ const (
 )
 
 var (
-	pngBytes = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4")
+	pngBytes = createValidPNG(1, 1)
 )
 
 func TestService_UploadAndGetAsset(t *testing.T) {

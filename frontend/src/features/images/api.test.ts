@@ -26,6 +26,38 @@ describe("Image API", () => {
     }));
   });
 
+  it("uploadAsset throws mapped ImageAPIError for corrupt image or limit errors", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: {
+          code: "invalid_image",
+          message: "Corrupt or truncated image data.",
+        },
+      }),
+    });
+
+    const api = createImageAPI(mockFetch as unknown as typeof fetch);
+    const file = new File(["dummy"], "bad.png", { type: "image/png" });
+    await expect(api.uploadAsset("11111111-1111-1111-1111-111111111111", file))
+      .rejects.toThrow("Corrupt or truncated image data.");
+
+    // Fallback to default message when error.message is missing
+    const mockFetchFallback = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: {
+          code: "image_dimensions_exceeded",
+        },
+      }),
+    });
+    const apiFallback = createImageAPI(mockFetchFallback as unknown as typeof fetch);
+    await expect(apiFallback.uploadAsset("11111111-1111-1111-1111-111111111111", file))
+      .rejects.toThrow("Kích thước hình ảnh vượt quá giới hạn tối đa cho phép");
+  });
+
   it("generateImage sends request payload and returns JobResponse", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
