@@ -79,7 +79,8 @@
 .sampleGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .sampleGrid > div { min-width: 0; }
 .sampleCard { height: 100%; padding: 12px; border-radius: 15px; background: var(--card); border: 1px solid var(--border); }
-.samplePoster { display: flex; flex-direction: column; min-height: 340px; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 8px; padding: 19px; background: #e4f0e8; color: #173c35; }
+/* Definite width prevents ratio-based widening; non-scrollable clip preserves the content minimum. */
+.samplePoster { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: auto; aspect-ratio: 3 / 4; overflow: clip; border-radius: 8px; padding: 19px; background: #e4f0e8; color: #173c35; }
 .samplePosterTop { display: flex; align-items: center; justify-content: space-between; font-size: 7px; font-weight: 700; letter-spacing: 1.2px; }
 .samplePoster h3 { margin-top: 20px; font-size: clamp(16px, 1.7vw, 23px); line-height: 1.15; letter-spacing: -.7px; font-weight: 750; }
 .samplePoster > p { margin-top: 8px; font-size: 8px; line-height: 1.6; opacity: .8; }
