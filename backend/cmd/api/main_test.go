@@ -146,3 +146,32 @@ func TestSetupDBAllowsFailureWhenFallbackEnabled(t *testing.T) {
 	}
 }
 
+func TestR07_T08_DBStartupFailFastRegression(t *testing.T) {
+	// 1. In production, config forbids ALLOW_DB_FALLBACK
+	t.Run("production forbids db fallback", func(t *testing.T) {
+		t.Setenv("APP_ENV", "production")
+		t.Setenv("CORS_ALLOWED_ORIGINS", "https://example.com")
+		t.Setenv("ALLOW_DB_FALLBACK", "true")
+		t.Setenv("COOKIE_SECURE", "true")
+		t.Setenv("REQUIRE_ORIGIN", "true")
+		err := run()
+		if err == nil {
+			t.Fatal("expected run() to fail in production with ALLOW_DB_FALLBACK=true")
+		}
+	})
+
+	// 2. Fail-fast behavior is preserved when fallback is disabled
+	t.Run("fail fast on bad db when fallback disabled", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		invalidURL := "postgres://user:pass@127.0.0.1:59999/dbname?sslmode=disable"
+		pool, err := setupDB(ctx, invalidURL, false)
+		if err == nil {
+			if pool != nil {
+				pool.Close()
+			}
+			t.Fatal("expected setupDB to fail fast")
+		}
+	})
+}
+

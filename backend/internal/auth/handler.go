@@ -19,11 +19,20 @@ type LoginRequest struct {
 }
 
 type Handler struct {
-	service *Service
+	service      *Service
+	cookieSecure bool
 }
 
 func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
+}
+
+func (h *Handler) SetCookieSecure(secure bool) {
+	h.cookieSecure = secure
+}
+
+func (h *Handler) isSecure(r *http.Request) bool {
+	return h.cookieSecure || isCookieSecure(r)
 }
 
 // RegisterHandler handles POST /api/v1/auth/register
@@ -47,7 +56,7 @@ func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	SetSessionCookie(w, r, rawToken, expiresAt)
+	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
 	httpapi.JSON(w, http.StatusCreated, map[string]any{
 		"message": "User registered successfully",
 		"user":    user,
@@ -75,7 +84,7 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	SetSessionCookie(w, r, rawToken, expiresAt)
+	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"message": "Login successful",
 		"user":    user,
@@ -125,7 +134,7 @@ func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	rawToken := GetSessionToken(r)
 	if rawToken == "" {
-		ClearSessionCookie(w, r)
+		ClearSessionCookieWithSecure(w, r, h.isSecure(r))
 		httpapi.JSON(w, http.StatusOK, map[string]any{
 			"message": "Logged out successfully",
 		})
@@ -141,7 +150,7 @@ func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ClearSessionCookie(w, r)
+	ClearSessionCookieWithSecure(w, r, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"message": "Logged out successfully",
 	})

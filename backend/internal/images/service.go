@@ -24,6 +24,7 @@ var (
 	ErrInvalidMediaType    = errors.New("unsupported image format")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 	ErrDocumentChanged     = errors.New("artifact document changed or target unavailable")
+	ErrProviderUnavailable = errors.New("image generation provider is currently unavailable")
 )
 
 func newUUID() string {
@@ -67,7 +68,8 @@ type Job struct {
 	BaseRevision   int64     `json:"baseRevision"`
 	IdempotencyKey string    `json:"idempotencyKey"`
 	ProviderJobID  string    `json:"providerJobId"`
-	Status         string    `json:"status"` // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ProviderMode   string    `json:"providerMode"` // "mock" | "real"
+	Status         string    `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
 	ResultAssetID  *string   `json:"resultAssetId,omitempty"`
 	ErrorMessage   string    `json:"error,omitempty"`
 	Prompt         string    `json:"prompt,omitempty"`
@@ -212,6 +214,21 @@ func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID str
 	return true
 }
 
+func (r *MemoryRepository) CreateProject(projectID string, ownerID string) {
+	r.SetProjectOwner(projectID, ownerID)
+}
+
+func (r *MemoryRepository) AllJobs() []*Job {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	jobs := make([]*Job, 0, len(r.jobs))
+	for _, j := range r.jobs {
+		jobs = append(jobs, j)
+	}
+	return jobs
+}
+
+
 // DBRepository quản lý metadata qua PostgreSQL.
 type DBRepository struct {
 	queries *dbgen.Queries
@@ -329,10 +346,22 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		}
 	}
 
+	providerMode := job.ProviderMode
+	if providerMode == "" {
+		if strings.HasPrefix(job.ProviderJobID, "mock-") {
+			providerMode = "mock"
+		} else if job.ProviderJobID != "" {
+			providerMode = "real"
+		} else {
+			providerMode = "mock"
+		}
+	}
+
 	payloadMap := map[string]any{
 		"targetId":     job.TargetID,
 		"baseRevision": job.BaseRevision,
 		"prompt":       job.Prompt,
+		"providerMode": providerMode,
 	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
@@ -342,8 +371,8 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	}
 
 	kind := "generate_image"
-	provider := "mock"
-	if job.ProviderJobID != "" && !strings.HasPrefix(job.ProviderJobID, "mock-") {
+	provider := providerMode
+	if provider == "real" {
 		provider = "gpti2"
 	}
 
@@ -502,13 +531,23 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 
 	var promptStr string
+	providerMode := row.Provider
+	if providerMode == "gpti2" {
+		providerMode = "real"
+	}
 	if len(row.RequestPayload) > 0 {
 		var payload map[string]any
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			if p, ok := payload["prompt"].(string); ok {
 				promptStr = p
 			}
+			if pm, ok := payload["providerMode"].(string); ok && pm != "" {
+				providerMode = pm
+			}
 		}
+	}
+	if providerMode == "" {
+		providerMode = "mock"
 	}
 
 	return &Job{
@@ -519,6 +558,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		BaseRevision:   int64(row.BaseRevision),
 		IdempotencyKey: row.IdempotencyKey,
 		ProviderJobID:  providerJobID,
+		ProviderMode:   providerMode,
 		Status:         row.Status,
 		ResultAssetID:  resultAssetID,
 		ErrorMessage:   errMsg,
@@ -530,22 +570,42 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 // Service chứa nghiệp vụ xử lý Asset và Job sinh ảnh.
 type Service struct {
-	store     AssetStore
-	adapter   ImageAdapter
-	repo      Repository
-	enhancer  PromptEnhancer
-	validator *ImageValidator
+	store        AssetStore
+	adapter      ImageAdapter
+	repo         Repository
+	enhancer     PromptEnhancer
+	validator    *ImageValidator
+	providerMode string
+}
+
+func (s *Service) SetProviderMode(mode string) {
+	s.providerMode = mode
+}
+
+func (s *Service) ProviderMode() string {
+	if s.providerMode != "" {
+		return s.providerMode
+	}
+	if s.adapter == nil {
+		return "unavailable"
+	}
+	return "mock"
 }
 
 func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Service {
 	if repo == nil {
 		repo = NewMemoryRepository()
 	}
+	mode := "mock"
+	if adapter == nil {
+		mode = "unavailable"
+	}
 	return &Service{
-		store:     store,
-		adapter:   adapter,
-		repo:      repo,
-		validator: NewImageValidator(DefaultLimits()),
+		store:        store,
+		adapter:      adapter,
+		repo:         repo,
+		validator:    NewImageValidator(DefaultLimits()),
+		providerMode: mode,
 	}
 }
 
@@ -671,6 +731,10 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 
 // GenerateImage tạo một job sinh ảnh minh họa.
 func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string, artifactIDs ...string) (*Job, error) {
+	if s.ProviderMode() == "unavailable" || s.adapter == nil {
+		return nil, ErrProviderUnavailable
+	}
+
 	if projectID == "" {
 		return nil, errors.New("projectId is required")
 	}
@@ -761,6 +825,7 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 		BaseRevision:   baseRevision,
 		IdempotencyKey: idempotencyKey,
 		ProviderJobID:  submitRes.ProviderJobID,
+		ProviderMode:   s.ProviderMode(),
 		Status:         status,
 		Prompt:         prompt,
 		CreatedAt:      time.Now(),

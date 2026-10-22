@@ -21,6 +21,7 @@ export type JobResponse = {
   targetId: string;
   baseRevision: number;
   providerJobId?: string;
+  providerMode?: "mock" | "real";
 };
 
 export type JobStatusResponse = {
@@ -29,11 +30,20 @@ export type JobStatusResponse = {
   projectId: string;
   targetId: string;
   baseRevision: number;
+  providerMode?: "mock" | "real";
   resultAssetId?: string;
   assetUrl?: string;
   error?: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type CapabilitiesResponse = {
+  providerMode: "mock" | "real" | "unavailable";
+  imageGeneration: {
+    available: boolean;
+    providerMode: "mock" | "real" | "unavailable";
+  };
 };
 
 export class ImageAPIError extends Error {
@@ -56,6 +66,7 @@ const defaultMessages: Record<string, string> = {
   invalid_image: "Dữ liệu hình ảnh bị hỏng hoặc không đúng định dạng chuẩn.",
   image_dimensions_exceeded: "Kích thước hình ảnh vượt quá giới hạn tối đa cho phép (8192px hoặc 16M pixel).",
   dependency_unavailable: "Hệ thống xử lý ảnh đang bận, vui lòng thử lại sau.",
+  provider_unavailable: "Hệ thống sinh ảnh tạm thời không khả dụng.",
   missing_file: "Thiếu file trong yêu cầu tải lên.",
   invalid_request: "Thông tin yêu cầu không hợp lệ.",
 };
@@ -168,7 +179,26 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     return body as EnhancePromptResponse;
   }
 
-  return { uploadAsset, generateImage, getJobStatus, enhancePrompt };
+  async function getCapabilities(signal?: AbortSignal): Promise<CapabilitiesResponse> {
+    const response = await request("/api/v1/capabilities", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = record(body) && record(body.error) ? body.error : {};
+      const code = typeof errObj.code === "string" ? errObj.code : "capabilities_failed";
+      const message = typeof errObj.message === "string" ? errObj.message : "Không thể lấy thông tin capabilities.";
+      throw new ImageAPIError(response.status, code, message);
+    }
+
+    return body as CapabilitiesResponse;
+  }
+
+  return { uploadAsset, generateImage, getJobStatus, enhancePrompt, getCapabilities };
 }
 
 export type EnhancePromptResponse = {

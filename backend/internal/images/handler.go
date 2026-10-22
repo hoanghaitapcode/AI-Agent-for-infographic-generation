@@ -293,7 +293,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := h.service.GenerateImage(r.Context(), ownerID, projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey, artifactID)
 	if err != nil {
-		if errors.Is(err, ErrIdempotencyConflict) {
+		if errors.Is(err, ErrProviderUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "Image generation provider is currently unavailable.")
+		} else if errors.Is(err, ErrIdempotencyConflict) {
 			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
 		} else if errors.Is(err, ErrProjectNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
@@ -313,6 +315,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		"targetId":      job.TargetID,
 		"baseRevision":  job.BaseRevision,
 		"providerJobId": job.ProviderJobID,
+		"providerMode":  job.ProviderMode,
 	})
 }
 
@@ -342,6 +345,7 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		"artifactId":   job.DocumentID,
 		"targetId":     job.TargetID,
 		"baseRevision": job.BaseRevision,
+		"providerMode": job.ProviderMode,
 		"createdAt":    job.CreatedAt,
 		"updatedAt":    job.UpdatedAt,
 	}
@@ -355,6 +359,31 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusOK, resp)
+}
+
+type CapabilitiesResponse struct {
+	ProviderMode    string          `json:"providerMode"`
+	ImageGeneration ImageCapability `json:"imageGeneration"`
+}
+
+type ImageCapability struct {
+	Available    bool   `json:"available"`
+	ProviderMode string `json:"providerMode"`
+}
+
+// CapabilitiesHandler (GET /api/v1/capabilities)
+func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
+	mode := h.service.ProviderMode()
+	available := mode != "unavailable"
+
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
+		ProviderMode: mode,
+		ImageGeneration: ImageCapability{
+			Available:    available,
+			ProviderMode: mode,
+		},
+	})
 }
 
 // LatestArtifactJobHandler restores a generation result without relying on browser storage.
