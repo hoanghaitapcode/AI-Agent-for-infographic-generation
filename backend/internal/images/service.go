@@ -77,11 +77,25 @@ type Job struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
+type CommitOutcome string
+
+const (
+	CommitOutcomeKnown   CommitOutcome = "known"
+	CommitOutcomeUnknown CommitOutcome = "unknown"
+)
+
+type PublishResult struct {
+	Asset         *Asset
+	Reused        bool
+	CommitOutcome CommitOutcome
+}
+
 type Repository interface {
 	CreateAsset(ctx context.Context, asset *Asset) error
 	GetAssetByIDAndOwner(ctx context.Context, id string, ownerID string) (*Asset, error)
 	GetAssetByID(ctx context.Context, id string) (*Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, projectID string, contentHash string) (*Asset, error)
+	PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error)
 	CreateJob(ctx context.Context, job *Job) error
 	SaveJob(ctx context.Context, job *Job) error
 	GetJobByIDAndOwner(ctx context.Context, id string, ownerID string) (*Job, error)
@@ -113,6 +127,40 @@ func (r *MemoryRepository) CreateAsset(ctx context.Context, asset *Asset) error 
 	defer r.mu.Unlock()
 	r.assets[asset.ID] = asset
 	return nil
+}
+
+func (r *MemoryRepository) PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.verifyProjectOwnerLocked(projectID, ownerID) {
+		return nil, ErrProjectNotFound
+	}
+
+	// Deterministic lookup: sort by created_at, id
+	var winner *Asset
+	for _, a := range r.assets {
+		if a.ProjectID == projectID && a.ContentHash == candidate.ContentHash {
+			if winner == nil || a.CreatedAt.Before(winner.CreatedAt) || (a.CreatedAt.Equal(winner.CreatedAt) && a.ID < winner.ID) {
+				winner = a
+			}
+		}
+	}
+
+	if winner != nil {
+		return &PublishResult{
+			Asset:         winner,
+			Reused:        true,
+			CommitOutcome: CommitOutcomeKnown,
+		}, nil
+	}
+
+	r.assets[candidate.ID] = candidate
+	return &PublishResult{
+		Asset:         candidate,
+		Reused:        false,
+		CommitOutcome: CommitOutcomeKnown,
+	}, nil
 }
 
 func (r *MemoryRepository) GetAssetByIDAndOwner(ctx context.Context, id string, ownerID string) (*Asset, error) {
@@ -198,9 +246,7 @@ func (r *MemoryRepository) SetProjectOwner(projectID string, ownerID string) {
 	r.projects[projectID] = ownerID
 }
 
-func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+func (r *MemoryRepository) verifyProjectOwnerLocked(projectID string, ownerID string) bool {
 	if len(r.projects) == 0 {
 		return true
 	}
@@ -212,6 +258,12 @@ func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID str
 		return false
 	}
 	return true
+}
+
+func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.verifyProjectOwnerLocked(projectID, ownerID)
 }
 
 func (r *MemoryRepository) CreateProject(projectID string, ownerID string) {
@@ -229,13 +281,19 @@ func (r *MemoryRepository) AllJobs() []*Job {
 }
 
 
+// DB là interface kết nối DB hỗ trợ cả Queries lẫn Transaction.
+type DB interface {
+	dbgen.DBTX
+	Begin(context.Context) (pgx.Tx, error)
+}
+
 // DBRepository quản lý metadata qua PostgreSQL.
 type DBRepository struct {
 	queries *dbgen.Queries
-	db      dbgen.DBTX
+	db      DB
 }
 
-func NewDBRepository(db dbgen.DBTX) *DBRepository {
+func NewDBRepository(db DB) *DBRepository {
 	return &DBRepository{
 		queries: dbgen.New(db),
 		db:      db,
@@ -324,6 +382,101 @@ func (r *DBRepository) GetAssetByProjectAndHash(ctx context.Context, projectID s
 		return nil, err
 	}
 	return mapDBAssetToAsset(row), nil
+}
+
+func (r *DBRepository) PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(projectID); err != nil {
+		return nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+
+	q := r.queries.WithTx(tx)
+
+	if ownerID != "" {
+		var ownerUUID pgtype.UUID
+		if err := ownerUUID.Scan(ownerID); err != nil {
+			return nil, ErrProjectNotFound
+		}
+		if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{
+			ID:      projUUID,
+			OwnerID: ownerUUID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	} else {
+		if _, err := q.LockProjectByID(ctx, projUUID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	}
+
+	winnerRow, err := q.GetAssetByProjectAndHash(ctx, dbgen.GetAssetByProjectAndHashParams{
+		ProjectID:   projUUID,
+		ContentHash: candidate.ContentHash,
+	})
+	if err == nil {
+		_ = tx.Commit(ctx)
+		return &PublishResult{
+			Asset:         mapDBAssetToAsset(winnerRow),
+			Reused:        true,
+			CommitOutcome: CommitOutcomeKnown,
+		}, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to query existing asset in tx: %w", err)
+	}
+
+	var assetUUID pgtype.UUID
+	if err := assetUUID.Scan(candidate.ID); err != nil {
+		return nil, fmt.Errorf("invalid candidate asset UUID: %w", err)
+	}
+	prompt := pgtype.Text{}
+	if candidate.Prompt != nil {
+		prompt = pgtype.Text{String: *candidate.Prompt, Valid: true}
+	}
+	source := candidate.Source
+	if source == "" {
+		source = "upload"
+	}
+
+	createdRow, err := q.CreateAsset(ctx, dbgen.CreateAssetParams{
+		ID:            assetUUID,
+		ProjectID:     projUUID,
+		StorageBucket: "assets",
+		StoragePath:   candidate.StoragePath,
+		MimeType:      candidate.MIMEType,
+		SizeBytes:     candidate.SizeBytes,
+		ContentHash:   candidate.ContentHash,
+		Source:        source,
+		Prompt:        prompt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to insert candidate asset: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return &PublishResult{
+			Asset:         candidate,
+			Reused:        false,
+			CommitOutcome: CommitOutcomeUnknown,
+		}, err
+	}
+
+	return &PublishResult{
+		Asset:         mapDBAssetToAsset(createdRow),
+		Reused:        false,
+		CommitOutcome: CommitOutcomeKnown,
+	}, nil
 }
 
 func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
@@ -568,14 +721,40 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 }
 
+// ReconciliationRecord lưu vết các attempt mồ côi hoặc lỗi cleanup để đối soát ngoại tuyến.
+type ReconciliationRecord struct {
+	AttemptID   string    `json:"attemptId"`
+	StoragePath string    `json:"storagePath"`
+	ProjectID   string    `json:"projectId"`
+	Reason      string    `json:"reason"`
+	Timestamp   time.Time `json:"timestamp"`
+}
+
 // Service chứa nghiệp vụ xử lý Asset và Job sinh ảnh.
 type Service struct {
-	store        AssetStore
-	adapter      ImageAdapter
-	repo         Repository
-	enhancer     PromptEnhancer
-	validator    *ImageValidator
-	providerMode string
+	store                 AssetStore
+	adapter               ImageAdapter
+	repo                  Repository
+	enhancer              PromptEnhancer
+	validator             *ImageValidator
+	providerMode          string
+	mu                    sync.Mutex
+	reconciliationRecords []ReconciliationRecord
+}
+
+func (s *Service) recordReconciliation(rec ReconciliationRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reconciliationRecords = append(s.reconciliationRecords, rec)
+	log.Printf("[ImagesService] Reconciliation record: attemptId=%s path=%s reason=%s", rec.AttemptID, rec.StoragePath, rec.Reason)
+}
+
+func (s *Service) ReconciliationRecords() []ReconciliationRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	copied := make([]ReconciliationRecord, len(s.reconciliationRecords))
+	copy(copied, s.reconciliationRecords)
+	return copied
 }
 
 func (s *Service) SetProviderMode(mode string) {
@@ -634,6 +813,10 @@ func (s *Service) SetEnhancer(enhancer PromptEnhancer) {
 	s.enhancer = enhancer
 }
 
+func (s *Service) Repository() Repository {
+	return s.repo
+}
+
 func (s *Service) EnhancePrompt(ctx context.Context, rawPrompt string) (string, error) {
 	if s.enhancer == nil {
 		return "", ErrGeminiKeyMissing
@@ -666,40 +849,89 @@ func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, pro
 		return nil, "", err
 	}
 
-	// Deduplication check per project
-	if existing, err := s.repo.GetAssetByProjectAndHash(ctx, projectID, validated.Hash); err == nil && existing != nil {
+	// 1. Fast dedup lookup per project. Lỗi DB phải dừng, không coi là cache miss!
+	existing, err := s.repo.GetAssetByProjectAndHash(ctx, projectID, validated.Hash)
+	if err == nil && existing != nil {
 		return existing, s.store.URL(existing.StoragePath), nil
+	} else if err != nil && !errors.Is(err, ErrAssetNotFound) {
+		return nil, "", fmt.Errorf("failed to query existing asset: %w", err)
 	}
 
-	storagePath, err := s.store.Save(ctx, projectID, validated.Hash, validated.MIME, validated.Bytes)
+	// 2. Upload candidate riêng ngoài transaction với attemptId duy nhất
+	attemptID := newUUID()
+	ownedObj, err := s.store.CreateCandidate(ctx, projectID, validated.Hash, validated.MIME, validated.Bytes, attemptID)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
+		return nil, "", fmt.Errorf("failed to save asset candidate to store: %w", err)
 	}
 
 	if source == "" {
 		source = "upload"
 	}
 
-	assetID := newUUID()
-	asset := &Asset{
-		ID:          assetID,
+	candidateAsset := &Asset{
+		ID:          newUUID(),
 		ProjectID:   projectID,
 		ContentHash: validated.Hash,
 		MIMEType:    validated.MIME,
 		SizeBytes:   int64(len(validated.Bytes)),
-		StoragePath: storagePath,
+		StoragePath: ownedObj.StoragePath,
 		Source:      source,
 		Prompt:      prompt,
 		CreatedAt:   time.Now().UTC(),
 	}
 
-	if err := s.repo.CreateAsset(ctx, asset); err != nil {
-		// Clean up stored file if DB insert fails
-		_ = s.store.Delete(ctx, storagePath)
-		return nil, "", fmt.Errorf("failed to save asset metadata: %w", err)
+	// 3. Publish candidate qua transaction ngắn có project row lock
+	pubRes, pubErr := s.repo.PublishCandidate(ctx, ownerID, projectID, candidateAsset)
+	if pubErr == nil && pubRes != nil && pubRes.CommitOutcome == CommitOutcomeKnown {
+		if pubRes.Reused {
+			// Loser: trả winner và chỉ dọn candidate riêng, không bao giờ xóa winner path
+			if delErr := s.store.DeleteOwned(ctx, ownedObj); delErr != nil {
+				s.recordReconciliation(ReconciliationRecord{
+					AttemptID:   attemptID,
+					StoragePath: ownedObj.StoragePath,
+					ProjectID:   projectID,
+					Reason:      fmt.Sprintf("cleanup loser candidate failed: %v", delErr),
+					Timestamp:   time.Now().UTC(),
+				})
+			}
+			return pubRes.Asset, s.store.URL(pubRes.Asset.StoragePath), nil
+		}
+		// Winner mới: candidate trở thành published object
+		return pubRes.Asset, s.store.URL(pubRes.Asset.StoragePath), nil
 	}
 
-	return asset, s.store.URL(storagePath), nil
+	// 4. Xử lý lỗi publish hoặc kết quả commit chưa rõ
+	if errors.Is(pubErr, ErrProjectNotFound) {
+		_ = s.store.DeleteOwned(context.Background(), ownedObj)
+		return nil, "", ErrProjectNotFound
+	}
+
+	// Commit/network outcome chưa rõ: re-query bằng candidate asset ID bằng bounded recovery context
+	recoveryCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	persisted, checkErr := s.repo.GetAssetByID(recoveryCtx, candidateAsset.ID)
+	if checkErr == nil && persisted != nil {
+		// Có reference trong DB -> giữ lại object, trả asset thành công
+		return persisted, s.store.URL(persisted.StoragePath), nil
+	}
+
+	if checkErr != nil && errors.Is(checkErr, ErrAssetNotFound) {
+		// Chắc chắn không có trong DB -> có thể DeleteOwned
+		_ = s.store.DeleteOwned(recoveryCtx, ownedObj)
+		return nil, "", fmt.Errorf("failed to save asset metadata: %w", pubErr)
+	}
+
+	// DB vẫn lỗi: giữ object, ghi reconciliation record với attemptId; không đoán bừa "insert failed" rồi xóa
+	s.recordReconciliation(ReconciliationRecord{
+		AttemptID:   attemptID,
+		StoragePath: ownedObj.StoragePath,
+		ProjectID:   projectID,
+		Reason:      fmt.Sprintf("commit uncertain, db check error: %v", checkErr),
+		Timestamp:   time.Now().UTC(),
+	})
+
+	return nil, "", fmt.Errorf("failed to save asset metadata: %w", pubErr)
 }
 
 func isSupportedImageMIME(mime string) bool {

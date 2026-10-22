@@ -30,3 +30,9 @@ SELECT id, owner_id, name, created_at, updated_at
 FROM projects
 WHERE id = $1 AND owner_id = $2
 FOR UPDATE;
+
+-- name: LockProjectByID :one
+SELECT id, owner_id, name, created_at, updated_at
+FROM projects
+WHERE id = $1
+FOR UPDATE;
