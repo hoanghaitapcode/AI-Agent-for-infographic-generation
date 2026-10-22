@@ -133,6 +133,60 @@ test("R10-T05: studio apply invalidates history cached while the editor is unmou
   await expect(page.getByText("Phiên bản r1", { exact: true })).toHaveCount(0);
 });
 
+for (const locale of ["vi", "en"]) {
+  test(`R09-T09: ${locale} real artifact editor generates and applies through its scoped persistence`, async ({ page, context, baseURL }, info) => {
+    await context.addCookies([{ name: "infocraft_locale", value: locale, url: baseURL! }]);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const state = await workspaceAPI(page);
+    state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
+    const writes: string[] = [];
+    const errors: string[] = [];
+    page.on("request", request => { if (request.method() === "PUT" && new URL(request.url()).pathname.endsWith("/document")) writes.push(new URL(request.url()).pathname); });
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => { if (/MISSING_MESSAGE|INVALID_MESSAGE|hydrat/i.test(message.text())) errors.push(message.text()); });
+    await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
+    await page.getByRole("button", { name: /Ảnh minh họa/ }).click();
+    const panel = page.getByRole("region", { name: "Image Studio", exact: true });
+    await panel.getByRole("textbox").fill("A coastal city");
+    await panel.getByRole("button", { name: locale === "vi" ? "Sinh ảnh mới" : "Generate image", exact: true }).click();
+    const apply = panel.getByRole("button", { name: locale === "vi" ? /Gắn vào phần tử/ : /Apply to element/ });
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await expect(page.getByText(locale === "vi" ? "Đã lưu · phiên bản 2" : "Saved · version 2", { exact: true })).toBeVisible();
+    await expect(apply).toBeDisabled();
+    expect(writes).toEqual([`/api/v1/projects/${projectId}/artifacts/${firstId}/document`]);
+    await expect(page.locator(`image[data-asset-id="${assetId}"]`)).toHaveAttribute("href", `/api/v1/assets/${assetId}`);
+    await page.screenshot({ path: info.outputPath(`r09-artifact-${locale}.png`), fullPage: true });
+    await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
+    await expect(page.getByText("Phiên bản r2", { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test("R09-T04/T08: editor recovers a job-read 503 using GET only and keeps the prompt", async ({ page, context, baseURL }, info) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await workspaceAPI(page);
+  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
+  let reads = 0;
+  await page.route("**/api/v1/jobs/*", route => ++reads === 1
+    ? route.fulfill({ status: 503, json: { error: { code: "dependency_unavailable", message: "SECRET upstream stack" } } })
+    : route.fallback());
+  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
+  await page.getByRole("button", { name: /Ảnh minh họa/ }).click();
+  const panel = page.getByRole("region", { name: "Image Studio", exact: true });
+  await panel.getByRole("textbox").fill("A coastal city");
+  await panel.getByRole("button", { name: "Generate image", exact: true }).click();
+  await expect(panel.getByRole("status")).toContainText("Unable to read status");
+  await expect(panel.getByRole("textbox")).toHaveValue("A coastal city");
+  await expect(page.getByText("SECRET upstream stack", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("r09-status-recovery.png"), fullPage: true });
+  await panel.getByRole("button", { name: "Check status", exact: true }).click();
+  await expect(panel.getByRole("button", { name: /Apply to element/ })).toBeEnabled();
+  expect(reads).toBe(2);
+  expect(state.generationRequests).toHaveLength(1);
+});
+
 test("Vietnamese mobile workspace exposes the artifact sidebar without overflow", async ({ page, context, baseURL }, info) => {
   await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);
   await page.setViewportSize({ width: 390, height: 844 });

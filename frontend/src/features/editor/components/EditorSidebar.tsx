@@ -114,14 +114,14 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
           <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold mb-3">Minh họa & Hình ảnh</h2>
             <ImageGenerationPanel
+              userId={userId ?? ""}
+              artifactId={artifactId ?? null}
+              sessionEpoch={sessionEpoch ?? 0}
               api={clients?.image}
               projectId={projectId}
               targetElement={targetImageElement}
               baseRevision={persistence.savedRevision ?? 1}
               persistence={persistence.store}
-              onApplied={() => {
-                void persistence.reload();
-              }}
             />
           </div>
         )}

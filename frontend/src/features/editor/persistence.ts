@@ -42,6 +42,7 @@ export class DocumentPersistence {
   private listeners = new Set<() => void>();
   private requestID = 0;
   private beforeRequest: PersistenceState = this.state;
+  private activeRequest: { id: number; cancel: () => void } | null = null;
 
   constructor(private projectId: string, private api: DocumentAPI) {}
 
@@ -72,8 +73,14 @@ export class DocumentPersistence {
     this.beforeRequest = this.state;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
+    const id = ++this.requestID;
+    const finish = () => {
+      clearTimeout(timer);
+      if (this.activeRequest?.id === id) this.activeRequest = null;
+    };
+    this.activeRequest = { id, cancel: () => { controller.abort("scope_changed"); finish(); } };
     this.publish({ ...this.state, phase, error: null, errorStatus: undefined });
-    return { id: ++this.requestID, signal: controller.signal, finish: () => clearTimeout(timer) };
+    return { id, signal: controller.signal, finish };
   }
 
   load = async (discardDraft = false): Promise<boolean> => {
@@ -110,6 +117,20 @@ export class DocumentPersistence {
     return this.commit(submit);
   };
 
+  // Commit a scoped local transformation without publishing it as an unsaved
+  // draft. Failed image Apply must leave the previous document intact.
+  applyUpdate = async (next: DocumentSpec, signal?: AbortSignal): Promise<boolean> => {
+    if (signal?.aborted || isBusy(this.state) || this.state.dirty || !this.state.draft || this.state.currentRevision !== null) return false;
+    const expected = this.requestID + 1;
+    const cancel = () => { if (this.requestID === expected) this.cancelPending(); };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await this.commit((spec, ownedSignal) => this.api.save(this.projectId,
+        { ...next, documentId: spec.documentId, revision: spec.revision },
+        signal ? AbortSignal.any([signal, ownedSignal]) : ownedSignal));
+    } finally { signal?.removeEventListener("abort", cancel); }
+  };
+
   private commit = async (submit: (spec: DocumentSpec, signal: AbortSignal) => Promise<DocumentSpec>): Promise<boolean> => {
     const submitted = this.state.draft!;
     const request = this.begin("saving");
@@ -128,10 +149,11 @@ export class DocumentPersistence {
     } finally { request.finish(); }
   };
 
-  // Detach on unmount/project changes without aborting a transport during React
-  // cleanup. Late responses are ignored; each request retains its own timeout.
+  // Detach the owner, abort transport and release its deadline. The request ID
+  // also fences transports that ignore cancellation.
   cancelPending = () => {
     ++this.requestID;
+    this.activeRequest?.cancel();
     if (isBusy(this.state)) this.publish(this.beforeRequest);
   };
 }
