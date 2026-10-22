@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DocumentSpec } from "../../editor/types";
+import type { CommitNotification } from "../../editor/persistence";
 import { useExportPng, type AssetLoader } from "../export";
 import { useVersionHistory } from "../hooks/useVersionHistory";
 import type { VersionAPI } from "../types";
@@ -23,6 +24,15 @@ export interface VersionHistoryPanelProps {
   onExport?: (revision: number) => Promise<void> | void;
   loadAsset?: AssetLoader;
   className?: string;
+  restoreAction?: (
+    sourceRevision: number,
+    options?: { discardDraft?: boolean }
+  ) => Promise<{ ok: boolean; revision?: number; reason?: "busy" | "confirmation_required" | "failed" | "stale_scope" }>;
+  isDirty?: boolean;
+  subscribeCommit?: (listener: (notification: CommitNotification) => void) => () => void;
+  storeError?: string | null;
+  storeErrorStatus?: number;
+  storeCurrentRevision?: number | null;
 }
 
 export function VersionHistoryPanel({
@@ -38,11 +48,20 @@ export function VersionHistoryPanel({
   onExport,
   loadAsset,
   className = "",
+  restoreAction,
+  isDirty = false,
+  subscribeCommit,
+  storeError,
+  storeErrorStatus,
+  storeCurrentRevision,
 }: VersionHistoryPanelProps) {
   const lifetime = useRef(0);
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportFailure, setExportFailure] = useState<string | null>(null);
+  const [panelRestoring, setPanelRestoring] = useState(false);
+  const [panelRestoreError, setPanelRestoreError] = useState<string | null>(null);
+  const [panelRestoreErrorCode, setPanelRestoreErrorCode] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState({ projectId, userId, api });
   if (exportScope.projectId !== projectId || exportScope.userId !== userId || exportScope.api !== api) {
     setExportScope({ projectId, userId, api });
@@ -54,6 +73,7 @@ export function VersionHistoryPanel({
     exporting.current = false;
     return () => { ++currentLifetime.current; };
   }, [projectId, userId, api]);
+
   const {
     versions,
     loading,
@@ -80,6 +100,13 @@ export function VersionHistoryPanel({
     pageSize,
   });
 
+  useEffect(() => {
+    if (!subscribeCommit) return;
+    return subscribeCommit(() => {
+      void refresh();
+    });
+  }, [subscribeCommit, refresh]);
+
   const { exportPng, isExporting, exportError, clearExportError } = useExportPng({
     projectId,
     loadAsset,
@@ -90,8 +117,51 @@ export function VersionHistoryPanel({
   const effectiveBaseRevision =
     baseRevision ?? (versions.length > 0 ? versions[0].revision : 1);
 
-  const handleRestore = async (sourceRevision: number) => {
+  const handleRestore = async (sourceRevision: number, options?: { discardDraft?: boolean }) => {
     const scope = lifetime.current;
+    clearRestoreError();
+    setPanelRestoreError(null);
+    setPanelRestoreErrorCode(null);
+
+    if (restoreAction) {
+      setPanelRestoring(true);
+      try {
+        const result = await restoreAction(sourceRevision, options);
+        if (scope !== lifetime.current) return;
+        if (result.ok) {
+          if (onRestore) {
+            onRestore(sourceRevision);
+          }
+          closePreview();
+          await refresh();
+        } else {
+          if (result.reason === "confirmation_required") {
+            return;
+          }
+          const msg = storeError || "Khôi phục phiên bản thất bại. Vui lòng thử lại.";
+          const code =
+            storeErrorStatus === 409
+              ? "revision_conflict"
+              : storeErrorStatus === 422
+              ? "invalid_document"
+              : storeErrorStatus === 401
+              ? "unauthenticated"
+              : "failed";
+          setPanelRestoreError(msg);
+          setPanelRestoreErrorCode(code);
+        }
+      } catch (err: unknown) {
+        if (scope !== lifetime.current) return;
+        const msg = err instanceof Error ? err.message : "Khôi phục phiên bản thất bại. Vui lòng thử lại.";
+        setPanelRestoreError(msg);
+      } finally {
+        if (scope === lifetime.current) {
+          setPanelRestoring(false);
+        }
+      }
+      return;
+    }
+
     try {
       const newDoc = await restore(sourceRevision, effectiveBaseRevision);
       if (scope !== lifetime.current) return;
@@ -203,10 +273,27 @@ export function VersionHistoryPanel({
         spec={previewSpec}
         loading={loadingPreview}
         error={previewError}
-        isRestoring={isRestoring}
-        restoreError={restoreError}
-        restoreErrorCode={restoreErrorCode}
-        onClearRestoreError={clearRestoreError}
+        isRestoring={restoreAction ? panelRestoring : isRestoring}
+        restoreError={restoreAction ? (panelRestoreError || storeError) : restoreError}
+        restoreErrorCode={
+          restoreAction
+            ? panelRestoreErrorCode ||
+              (storeErrorStatus === 409
+                ? "revision_conflict"
+                : storeErrorStatus === 422
+                ? "invalid_document"
+                : storeErrorStatus === 401
+                ? "unauthenticated"
+                : null)
+            : restoreErrorCode
+        }
+        currentRevision={storeCurrentRevision}
+        isDirty={isDirty}
+        onClearRestoreError={() => {
+          clearRestoreError();
+          setPanelRestoreError(null);
+          setPanelRestoreErrorCode(null);
+        }}
         onClose={handleClosePreview}
         onRestore={handleRestore}
         onExport={handleExport}
