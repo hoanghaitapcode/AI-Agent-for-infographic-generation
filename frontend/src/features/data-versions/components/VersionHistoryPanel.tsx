@@ -9,10 +9,13 @@ import { versionAPI } from "../api";
 import { createTimedRequest } from "@/lib/api/request";
 import { VersionList } from "./VersionList";
 import { VersionPreviewModal } from "./VersionPreviewModal";
+import { versionCache } from "../cache";
 
 export interface VersionHistoryPanelProps {
   projectId: string;
   userId?: string;
+  artifactId?: string | null;
+  sessionEpoch?: number;
   baseRevision?: number;
   api?: VersionAPI;
   pageSize?: number;
@@ -27,7 +30,9 @@ export interface VersionHistoryPanelProps {
 
 export function VersionHistoryPanel({
   projectId,
-  userId = "default-user",
+  userId = "",
+  artifactId = null,
+  sessionEpoch = 0,
   baseRevision,
   api,
   pageSize = 20,
@@ -43,9 +48,9 @@ export function VersionHistoryPanel({
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportFailure, setExportFailure] = useState<string | null>(null);
-  const [exportScope, setExportScope] = useState({ projectId, userId, api });
-  if (exportScope.projectId !== projectId || exportScope.userId !== userId || exportScope.api !== api) {
-    setExportScope({ projectId, userId, api });
+  const [exportScope, setExportScope] = useState({ projectId, userId, artifactId, sessionEpoch, api });
+  if (exportScope.artifactId !== artifactId || exportScope.sessionEpoch !== sessionEpoch || exportScope.projectId !== projectId || exportScope.userId !== userId || exportScope.api !== api) {
+    setExportScope({ projectId, userId, artifactId, sessionEpoch, api });
     setExportPending(false);
     setExportFailure(null);
   }
@@ -53,7 +58,7 @@ export function VersionHistoryPanel({
     const currentLifetime = lifetime;
     exporting.current = false;
     return () => { ++currentLifetime.current; };
-  }, [projectId, userId, api]);
+  }, [projectId, userId, artifactId, sessionEpoch, api]);
   const {
     versions,
     loading,
@@ -76,6 +81,8 @@ export function VersionHistoryPanel({
   } = useVersionHistory({
     projectId,
     userId,
+    artifactId,
+    sessionEpoch,
     api,
     pageSize,
   });
@@ -89,12 +96,13 @@ export function VersionHistoryPanel({
 
   const effectiveBaseRevision =
     baseRevision ?? (versions.length > 0 ? versions[0].revision : 1);
+  const isCurrentSession = () => versionCache.isCurrent({ userId, projectId, artifactId, sessionEpoch });
 
   const handleRestore = async (sourceRevision: number) => {
     const scope = lifetime.current;
     try {
       const newDoc = await restore(sourceRevision, effectiveBaseRevision);
-      if (scope !== lifetime.current) return;
+      if (scope !== lifetime.current || !isCurrentSession()) return;
       if (onRestoreSuccess) {
         onRestoreSuccess(newDoc);
       }
@@ -108,9 +116,9 @@ export function VersionHistoryPanel({
   };
 
   const handleExport = async (revision: number) => {
-    if (exporting.current) return;
+    if (exporting.current || !isCurrentSession()) return;
     const scope = lifetime.current;
-    const isCurrent = () => scope === lifetime.current;
+    const isCurrent = () => scope === lifetime.current && isCurrentSession();
     exporting.current = true;
     setExportPending(true);
     setExportFailure(null);

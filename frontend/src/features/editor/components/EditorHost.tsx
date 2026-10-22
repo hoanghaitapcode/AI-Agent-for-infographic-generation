@@ -10,6 +10,8 @@ import Link from "next/link";
 import type { NavigationState } from "@/types/navigation";
 import { ROUTES } from "@/lib/constants/routes";
 import { createTimedRequest } from "@/lib/api/request";
+import { getMe } from "@/features/auth/api";
+import { APIError } from "@/lib/api/client";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
 import { authenticatedFetch } from "../api/authenticated-fetch";
 import { PlaceholderCanvas, type CanvasProps } from "../canvas/PlaceholderCanvas";
@@ -61,14 +63,14 @@ function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, d
     const request = createTimedRequest();
     setSessionPending(true);
     try {
-      const response = await authenticatedFetch("/api/v1/auth/me", { cache: "no-store", signal: request.signal });
+      await getMe(request.signal);
       if (!mounted.current) return;
       request.signal.throwIfAborted();
-      notify({ id: "session", kind: response.ok ? "success" : "error", message: response.ok ? "editor.sessionReady"
-        : response.status === 501 ? "editor.authPending" : "editor.sessionInvalid" });
-    } catch {
+      notify({ id: "session", kind: "success", message: "editor.sessionReady" });
+    } catch (error) {
       if (!mounted.current) return;
-      notify({ id: "session", kind: "error", message: "editor.sessionNetwork" });
+      notify({ id: "session", kind: "error", message: error instanceof APIError
+        ? error.status === 501 ? "editor.authPending" : "editor.sessionInvalid" : "editor.sessionNetwork" });
     } finally {
       request.finish();
       checkingSession.current = false;

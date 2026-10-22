@@ -44,6 +44,7 @@ async function workspaceAPI(page: Page) {
         return route.fulfill({ json: docs.get(id) });
       }
       if (endpoint === "jobs/latest") return route.fulfill({ json: { job: jobs.get(id) ?? null } });
+      if (endpoint === "versions") return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: project.createdAt }], limit: 20, offset: 0 } });
       if (endpoint === "images/generate") {
         const body = req.postDataJSON(); generationRequests.push({ ...body, artifactId: id });
         const job = { ...body, projectId, artifactId: id, jobId: "22222222-2222-4222-8222-222222222222", status: "succeeded", resultAssetId: assetId };
@@ -109,6 +110,27 @@ test("project workspace manages independent artifacts and restores a generated r
   expect(state.docs.has(secondId)).toBe(false);
   expect(state.documentRequests).toContain(secondId);
   expect(errors).toEqual([]);
+});
+
+test("R10-T05: studio apply invalidates history cached while the editor is unmounted", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await workspaceAPI(page);
+  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
+  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
+  await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
+  await expect(page.getByText("Phiên bản r1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await page.getByLabel("What would you like to create?").fill("A green coastal city");
+  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Apply to document", exact: true }).click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByText("Saved · version 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
+  await expect(page.getByText("Phiên bản r2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Phiên bản r1", { exact: true })).toHaveCount(0);
 });
 
 test("Vietnamese mobile workspace exposes the artifact sidebar without overflow", async ({ page, context, baseURL }, info) => {

@@ -17,7 +17,7 @@ describe("VersionCacheStore (Session & Account isolation)", () => {
   });
 
   it("cô lập cache theo tài khoản người dùng và dự án", () => {
-    versionCache.set("user-1", "project-A", {
+    versionCache.set({ userId: "user-1", projectId: "project-A", artifactId: null, sessionEpoch: 0 }, {
       versions: [{ revision: 2, createdAt: "2026-10-03T10:00:00Z" }],
       hasMore: false,
       offset: 1,
@@ -25,33 +25,33 @@ describe("VersionCacheStore (Session & Account isolation)", () => {
     });
 
     // Cùng project-A nhưng user-2 không được thấy cache của user-1
-    expect(versionCache.get("user-2", "project-A")).toBeUndefined();
+    expect(versionCache.get({ userId: "user-2", projectId: "project-A", artifactId: null, sessionEpoch: 0 })).toBeUndefined();
 
     // user-1 truy cập đúng project-A thì có dữ liệu
-    const cached = versionCache.get("user-1", "project-A");
+    const cached = versionCache.get({ userId: "user-1", projectId: "project-A", artifactId: null, sessionEpoch: 0 });
     expect(cached).toBeDefined();
     expect(cached?.versions[0].revision).toBe(2);
   });
 
   it("lưu trữ và lấy snapshot theo tài khoản và dự án", () => {
-    versionCache.setSnapshot("user-1", "project-A", 1, sampleSpec);
+    versionCache.setSnapshot({ userId: "user-1", projectId: "project-A", artifactId: null, sessionEpoch: 0 }, 1, sampleSpec);
 
-    expect(versionCache.getSnapshot("user-1", "project-A", 1)).toEqual(
+    expect(versionCache.getSnapshot({ userId: "user-1", projectId: "project-A", artifactId: null, sessionEpoch: 0 }, 1)).toEqual(
       sampleSpec
     );
     expect(
-      versionCache.getSnapshot("user-2", "project-A", 1)
+      versionCache.getSnapshot({ userId: "user-2", projectId: "project-A", artifactId: null, sessionEpoch: 0 }, 1)
     ).toBeUndefined();
   });
 
   it("xóa cache toàn bộ khi đăng xuất", () => {
-    versionCache.set("user-1", "project-A", {
+    versionCache.set({ userId: "user-1", projectId: "project-A", artifactId: null, sessionEpoch: 0 }, {
       versions: [{ revision: 1, createdAt: "2026-10-03T10:00:00Z" }],
       hasMore: false,
       offset: 1,
       snapshots: new Map(),
     });
-    versionCache.set("user-2", "project-B", {
+    versionCache.set({ userId: "user-2", projectId: "project-B", artifactId: null, sessionEpoch: 0 }, {
       versions: [{ revision: 1, createdAt: "2026-10-03T10:00:00Z" }],
       hasMore: false,
       offset: 1,
@@ -61,7 +61,7 @@ describe("VersionCacheStore (Session & Account isolation)", () => {
     // Giả lập đăng xuất bằng clear()
     versionCache.clear();
 
-    expect(versionCache.get("user-1", "project-A")).toBeUndefined();
-    expect(versionCache.get("user-2", "project-B")).toBeUndefined();
+    expect(versionCache.get({ userId: "user-1", projectId: "project-A", artifactId: null, sessionEpoch: 0 })).toBeUndefined();
+    expect(versionCache.get({ userId: "user-2", projectId: "project-B", artifactId: null, sessionEpoch: 0 })).toBeUndefined();
   });
 });

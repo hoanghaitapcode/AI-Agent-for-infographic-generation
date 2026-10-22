@@ -231,13 +231,13 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
     });
 
     // Kiểm tra cache cách ly: dữ liệu user-A không tồn tại ở user-B
-    versionCache.set("user-A", "proj-X", {
+    versionCache.set({ userId: "user-A", projectId: "proj-X", artifactId: null, sessionEpoch: 0 }, {
       versions: [{ revision: 5, createdAt: "2026-10-03T10:00:00Z" }],
       hasMore: false,
       offset: 1,
       snapshots: new Map(),
     });
-    expect(versionCache.get("user-B", "proj-X")).toBeUndefined();
+    expect(versionCache.get({ userId: "user-B", projectId: "proj-X", artifactId: null, sessionEpoch: 0 })).toBeUndefined();
   });
 
   // AC 4: Refresh history sau save chỉ cập nhật list, không ghi đè canvas draft.
