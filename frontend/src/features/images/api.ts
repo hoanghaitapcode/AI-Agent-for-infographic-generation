@@ -51,8 +51,12 @@ export class ImageAPIError extends Error {
 const defaultMessages: Record<string, string> = {
   idempotency_conflict: "Yêu cầu sinh ảnh trùng idempotencyKey nhưng khác thông tin gửi.",
   not_found: "Không tìm thấy dự án hoặc phần tử mục tiêu.",
-  payload_too_large: "File vượt quá giới hạn 10 MiB.",
+  payload_too_large: "File hoặc nội dung tải lên vượt quá giới hạn dung lượng cho phép.",
   invalid_media_type: "Định dạng file không được hỗ trợ (chỉ chấp nhận PNG và JPEG).",
+  invalid_image: "Dữ liệu hình ảnh bị hỏng hoặc không đúng định dạng chuẩn.",
+  image_dimensions_exceeded: "Kích thước hình ảnh vượt quá giới hạn tối đa cho phép (8192px hoặc 16M pixel).",
+  dependency_unavailable: "Hệ thống xử lý ảnh đang bận, vui lòng thử lại sau.",
+  missing_file: "Thiếu file trong yêu cầu tải lên.",
   invalid_request: "Thông tin yêu cầu không hợp lệ.",
 };
 

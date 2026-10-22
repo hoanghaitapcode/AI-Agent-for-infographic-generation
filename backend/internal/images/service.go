@@ -3,13 +3,10 @@ package images
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +94,7 @@ type MemoryRepository struct {
 	assets         map[string]*Asset
 	jobs           map[string]*Job
 	jobsByIdempKey map[string]*Job
+	projects       map[string]string
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -104,6 +102,7 @@ func NewMemoryRepository() *MemoryRepository {
 		assets:         make(map[string]*Asset),
 		jobs:           make(map[string]*Job),
 		jobsByIdempKey: make(map[string]*Job),
+		projects:       make(map[string]string),
 	}
 }
 
@@ -191,7 +190,25 @@ func (r *MemoryRepository) GetJobByIdempotencyKey(ctx context.Context, projectID
 	return job, nil
 }
 
+func (r *MemoryRepository) SetProjectOwner(projectID string, ownerID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.projects[projectID] = ownerID
+}
+
 func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.projects) == 0 {
+		return true
+	}
+	owner, exists := r.projects[projectID]
+	if !exists {
+		return false
+	}
+	if ownerID != "" && owner != ownerID {
+		return false
+	}
 	return true
 }
 
@@ -513,10 +530,11 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 // Service chứa nghiệp vụ xử lý Asset và Job sinh ảnh.
 type Service struct {
-	store    AssetStore
-	adapter  ImageAdapter
-	repo     Repository
-	enhancer PromptEnhancer
+	store     AssetStore
+	adapter   ImageAdapter
+	repo      Repository
+	enhancer  PromptEnhancer
+	validator *ImageValidator
 }
 
 func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Service {
@@ -524,10 +542,32 @@ func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Servic
 		repo = NewMemoryRepository()
 	}
 	return &Service{
-		store:   store,
-		adapter: adapter,
-		repo:    repo,
+		store:     store,
+		adapter:   adapter,
+		repo:      repo,
+		validator: NewImageValidator(DefaultLimits()),
 	}
+}
+
+func NewServiceWithLimits(store AssetStore, adapter ImageAdapter, repo Repository, limits ValidationLimits) *Service {
+	svc := NewService(store, adapter, repo)
+	svc.validator = NewImageValidator(limits)
+	return svc
+}
+
+func (s *Service) Limits() ValidationLimits {
+	if s.validator == nil {
+		return DefaultLimits()
+	}
+	return s.validator.Limits()
+}
+
+func (s *Service) SetValidator(v *ImageValidator) {
+	s.validator = v
+}
+
+func (s *Service) SetLimits(limits ValidationLimits) {
+	s.validator = NewImageValidator(limits)
 }
 
 func (s *Service) SetEnhancer(enhancer PromptEnhancer) {
@@ -557,32 +597,21 @@ func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, pro
 		}
 	}
 
-	// 10 MiB limit check
-	if len(data) > 10*1024*1024 {
-		return nil, "", ErrFileTooLarge
+	if s.validator == nil {
+		s.validator = NewImageValidator(DefaultLimits())
 	}
 
-	// Strict image MIME validation (PNG & JPEG only)
-	detectedMime := http.DetectContentType(data)
-	finalMime := detectedMime
-	if !isSupportedImageMIME(detectedMime) && !isSupportedImageMIME(headerMime) {
-		return nil, "", ErrInvalidMediaType
+	validated, err := s.validator.ValidateImage(ctx, data)
+	if err != nil {
+		return nil, "", err
 	}
-	if isSupportedImageMIME(detectedMime) {
-		finalMime = detectedMime
-	} else {
-		finalMime = headerMime
-	}
-
-	hashBytes := sha256.Sum256(data)
-	contentHash := hex.EncodeToString(hashBytes[:])
 
 	// Deduplication check per project
-	if existing, err := s.repo.GetAssetByProjectAndHash(ctx, projectID, contentHash); err == nil && existing != nil {
+	if existing, err := s.repo.GetAssetByProjectAndHash(ctx, projectID, validated.Hash); err == nil && existing != nil {
 		return existing, s.store.URL(existing.StoragePath), nil
 	}
 
-	storagePath, err := s.store.Save(ctx, projectID, contentHash, finalMime, data)
+	storagePath, err := s.store.Save(ctx, projectID, validated.Hash, validated.MIME, validated.Bytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
 	}
@@ -595,13 +624,13 @@ func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, pro
 	asset := &Asset{
 		ID:          assetID,
 		ProjectID:   projectID,
-		ContentHash: contentHash,
-		MIMEType:    finalMime,
-		SizeBytes:   int64(len(data)),
+		ContentHash: validated.Hash,
+		MIMEType:    validated.MIME,
+		SizeBytes:   int64(len(validated.Bytes)),
 		StoragePath: storagePath,
 		Source:      source,
 		Prompt:      prompt,
-		CreatedAt:   time.Now(),
+		CreatedAt:   time.Now().UTC(),
 	}
 
 	if err := s.repo.CreateAsset(ctx, asset); err != nil {
@@ -771,7 +800,13 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 				}
 				asset, _, err := s.UploadAssetWithSource(ctx, "", job.ProjectID, pollRes.ImageBytes, "image/png", &prompt, "generated")
 				if err != nil {
-					log.Printf("[ImagesService] Failed to save generated asset: %v", err)
+					log.Printf("[ImagesService] Failed to validate/save generated asset: %v", err)
+					job.Status = "failed"
+					job.ErrorMessage = "provider output validation failed: " + err.Error()
+					job.UpdatedAt = time.Now()
+					if saveErr := s.repo.SaveJob(ctx, job); saveErr != nil {
+						log.Printf("[ImagesService] Failed to update job status to failed: %v", saveErr)
+					}
 				} else {
 					job.Status = "succeeded"
 					job.ResultAssetID = &asset.ID
