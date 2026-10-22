@@ -17,7 +17,27 @@ bộ frontend/backlog hoặc provider/PostgreSQL integration đã đạt.
 R16 độc lập; R09 là stacked branch dựa trên identity/epoch của R10. Khi tạo PR:
 R10 vào main trước, R09 so với branch R10 (đổi base khi R10 merge), R16 có PR
 độc lập. Branch tích hợp dùng để nghiệm thu chung; không merge vào main.
-Các branch task vẫn giữ nguyên commit riêng. Chưa push, mở PR hay sửa Jira.
+Các branch task vẫn giữ nguyên commit riêng. Đã push và mở PR ngày 22/10/2026;
+chưa merge hoặc sửa Jira.
+
+## PR đã công bố
+
+| Task | PR | Base |
+|---|---|---|
+| R10 | [#29](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/pull/29) | main |
+| R09 | [#31](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/pull/31) | Fix/r10-session-cache (#29) |
+| R16 | [#30](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/pull/30) | main |
+
+Cả ba PR đang open, không draft, không tự merge. Branch tích hợp cũng đã push để
+chia sẻ báo cáo, không mở PR thứ tư trùng code.
+
+Remote main lúc publish là `0274769` (mới hơn baseline nghiệm thu `d63c1ea`).
+Merge-tree và GitHub xác nhận PR R10/R16 không conflict với main, PR R09 không
+conflict với base R10 hiện tại. Tuy nhiên, tích hợp R09 vào main mới sẽ conflict
+ở `frontend/src/features/images/api.ts`: cần giữ cả providerMode/capabilities
+của main và optional job fields của R09, rồi chạy lại tests trước merge.
+Chưa tự resolve/rebase hoặc tuyên bố nghiệm thu trên main mới; kết quả bên dưới
+là local acceptance đã ghi nhận, không phải lời khẳng định CI GitHub đã xanh.
 
 R09: bounded requests, frozen retry, manual status recovery và atomic Apply.
 R10: actual identity, epoch fencing, TTL/LRU và commit invalidation đúng artifact.
@@ -113,7 +133,7 @@ vertical red→green slice. Không tạo framework hoặc refactor transport r�
 
 Chỉ commit frontend code/messages/tests và acceptance reports cần thiết. Audit:
 `git diff --name-only d63c1ea HEAD`, staged diff/check và git log từng commit.
-`main` vẫn d63c1ea. Không stage hoặc chỉnh thêm các file dirty có sẵn:
+`main` local vẫn d63c1ea; remote main được đọc, không bị sửa. Không stage hoặc chỉnh thêm các file dirty có sẵn:
 .gitignore, frontend/AGENTS.md, backend/AGENTS.md, SCRUM-R01-R16-upload.zip,
 _upload, backlog/spec còn untracked. Không dùng add . / add -A / stash / reset.
 
