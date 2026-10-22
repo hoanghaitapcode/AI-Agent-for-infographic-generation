@@ -22,6 +22,8 @@ export type JobResponse = {
   baseRevision: number;
   providerJobId?: string;
   providerMode?: "mock" | "real";
+  idempotencyKey?: string;
+  artifactId?: string;
 };
 
 export type JobStatusResponse = {

@@ -39,21 +39,24 @@ type DocumentVersion struct {
 }
 
 type Job struct {
-	ID             pgtype.UUID        `json:"id"`
-	ProjectID      pgtype.UUID        `json:"project_id"`
-	DocumentID     pgtype.UUID        `json:"document_id"`
-	Kind           string             `json:"kind"`
-	Status         string             `json:"status"`
-	IdempotencyKey string             `json:"idempotency_key"`
-	RequestPayload []byte             `json:"request_payload"`
-	Provider       string             `json:"provider"`
-	ProviderJobID  pgtype.Text        `json:"provider_job_id"`
-	TargetID       string             `json:"target_id"`
-	BaseRevision   int32              `json:"base_revision"`
-	ResultAssetID  pgtype.UUID        `json:"result_asset_id"`
-	ErrorMessage   pgtype.Text        `json:"error_message"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	ProjectID          pgtype.UUID        `json:"project_id"`
+	DocumentID         pgtype.UUID        `json:"document_id"`
+	Kind               string             `json:"kind"`
+	Status             string             `json:"status"`
+	IdempotencyKey     string             `json:"idempotency_key"`
+	RequestPayload     []byte             `json:"request_payload"`
+	Provider           string             `json:"provider"`
+	ProviderJobID      pgtype.Text        `json:"provider_job_id"`
+	TargetID           string             `json:"target_id"`
+	BaseRevision       int32              `json:"base_revision"`
+	ResultAssetID      pgtype.UUID        `json:"result_asset_id"`
+	ErrorMessage       pgtype.Text        `json:"error_message"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	RequestFingerprint pgtype.Text        `json:"request_fingerprint"`
+	ExecutionPhase     string             `json:"execution_phase"`
+	ProviderRequestKey pgtype.Text        `json:"provider_request_key"`
 }
 
 type Project struct {

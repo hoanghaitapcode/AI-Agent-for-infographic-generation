@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	ClaimJobDispatch(ctx context.Context, arg ClaimJobDispatchParams) (Job, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
@@ -39,11 +40,13 @@ type Querier interface {
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
+	LockDocumentByID(ctx context.Context, arg LockDocumentByIDParams) (LockDocumentByIDRow, error)
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
 	LockProjectByID(ctx context.Context, id pgtype.UUID) (Project, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
+	UpdateJobAfterSubmit(ctx context.Context, arg UpdateJobAfterSubmitParams) (Job, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)
 	UpdateUserLastLogin(ctx context.Context, id pgtype.UUID) error
 }

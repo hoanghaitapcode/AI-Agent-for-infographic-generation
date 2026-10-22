@@ -11,27 +11,68 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimJobDispatch = `-- name: ClaimJobDispatch :one
+UPDATE jobs
+SET execution_phase = 'dispatching', updated_at = statement_timestamp()
+WHERE id = $1 AND execution_phase = $2
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
+`
+
+type ClaimJobDispatchParams struct {
+	ID             pgtype.UUID `json:"id"`
+	ExecutionPhase string      `json:"execution_phase"`
+}
+
+func (q *Queries) ClaimJobDispatch(ctx context.Context, arg ClaimJobDispatchParams) (Job, error) {
+	row := q.db.QueryRow(ctx, claimJobDispatch, arg.ID, arg.ExecutionPhase)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+	)
+	return i, err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (
-    id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision
+    id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, request_fingerprint, execution_phase, provider_request_key
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
 )
-RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
 `
 
 type CreateJobParams struct {
-	ID             pgtype.UUID `json:"id"`
-	ProjectID      pgtype.UUID `json:"project_id"`
-	DocumentID     pgtype.UUID `json:"document_id"`
-	Kind           string      `json:"kind"`
-	Status         string      `json:"status"`
-	IdempotencyKey string      `json:"idempotency_key"`
-	RequestPayload []byte      `json:"request_payload"`
-	Provider       string      `json:"provider"`
-	ProviderJobID  pgtype.Text `json:"provider_job_id"`
-	TargetID       string      `json:"target_id"`
-	BaseRevision   int32       `json:"base_revision"`
+	ID                 pgtype.UUID `json:"id"`
+	ProjectID          pgtype.UUID `json:"project_id"`
+	DocumentID         pgtype.UUID `json:"document_id"`
+	Kind               string      `json:"kind"`
+	Status             string      `json:"status"`
+	IdempotencyKey     string      `json:"idempotency_key"`
+	RequestPayload     []byte      `json:"request_payload"`
+	Provider           string      `json:"provider"`
+	ProviderJobID      pgtype.Text `json:"provider_job_id"`
+	TargetID           string      `json:"target_id"`
+	BaseRevision       int32       `json:"base_revision"`
+	RequestFingerprint pgtype.Text `json:"request_fingerprint"`
+	ExecutionPhase     string      `json:"execution_phase"`
+	ProviderRequestKey pgtype.Text `json:"provider_request_key"`
 }
 
 func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, error) {
@@ -47,6 +88,9 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		arg.ProviderJobID,
 		arg.TargetID,
 		arg.BaseRevision,
+		arg.RequestFingerprint,
+		arg.ExecutionPhase,
+		arg.ProviderRequestKey,
 	)
 	var i Job
 	err := row.Scan(
@@ -65,6 +109,9 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
 	)
 	return i, err
 }
@@ -81,7 +128,7 @@ func (q *Queries) GetDocumentIDByProject(ctx context.Context, projectID pgtype.U
 }
 
 const getJobByID = `-- name: GetJobByID :one
-SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
 FROM jobs
 WHERE id = $1
 `
@@ -105,12 +152,15 @@ func (q *Queries) GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error) {
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
 	)
 	return i, err
 }
 
 const getJobByIDAndOwner = `-- name: GetJobByIDAndOwner :one
-SELECT j.id, j.project_id, j.document_id, j.kind, j.status, j.idempotency_key, j.request_payload, j.provider, j.provider_job_id, j.target_id, j.base_revision, j.result_asset_id, j.error_message, j.created_at, j.updated_at
+SELECT j.id, j.project_id, j.document_id, j.kind, j.status, j.idempotency_key, j.request_payload, j.provider, j.provider_job_id, j.target_id, j.base_revision, j.result_asset_id, j.error_message, j.created_at, j.updated_at, j.request_fingerprint, j.execution_phase, j.provider_request_key
 FROM jobs j
 JOIN projects p ON j.project_id = p.id
 WHERE j.id = $1 AND p.owner_id = $2
@@ -140,12 +190,15 @@ func (q *Queries) GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwner
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
 	)
 	return i, err
 }
 
 const getJobByIdempotencyKey = `-- name: GetJobByIdempotencyKey :one
-SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
 FROM jobs
 WHERE project_id = $1 AND idempotency_key = $2
 `
@@ -174,12 +227,15 @@ func (q *Queries) GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempo
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
 	)
 	return i, err
 }
 
 const getNextQueuedJob = `-- name: GetNextQueuedJob :one
-SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
 FROM jobs
 WHERE status = 'queued'
 ORDER BY created_at ASC
@@ -206,15 +262,65 @@ func (q *Queries) GetNextQueuedJob(ctx context.Context) (Job, error) {
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+	)
+	return i, err
+}
+
+const updateJobAfterSubmit = `-- name: UpdateJobAfterSubmit :one
+UPDATE jobs
+SET status = $2, provider_job_id = COALESCE($3, provider_job_id), execution_phase = $4, error_message = COALESCE($5, error_message), updated_at = statement_timestamp()
+WHERE id = $1
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
+`
+
+type UpdateJobAfterSubmitParams struct {
+	ID             pgtype.UUID `json:"id"`
+	Status         string      `json:"status"`
+	ProviderJobID  pgtype.Text `json:"provider_job_id"`
+	ExecutionPhase string      `json:"execution_phase"`
+	ErrorMessage   pgtype.Text `json:"error_message"`
+}
+
+func (q *Queries) UpdateJobAfterSubmit(ctx context.Context, arg UpdateJobAfterSubmitParams) (Job, error) {
+	row := q.db.QueryRow(ctx, updateJobAfterSubmit,
+		arg.ID,
+		arg.Status,
+		arg.ProviderJobID,
+		arg.ExecutionPhase,
+		arg.ErrorMessage,
+	)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
 	)
 	return i, err
 }
 
 const updateJobStatus = `-- name: UpdateJobStatus :one
 UPDATE jobs
-SET status = $2, provider_job_id = COALESCE($3, provider_job_id), result_asset_id = COALESCE($4, result_asset_id), error_message = COALESCE($5, error_message), updated_at = statement_timestamp()
+SET status = $2, provider_job_id = COALESCE($3, provider_job_id), result_asset_id = COALESCE($4, result_asset_id), error_message = COALESCE($5, error_message), execution_phase = CASE WHEN $2 = 'succeeded' THEN 'completed' WHEN $2 IN ('failed', 'cancelled') THEN 'failed' ELSE execution_phase END, updated_at = statement_timestamp()
 WHERE id = $1
-RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key
 `
 
 type UpdateJobStatusParams struct {
@@ -250,6 +356,9 @@ func (q *Queries) UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
 	)
 	return i, err
 }

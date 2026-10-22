@@ -273,6 +273,11 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.TargetID != "" && req.TargetElementID != "" && req.TargetID != req.TargetElementID {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Conflicting targetId and targetElementId.")
+		return
+	}
+
 	targetID := req.TargetID
 	if targetID == "" {
 		targetID = req.TargetElementID
@@ -280,6 +285,14 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	if targetID == "" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "targetId is required.")
 		return
+	}
+
+	if req.IdempotencyKey != "" {
+		trimmed := strings.TrimSpace(req.IdempotencyKey)
+		if trimmed == "" || len(req.IdempotencyKey) > 200 {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+			return
+		}
 	}
 
 	ownerID := ownerIDFromContext(r)
@@ -301,6 +314,10 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
 		} else if errors.Is(err, ErrDocumentChanged) {
 			httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
+		} else if strings.Contains(err.Error(), "invalid idempotency key") {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+		} else if strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "unavailable") {
+			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Underlying service unavailable.")
 		} else {
 			httpapi.ServiceError(w, r, err)
 		}
@@ -308,14 +325,15 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusAccepted, map[string]any{
-		"jobId":         job.ID,
-		"status":        job.Status,
-		"projectId":     job.ProjectID,
-		"artifactId":    job.DocumentID,
-		"targetId":      job.TargetID,
-		"baseRevision":  job.BaseRevision,
-		"providerJobId": job.ProviderJobID,
-		"providerMode":  job.ProviderMode,
+		"jobId":          job.ID,
+		"status":         job.Status,
+		"projectId":      job.ProjectID,
+		"artifactId":     job.DocumentID,
+		"targetId":       job.TargetID,
+		"baseRevision":   job.BaseRevision,
+		"providerJobId":  job.ProviderJobID,
+		"providerMode":   job.ProviderMode,
+		"idempotencyKey": job.IdempotencyKey,
 	})
 }
 
