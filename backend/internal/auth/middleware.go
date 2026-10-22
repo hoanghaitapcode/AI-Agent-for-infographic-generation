@@ -65,23 +65,79 @@ func UserFromContext(ctx context.Context) (*UserResponse, bool) {
 	return u, ok && u != nil
 }
 
-// CSRFProtection verifies that mutation requests (POST/PUT/DELETE/PATCH) have a trusted Origin or Referer.
-func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
+// NormalizeOrigin normalizes an origin or referer string (scheme://host or scheme://host:port).
+// It rejects null, wildcard, userinfo, path, query, and fragment.
+func NormalizeOrigin(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("empty origin")
+	}
+	if strings.EqualFold(raw, "null") {
+		return "", errors.New("null origin rejected")
+	}
+	if strings.Contains(raw, "*") {
+		return "", errors.New("wildcard origin rejected")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", errors.New("invalid scheme")
+	}
+	if u.User != nil {
+		return "", errors.New("credentials not allowed in origin")
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", errors.New("path not allowed in origin")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("query or fragment not allowed in origin")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", errors.New("empty host in origin")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if port != "" {
+		return scheme + "://" + host + ":" + port, nil
+	}
+	return scheme + "://" + host, nil
+}
+
+// CSRFProtectionWithConfig verifies that mutation requests (POST/PUT/DELETE/PATCH) have a trusted Origin or Referer.
+func CSRFProtectionWithConfig(allowedOrigins []string, requireOrigin bool) func(http.Handler) http.Handler {
 	allowedSet := make(map[string]struct{}, len(allowedOrigins))
 	for _, o := range allowedOrigins {
-		allowedSet[strings.TrimRight(strings.ToLower(o), "/")] = struct{}{}
+		if norm, err := NormalizeOrigin(o); err == nil {
+			allowedSet[norm] = struct{}{}
+		} else {
+			allowedSet[strings.TrimRight(strings.ToLower(o), "/")] = struct{}{}
+		}
 	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-				origin := strings.TrimRight(strings.ToLower(r.Header.Get("Origin")), "/")
-				if origin == "" {
-					// Fallback to Referer header if Origin is omitted
-					if referer := r.Header.Get("Referer"); referer != "" {
-						if parsed, err := url.Parse(referer); err == nil {
-							origin = strings.ToLower(parsed.Scheme + "://" + parsed.Host)
+				rawOrigin := r.Header.Get("Origin")
+				var origin string
+				if rawOrigin != "" {
+					norm, err := NormalizeOrigin(rawOrigin)
+					if err != nil {
+						httpapi.Error(w, http.StatusForbidden, "forbidden", "Invalid request Origin.")
+						return
+					}
+					origin = norm
+				} else if referer := r.Header.Get("Referer"); referer != "" {
+					if parsed, err := url.Parse(referer); err == nil && parsed.Host != "" {
+						refOrigin := parsed.Scheme + "://" + parsed.Host
+						if norm, err := NormalizeOrigin(refOrigin); err == nil {
+							origin = norm
 						}
 					}
 				}
@@ -91,7 +147,7 @@ func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
 						httpapi.Error(w, http.StatusForbidden, "forbidden", "Untrusted request Origin.")
 						return
 					}
-				} else if os.Getenv("REQUIRE_ORIGIN") == "true" {
+				} else if requireOrigin || os.Getenv("REQUIRE_ORIGIN") == "true" {
 					httpapi.Error(w, http.StatusForbidden, "forbidden", "Missing Origin or Referer header.")
 					return
 				}
@@ -99,4 +155,9 @@ func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// CSRFProtection verifies that mutation requests (POST/PUT/DELETE/PATCH) have a trusted Origin or Referer.
+func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
+	return CSRFProtectionWithConfig(allowedOrigins, false)
 }

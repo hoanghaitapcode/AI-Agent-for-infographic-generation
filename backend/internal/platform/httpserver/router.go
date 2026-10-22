@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -19,11 +17,21 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
+	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
 	"infocraft.local/api/internal/versions"
 )
+
+// Adapters holds pluggable adapters for NewRouter.
+type Adapters struct {
+	ImageAdapter  images.ImageAdapter
+	TextProvider  textprovider.Provider
+	AssetStore    images.AssetStore
+	ImageEnhancer images.PromptEnhancer
+	ImageRepo     images.Repository
+}
 
 // authenticate is TV1's verified-account middleware. With nil, feature routes
 // remain closed unless a trusted upstream middleware supplies identity context.
@@ -32,11 +40,20 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 }
 
 func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
+	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider})
+}
+
+func NewRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters) http.Handler {
 	router := chi.NewRouter()
-	allowedOrigins := []string{
-		"http://localhost:3000",
-		"http://127.0.0.1:3000",
+
+	allowedOrigins := cfg.CORSAllowedOrigins
+	if len(allowedOrigins) == 0 {
+		allowedOrigins = []string{
+			"http://localhost:3000",
+			"http://127.0.0.1:3000",
+		}
 	}
+
 	// Cấu hình CORS (Mở cửa cho Frontend)
 	router.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
@@ -48,7 +65,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	router.Use(middleware.Timeout(60 * time.Second))
-	router.Use(auth.CSRFProtection(allowedOrigins))
+	router.Use(auth.CSRFProtectionWithConfig(allowedOrigins, cfg.RequireOrigin))
 
 	// Liveness probe (/api/healthz, /healthz): checks if the HTTP server process is running and responsive
 	healthHandler := func(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +121,7 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 
 	authService := auth.NewService(pool)
 	authHandler := auth.NewHandler(authService)
+	authHandler.SetCookieSecure(cfg.CookieSecure)
 
 	// Register auth feature routes
 	router.Post("/api/v1/auth/register", authHandler.RegisterHandler)
@@ -115,53 +133,62 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	})
 
 	// Khởi tạo ImageAdapter: cấu hình rõ ràng dev/mock, tránh tự fallback ngoài dự kiến
-	var imgAdapter images.ImageAdapter
-	useMockImage := strings.ToLower(strings.TrimSpace(os.Getenv("USE_MOCK_IMAGE_ADAPTER")))
-	if useMockImage == "true" || useMockImage == "1" {
-		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
-	} else if gpti2Key := os.Getenv("GPTI2_API_KEY"); gpti2Key != "" {
-		imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
-			APIKey:  gpti2Key,
-			BaseURL: os.Getenv("GPTI2_BASE_URL"),
-			Model:   os.Getenv("GPTI2_MODEL"), // mặc định gpt-image-2
-			Size:    "1024x1024",
-			Quality: "low", // cố định mức 50đ để test theo yêu cầu
-		})
-	} else {
-		slog.Warn("GPTI2_API_KEY is not configured, falling back to MockAdapter")
-		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+	var imgAdapter images.ImageAdapter = adapters.ImageAdapter
+	if imgAdapter == nil {
+		switch cfg.ImageProviderMode {
+		case config.ProviderModeMock:
+			imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+		case config.ProviderModeReal:
+			imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
+				APIKey:  cfg.GPTI2APIKey,
+				BaseURL: cfg.GPTI2BaseURL,
+				Model:   cfg.GPTI2Model,
+				Size:    cfg.GPTI2Size,
+				Quality: cfg.GPTI2Quality,
+			})
+		case config.ProviderModeUnavailable:
+			imgAdapter = nil
+		default:
+			imgAdapter = nil
+		}
 	}
 
-	assetDir := os.Getenv("ASSET_STORAGE_DIR")
-	if assetDir == "" {
-		assetDir = "./storage/assets"
+	var store images.AssetStore = adapters.AssetStore
+	if store == nil {
+		assetDir := cfg.AssetStorageDir
+		if assetDir == "" {
+			assetDir = "./storage/assets"
+		}
+		fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
+		store = fileStore
+		if cfg.CloudinaryCloudName != "" {
+			store = images.NewCloudinaryStore(images.CloudinaryConfig{
+				CloudName: cfg.CloudinaryCloudName,
+				APIKey:    cfg.CloudinaryAPIKey,
+				APISecret: cfg.CloudinaryAPISecret,
+				Folder:    cfg.CloudinaryFolder,
+			}, fileStore)
+		}
 	}
-	fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
 
-	var store images.AssetStore = fileStore
-	if cloudName := os.Getenv("CLOUDINARY_CLOUD_NAME"); cloudName != "" {
-		store = images.NewCloudinaryStore(images.CloudinaryConfig{
-			CloudName: cloudName,
-			APIKey:    os.Getenv("CLOUDINARY_API_KEY"),
-			APISecret: os.Getenv("CLOUDINARY_API_SECRET"),
-			Folder:    os.Getenv("CLOUDINARY_FOLDER"),
-		}, fileStore)
-	}
-
-	var repo images.Repository
-	if pool != nil {
-		repo = images.NewDBRepository(pool)
-	} else {
-		slog.Warn("Database pool is nil, using in-memory image repository")
-		repo = images.NewMemoryRepository()
+	var repo images.Repository = adapters.ImageRepo
+	if repo == nil {
+		if pool != nil {
+			repo = images.NewDBRepository(pool)
+		} else {
+			slog.Warn("Database pool is nil, using in-memory image repository")
+			repo = images.NewMemoryRepository()
+		}
 	}
 
 	imageService := images.NewService(store, imgAdapter, repo)
-	if geminiKey := os.Getenv("GEMINI_API_KEY"); geminiKey != "" {
-		geminiModel := os.Getenv("GEMINI_MODEL")
+	imageService.SetProviderMode(cfg.ImageProviderMode)
+	if adapters.ImageEnhancer != nil {
+		imageService.SetEnhancer(adapters.ImageEnhancer)
+	} else if cfg.GeminiAPIKey != "" {
 		imageService.SetEnhancer(images.NewGeminiEnhancer(images.GeminiConfig{
-			APIKey: geminiKey,
-			Model:  geminiModel,
+			APIKey: cfg.GeminiAPIKey,
+			Model:  cfg.GeminiModel,
 		}))
 	}
 	imageHandler := images.NewHandler(imageService)
@@ -172,10 +199,11 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 			r.Use(authenticate)
 		}
 		r.Use(httpapi.RequireUser)
+		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
 		artifacts.NewHandler(artifacts.NewService(pool)).Routes(r)
 		editingService := editing.NewService(pool)
-		editing.NewHandlerWithProvider(editingService, provider).Routes(r)
+		editing.NewHandlerWithProvider(editingService, adapters.TextProvider).Routes(r)
 		versionRepo := versions.NewRepository(pool)
 		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"infocraft.local/api/internal/auth"
+	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/database"
 	"infocraft.local/api/internal/platform/httpserver"
 	"infocraft.local/api/internal/platform/textprovider"
@@ -34,21 +35,17 @@ func run() error {
 		return err
 	}
 
-	address := os.Getenv("API_ADDR")
-	if address == "" {
-		address = "127.0.0.1:18080"
+	cfg, err := config.LoadRuntimeConfig(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("configuration error: %w", err)
 	}
+
+	address := cfg.APIAddr
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgres://infocraft:infocraft_local@localhost:5433/infocraft?sslmode=disable"
-	}
-
-	allowFallback := checkDBFallbackAllowed()
-	dbPool, err := setupDB(ctx, dbURL, allowFallback)
+	dbPool, err := setupDB(ctx, cfg.DatabaseURL, cfg.AllowDBFallback)
 	if err != nil {
 		return err
 	}
@@ -57,12 +54,15 @@ func run() error {
 	}
 
 	var provider textprovider.Provider
-	if os.Getenv("INFOCRAFT_TEXT_PROVIDER") == "mock" {
+	if cfg.TextProvider == "mock" {
 		provider = textprovider.LiteralMock{}
 	}
 	authService := auth.NewService(dbPool)
+	router := httpserver.NewRouter(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
+		TextProvider: provider,
+	})
 	server := &http.Server{
-		Addr: address, Handler: httpserver.NewWithTextProvider(dbPool, auth.RequireAuth(authService), provider),
+		Addr: address, Handler: router,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second,
 	}
