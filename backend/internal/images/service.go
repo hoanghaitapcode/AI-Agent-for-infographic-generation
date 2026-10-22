@@ -3,6 +3,8 @@ package images
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,20 +63,23 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
-	ID             string    `json:"jobId"`
-	ProjectID      string    `json:"projectId"`
-	DocumentID     string    `json:"artifactId,omitempty"`
-	TargetID       string    `json:"targetId"`
-	BaseRevision   int64     `json:"baseRevision"`
-	IdempotencyKey string    `json:"idempotencyKey"`
-	ProviderJobID  string    `json:"providerJobId"`
-	ProviderMode   string    `json:"providerMode"` // "mock" | "real"
-	Status         string    `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
-	ResultAssetID  *string   `json:"resultAssetId,omitempty"`
-	ErrorMessage   string    `json:"error,omitempty"`
-	Prompt         string    `json:"prompt,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID                 string    `json:"jobId"`
+	ProjectID          string    `json:"projectId"`
+	DocumentID         string    `json:"artifactId,omitempty"`
+	TargetID           string    `json:"targetId"`
+	BaseRevision       int64     `json:"baseRevision"`
+	IdempotencyKey     string    `json:"idempotencyKey"`
+	ProviderJobID      string    `json:"providerJobId"`
+	ProviderMode       string    `json:"providerMode"` // "mock" | "real"
+	Status             string    `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ResultAssetID      *string   `json:"resultAssetId,omitempty"`
+	ErrorMessage       string    `json:"error,omitempty"`
+	Prompt             string    `json:"prompt,omitempty"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
+	RequestFingerprint string    `json:"requestFingerprint,omitempty"`
+	ExecutionPhase     string    `json:"executionPhase,omitempty"`
+	ProviderRequestKey string    `json:"providerRequestKey,omitempty"`
 }
 
 type CommitOutcome string
@@ -90,6 +95,31 @@ type PublishResult struct {
 	CommitOutcome CommitOutcome
 }
 
+type GenerationScope struct {
+	OwnerID   string
+	ProjectID string
+}
+
+type NormalizedGenerationInput struct {
+	ArtifactID     string
+	TargetID       string
+	BaseRevision   int64
+	Prompt         string
+	IdempotencyKey string
+	Fingerprint    string
+	DocumentSpec   []byte
+}
+
+type ProviderInfo struct {
+	ProviderName string
+	ProviderMode string
+}
+
+type ReservationResult struct {
+	Job     *Job
+	Created bool
+}
+
 type Repository interface {
 	CreateAsset(ctx context.Context, asset *Asset) error
 	GetAssetByIDAndOwner(ctx context.Context, id string, ownerID string) (*Asset, error)
@@ -102,6 +132,10 @@ type Repository interface {
 	GetJobByID(ctx context.Context, id string) (*Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, projectID string, key string) (*Job, error)
 	VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool
+	ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error)
+	ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error)
+	UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error
+	ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error)
 }
 
 // MemoryRepository là bộ lưu trữ in-memory cho Asset và Job (threadsafety với RWMutex).
@@ -111,6 +145,7 @@ type MemoryRepository struct {
 	jobs           map[string]*Job
 	jobsByIdempKey map[string]*Job
 	projects       map[string]string
+	documents      map[string]map[string][]byte
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -119,6 +154,7 @@ func NewMemoryRepository() *MemoryRepository {
 		jobs:           make(map[string]*Job),
 		jobsByIdempKey: make(map[string]*Job),
 		projects:       make(map[string]string),
+		documents:      make(map[string]map[string][]byte),
 	}
 }
 
@@ -279,6 +315,195 @@ func (r *MemoryRepository) AllJobs() []*Job {
 	}
 	return jobs
 }
+
+func (r *MemoryRepository) SetDocument(projectID, documentID string, spec []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.documents[projectID] == nil {
+		r.documents[projectID] = make(map[string][]byte)
+	}
+	r.documents[projectID][documentID] = spec
+}
+
+func (r *MemoryRepository) ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.verifyProjectOwnerLocked(projectID, ownerID) {
+		return "", nil, ErrProjectNotFound
+	}
+	docs := r.documents[projectID]
+	if len(docs) == 0 {
+		if artifactID != "" {
+			return artifactID, nil, nil
+		}
+		return "doc-" + projectID, nil, nil
+	}
+	if artifactID != "" {
+		spec, exists := docs[artifactID]
+		if !exists {
+			return "", nil, ErrProjectNotFound
+		}
+		return artifactID, spec, nil
+	}
+	for id, spec := range docs {
+		return id, spec, nil
+	}
+	return "doc-" + projectID, nil, nil
+}
+
+func (r *MemoryRepository) ArtifactDocument(ctx context.Context, projectID, ownerID, artifactID string) ([]byte, error) {
+	_, spec, err := r.ResolveProjectDocument(ctx, projectID, ownerID, artifactID)
+	return spec, err
+}
+
+func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.verifyProjectOwnerLocked(scope.ProjectID, scope.OwnerID) {
+		return nil, ErrProjectNotFound
+	}
+
+	key := scope.ProjectID + ":" + input.IdempotencyKey
+	if existing, exists := r.jobsByIdempKey[key]; exists {
+		if matchFingerprint(existing, input) {
+			return &ReservationResult{
+				Job:     existing,
+				Created: false,
+			}, nil
+		}
+		return nil, ErrIdempotencyConflict
+	}
+
+	if len(input.DocumentSpec) > 0 {
+		if err := validateTargetElementInSpec(input.DocumentSpec, input.TargetID, input.BaseRevision); err != nil {
+			return nil, err
+		}
+	}
+
+	jobID := newUUID()
+	provReqKey := "req-" + jobID
+
+	job := &Job{
+		ID:                 jobID,
+		ProjectID:          scope.ProjectID,
+		DocumentID:         input.ArtifactID,
+		TargetID:           input.TargetID,
+		BaseRevision:       input.BaseRevision,
+		IdempotencyKey:     input.IdempotencyKey,
+		ProviderJobID:      "",
+		ProviderMode:       provider.ProviderMode,
+		Status:             "queued",
+		Prompt:             input.Prompt,
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
+		RequestFingerprint: input.Fingerprint,
+		ExecutionPhase:     "reserved",
+		ProviderRequestKey: provReqKey,
+	}
+
+	r.jobs[job.ID] = job
+	r.jobsByIdempKey[key] = job
+
+	return &ReservationResult{
+		Job:     job,
+		Created: true,
+	}, nil
+}
+
+func (r *MemoryRepository) ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, ErrJobNotFound
+	}
+	if job.ExecutionPhase != expectedPhase {
+		return false, nil
+	}
+	job.ExecutionPhase = "dispatching"
+	job.UpdatedAt = time.Now()
+	return true, nil
+}
+
+func (r *MemoryRepository) UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return ErrJobNotFound
+	}
+	if status != "" {
+		job.Status = status
+	}
+	if providerJobID != "" {
+		job.ProviderJobID = providerJobID
+	}
+	if phase != "" {
+		job.ExecutionPhase = phase
+	}
+	if errMsg != "" {
+		job.ErrorMessage = errMsg
+	}
+	job.UpdatedAt = time.Now()
+	return nil
+}
+
+func computeRequestFingerprint(projectID, documentID, targetID string, baseRevision int64, prompt string) string {
+	raw := fmt.Sprintf("%s:%s:%s:%d:%s", projectID, documentID, targetID, baseRevision, prompt)
+	hash := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(hash[:])
+}
+
+func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
+	if existing.RequestFingerprint != "" && input.Fingerprint != "" {
+		return existing.RequestFingerprint == input.Fingerprint
+	}
+	if existing.DocumentID != input.ArtifactID && input.ArtifactID != "" && existing.DocumentID != "" {
+		return false
+	}
+	if existing.TargetID != input.TargetID {
+		return false
+	}
+	if existing.BaseRevision != input.BaseRevision {
+		return false
+	}
+	if existing.Prompt != "" && input.Prompt != "" && existing.Prompt != input.Prompt {
+		return false
+	}
+	return true
+}
+
+func validateTargetElementInSpec(specBytes []byte, targetID string, baseRevision int64) error {
+	var doc struct {
+		Revision int64 `json:"revision"`
+		Elements []struct {
+			ID    string `json:"id"`
+			Kind  string `json:"kind"`
+			Locks struct {
+				Content bool `json:"content"`
+			} `json:"locks"`
+		} `json:"elements"`
+	}
+	if err := json.Unmarshal(specBytes, &doc); err != nil {
+		return ErrDocumentChanged
+	}
+	if doc.Revision != baseRevision {
+		return ErrDocumentChanged
+	}
+	valid := false
+	for _, el := range doc.Elements {
+		if el.ID == targetID && el.Kind == "image" && !el.Locks.Content {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return ErrDocumentChanged
+	}
+	return nil
+}
+
 
 
 // DB là interface kết nối DB hỗ trợ cả Queries lẫn Transaction.
@@ -529,18 +754,34 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		provider = "gpti2"
 	}
 
+	phase := job.ExecutionPhase
+	if phase == "" {
+		phase = "completed"
+	}
+	provReqKey := job.ProviderRequestKey
+	if provReqKey == "" {
+		provReqKey = "req-" + job.ID
+	}
+	reqFingerprint := pgtype.Text{}
+	if job.RequestFingerprint != "" {
+		reqFingerprint = pgtype.Text{String: job.RequestFingerprint, Valid: true}
+	}
+
 	_, err := r.queries.CreateJob(ctx, dbgen.CreateJobParams{
-		ID:             jobUUID,
-		ProjectID:      projUUID,
-		DocumentID:     docUUID,
-		Kind:           kind,
-		Status:         job.Status,
-		IdempotencyKey: job.IdempotencyKey,
-		RequestPayload: payloadBytes,
-		Provider:       provider,
-		ProviderJobID:  providerJobID,
-		TargetID:       job.TargetID,
-		BaseRevision:   int32(job.BaseRevision),
+		ID:                 jobUUID,
+		ProjectID:          projUUID,
+		DocumentID:         docUUID,
+		Kind:               kind,
+		Status:             job.Status,
+		IdempotencyKey:     job.IdempotencyKey,
+		RequestPayload:     payloadBytes,
+		Provider:           provider,
+		ProviderJobID:      providerJobID,
+		TargetID:           job.TargetID,
+		BaseRevision:       int32(job.BaseRevision),
+		RequestFingerprint: reqFingerprint,
+		ExecutionPhase:     phase,
+		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
 	})
 	return err
 }
@@ -642,6 +883,242 @@ func (r *DBRepository) VerifyProjectOwner(ctx context.Context, projectID string,
 	return err == nil
 }
 
+func (r *DBRepository) ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(projectID); err != nil {
+		return "", nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	if ownerID != "" {
+		var ownerUUID pgtype.UUID
+		if err := ownerUUID.Scan(ownerID); err != nil {
+			return "", nil, ErrProjectNotFound
+		}
+		if !r.VerifyProjectOwner(ctx, projectID, ownerID) {
+			return "", nil, ErrProjectNotFound
+		}
+	}
+
+	if artifactID != "" {
+		var docUUID pgtype.UUID
+		if err := docUUID.Scan(artifactID); err != nil {
+			return "", nil, ErrProjectNotFound
+		}
+		var spec []byte
+		var query string
+		var args []any
+		if ownerID != "" {
+			query = `SELECT d.spec FROM documents d JOIN projects p ON p.id = d.project_id WHERE d.id = $1 AND d.project_id = $2 AND p.owner_id = $3`
+			args = []any{docUUID, projUUID, ownerID}
+		} else {
+			query = `SELECT spec FROM documents WHERE id = $1 AND project_id = $2`
+			args = []any{docUUID, projUUID}
+		}
+		err := r.db.QueryRow(ctx, query, args...).Scan(&spec)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", nil, ErrProjectNotFound
+			}
+			return "", nil, err
+		}
+		return artifactID, spec, nil
+	}
+
+	// Legacy request: resolve first document
+	var docID pgtype.UUID
+	var spec []byte
+	err := r.db.QueryRow(ctx, `SELECT id, spec FROM documents WHERE project_id = $1 ORDER BY created_at ASC, id ASC LIMIT 1`, projUUID).Scan(&docID, &spec)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil, ErrProjectNotFound
+		}
+		return "", nil, err
+	}
+	return uuidToString(docID), spec, nil
+}
+
+func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(scope.ProjectID); err != nil {
+		return nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+
+	q := r.queries.WithTx(tx)
+
+	if scope.OwnerID != "" {
+		var ownerUUID pgtype.UUID
+		if err := ownerUUID.Scan(scope.OwnerID); err != nil {
+			return nil, ErrProjectNotFound
+		}
+		if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{
+			ID:      projUUID,
+			OwnerID: ownerUUID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	} else {
+		if _, err := q.LockProjectByID(ctx, projUUID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	}
+
+	existingRow, err := q.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
+		ProjectID:      projUUID,
+		IdempotencyKey: input.IdempotencyKey,
+	})
+	if err == nil {
+		existing := mapDBJobToJob(existingRow)
+		if matchFingerprint(existing, input) {
+			_ = tx.Commit(ctx)
+			return &ReservationResult{Job: existing, Created: false}, nil
+		}
+		return nil, ErrIdempotencyConflict
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to check existing idempotency key: %w", err)
+	}
+
+	var docUUID pgtype.UUID
+	if err := docUUID.Scan(input.ArtifactID); err != nil {
+		return nil, fmt.Errorf("invalid document UUID: %w", err)
+	}
+
+	docRow, err := q.LockDocumentByID(ctx, dbgen.LockDocumentByIDParams{
+		ID:        docUUID,
+		ProjectID: projUUID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrProjectNotFound
+		}
+		return nil, fmt.Errorf("failed to lock document: %w", err)
+	}
+
+	if int64(docRow.Revision) != input.BaseRevision {
+		return nil, ErrDocumentChanged
+	}
+
+	if len(docRow.Spec) > 0 {
+		if err := validateTargetElementInSpec(docRow.Spec, input.TargetID, input.BaseRevision); err != nil {
+			return nil, err
+		}
+	}
+
+	jobID := newUUID()
+	var jobUUID pgtype.UUID
+	_ = jobUUID.Scan(jobID)
+
+	providerName := provider.ProviderName
+	if providerName == "" {
+		providerName = "mock"
+	}
+	if provider.ProviderMode == "real" {
+		providerName = "gpti2"
+	}
+
+	payloadMap := map[string]any{
+		"targetId":     input.TargetID,
+		"baseRevision": input.BaseRevision,
+		"prompt":       input.Prompt,
+		"providerMode": provider.ProviderMode,
+	}
+	payloadBytes, _ := json.Marshal(payloadMap)
+
+	provReqKey := "req-" + jobID
+
+	createdRow, err := q.CreateJob(ctx, dbgen.CreateJobParams{
+		ID:                 jobUUID,
+		ProjectID:          projUUID,
+		DocumentID:         docUUID,
+		Kind:               "generate_image",
+		Status:             "queued",
+		IdempotencyKey:     input.IdempotencyKey,
+		RequestPayload:     payloadBytes,
+		Provider:           providerName,
+		ProviderJobID:      pgtype.Text{Valid: false},
+		TargetID:           input.TargetID,
+		BaseRevision:       int32(input.BaseRevision),
+		RequestFingerprint: pgtype.Text{String: input.Fingerprint, Valid: true},
+		ExecutionPhase:     "reserved",
+		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "unique") {
+			_ = tx.Rollback(context.Background())
+			if exRow, qErr := r.queries.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
+				ProjectID:      projUUID,
+				IdempotencyKey: input.IdempotencyKey,
+			}); qErr == nil {
+				existing := mapDBJobToJob(exRow)
+				if matchFingerprint(existing, input) {
+					return &ReservationResult{Job: existing, Created: false}, nil
+				}
+				return nil, ErrIdempotencyConflict
+			}
+		}
+		return nil, fmt.Errorf("failed to reserve job: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit reservation: %w", err)
+	}
+
+	return &ReservationResult{Job: mapDBJobToJob(createdRow), Created: true}, nil
+}
+
+func (r *DBRepository) ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+
+	_, err := r.queries.ClaimJobDispatch(ctx, dbgen.ClaimJobDispatchParams{
+		ID:             jobUUID,
+		ExecutionPhase: expectedPhase,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return fmt.Errorf("invalid job UUID: %w", err)
+	}
+	pJobID := pgtype.Text{}
+	if providerJobID != "" {
+		pJobID = pgtype.Text{String: providerJobID, Valid: true}
+	}
+	eMsg := pgtype.Text{}
+	if errMsg != "" {
+		eMsg = pgtype.Text{String: errMsg, Valid: true}
+	}
+	_, err := r.queries.UpdateJobAfterSubmit(ctx, dbgen.UpdateJobAfterSubmitParams{
+		ID:             jobUUID,
+		Status:         status,
+		ProviderJobID:  pJobID,
+		ExecutionPhase: phase,
+		ErrorMessage:   eMsg,
+	})
+	return err
+}
+
 func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 	var prompt *string
 	if row.Prompt.Valid {
@@ -703,21 +1180,33 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		providerMode = "mock"
 	}
 
+	var reqFingerprint string
+	if row.RequestFingerprint.Valid {
+		reqFingerprint = row.RequestFingerprint.String
+	}
+	var provReqKey string
+	if row.ProviderRequestKey.Valid {
+		provReqKey = row.ProviderRequestKey.String
+	}
+
 	return &Job{
-		ID:             idStr,
-		ProjectID:      projStr,
-		DocumentID:     uuidToString(row.DocumentID),
-		TargetID:       row.TargetID,
-		BaseRevision:   int64(row.BaseRevision),
-		IdempotencyKey: row.IdempotencyKey,
-		ProviderJobID:  providerJobID,
-		ProviderMode:   providerMode,
-		Status:         row.Status,
-		ResultAssetID:  resultAssetID,
-		ErrorMessage:   errMsg,
-		Prompt:         promptStr,
-		CreatedAt:      row.CreatedAt.Time,
-		UpdatedAt:      row.UpdatedAt.Time,
+		ID:                 idStr,
+		ProjectID:          projStr,
+		DocumentID:         uuidToString(row.DocumentID),
+		TargetID:           row.TargetID,
+		BaseRevision:       int64(row.BaseRevision),
+		IdempotencyKey:     row.IdempotencyKey,
+		ProviderJobID:      providerJobID,
+		ProviderMode:       providerMode,
+		Status:             row.Status,
+		ResultAssetID:      resultAssetID,
+		ErrorMessage:       errMsg,
+		Prompt:             promptStr,
+		CreatedAt:          row.CreatedAt.Time,
+		UpdatedAt:          row.UpdatedAt.Time,
+		RequestFingerprint: reqFingerprint,
+		ExecutionPhase:     row.ExecutionPhase,
+		ProviderRequestKey: provReqKey,
 	}
 }
 
@@ -961,7 +1450,18 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 	return asset, data, nil
 }
 
-// GenerateImage tạo một job sinh ảnh minh họa.
+func (s *Service) providerName() string {
+	mode := s.ProviderMode()
+	if mode == "real" {
+		return "gpti2"
+	}
+	if mode == "" {
+		return "mock"
+	}
+	return mode
+}
+
+// GenerateImage tạo một job sinh ảnh minh họa theo R03 (Reservation + CAS Claim Dispatch).
 func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string, artifactIDs ...string) (*Job, error) {
 	if s.ProviderMode() == "unavailable" || s.adapter == nil {
 		return nil, ErrProviderUnavailable
@@ -974,99 +1474,142 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 		return nil, errors.New("targetId is required")
 	}
 
+	if idempotencyKey != "" {
+		trimmed := strings.TrimSpace(idempotencyKey)
+		if trimmed == "" || len(idempotencyKey) > 200 {
+			return nil, errors.New("invalid idempotency key")
+		}
+		idempotencyKey = trimmed
+	} else {
+		idempotencyKey = newUUID()
+	}
+
 	if ownerID != "" {
 		if !s.repo.VerifyProjectOwner(ctx, projectID, ownerID) {
 			return nil, ErrProjectNotFound
 		}
 	}
+
 	artifactID := ""
 	if len(artifactIDs) > 0 {
 		artifactID = artifactIDs[0]
 	}
-	// Resolve artifact ownership before submitting any billable provider request.
-	var artifactSpec []byte
-	if artifactID != "" {
-		resolver, ok := s.repo.(interface {
-			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
-		})
-		if !ok {
-			return nil, ErrProjectNotFound
-		}
-		var err error
-		artifactSpec, err = resolver.ArtifactDocument(ctx, projectID, ownerID, artifactID)
-		if err != nil {
-			return nil, ErrProjectNotFound
-		}
-	}
 
-	if idempotencyKey != "" {
-		if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
-			if existing.DocumentID != artifactID && artifactID != "" || existing.TargetID != targetID || existing.BaseRevision != baseRevision || (existing.Prompt != "" && prompt != "" && existing.Prompt != prompt) {
-				return nil, ErrIdempotencyConflict
+	// 1. Resolve concrete document UUID and verify artifact ownership
+	var docSpec []byte
+	resolvedDocID := artifactID
+	if artifactID != "" {
+		if resolver, ok := s.repo.(interface {
+			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
+		}); ok {
+			var err error
+			docSpec, err = resolver.ArtifactDocument(ctx, projectID, ownerID, artifactID)
+			if err != nil {
+				return nil, ErrProjectNotFound
 			}
-			return existing, nil
+		} else {
+			var err error
+			resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, projectID, ownerID, artifactID)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
-		idempotencyKey = newUUID()
-	}
-	if artifactID != "" {
-		var doc struct {
-			Revision int64 `json:"revision"`
-			Elements []struct {
-				ID    string `json:"id"`
-				Kind  string `json:"kind"`
-				Locks struct {
-					Content bool `json:"content"`
-				} `json:"locks"`
-			} `json:"elements"`
-		}
-		if json.Unmarshal(artifactSpec, &doc) != nil || doc.Revision != baseRevision {
-			return nil, ErrDocumentChanged
-		}
-		valid := false
-		for _, el := range doc.Elements {
-			if el.ID == targetID && el.Kind == "image" && !el.Locks.Content {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			return nil, ErrDocumentChanged
+		var err error
+		resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, projectID, ownerID, "")
+		if err != nil {
+			return nil, err
 		}
 	}
 
-	submitRes, err := s.adapter.Submit(ctx, GenerateRequest{
+	// 2. Compute canonical request fingerprint
+	fingerprint := computeRequestFingerprint(projectID, resolvedDocID, targetID, baseRevision, prompt)
+
+	// 3. Fast lookup for existing key: replay if same fingerprint, 409 if different
+	// Spec: "Tìm existing key. Nếu có: compare immutable fingerprint rồi replay response;
+	// không đòi revision hiện tại còn bằng base cũ của request đã được nhận trước đó."
+	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
+		if matchFingerprint(existing, NormalizedGenerationInput{
+			ArtifactID:   resolvedDocID,
+			TargetID:     targetID,
+			BaseRevision: baseRevision,
+			Prompt:       prompt,
+			Fingerprint:  fingerprint,
+		}) {
+			return existing, nil
+		}
+		return nil, ErrIdempotencyConflict
+	} else if err != nil && !errors.Is(err, ErrJobNotFound) {
+		return nil, fmt.Errorf("failed to lookup job by idempotency key: %w", err)
+	}
+
+	// 4. Validate document spec if present for NEW request before reserving
+	if len(docSpec) > 0 {
+		if err := validateTargetElementInSpec(docSpec, targetID, baseRevision); err != nil {
+			return nil, err
+		}
+	}
+
+	// 4. Reserve Generation in atomic short transaction
+	scope := GenerationScope{
+		OwnerID:   ownerID,
+		ProjectID: projectID,
+	}
+	input := NormalizedGenerationInput{
+		ArtifactID:     resolvedDocID,
+		TargetID:       targetID,
+		BaseRevision:   baseRevision,
 		Prompt:         prompt,
 		IdempotencyKey: idempotencyKey,
-	})
+		Fingerprint:    fingerprint,
+		DocumentSpec:   docSpec,
+	}
+	providerInfo := ProviderInfo{
+		ProviderName: s.providerName(),
+		ProviderMode: s.ProviderMode(),
+	}
+
+	res, err := s.repo.ReserveGeneration(ctx, scope, input, providerInfo)
 	if err != nil {
-		return nil, fmt.Errorf("failed to submit image generation job: %w", err)
+		return nil, err
+	}
+
+	if !res.Created {
+		return res.Job, nil
+	}
+
+	job := res.Job
+
+	// 5. Claim dispatch CAS: reserved -> dispatching
+	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, "reserved")
+	if claimErr != nil {
+		return job, fmt.Errorf("failed to claim job dispatch: %w", claimErr)
+	}
+	if !claimed {
+		return job, nil
+	}
+
+	// 6. Submit to external adapter using derived provider request key
+	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
+		Prompt:         job.Prompt,
+		IdempotencyKey: job.ProviderRequestKey,
+	})
+	if submitErr != nil {
+		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())
+		job.Status = "failed"
+		job.ExecutionPhase = "failed"
+		job.ErrorMessage = submitErr.Error()
+		return nil, fmt.Errorf("failed to submit image generation job: %w", submitErr)
 	}
 
 	status := submitRes.Status
 	if status == "" || status == "pending" {
 		status = "queued"
 	}
-
-	jobID := newUUID()
-	job := &Job{
-		ID:             jobID,
-		ProjectID:      projectID,
-		DocumentID:     artifactID,
-		TargetID:       targetID,
-		BaseRevision:   baseRevision,
-		IdempotencyKey: idempotencyKey,
-		ProviderJobID:  submitRes.ProviderJobID,
-		ProviderMode:   s.ProviderMode(),
-		Status:         status,
-		Prompt:         prompt,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
-	}
-
-	if err := s.repo.CreateJob(ctx, job); err != nil {
-		return nil, fmt.Errorf("failed to save job: %w", err)
-	}
+	_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, status, submitRes.ProviderJobID, "dispatched", "")
+	job.Status = status
+	job.ProviderJobID = submitRes.ProviderJobID
+	job.ExecutionPhase = "dispatched"
 
 	return job, nil
 }
