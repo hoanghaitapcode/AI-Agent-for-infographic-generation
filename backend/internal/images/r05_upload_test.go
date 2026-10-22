@@ -35,6 +35,13 @@ func newCountingStore(baseDir string) *countingStore {
 	}
 }
 
+func (c *countingStore) CreateCandidate(ctx context.Context, projectID, contentHash, mimeType string, data []byte, attemptID string) (images.OwnedObject, error) {
+	c.mu.Lock()
+	c.saveCalls++
+	c.mu.Unlock()
+	return c.AssetStore.CreateCandidate(ctx, projectID, contentHash, mimeType, data, attemptID)
+}
+
 func (c *countingStore) Save(ctx context.Context, projectID, contentHash, mimeType string, data []byte) (string, error) {
 	c.mu.Lock()
 	c.saveCalls++

@@ -117,6 +117,26 @@ func (q *Queries) ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwn
 	return items, nil
 }
 
+const lockProjectByID = `-- name: LockProjectByID :one
+SELECT id, owner_id, name, created_at, updated_at
+FROM projects
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockProjectByID(ctx context.Context, id pgtype.UUID) (Project, error) {
+	row := q.db.QueryRow(ctx, lockProjectByID, id)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockProjectByIDAndOwner = `-- name: LockProjectByIDAndOwner :one
 SELECT id, owner_id, name, created_at, updated_at
 FROM projects
