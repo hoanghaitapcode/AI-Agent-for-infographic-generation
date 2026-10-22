@@ -1,0 +1,106 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("./go-inventory.mjs", import.meta.url));
+const event = (Test, Action, Package = "infocraft.local/api/internal/integration") => ({ Package, Test, Action });
+// Independent transcript inventory from R14 spec + merged R02/R06 DB cases.
+const dbCases = [
+  ["auth", "TestAuthPostgreSQLFlow"], ["auth", "TestR06_T08_PostgreSQLIntegration"],
+  ["projects", "TestProjectAPIIntegration"], ["projects", "TestProjectCreationRollbackIntegration"],
+  ["artifacts", "TestArtifactAPIIntegration"], ["artifacts", "TestCreateRollbackIntegration"], ["artifacts", "TestMigrationIntegration"],
+  ["editing", "TestDocumentSaveIntegration"], ["editing", "TestArtifactDocumentIsolationIntegration"],
+  ["editing", "TestEditOperationsIntegration"], ["editing", "TestEditProposalsIntegration"],
+  ["images", "TestArtifactGenerationDatabaseIntegration"], ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],
+  ["versions", "TestVersionAPIIntegration"], ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
+];
+const healthy = () => dbCases.flatMap(([pkg, name]) => [event(name, "run", `infocraft.local/api/internal/${pkg}`), event(name, "pass", `infocraft.local/api/internal/${pkg}`)]);
+function inventory(events, args = []) {
+  const result = spawnSync(process.execPath, [cli, ...args], { input: events.map(value => JSON.stringify(value)).join("\n"), encoding: "utf8" });
+  return { ...result, report: result.stdout ? JSON.parse(result.stdout) : undefined };
+}
+
+test("R14-T06: the old prefix-selected test cannot stand in for all required DB tests", () => {
+  const result = inventory([
+    event("TestIntegrationWeek2CrossTrackAcceptance", "run"),
+    event("TestIntegrationWeek2CrossTrackAcceptance", "pass"),
+  ]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report?.status, "fail");
+  assert.equal(result.report.required.pass, 1);
+  assert.equal(result.report.required.not_run, 14);
+  assert.ok(result.report.tests.some(value => value.test === "TestArtifactAPIIntegration" && value.status === "not_run"));
+});
+
+test("required DB subtest skips cannot be hidden by a passing parent", () => {
+  const result = inventory([...healthy(),
+    event("TestAuthPostgreSQLFlow/Login", "run", "infocraft.local/api/internal/auth"),
+    event("TestAuthPostgreSQLFlow/Login", "skip", "infocraft.local/api/internal/auth"),
+  ]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report.status, "fail");
+  assert.equal(result.report.unexpected_skips.length, 1);
+});
+
+test("a package/build failure outside required DB tests still fails the lane", () => {
+  const result = inventory([...healthy(), { Package: "infocraft.local/api/cmd/api", Action: "fail" }]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report.status, "fail");
+});
+
+test("healthy required inventory passes while the optional Go browser skip remains separate", () => {
+  const result = inventory([...healthy(), event("TestEditorBrowserIntegration", "run"), event("TestEditorBrowserIntegration", "skip")]);
+  assert.equal(result.status, 0);
+  assert.equal(result.report.status, "pass");
+  assert.deepEqual(result.report.required, { executed: 15, pass: 15, fail: 0, skip: 0, not_run: 0 });
+  assert.equal(result.report.all.skip, 1);
+  assert.equal(result.report.optional[0].status, "skip");
+});
+
+test("R14-T05: absent DB explicitly reports not_run, never a DB pass", () => {
+  const result = inventory([], ["--database", "absent", "--commit", "fixture-commit"]);
+  assert.equal(result.status, 0);
+  assert.equal(result.report.status, "not_run");
+  assert.equal(result.report.reason, "TEST_DATABASE_URL_absent");
+  assert.equal(result.report.required.not_run, 15);
+  assert.equal(result.report.required.pass, 0);
+  assert.equal(result.report.commit, "fixture-commit");
+});
+
+test("nonzero Go exit cannot be overridden by a complete passing transcript", () => {
+  const result = inventory(healthy(), ["--go-exit", "1"]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report.status, "fail");
+});
+
+test("an unfinished test makes a truncated otherwise-green transcript fail", () => {
+  const result = inventory([...healthy(), event("TestInterrupted", "run")]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report.all.not_run, 1);
+});
+
+test("malformed Go JSON fails without echoing raw log contents", () => {
+  const result = inventory([...healthy(), "raw-log-secret-sentinel"]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report.invalid_input, true);
+  assert.doesNotMatch(result.stdout + result.stderr, /raw-log-secret-sentinel/);
+});
+
+test("absent-DB mode accepts explicit DB skips from a fast-lane transcript, not a DB pass", () => {
+  const skipped = dbCases.flatMap(([pkg, name]) => [event(name, "run", `infocraft.local/api/internal/${pkg}`), event(name, "skip", `infocraft.local/api/internal/${pkg}`)]);
+  const result = inventory([...skipped, event("TestUnit", "run"), event("TestUnit", "pass")], ["--database", "absent"]);
+  assert.equal(result.status, 0);
+  assert.equal(result.report.status, "not_run");
+  assert.equal(result.report.required.skip, 15);
+  assert.equal(result.report.required.pass, 0);
+  assert.equal(result.report.all.pass, 1);
+});
+
+test("absent or unknown DB mode cannot relabel a passing DB transcript", () => {
+  for (const mode of ["absent", "unknown"]) {
+    const result = inventory(healthy(), ["--database", mode]);
+    assert.equal(result.status, 1);
+    assert.equal(result.report.status, "fail");
+  }
+});

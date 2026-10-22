@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -19,24 +17,10 @@ import (
 	"infocraft.local/api/internal/testutil"
 )
 
-// Unlike testutil.Database, also skip when an explicitly configured DB is offline.
+// All database tests share the same missing/configured-but-broken DB policy.
 func database(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set TEST_DATABASE_URL to run PostgreSQL integration tests")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		t.Fatal("invalid TEST_DATABASE_URL (details omitted)")
-	}
-	t.Cleanup(pool.Close)
-	if pool.Ping(ctx) != nil {
-		t.Skip("PostgreSQL unavailable (connection details omitted)")
-	}
-	return pool
+	return testutil.Database(t)
 }
 
 func TestArtifactAPIIntegration(t *testing.T) {

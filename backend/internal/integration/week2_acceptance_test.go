@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,19 +16,19 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/editing"
+	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/httpserver"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/testutil"
 )
 
-// Minimal valid 1x1 PNG bytes
-var validPNG = []byte{
-	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-	0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0x63, 0x34, 0x00, 0x00, 0x00,
-	0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
-	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
-	0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+func validPNG(t *testing.T) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
 }
 
 // TestIntegrationWeek2CrossTrackAcceptance verifies the end-to-end multi-track flow:
@@ -39,7 +41,8 @@ var validPNG = []byte{
 // - Snapshot restore -> r1 restored as r5 via Save service, r1..r4 preserved
 // - Multi-account isolation -> Owner 2 gets 404 for project, document, versions, restore, and assets
 func TestIntegrationWeek2CrossTrackAcceptance(t *testing.T) {
-	t.Setenv("ASSET_STORAGE_DIR", t.TempDir())
+	cfg := config.DefaultRuntimeConfig()
+	cfg.AssetStorageDir = t.TempDir()
 	pool := testutil.Database(t)
 	owner1 := testutil.Owner(t, pool)
 	owner2 := testutil.Owner(t, pool)
@@ -59,7 +62,7 @@ func TestIntegrationWeek2CrossTrackAcceptance(t *testing.T) {
 		})
 	}
 
-	handler := httpserver.New(pool, authMiddleware)
+	handler := httpserver.NewRouter(pool, authMiddleware, cfg, httpserver.Adapters{})
 	server := httptest.NewServer(handler)
 	defer server.Close()
 
@@ -382,7 +385,7 @@ func TestIntegrationWeek2CrossTrackAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create multipart part: %v", err)
 	}
-	_, _ = part.Write(validPNG)
+	_, _ = part.Write(validPNG(t))
 	_ = mw.Close()
 
 	uploadReq, _ := http.NewRequestWithContext(ctx, "POST", server.URL+"/api/v1/assets/upload", &bodyBuf)

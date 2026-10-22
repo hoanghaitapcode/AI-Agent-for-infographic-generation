@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, stubPublicAPI, type Page } from "../fixtures";
+
+test.beforeEach(async ({ page }) => { await stubPublicAPI(page); });
 
 async function readyGallery(page: Page) {
   const gallery = page.locator("#templates");
