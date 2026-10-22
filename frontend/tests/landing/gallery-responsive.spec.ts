@@ -59,6 +59,10 @@ for (const path of ["/", "/templates"]) {
               const box = poster.getBoundingClientRect();
               const cardBox = card.getBoundingClientRect();
               if (box.left < cardBox.left || box.right > cardBox.right) failures.push(`card ${index}: poster outside card`);
+              for (const action of card.querySelectorAll("a,button")) {
+                const rect = action.getBoundingClientRect();
+                if (rect.left < cardBox.left || rect.right > cardBox.right || rect.bottom > cardBox.bottom) failures.push(`card ${index}: action outside card`);
+              }
               if (poster.scrollWidth > poster.clientWidth || poster.scrollHeight > poster.clientHeight) failures.push(`card ${index}: content clipped`);
               for (const child of poster.querySelectorAll("h3,p,strong,span,svg")) {
                 const rect = child.getBoundingClientRect();
@@ -77,27 +81,39 @@ for (const path of ["/", "/templates"]) {
             const poster = await gallery.locator("article > :first-child").first().boundingBox();
             expect(poster!.width / poster!.height).toBeCloseTo(3 / 4, 2);
           }
-          if (width === 390 || width === 1440) await page.screenshot({ path: info.outputPath(`gallery-${width}.png`), fullPage: true });
+          if (width === 390 || width === 1440) {
+            await page.screenshot({ path: info.outputPath(`gallery-${width}.png`), fullPage: true });
+            const filter = galleryFilter(page, locale);
+            await filter.focus();
+            await page.keyboard.press("Tab");
+            await page.keyboard.press("Shift+Tab");
+            await page.keyboard.press("Space");
+            await expect(page.locator("#templates article")).toHaveCount(1);
+            await expect(filter).toBeFocused();
+            await expect.poll(() => filter.evaluate(element => {
+              const style = getComputedStyle(element);
+              return element.matches(":focus-visible") && (style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0));
+            })).toBe(true);
+            await page.locator("#templates a").focus();
+            await expect(page.locator("#templates a")).toBeFocused();
+            await expect.poll(() => page.locator("#templates a").evaluate(element => {
+              const style = getComputedStyle(element);
+              return element.matches(":focus-visible") && (style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0));
+            })).toBe(true);
+            expect(await page.locator("#templates a").evaluate(element => {
+              const rect = element.getBoundingClientRect();
+              for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+                const style = getComputedStyle(parent), box = parent.getBoundingClientRect();
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX) && (rect.left - 4 < box.left || rect.right + 4 > box.right)) return false;
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY) && (rect.top - 4 < box.top || rect.bottom + 4 > box.bottom)) return false;
+              }
+              return rect.left >= 4 && rect.right <= innerWidth - 4;
+            })).toBe(true);
+            await page.screenshot({ path: info.outputPath(`gallery-focus-${width}.png`), fullPage: true });
+            await page.keyboard.press("Enter");
+            await expect(page).toHaveURL(path === "/templates" ? /\/playground$/ : /\/editor-demo$/);
+          }
         }
-        const filter = galleryFilter(page, locale);
-        await filter.focus();
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Space");
-        await expect(page.locator("#templates article")).toHaveCount(1);
-        await expect(filter).toBeFocused();
-        await expect.poll(() => filter.evaluate(element => {
-          const style = getComputedStyle(element);
-          return element.matches(":focus-visible") && (style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0));
-        })).toBe(true);
-        await page.locator("#templates a").focus();
-        await expect(page.locator("#templates a")).toBeFocused();
-        await expect.poll(() => page.locator("#templates a").evaluate(element => {
-          const style = getComputedStyle(element);
-          return element.matches(":focus-visible") && (style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0));
-        })).toBe(true);
-        await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(path === "/templates" ? /\/playground$/ : /\/editor-demo$/);
       });
     }
   }
