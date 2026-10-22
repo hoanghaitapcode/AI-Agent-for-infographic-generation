@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,7 +31,19 @@ func RequireAuth(service *Service) func(http.Handler) http.Handler {
 
 			user, userUUID, err := service.ValidateSession(r.Context(), rawToken)
 			if err != nil {
-				httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
+				if errors.Is(err, ErrAccountDisabled) {
+					httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
+					return
+				}
+				if errors.Is(err, ErrDependencyUnavailable) {
+					httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Dịch vụ xác thực tạm thời không khả dụng, vui lòng thử lại sau.")
+					return
+				}
+				if errors.Is(err, ErrUnauthenticated) {
+					httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
+					return
+				}
+				httpapi.ServiceError(w, r, err)
 				return
 			}
 

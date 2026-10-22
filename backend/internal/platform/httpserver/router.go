@@ -108,10 +108,10 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	// Register auth feature routes
 	router.Post("/api/v1/auth/register", authHandler.RegisterHandler)
 	router.Post("/api/v1/auth/login", authHandler.LoginHandler)
+	router.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	router.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(authService))
 		r.Get("/api/v1/auth/me", authHandler.MeHandler)
-		r.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	})
 
 	// Khởi tạo ImageAdapter: cấu hình rõ ràng dev/mock, tránh tự fallback ngoài dự kiến

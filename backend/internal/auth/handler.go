@@ -84,6 +84,14 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 // MeHandler handles GET /api/v1/auth/me
 func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
+	// Tận dụng verified context khi đã qua RequireAuth middleware, tránh query DB hai lần
+	if user, ok := UserFromContext(r.Context()); ok {
+		httpapi.JSON(w, http.StatusOK, map[string]any{
+			"user": user,
+		})
+		return
+	}
+
 	rawToken := GetSessionToken(r)
 	if rawToken == "" {
 		httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
@@ -96,7 +104,15 @@ func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
 			return
 		}
-		httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
+		if errors.Is(err, ErrDependencyUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Dịch vụ xác thực tạm thời không khả dụng, vui lòng thử lại sau.")
+			return
+		}
+		if errors.Is(err, ErrUnauthenticated) {
+			httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "Authentication required.")
+			return
+		}
+		httpapi.ServiceError(w, r, err)
 		return
 	}
 
@@ -108,8 +124,21 @@ func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
 // LogoutHandler handles POST /api/v1/auth/logout
 func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	rawToken := GetSessionToken(r)
-	if rawToken != "" {
-		_ = h.service.Logout(r.Context(), rawToken)
+	if rawToken == "" {
+		ClearSessionCookie(w, r)
+		httpapi.JSON(w, http.StatusOK, map[string]any{
+			"message": "Logged out successfully",
+		})
+		return
+	}
+
+	if err := h.service.Logout(r.Context(), rawToken); err != nil {
+		if errors.Is(err, ErrDependencyUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Dịch vụ xác thực tạm thời không khả dụng, vui lòng thử lại sau.")
+			return
+		}
+		httpapi.ServiceError(w, r, err)
+		return
 	}
 
 	ClearSessionCookie(w, r)
