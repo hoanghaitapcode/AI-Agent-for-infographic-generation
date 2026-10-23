@@ -43,6 +43,20 @@ async function workspaceAPI(page: Page) {
         if (method === "PUT") { const doc = { ...req.postDataJSON().spec, revision: docs.get(id)!.revision + 1 }; docs.set(id, doc); artifact.revision = doc.revision; }
         return route.fulfill({ json: docs.get(id) });
       }
+      if (endpoint === "restore" && method === "POST") {
+        const { baseRevision } = req.postDataJSON();
+        const doc = { ...docs.get(id)!, revision: baseRevision + 1 };
+        docs.set(id, doc);
+        artifact.revision = doc.revision;
+        return route.fulfill({ json: doc });
+      }
+      if (endpoint === "versions") {
+        return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: "2026-10-18T00:00:00Z" }], limit: 20, offset: 0 } });
+      }
+      if (endpoint.startsWith("versions/")) {
+        const rev = Number(endpoint.slice("versions/".length));
+        return route.fulfill({ json: { ...docs.get(id)!, revision: rev } });
+      }
       if (endpoint === "jobs/latest") return route.fulfill({ json: { job: jobs.get(id) ?? null } });
       if (endpoint === "versions") return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: project.createdAt }], limit: 20, offset: 0 } });
       if (endpoint === "images/generate") {

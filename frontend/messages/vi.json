@@ -92,6 +92,7 @@
     "darkEnabled": "Đã bật giao diện tối.",
     "documentSaved": "Đã lưu thay đổi.",
     "documentReloaded": "Đã tải phiên bản mới nhất.",
+    "documentRestored": "Đã khôi phục phiên bản và cập nhật tài liệu.",
     "proposalReady": "Đề xuất đã sẵn sàng. Hãy xem trước rồi xác nhận áp dụng.",
     "proposalFailed": "Không tạo được đề xuất. Vui lòng thử lại.",
     "proposalClarification": "Hãy nêu rõ nội dung cần đổi ở tiêu đề đã chọn. Hiện chỉ hỗ trợ chỉnh một phần tử văn bản.",

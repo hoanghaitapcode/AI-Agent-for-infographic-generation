@@ -32,16 +32,31 @@ type UserResponse struct {
 }
 
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *dbgen.Queries
+	pool        *pgxpool.Pool
+	queries     *dbgen.Queries
+	sessionRepo SessionRepository
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
 	var q *dbgen.Queries
+	var repo SessionRepository
+	if pool != nil {
+		q = dbgen.New(pool)
+		repo = NewPGXSessionRepository(pool)
+	}
+	return &Service{pool: pool, queries: q, sessionRepo: repo}
+}
+
+func NewServiceWithSessionRepo(pool *pgxpool.Pool, repo SessionRepository) *Service {
+	var q *dbgen.Queries
 	if pool != nil {
 		q = dbgen.New(pool)
 	}
-	return &Service{pool: pool, queries: q}
+	return &Service{pool: pool, queries: q, sessionRepo: repo}
+}
+
+func (s *Service) SetSessionRepository(repo SessionRepository) {
+	s.sessionRepo = repo
 }
 
 // ValidateRegisterInput validates the user registration inputs.
@@ -176,41 +191,57 @@ func (s *Service) Login(ctx context.Context, email, password string) (*UserRespo
 	}, rawToken, expiresAt, nil
 }
 
-// ValidateSession verifies the raw token from the cookie against PostgreSQL.
+// ValidateSession verifies the raw token from the cookie against the session repository.
 func (s *Service) ValidateSession(ctx context.Context, rawToken string) (*UserResponse, pgtype.UUID, error) {
 	var emptyUUID pgtype.UUID
-	if rawToken == "" || s.queries == nil {
+	if rawToken == "" {
 		return nil, emptyUUID, ErrUnauthenticated
+	}
+	if s.sessionRepo == nil {
+		return nil, emptyUUID, ErrDependencyUnavailable
 	}
 
 	tokenHash := HashToken(rawToken)
-	row, err := s.queries.GetSessionWithUserByTokenHash(ctx, tokenHash)
+	session, err := s.sessionRepo.Lookup(ctx, tokenHash)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, ErrSessionNotFound) {
 			return nil, emptyUUID, ErrUnauthenticated
 		}
-		return nil, emptyUUID, fmt.Errorf("query session: %w", err)
+		if errors.Is(err, ErrDependencyUnavailable) {
+			return nil, emptyUUID, ErrDependencyUnavailable
+		}
+		return nil, emptyUUID, err
 	}
 
-	if row.UserStatus != "active" {
+	if session.UserStatus != "active" {
 		return nil, emptyUUID, ErrAccountDisabled
 	}
 
-	idVal, _ := row.UserIDFromUser.Value()
-	idStr, _ := idVal.(string)
-
 	return &UserResponse{
-		ID:          idStr,
-		Email:       row.Email,
-		DisplayName: row.DisplayName,
-	}, row.UserIDFromUser, nil
+		ID:          session.UserIDStr,
+		Email:       session.Email,
+		DisplayName: session.DisplayName,
+	}, session.UserID, nil
 }
 
 // Logout revokes the session from the database.
 func (s *Service) Logout(ctx context.Context, rawToken string) error {
-	if rawToken == "" || s.queries == nil {
+	if rawToken == "" {
 		return nil
 	}
+	if s.sessionRepo == nil {
+		return ErrDependencyUnavailable
+	}
 	tokenHash := HashToken(rawToken)
-	return s.queries.DeleteSessionByTokenHash(ctx, tokenHash)
+	err := s.sessionRepo.Revoke(ctx, tokenHash)
+	if err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			return nil // idempotent deletion
+		}
+		if errors.Is(err, ErrDependencyUnavailable) {
+			return ErrDependencyUnavailable
+		}
+		return err
+	}
+	return nil
 }

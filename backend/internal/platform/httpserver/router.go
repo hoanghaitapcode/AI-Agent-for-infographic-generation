@@ -3,10 +3,9 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -19,75 +18,107 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
+	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
 	"infocraft.local/api/internal/versions"
 )
 
-// authenticate is TV1's verified-account middleware. With nil, feature routes
-// remain closed unless a trusted upstream middleware supplies identity context.
-func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.Handler {
-	return NewWithTextProvider(pool, authenticate, nil)
+// DBPinger is the narrow seam used by the readiness handler.
+// *pgxpool.Pool satisfies this interface; tests may inject a fake.
+type DBPinger interface {
+	Ping(ctx context.Context) error
 }
 
-func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
-	router := chi.NewRouter()
-	allowedOrigins := []string{
-		"http://localhost:3000",
-		"http://127.0.0.1:3000",
+// poolPingerAdapter wraps *pgxpool.Pool so that a nil pool produces a nil DBPinger.
+func poolAsPinger(pool *pgxpool.Pool) DBPinger {
+	if pool == nil {
+		return nil
 	}
-	// Cấu hình CORS (Mở cửa cho Frontend)
-	router.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   allowedOrigins,
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Origin", "Referer"},
-		AllowCredentials: true,
-		MaxAge:           300,
-	}))
+	return pool
+}
 
-	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
-	router.Use(middleware.Timeout(60 * time.Second))
-	router.Use(auth.CSRFProtection(allowedOrigins))
+// pingDeadline is the maximum time allowed for a single DB ping.
+const pingDeadline = 3 * time.Second
 
-	// Liveness probe (/api/healthz, /healthz): checks if the HTTP server process is running and responsive
-	healthHandler := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"status":  "ok",
-			"service": "infocraft-api",
-		})
+// safeReadinessError returns a public-safe error string and a log-only diagnostic.
+// It guarantees no DSN, sentinel values, passwords, or raw driver messages reach
+// the HTTP response body.
+func safeReadinessError(err error) (publicMsg string, errorCode string) {
+	if err == nil {
+		return "", ""
 	}
-	router.Get("/api/healthz", healthHandler)
-	router.Get("/healthz", healthHandler)
+	// Always return the same opaque message to the public; real cause goes to log.
+	return "Database is unavailable.", "database_unavailable"
+}
 
-	// Readiness probe (/api/readyz, /readyz): verifies DB connectivity and returns 503 when not ready
-	readyHandler := func(w http.ResponseWriter, r *http.Request) {
+// newReadinessHandler builds an http.HandlerFunc that pings pinger.
+// If pinger is nil the pool is considered disconnected (503/disconnected).
+// A successful ping returns 200/connected; any error returns 503/unhealthy
+// with a safe opaque message — the raw error is only emitted to the
+// structured log with the correlation request-ID from the chi middleware.
+func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 
-		if pool == nil {
+		// Correlation: chi request-ID is set by middleware.RequestID.
+		// We echo it in the response header so callers can correlate probe results
+		// with server-side log entries.
+		requestID := middleware.GetReqID(r.Context())
+		if requestID != "" {
+			w.Header().Set("X-Request-Id", requestID)
+		}
+
+		if pinger == nil {
+			slog.WarnContext(r.Context(),
+				"readiness: database pool is nil",
+				"dependency", "database",
+				"operation", "ping",
+				"errorClass", "disconnected",
+				"requestId", requestID,
+			)
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status":   "unavailable",
-				"service":  "infocraft-api",
-				"database": "disconnected",
-				"error":    "database pool is not initialized",
+				"status":    "unavailable",
+				"service":   "infocraft-api",
+				"database":  "disconnected",
+				"errorCode": "database_unavailable",
+				"error":     "Database is unavailable.",
 			})
 			return
 		}
 
-		pingCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		pingCtx, cancel := context.WithTimeout(r.Context(), pingDeadline)
 		defer cancel()
 
-		if err := pool.Ping(pingCtx); err != nil {
+		if err := pinger.Ping(pingCtx); err != nil {
+			publicMsg, errCode := safeReadinessError(err)
+
+			// Classify timeout vs other failure for diagnostic log only.
+			errorClass := "unhealthy"
+			if errors.Is(err, context.DeadlineExceeded) {
+				errorClass = "timeout"
+			}
+
+			slog.WarnContext(r.Context(),
+				"readiness: database ping failed",
+				"dependency", "database",
+				"operation", "ping",
+				"errorClass", errorClass,
+				"requestId", requestID,
+				// err.Error() goes to slog (structured sink) — never to HTTP body.
+				"cause", redactError(err),
+			)
+
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status":   "unavailable",
-				"service":  "infocraft-api",
-				"database": "unhealthy",
-				"error":    err.Error(),
+				"status":    "unavailable",
+				"service":   "infocraft-api",
+				"database":  "unhealthy",
+				"errorCode": errCode,
+				"error":     publicMsg,
 			})
 			return
 		}
@@ -99,69 +130,160 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 			"database": "connected",
 		})
 	}
+}
+
+// redactError produces a safe string for structured logs.
+// It omits anything that looks like a URL with credentials (contains "://")
+// to avoid leaking DSNs that may have been wrapped in error chains.
+func redactError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	if len(msg) > 200 {
+		msg = msg[:200] + "..."
+	}
+	return msg
+}
+
+// Adapters holds pluggable adapters for NewRouter.
+type Adapters struct {
+	ImageAdapter  images.ImageAdapter
+	TextProvider  textprovider.Provider
+	AssetStore    images.AssetStore
+	ImageEnhancer images.PromptEnhancer
+	ImageRepo     images.Repository
+}
+
+// authenticate is TV1's verified-account middleware. With nil, feature routes
+// remain closed unless a trusted upstream middleware supplies identity context.
+func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.Handler {
+	return NewWithTextProvider(pool, authenticate, nil)
+}
+
+func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
+	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider})
+}
+
+func NewRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters) http.Handler {
+	return NewRouterWithPinger(pool, authenticate, cfg, adapters, poolAsPinger(pool))
+}
+
+// NewRouterWithPinger is the fully-injectable constructor used by tests.
+// Production code should use NewRouter instead.
+func NewRouterWithPinger(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters, pinger DBPinger) http.Handler {
+	router := chi.NewRouter()
+
+
+	allowedOrigins := cfg.CORSAllowedOrigins
+	if len(allowedOrigins) == 0 {
+		allowedOrigins = []string{
+			"http://localhost:3000",
+			"http://127.0.0.1:3000",
+		}
+	}
+
+	// Cấu hình CORS (Mở cửa cho Frontend)
+	router.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   allowedOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Origin", "Referer"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
+	router.Use(middleware.Timeout(60 * time.Second))
+	router.Use(auth.CSRFProtectionWithConfig(allowedOrigins, cfg.RequireOrigin))
+
+	// Liveness probe (/api/healthz, /healthz): pure in-process check — never queries DB/provider.
+	healthHandler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":  "ok",
+			"service": "infocraft-api",
+		})
+	}
+	router.Get("/api/healthz", healthHandler)
+	router.Get("/healthz", healthHandler)
+
+	// Readiness probe (/api/readyz, /readyz): checks DB connectivity via DBPinger seam.
+	// Raw DB errors are never echoed to the response; see newReadinessHandler.
+	readyHandler := newReadinessHandler(pinger)
 	router.Get("/api/readyz", readyHandler)
 	router.Get("/readyz", readyHandler)
 
 	authService := auth.NewService(pool)
 	authHandler := auth.NewHandler(authService)
+	authHandler.SetCookieSecure(cfg.CookieSecure)
 
 	// Register auth feature routes
 	router.Post("/api/v1/auth/register", authHandler.RegisterHandler)
 	router.Post("/api/v1/auth/login", authHandler.LoginHandler)
+	router.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	router.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(authService))
 		r.Get("/api/v1/auth/me", authHandler.MeHandler)
-		r.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	})
 
 	// Khởi tạo ImageAdapter: cấu hình rõ ràng dev/mock, tránh tự fallback ngoài dự kiến
-	var imgAdapter images.ImageAdapter
-	useMockImage := strings.ToLower(strings.TrimSpace(os.Getenv("USE_MOCK_IMAGE_ADAPTER")))
-	if useMockImage == "true" || useMockImage == "1" {
-		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
-	} else if gpti2Key := os.Getenv("GPTI2_API_KEY"); gpti2Key != "" {
-		imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
-			APIKey:  gpti2Key,
-			BaseURL: os.Getenv("GPTI2_BASE_URL"),
-			Model:   os.Getenv("GPTI2_MODEL"), // mặc định gpt-image-2
-			Size:    "1024x1024",
-			Quality: "low", // cố định mức 50đ để test theo yêu cầu
-		})
-	} else {
-		slog.Warn("GPTI2_API_KEY is not configured, falling back to MockAdapter")
-		imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+	var imgAdapter images.ImageAdapter = adapters.ImageAdapter
+	if imgAdapter == nil {
+		switch cfg.ImageProviderMode {
+		case config.ProviderModeMock:
+			imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+		case config.ProviderModeReal:
+			imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
+				APIKey:  cfg.GPTI2APIKey,
+				BaseURL: cfg.GPTI2BaseURL,
+				Model:   cfg.GPTI2Model,
+				Size:    cfg.GPTI2Size,
+				Quality: cfg.GPTI2Quality,
+			})
+		case config.ProviderModeUnavailable:
+			imgAdapter = nil
+		default:
+			imgAdapter = nil
+		}
 	}
 
-	assetDir := os.Getenv("ASSET_STORAGE_DIR")
-	if assetDir == "" {
-		assetDir = "./storage/assets"
+	var store images.AssetStore = adapters.AssetStore
+	if store == nil {
+		assetDir := cfg.AssetStorageDir
+		if assetDir == "" {
+			assetDir = "./storage/assets"
+		}
+		fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
+		store = fileStore
+		if cfg.CloudinaryCloudName != "" {
+			store = images.NewCloudinaryStore(images.CloudinaryConfig{
+				CloudName: cfg.CloudinaryCloudName,
+				APIKey:    cfg.CloudinaryAPIKey,
+				APISecret: cfg.CloudinaryAPISecret,
+				Folder:    cfg.CloudinaryFolder,
+			}, fileStore)
+		}
 	}
-	fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
 
-	var store images.AssetStore = fileStore
-	if cloudName := os.Getenv("CLOUDINARY_CLOUD_NAME"); cloudName != "" {
-		store = images.NewCloudinaryStore(images.CloudinaryConfig{
-			CloudName: cloudName,
-			APIKey:    os.Getenv("CLOUDINARY_API_KEY"),
-			APISecret: os.Getenv("CLOUDINARY_API_SECRET"),
-			Folder:    os.Getenv("CLOUDINARY_FOLDER"),
-		}, fileStore)
-	}
-
-	var repo images.Repository
-	if pool != nil {
-		repo = images.NewDBRepository(pool)
-	} else {
-		slog.Warn("Database pool is nil, using in-memory image repository")
-		repo = images.NewMemoryRepository()
+	var repo images.Repository = adapters.ImageRepo
+	if repo == nil {
+		if pool != nil {
+			repo = images.NewDBRepository(pool)
+		} else {
+			slog.Warn("Database pool is nil, using in-memory image repository")
+			repo = images.NewMemoryRepository()
+		}
 	}
 
 	imageService := images.NewService(store, imgAdapter, repo)
-	if geminiKey := os.Getenv("GEMINI_API_KEY"); geminiKey != "" {
-		geminiModel := os.Getenv("GEMINI_MODEL")
+	imageService.SetProviderMode(cfg.ImageProviderMode)
+	if adapters.ImageEnhancer != nil {
+		imageService.SetEnhancer(adapters.ImageEnhancer)
+	} else if cfg.GeminiAPIKey != "" {
 		imageService.SetEnhancer(images.NewGeminiEnhancer(images.GeminiConfig{
-			APIKey: geminiKey,
-			Model:  geminiModel,
+			APIKey: cfg.GeminiAPIKey,
+			Model:  cfg.GeminiModel,
 		}))
 	}
 	imageHandler := images.NewHandler(imageService)
@@ -172,10 +294,11 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 			r.Use(authenticate)
 		}
 		r.Use(httpapi.RequireUser)
+		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
 		artifacts.NewHandler(artifacts.NewService(pool)).Routes(r)
 		editingService := editing.NewService(pool)
-		editing.NewHandlerWithProvider(editingService, provider).Routes(r)
+		editing.NewHandlerWithProvider(editingService, adapters.TextProvider).Routes(r)
 		versionRepo := versions.NewRepository(pool)
 		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)

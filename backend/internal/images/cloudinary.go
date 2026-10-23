@@ -11,6 +11,7 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,6 +60,28 @@ type cloudinaryUploadResponse struct {
 	} `json:"error,omitempty"`
 }
 
+// CreateCandidate tải candidate lên Cloudinary với attemptID duy nhất. Nếu lỗi, fallback về local FileStore.
+func (c *CloudinaryStore) CreateCandidate(ctx context.Context, projectID, contentHash, mimeType string, data []byte, attemptID string) (OwnedObject, error) {
+	if c.cfg.CloudName != "" && c.cfg.APIKey != "" && c.cfg.APISecret != "" {
+		cloudinaryURL, err := c.uploadToCloudinaryCandidate(ctx, projectID, contentHash, mimeType, data, attemptID)
+		if err == nil && cloudinaryURL != "" {
+			log.Printf("[CloudinaryStore] Upload candidate SUCCESS: url=%s", cloudinaryURL)
+			return OwnedObject{
+				StoragePath: cloudinaryURL,
+				Backend:     "cloudinary",
+				AttemptID:   attemptID,
+			}, nil
+		}
+		log.Printf("[CloudinaryStore] Upload candidate FAILED: %v. Kích hoạt Fallback sang FileStore nội bộ.", err)
+	}
+
+	if c.fallback != nil {
+		return c.fallback.CreateCandidate(ctx, projectID, contentHash, mimeType, data, attemptID)
+	}
+
+	return OwnedObject{}, fmt.Errorf("cloudinary upload failed and no fallback store configured")
+}
+
 // Save tải ảnh lên Cloudinary. Nếu Cloudinary thất bại, tự động fallback sang local FileStore.
 func (c *CloudinaryStore) Save(ctx context.Context, projectID, contentHash, mimeType string, data []byte) (string, error) {
 	// 1. Thử upload lên Cloudinary nếu có đủ cấu hình
@@ -78,6 +101,78 @@ func (c *CloudinaryStore) Save(ctx context.Context, projectID, contentHash, mime
 	}
 
 	return "", fmt.Errorf("cloudinary upload failed and no fallback store configured")
+}
+
+func (c *CloudinaryStore) uploadToCloudinaryCandidate(ctx context.Context, projectID, contentHash, mimeType string, data []byte, attemptID string) (string, error) {
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	publicID := fmt.Sprintf("%s_%s_%s", projectID, contentHash[:16], attemptID)
+
+	params := map[string]string{
+		"folder":    c.cfg.Folder,
+		"public_id": publicID,
+		"timestamp": timestamp,
+	}
+
+	signature := c.signParams(params, c.cfg.APISecret)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+
+	for k, v := range params {
+		_ = writer.WriteField(k, v)
+	}
+	_ = writer.WriteField("api_key", c.cfg.APIKey)
+	_ = writer.WriteField("signature", signature)
+
+	fileName := "asset.png"
+	if strings.Contains(mimeType, "jpeg") || strings.Contains(mimeType, "jpg") {
+		fileName = "asset.jpg"
+	}
+	part, err := writer.CreateFormFile("file", fileName)
+	if err != nil {
+		return "", fmt.Errorf("create form file failed: %w", err)
+	}
+	if _, err := io.Copy(part, bytes.NewReader(data)); err != nil {
+		return "", fmt.Errorf("copy file bytes failed: %w", err)
+	}
+	_ = writer.Close()
+
+	endpoint := fmt.Sprintf("https://api.cloudinary.com/v1_1/%s/image/upload", c.cfg.CloudName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
+	if err != nil {
+		return "", fmt.Errorf("create request failed: %w", err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("cloudinary network error: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("read response failed: %w", err)
+	}
+
+	var cResp cloudinaryUploadResponse
+	if err := json.Unmarshal(respBytes, &cResp); err != nil {
+		return "", fmt.Errorf("unmarshal response failed (status %d): %w", resp.StatusCode, err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		errMsg := fmt.Sprintf("HTTP %d", resp.StatusCode)
+		if cResp.Error != nil && cResp.Error.Message != "" {
+			errMsg = cResp.Error.Message
+		}
+		return "", fmt.Errorf("cloudinary upload rejected: %s", errMsg)
+	}
+
+	if cResp.SecureURL == "" {
+		return "", fmt.Errorf("cloudinary response missing secure_url")
+	}
+
+	return cResp.SecureURL, nil
 }
 
 func (c *CloudinaryStore) uploadToCloudinary(ctx context.Context, projectID, contentHash, mimeType string, data []byte) (string, error) {
@@ -203,6 +298,61 @@ func (c *CloudinaryStore) Load(ctx context.Context, storagePath string) ([]byte,
 func (c *CloudinaryStore) Delete(ctx context.Context, storagePath string) error {
 	if c.fallback != nil && !strings.HasPrefix(storagePath, "http://") && !strings.HasPrefix(storagePath, "https://") {
 		return c.fallback.Delete(ctx, storagePath)
+	}
+	return nil
+}
+
+// DeleteOwned xóa candidate object đã tạo khỏi Cloudinary hoặc fallback store.
+func (c *CloudinaryStore) DeleteOwned(ctx context.Context, obj OwnedObject) error {
+	if obj.Backend == "cloudinary" || strings.HasPrefix(obj.StoragePath, "http://") || strings.HasPrefix(obj.StoragePath, "https://") {
+		if c.cfg.CloudName != "" && c.cfg.APIKey != "" && c.cfg.APISecret != "" {
+			return c.destroyCloudinary(ctx, obj.StoragePath)
+		}
+		return nil
+	}
+	if c.fallback != nil {
+		return c.fallback.DeleteOwned(ctx, obj)
+	}
+	return nil
+}
+
+func (c *CloudinaryStore) destroyCloudinary(ctx context.Context, storageURL string) error {
+	parts := strings.Split(storageURL, "/")
+	if len(parts) == 0 {
+		return nil
+	}
+	lastPart := parts[len(parts)-1]
+	publicID := strings.TrimSuffix(lastPart, filepath.Ext(lastPart))
+	if c.cfg.Folder != "" && len(parts) >= 2 && parts[len(parts)-2] == c.cfg.Folder {
+		publicID = c.cfg.Folder + "/" + publicID
+	}
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	params := map[string]string{
+		"public_id": publicID,
+		"timestamp": timestamp,
+	}
+	signature := c.signParams(params, c.cfg.APISecret)
+
+	payload := fmt.Sprintf("public_id=%s&timestamp=%s&api_key=%s&signature=%s",
+		publicID, timestamp, c.cfg.APIKey, signature)
+
+	endpoint := fmt.Sprintf("https://api.cloudinary.com/v1_1/%s/image/destroy", c.cfg.CloudName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("cloudinary destroy error: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotFound {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("cloudinary destroy rejected (status %d): %s", resp.StatusCode, string(body))
 	}
 	return nil
 }

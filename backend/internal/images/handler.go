@@ -1,10 +1,12 @@
 package images
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/platform/httpapi"
@@ -28,51 +30,187 @@ func ownerIDFromContext(r *http.Request) string {
 
 // UploadAssetHandler (POST /api/v1/assets/upload)
 func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
-	// Parse multipart form (max 10MB)
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds 10 MiB limit.")
+	limits := h.service.Limits()
+
+	// Hard reader/body limit trước parse multipart
+	r.Body = http.MaxBytesReader(w, r.Body, limits.MaxBodyBytes)
+
+	mr, err := r.MultipartReader()
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
+			return
+		}
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Expected multipart/form-data request.")
 		return
 	}
 
-	projStr := r.FormValue("projectId")
-	if projStr == "" {
-		projStr = r.FormValue("project_id")
+	var (
+		projectIDVal      string
+		hasProjectID      bool
+		projectIDAliasVal string
+		hasProjectIDAlias bool
+		promptVal         string
+		hasPrompt         bool
+		fileBytes         []byte
+		fileCount         int
+		totalMetadataSize int64
+	)
+
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
+				return
+			}
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Malformed multipart request.")
+			return
+		}
+
+		formName := part.FormName()
+		fileName := part.FileName()
+
+		if formName == "file" || fileName != "" {
+			if formName != "file" {
+				_ = part.Close()
+				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unexpected file field name: "+formName)
+				return
+			}
+			fileCount++
+			if fileCount > 1 {
+				_ = part.Close()
+				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Multiple files are not allowed.")
+				return
+			}
+
+			// Đọc tối đa fileLimit+1 để phân biệt đúng bằng và vượt limit
+			lr := io.LimitReader(part, limits.MaxFileBytes+1)
+			data, readErr := io.ReadAll(lr)
+			_ = part.Close()
+			if readErr != nil {
+				var maxErr *http.MaxBytesError
+				if errors.As(readErr, &maxErr) {
+					httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
+					return
+				}
+				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to read file part.")
+				return
+			}
+			if int64(len(data)) > limits.MaxFileBytes {
+				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds maximum allowed size.")
+				return
+			}
+			fileBytes = data
+			continue
+		}
+
+		// Non-file metadata fields
+		switch formName {
+		case "projectId":
+			hasProjectID = true
+		case "project_id":
+			hasProjectIDAlias = true
+		case "prompt":
+			hasPrompt = true
+		default:
+			_ = part.Close()
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unknown field: "+formName)
+			return
+		}
+
+		totalMetadataSize += int64(len(formName))
+		if totalMetadataSize > limits.MaxMetadataBytes {
+			_ = part.Close()
+			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Metadata exceeds allowed limit.")
+			return
+		}
+
+		remaining := limits.MaxMetadataBytes - totalMetadataSize + 1
+		valBytes, readErr := io.ReadAll(io.LimitReader(part, remaining))
+		_ = part.Close()
+		if readErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(readErr, &maxErr) {
+				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
+				return
+			}
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to read form field.")
+			return
+		}
+		totalMetadataSize += int64(len(valBytes))
+		if totalMetadataSize > limits.MaxMetadataBytes {
+			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Metadata exceeds allowed limit.")
+			return
+		}
+
+		switch formName {
+		case "projectId":
+			projectIDVal = string(valBytes)
+		case "project_id":
+			projectIDAliasVal = string(valBytes)
+		case "prompt":
+			promptVal = string(valBytes)
+		}
 	}
 
-	projUUID, ok := httpapi.UUID(w, projStr)
+	if fileCount == 0 {
+		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
+		return
+	}
+
+	// Hai project fields khác nhau trả 400
+	if hasProjectID && hasProjectIDAlias && projectIDVal != projectIDAliasVal {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Conflicting projectId and project_id fields.")
+		return
+	}
+
+	finalProjectID := projectIDVal
+	if finalProjectID == "" {
+		finalProjectID = projectIDAliasVal
+	}
+	if finalProjectID == "" {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "projectId is required.")
+		return
+	}
+
+	projUUID, ok := httpapi.UUID(w, finalProjectID)
 	if !ok {
 		return
 	}
 
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
-		return
-	}
-	defer file.Close()
-
-	fileBytes, err := io.ReadAll(file)
-	if err != nil {
-		httpapi.Error(w, http.StatusInternalServerError, "read_error", "Failed to read uploaded file content.")
-		return
-	}
-
-	headerMime := header.Header.Get("Content-Type")
-
 	var promptPtr *string
-	if prompt := r.FormValue("prompt"); prompt != "" {
-		promptPtr = &prompt
+	if hasPrompt {
+		// prompt optional 0–2000 code points
+		if utf8.RuneCountInString(promptVal) > 2000 {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Prompt exceeds maximum allowed length of 2000 characters.")
+			return
+		}
+		promptPtr = &promptVal
 	}
 
 	ownerID := ownerIDFromContext(r)
-	asset, url, err := h.service.UploadAsset(r.Context(), ownerID, projUUID.String(), fileBytes, headerMime, promptPtr)
+	asset, url, err := h.service.UploadAsset(r.Context(), ownerID, projUUID.String(), fileBytes, "", promptPtr)
 	if err != nil {
 		if errors.Is(err, ErrProjectNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
 		} else if errors.Is(err, ErrFileTooLarge) {
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds maximum allowed size of 10 MiB.")
+			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds maximum allowed size.")
 		} else if errors.Is(err, ErrInvalidMediaType) {
 			httpapi.Error(w, http.StatusUnprocessableEntity, "invalid_media_type", "Unsupported image format. Only PNG and JPEG are allowed.")
+		} else if errors.Is(err, ErrInvalidImage) {
+			httpapi.Error(w, http.StatusUnprocessableEntity, "invalid_image", "Corrupt or truncated image data.")
+		} else if errors.Is(err, ErrImageDimensionsExceeded) {
+			httpapi.Error(w, http.StatusUnprocessableEntity, "image_dimensions_exceeded", "Image dimensions exceed allowed limits.")
+		} else if errors.Is(err, ErrDependencyUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Image decoding capacity reached, please retry.")
+		} else if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return
 		} else {
 			httpapi.ServiceError(w, r, err)
 		}
@@ -155,7 +293,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := h.service.GenerateImage(r.Context(), ownerID, projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey, artifactID)
 	if err != nil {
-		if errors.Is(err, ErrIdempotencyConflict) {
+		if errors.Is(err, ErrProviderUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "Image generation provider is currently unavailable.")
+		} else if errors.Is(err, ErrIdempotencyConflict) {
 			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
 		} else if errors.Is(err, ErrProjectNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
@@ -175,6 +315,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		"targetId":      job.TargetID,
 		"baseRevision":  job.BaseRevision,
 		"providerJobId": job.ProviderJobID,
+		"providerMode":  job.ProviderMode,
 	})
 }
 
@@ -204,6 +345,7 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		"artifactId":   job.DocumentID,
 		"targetId":     job.TargetID,
 		"baseRevision": job.BaseRevision,
+		"providerMode": job.ProviderMode,
 		"createdAt":    job.CreatedAt,
 		"updatedAt":    job.UpdatedAt,
 	}
@@ -217,6 +359,31 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusOK, resp)
+}
+
+type CapabilitiesResponse struct {
+	ProviderMode    string          `json:"providerMode"`
+	ImageGeneration ImageCapability `json:"imageGeneration"`
+}
+
+type ImageCapability struct {
+	Available    bool   `json:"available"`
+	ProviderMode string `json:"providerMode"`
+}
+
+// CapabilitiesHandler (GET /api/v1/capabilities)
+func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
+	mode := h.service.ProviderMode()
+	available := mode != "unavailable"
+
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
+		ProviderMode: mode,
+		ImageGeneration: ImageCapability{
+			Available:    available,
+			ProviderMode: mode,
+		},
+	})
 }
 
 // LatestArtifactJobHandler restores a generation result without relying on browser storage.

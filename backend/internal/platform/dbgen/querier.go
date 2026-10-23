@@ -40,6 +40,7 @@ type Querier interface {
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
+	LockProjectByID(ctx context.Context, id pgtype.UUID) (Project, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)

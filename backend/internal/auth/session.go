@@ -42,8 +42,8 @@ func isCookieSecure(r *http.Request) bool {
 	return false
 }
 
-// SetSessionCookie injects the HttpOnly session cookie into the ResponseWriter.
-func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, expiresAt time.Time) {
+// SetSessionCookieWithSecure injects the HttpOnly session cookie into the ResponseWriter with explicit secure flag.
+func SetSessionCookieWithSecure(w http.ResponseWriter, r *http.Request, rawToken string, expiresAt time.Time, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    rawToken,
@@ -51,13 +51,18 @@ func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, e
 		Expires:  expiresAt,
 		MaxAge:   int(time.Until(expiresAt).Seconds()),
 		HttpOnly: true,
-		Secure:   isCookieSecure(r),
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-// ClearSessionCookie sets MaxAge to -1 to instruct the browser to discard the cookie.
-func ClearSessionCookie(w http.ResponseWriter, r *http.Request) {
+// SetSessionCookie injects the HttpOnly session cookie into the ResponseWriter.
+func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, expiresAt time.Time) {
+	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, isCookieSecure(r))
+}
+
+// ClearSessionCookieWithSecure sets MaxAge to -1 to instruct the browser to discard the cookie.
+func ClearSessionCookieWithSecure(w http.ResponseWriter, r *http.Request, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
@@ -65,9 +70,14 @@ func ClearSessionCookie(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Unix(0, 0),
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   isCookieSecure(r),
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// ClearSessionCookie sets MaxAge to -1 to instruct the browser to discard the cookie.
+func ClearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	ClearSessionCookieWithSecure(w, r, isCookieSecure(r))
 }
 
 // GetSessionToken retrieves the raw token from the request cookie if present.

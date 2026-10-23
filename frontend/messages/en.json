@@ -92,6 +92,7 @@
     "darkEnabled": "Dark mode enabled.",
     "documentSaved": "Your changes have been saved.",
     "documentReloaded": "The latest version has been loaded.",
+    "documentRestored": "Version restored and document updated.",
     "proposalReady": "Your suggestion is ready. Preview it before confirming.",
     "proposalFailed": "Cannot create a suggestion. Please try again.",
     "proposalClarification": "Describe the new content for the selected title. Only one text element can be edited at a time.",

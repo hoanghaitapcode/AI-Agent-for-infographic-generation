@@ -31,6 +31,7 @@ export function ConnectedEditor({ projectId, artifactId, embedded, onNavigationS
       key={`${session.ownerId}:${artifactId ?? projectId}`}
       projectId={projectId}
       api={clients?.document}
+      restoreAdapter={clients?.version}
       embedded={embedded}
       onNavigationStateChange={onNavigationStateChange}
       renderTools={(persistence, targetId) => (

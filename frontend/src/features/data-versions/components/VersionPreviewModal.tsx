@@ -12,9 +12,11 @@ export interface VersionPreviewModalProps {
   isRestoring?: boolean;
   restoreError?: string | null;
   restoreErrorCode?: string | null;
+  currentRevision?: number | null;
+  isDirty?: boolean;
   onClearRestoreError?: () => void;
   onClose: () => void;
-  onRestore?: (revision: number) => Promise<void> | void;
+  onRestore?: (revision: number, options?: { discardDraft?: boolean }) => Promise<void> | void;
   onExport?: (revision: number) => Promise<void> | void;
   isExporting?: boolean;
   exportError?: string | null;
@@ -30,6 +32,8 @@ export function VersionPreviewModal({
   isRestoring = false,
   restoreError = null,
   restoreErrorCode = null,
+  currentRevision = null,
+  isDirty = false,
   onClearRestoreError,
   onClose,
   onRestore,
@@ -250,9 +254,19 @@ export function VersionPreviewModal({
                   Xác nhận khôi phục phiên bản r{revision}
                 </p>
                 <p className="text-amber-900 leading-relaxed">
-                  Thao tác này sẽ tạo một phiên bản mới (
-                  <strong>r{(baseRevision ?? revision) + 1}</strong>) từ nội dung của bản sao r{revision} và{" "}
-                  <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.
+                  {isDirty ? (
+                    <>
+                      Bản nháp hiện tại có thay đổi chưa lưu. Thao tác này sẽ tạo một phiên bản mới (
+                      <strong>r{(baseRevision ?? revision) + 1}</strong>) từ bản sao r{revision} và{" "}
+                      <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.
+                    </>
+                  ) : (
+                    <>
+                      Thao tác này sẽ tạo một phiên bản mới (
+                      <strong>r{(baseRevision ?? revision) + 1}</strong>) từ nội dung của bản sao r{revision} và{" "}
+                      <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -275,7 +289,21 @@ export function VersionPreviewModal({
                 )}
                 {restoreErrorCode === "revision_conflict" && (
                   <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
-                    💡 <strong>Hướng dẫn:</strong> Phiên bản trên máy chủ đã thay đổi. Vui lòng làm mới danh sách phiên bản và thử lại.
+                    💡 <strong>Hướng dẫn:</strong> Phiên bản trên máy chủ đã thay đổi{currentRevision ? ` (r${currentRevision})` : ""}. Vui lòng làm mới danh sách phiên bản và thử lại.
+                  </p>
+                )}
+                {(restoreErrorCode === "unauthenticated" ||
+                  restoreError.includes("hết hạn") ||
+                  restoreError.includes("Đăng nhập lại")) && (
+                  <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
+                    💡 <strong>Hướng dẫn:</strong> Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại ở tab khác; bản nháp của bạn vẫn được giữ nguyên.
+                  </p>
+                )}
+                {(restoreErrorCode === "network_error" ||
+                  restoreError.includes("kết nối") ||
+                  restoreError.includes("Mất kết nối")) && (
+                  <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
+                    💡 <strong>Hướng dẫn:</strong> Mất kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối; bản nháp của bạn vẫn được giữ nguyên.
                   </p>
                 )}
               </div>
@@ -291,12 +319,12 @@ export function VersionPreviewModal({
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-50"
               >
-                Hủy bỏ
+                {isDirty ? "Giữ bản nháp" : "Hủy bỏ"}
               </button>
               <button
                 type="button"
                 disabled={isRestoring}
-                onClick={() => onRestore?.(revision)}
+                onClick={() => onRestore?.(revision, { discardDraft: isDirty })}
                 className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
               >
                 {isRestoring ? (
@@ -304,6 +332,8 @@ export function VersionPreviewModal({
                     <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
                     Đang khôi phục...
                   </>
+                ) : isDirty ? (
+                  "Khôi phục và thay thế"
                 ) : (
                   "Xác nhận thay thế bản nháp"
                 )}

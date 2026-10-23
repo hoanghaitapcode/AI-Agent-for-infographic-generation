@@ -18,11 +18,14 @@ import { PlaceholderCanvas, type CanvasProps } from "../canvas/PlaceholderCanvas
 import { useDocumentPersistence, type DocumentPersistenceControls } from "../hooks/useDocumentPersistence";
 import { DocumentSaveToolbar } from "./DocumentSaveToolbar";
 
+import type { DocumentRestoreFn, DocumentRestoreAdapter } from "../persistence";
+
 const liveAPI = createDocumentAPI(authenticatedFetch);
 
 export type EditorHostProps = {
   projectId: string;
   api?: DocumentAPI;
+  restoreAdapter?: DocumentRestoreFn | DocumentRestoreAdapter;
   Canvas?: ComponentType<CanvasProps>;
   demo?: boolean;
   embedded?: boolean;
@@ -35,9 +38,9 @@ export function EditorHost(props: EditorHostProps) {
   return <EditorSession key={props.projectId} {...props} />;
 }
 
-function EditorSession({ projectId, api = liveAPI, Canvas = PlaceholderCanvas, demo = false, embedded = false, renderTools, onNavigationStateChange }: EditorHostProps) {
+function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
-  const persistence = useDocumentPersistence(projectId, api);
+  const persistence = useDocumentPersistence(projectId, api, restoreAdapter);
   const [selection, setSelection] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const notify = useToast();

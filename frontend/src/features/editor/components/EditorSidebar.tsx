@@ -134,10 +134,12 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
             sessionEpoch={sessionEpoch}
             projectId={projectId}
             baseRevision={persistence.savedRevision ?? 1}
-            onRestoreSuccess={(newDoc) => {
-              persistence.updateDraft(newDoc);
-              void persistence.save();
-            }}
+            restoreAction={persistence.restore}
+            isDirty={persistence.dirty}
+            subscribeCommit={persistence.subscribeCommit}
+            storeError={persistence.error}
+            storeErrorStatus={persistence.errorStatus}
+            storeCurrentRevision={persistence.currentRevision}
           />
         )}
       </div>
