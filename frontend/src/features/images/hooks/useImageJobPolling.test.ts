@@ -20,7 +20,7 @@ describe("useImageJobPolling hook", () => {
 
     rerender({ jobId: "old-failed" });
     await act(async () => { await Promise.resolve(); });
-    expect(result.current.error).toBe("Old job failed");
+    expect(result.current.error).toBe("statusFailed");
 
     rerender({ jobId: "new-job" });
     expect(result.current.error).toBeNull();
@@ -33,7 +33,7 @@ describe("useImageJobPolling hook", () => {
 
     await act(async () => {
       resolveNew({ jobId: "new-job", status: "succeeded", projectId: "proj-1", targetId: "elem-1",
-        baseRevision: 1, createdAt: "2026-10-02T10:00:00Z", updatedAt: "2026-10-02T10:00:05Z" });
+        baseRevision: 1, resultAssetId: "33333333-3333-4333-8333-333333333333", createdAt: "2026-10-02T10:00:00Z", updatedAt: "2026-10-02T10:00:05Z" });
     });
     expect(result.current.job?.jobId).toBe("new-job");
     expect(result.current.polling).toBe(false);

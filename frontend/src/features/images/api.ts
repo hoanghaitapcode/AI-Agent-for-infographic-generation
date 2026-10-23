@@ -21,6 +21,11 @@ export type JobResponse = {
   targetId: string;
   baseRevision: number;
   providerJobId?: string;
+  artifactId?: string;
+  providerMode?: "mock" | "real";
+  errorCode?: string;
+  retryable?: boolean;
+  idempotencyKey?: string;
 };
 
 export type JobStatusResponse = {
@@ -34,6 +39,11 @@ export type JobStatusResponse = {
   error?: string;
   createdAt: string;
   updatedAt: string;
+  artifactId?: string;
+  providerMode?: "mock" | "real";
+  errorCode?: string;
+  retryable?: boolean;
+  idempotencyKey?: string;
 };
 
 export class ImageAPIError extends Error {
