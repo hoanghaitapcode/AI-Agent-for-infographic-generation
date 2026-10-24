@@ -44,8 +44,6 @@ export type JobStatusResponse = {
   createdAt: string;
   updatedAt: string;
   artifactId?: string;
-  errorCode?: string;
-  retryable?: boolean;
   idempotencyKey?: string;
 };
 

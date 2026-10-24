@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("./go-inventory.mjs", import.meta.url));
 const event = (Test, Action, Package = "infocraft.local/api/internal/integration") => ({ Package, Test, Action });
-// Independent transcript inventory from R14 spec + merged R02/R03/R06 DB cases.
+// Independent transcript inventory from R14 spec + merged R02/R03/R04/R06 DB cases.
 const dbCases = [
   ["auth", "TestAuthPostgreSQLFlow"], ["auth", "TestR06_T08_PostgreSQLIntegration"],
   ["projects", "TestProjectAPIIntegration"], ["projects", "TestProjectCreationRollbackIntegration"],
@@ -14,6 +14,7 @@ const dbCases = [
   ["editing", "TestEditOperationsIntegration"], ["editing", "TestEditProposalsIntegration"],
   ["images", "TestArtifactGenerationDatabaseIntegration"], ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],
   ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
+  ["images", "TestR04_PostgreSQL_Integration"],
   ["versions", "TestVersionAPIIntegration"], ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
 ];
 const healthy = () => dbCases.flatMap(([pkg, name]) => [event(name, "run", `infocraft.local/api/internal/${pkg}`), event(name, "pass", `infocraft.local/api/internal/${pkg}`)]);
@@ -29,6 +30,13 @@ test("R03 PostgreSQL coverage is required rather than silently omitted", () => {
   assert.ok(result.report.tests.some(value => value.test === "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS" && value.status === "not_run"));
 });
 
+test("R04 PostgreSQL coverage is required rather than silently omitted", () => {
+  const result = inventory(healthy().filter(value => value.Test !== "TestR04_PostgreSQL_Integration"));
+  assert.equal(result.status, 1);
+  assert.equal(result.report.required.not_run, 1);
+  assert.ok(result.report.tests.some(value => value.test === "TestR04_PostgreSQL_Integration" && value.status === "not_run"));
+});
+
 test("R14-T06: the old prefix-selected test cannot stand in for all required DB tests", () => {
   const result = inventory([
     event("TestIntegrationWeek2CrossTrackAcceptance", "run"),
@@ -37,7 +45,7 @@ test("R14-T06: the old prefix-selected test cannot stand in for all required DB 
   assert.equal(result.status, 1);
   assert.equal(result.report?.status, "fail");
   assert.equal(result.report.required.pass, 1);
-  assert.equal(result.report.required.not_run, 15);
+  assert.equal(result.report.required.not_run, 16);
   assert.ok(result.report.tests.some(value => value.test === "TestArtifactAPIIntegration" && value.status === "not_run"));
 });
 
@@ -61,7 +69,7 @@ test("healthy required inventory passes while the optional Go browser skip remai
   const result = inventory([...healthy(), event("TestEditorBrowserIntegration", "run"), event("TestEditorBrowserIntegration", "skip")]);
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "pass");
-  assert.deepEqual(result.report.required, { executed: 16, pass: 16, fail: 0, skip: 0, not_run: 0 });
+  assert.deepEqual(result.report.required, { executed: 17, pass: 17, fail: 0, skip: 0, not_run: 0 });
   assert.equal(result.report.all.skip, 1);
   assert.equal(result.report.optional[0].status, "skip");
 });
@@ -71,7 +79,7 @@ test("R14-T05: absent DB explicitly reports not_run, never a DB pass", () => {
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
   assert.equal(result.report.reason, "TEST_DATABASE_URL_absent");
-  assert.equal(result.report.required.not_run, 16);
+  assert.equal(result.report.required.not_run, 17);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.commit, "fixture-commit");
 });
@@ -100,7 +108,7 @@ test("absent-DB mode accepts explicit DB skips from a fast-lane transcript, not 
   const result = inventory([...skipped, event("TestUnit", "run"), event("TestUnit", "pass")], ["--database", "absent"]);
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
-  assert.equal(result.report.required.skip, 16);
+  assert.equal(result.report.required.skip, 17);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.all.pass, 1);
 });
