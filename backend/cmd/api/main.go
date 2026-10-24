@@ -58,9 +58,18 @@ func run() error {
 		provider = textprovider.LiteralMock{}
 	}
 	authService := auth.NewService(dbPool)
-	router := httpserver.NewRouter(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
+	router, worker := httpserver.NewRouterWithWorker(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
 		TextProvider: provider,
 	})
+	if worker != nil {
+		go func() {
+			slog.Info("Starting background durable job worker")
+			if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("Job worker stopped with error", "err", err)
+			}
+		}()
+	}
+
 	server := &http.Server{
 		Addr: address, Handler: router,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second,
@@ -77,6 +86,9 @@ func run() error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if worker != nil {
+			worker.Stop()
+		}
 		return server.Shutdown(shutdownCtx)
 	}
 	return nil

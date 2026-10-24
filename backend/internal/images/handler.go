@@ -258,6 +258,7 @@ type GenerateImageReq struct {
 	BaseRevision    int64  `json:"baseRevision"`
 	Prompt          string `json:"prompt"`
 	IdempotencyKey  string `json:"idempotencyKey"`
+	ArtifactID      string `json:"artifactId,omitempty"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
@@ -300,6 +301,17 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	if value := chi.URLParam(r, "artifactId"); value != "" {
 		id, ok := httpapi.UUID(w, value)
 		if !ok {
+			return
+		}
+		artifactID = id.String()
+	}
+	if req.ArtifactID != "" {
+		id, ok := httpapi.UUID(w, req.ArtifactID)
+		if !ok {
+			return
+		}
+		if artifactID != "" && artifactID != id.String() {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Conflicting artifactId.")
 			return
 		}
 		artifactID = id.String()
@@ -351,21 +363,23 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrJobNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Job not found.")
 		} else {
-			httpapi.ServiceError(w, r, err)
+			httpapi.Error(w, http.StatusServiceUnavailable, "service_unavailable", "Unable to read committed job state.")
 		}
 		return
 	}
 
 	resp := map[string]any{
-		"jobId":        job.ID,
-		"status":       job.Status,
-		"projectId":    job.ProjectID,
-		"artifactId":   job.DocumentID,
-		"targetId":     job.TargetID,
-		"baseRevision": job.BaseRevision,
-		"providerMode": job.ProviderMode,
-		"createdAt":    job.CreatedAt,
-		"updatedAt":    job.UpdatedAt,
+		"jobId":          job.ID,
+		"status":         job.Status,
+		"projectId":      job.ProjectID,
+		"artifactId":     job.DocumentID,
+		"targetId":       job.TargetID,
+		"baseRevision":   job.BaseRevision,
+		"providerMode":   job.ProviderMode,
+		"executionPhase": job.ExecutionPhase,
+		"retryable":      job.Retryable,
+		"createdAt":      job.CreatedAt,
+		"updatedAt":      job.UpdatedAt,
 	}
 
 	if job.ResultAssetID != nil {
@@ -374,6 +388,9 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if job.ErrorMessage != "" {
 		resp["error"] = job.ErrorMessage
+	}
+	if job.ErrorCode != nil && *job.ErrorCode != "" {
+		resp["errorCode"] = *job.ErrorCode
 	}
 
 	httpapi.JSON(w, http.StatusOK, resp)
@@ -419,7 +436,7 @@ func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Reques
 		if errors.Is(err, ErrProjectNotFound) {
 			httpapi.Error(w, 404, "not_found", "Artifact not found.")
 		} else {
-			httpapi.ServiceError(w, r, err)
+			httpapi.Error(w, http.StatusServiceUnavailable, "service_unavailable", "Unable to read committed job state.")
 		}
 		return
 	}

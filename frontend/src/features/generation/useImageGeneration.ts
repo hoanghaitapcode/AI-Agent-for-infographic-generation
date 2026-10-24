@@ -248,8 +248,11 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         setJob(next);
         if (next.status === "succeeded" || next.status === "failed" || next.status === "cancelled") {
           setPolling(false);
+          const msg = next.errorCode === "provider_outcome_unknown"
+            ? "generation.providerOutcomeUnknown"
+            : (next.status === "succeeded" ? "generation.readyToast" : "generation.generationFailed");
           notify({ id: `generation:${projectId}`, kind: next.status === "succeeded" ? "success" : "error",
-            message: next.status === "succeeded" ? "generation.readyToast" : "generation.generationFailed" });
+            message: msg });
         } else {
           if (Date.now() - startedAt > 180000) throw Object.assign(new Error("Polling timed out"), { code: "poll_timed_out" });
           timer = setTimeout(() => { void poll(); }, 1500);

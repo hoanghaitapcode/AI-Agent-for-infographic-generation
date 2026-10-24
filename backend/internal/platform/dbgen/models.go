@@ -57,6 +57,11 @@ type Job struct {
 	RequestFingerprint pgtype.Text        `json:"request_fingerprint"`
 	ExecutionPhase     string             `json:"execution_phase"`
 	ProviderRequestKey pgtype.Text        `json:"provider_request_key"`
+	LeaseToken         pgtype.Text        `json:"lease_token"`
+	LeaseExpiresAt     pgtype.Timestamptz `json:"lease_expires_at"`
+	DispatchedAt       pgtype.Timestamptz `json:"dispatched_at"`
+	StagedResultRef    pgtype.Text        `json:"staged_result_ref"`
+	ErrorCode          pgtype.Text        `json:"error_code"`
 }
 
 type Project struct {

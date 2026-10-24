@@ -12,6 +12,7 @@ import (
 
 type Querier interface {
 	ClaimJobDispatch(ctx context.Context, arg ClaimJobDispatchParams) (Job, error)
+	ClaimJobForWorker(ctx context.Context, arg ClaimJobForWorkerParams) (Job, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
@@ -23,6 +24,8 @@ type Querier interface {
 	DeleteProjectByIDAndOwner(ctx context.Context, arg DeleteProjectByIDAndOwnerParams) (pgtype.UUID, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	DeleteSessionsByUserID(ctx context.Context, userID pgtype.UUID) error
+	FinalizeJobFailure(ctx context.Context, arg FinalizeJobFailureParams) (Job, error)
+	FinalizeJobSuccess(ctx context.Context, arg FinalizeJobSuccessParams) (Job, error)
 	GetAssetByID(ctx context.Context, id pgtype.UUID) (Asset, error)
 	GetAssetByIDAndOwner(ctx context.Context, arg GetAssetByIDAndOwnerParams) (Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
@@ -44,7 +47,12 @@ type Querier interface {
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
 	LockProjectByID(ctx context.Context, id pgtype.UUID) (Project, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
+	ReconcileExpiredDispatchingJobs(ctx context.Context) ([]ReconcileExpiredDispatchingJobsRow, error)
+	ReconcileLegacyOrphanedJobs(ctx context.Context) ([]ReconcileLegacyOrphanedJobsRow, error)
+	RenewJobLease(ctx context.Context, arg RenewJobLeaseParams) (RenewJobLeaseRow, error)
+	StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
+	TransitionJobToDispatching(ctx context.Context, arg TransitionJobToDispatchingParams) (Job, error)
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
 	UpdateJobAfterSubmit(ctx context.Context, arg UpdateJobAfterSubmitParams) (Job, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)

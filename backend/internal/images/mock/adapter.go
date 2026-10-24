@@ -57,5 +57,25 @@ func (m *MockAdapter) Poll(ctx context.Context, providerJobID string) (images.Ge
 	}, nil
 }
 
+func (m *MockAdapter) Execute(ctx context.Context, req images.GenerateRequest, providerKey string) (images.ImageResult, error) {
+	path := m.PlaceholderPath
+	if path == "" {
+		path = "testdata/placeholder.png"
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return images.ImageResult{}, fmt.Errorf("mock adapter error reading placeholder: %w", err)
+	}
+	key := providerKey
+	if key == "" {
+		key = req.IdempotencyKey
+	}
+	return images.ImageResult{
+		ProviderJobID: fmt.Sprintf("mock-%s", key),
+		ImageBytes:    data,
+		MIMEType:      "image/png",
+	}, nil
+}
+
 // Đảm bảo MockAdapter tuân thủ interface images.ImageAdapter
 var _ images.ImageAdapter = (*MockAdapter)(nil)
