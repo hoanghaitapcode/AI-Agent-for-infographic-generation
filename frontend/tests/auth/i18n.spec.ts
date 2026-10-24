@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, stubPublicAPI, type Page } from "../fixtures";
+
+test.beforeEach(async ({ page }) => { await stubPublicAPI(page); });
 
 async function loggedOut(page: Page) {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Authentication required" } } }));
@@ -32,10 +34,10 @@ test("a gallery filter stays active when switching language", async ({ page }) =
   await page.getByRole("button", { name: "Dữ liệu", exact: true }).click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
   await expect(page.getByRole("button", { name: "Data", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Numbers that tell a story" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "From ideas to action" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Let the data speak", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ideas into action", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "All", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "From ideas to action" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ideas into action", exact: true })).toBeVisible();
 });
 
 test("an English cookie renders localized HTML and metadata on the server", async ({ request }) => {
@@ -95,6 +97,7 @@ test("English auth localizes backend errors and keeps the project/logout flow wo
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/me")) return route.fulfill(loggedIn ? { json: { user } } : { status: 401, json: { error: { code: "unauthenticated", message: "Authentication required" } } });
     if (path.endsWith("/logout")) { loggedIn = false; return route.fulfill({ json: { message: "Logged out" } }); }
+    if (path !== "/api/v1/auth/login" || route.request().method() !== "POST") return route.fallback();
     if (fail) return route.fulfill({ status: 401, json: { error: { code: "invalid_credentials", message: "Server text" } } });
     expect(route.request().postDataJSON()).toEqual({ email: user.email, password: "Infocraft123!" });
     loggedIn = true;
@@ -104,12 +107,13 @@ test("English auth localizes backend errors and keeps the project/logout flow wo
   await page.getByLabel("Email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill("Infocraft123!");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page.locator("form").getByRole("alert")).toContainText("Incorrect email or password.");
+  await expect(page.getByRole("region", { name: "Action notifications", exact: true }).getByRole("alert")).toContainText("Incorrect email or password.");
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue(user.email);
   fail = false;
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your projects", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await page.getByRole("button", { name: "Open account and settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Account & settings", exact: true }).getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Welcome back.", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });

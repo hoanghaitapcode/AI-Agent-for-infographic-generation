@@ -139,6 +139,41 @@ func (q *Queries) GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocum
 	return i, err
 }
 
+const lockDocumentByID = `-- name: LockDocumentByID :one
+SELECT id, project_id, revision, spec, created_at, updated_at
+FROM documents
+WHERE id = $1 AND project_id = $2
+FOR UPDATE
+`
+
+type LockDocumentByIDParams struct {
+	ID        pgtype.UUID `json:"id"`
+	ProjectID pgtype.UUID `json:"project_id"`
+}
+
+type LockDocumentByIDRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	Revision  int32              `json:"revision"`
+	Spec      []byte             `json:"spec"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) LockDocumentByID(ctx context.Context, arg LockDocumentByIDParams) (LockDocumentByIDRow, error) {
+	row := q.db.QueryRow(ctx, lockDocumentByID, arg.ID, arg.ProjectID)
+	var i LockDocumentByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Revision,
+		&i.Spec,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockDocumentByProject = `-- name: LockDocumentByProject :one
 SELECT id, project_id, revision, spec, created_at, updated_at
 FROM documents

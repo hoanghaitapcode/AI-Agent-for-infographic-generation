@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../fixtures";
 import source from "../../../docs/contracts/fixtures/document-example.json";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
@@ -67,7 +67,7 @@ async function workspaceAPI(page: Page) {
     }
     if (path.includes("/jobs/")) return route.fulfill({ json: [...jobs.values()].find(job => path.endsWith(String(job.jobId))) });
     if (path.endsWith(`/assets/${assetId}`)) return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64") });
-    return route.fulfill({ status: 404, json: { error: { code: "not_found" } } });
+    return route.fallback();
   });
   return { items, docs, generationRequests, documentRequests };
 }

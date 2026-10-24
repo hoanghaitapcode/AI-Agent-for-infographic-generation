@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, stubPublicAPI, type Page } from "../fixtures";
+
+test.beforeEach(async ({ page }) => { await stubPublicAPI(page); });
 
 const user = { id: "11111111-1111-4111-8111-111111111111", email: "ban@example.com", displayName: "Nguyễn An" };
 
@@ -13,6 +15,7 @@ async function authBackend(page: Page, options: { failure?: "invalid_credentials
       return route.fulfill(active ? { json: { user } } : { status: 401, json: { error: { code: "unauthenticated", message: "Authentication required." } } });
     }
     if (path.endsWith("/logout")) return route.fulfill({ json: { message: "Logged out successfully" }, headers: { "Set-Cookie": "infocraft_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" } });
+    if (!["/api/v1/auth/login", "/api/v1/auth/register"].includes(path) || route.request().method() !== "POST") return route.fallback();
     submissions++;
     if (options.delay) await new Promise(resolve => setTimeout(resolve, options.delay));
     if (options.failure === "offline") return route.abort("internetdisconnected");
@@ -82,7 +85,8 @@ for (const registering of [false, true]) {
     expect((await context.cookies()).find(cookie => cookie.name === "infocraft_session")?.httpOnly).toBe(true);
     await page.reload();
     await expect(page.getByText(user.displayName, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
+    await page.getByRole("button", { name: "Mở tài khoản và cài đặt", exact: true }).click();
+    await page.getByRole("dialog", { name: "Tài khoản & cài đặt", exact: true }).getByRole("button", { name: "Đăng xuất", exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
@@ -94,7 +98,7 @@ for (const failure of ["invalid_credentials", "account_disabled", "offline", "se
     await page.goto("/login");
     await fill(page);
     await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-    const alert = page.getByRole("alert");
+    const alert = page.getByRole("region", { name: "Thông báo kết quả thao tác", exact: true }).getByRole("alert");
     await expect(alert).toContainText({ invalid_credentials: "không chính xác", account_disabled: "vô hiệu hóa", offline: "Không kết nối", server: "gián đoạn" }[failure]);
     await expect(alert).toBeVisible();
     await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveValue("Infocraft123!");
