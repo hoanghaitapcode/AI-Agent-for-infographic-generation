@@ -6,118 +6,134 @@ on:
   pull_request:
     branches: ["**"]
 
-jobs:
-  # ── Go backend: vet, unit tests, sqlc drift check, optional DB migration ──
-  go-ci:
-    name: Go CI
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
+permissions:
+  contents: read
 
+jobs:
+  backend-fast:
+    name: Backend fast gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-
-      - name: Download dependencies
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Download Go dependencies
+        working-directory: backend
         run: go mod download
-
-      - name: go vet
-        run: go vet ./...
-
-      - name: Unit tests (no DB required)
-        run: go test ./...
-
-      # ── sqlc: install pinned version, generate, check drift, and vet ──
-      - name: Install sqlc v1.31.1
+      - name: Install pinned sqlc
         run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+      - name: Go tests/vet and sqlc generate/vet/drift
+        run: node scripts/verification/fast.mjs backend
+      - name: Inventory and configured/missing DB policy regressions
+        run: node --test scripts/verification/inventory.test.mjs scripts/verification/database-policy.test.mjs
+      - name: Lane summary
+        if: always()
+        run: node scripts/verification/report-summary.mjs backend-fast
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-fast-reports
+          path: test-results/verification/
+          retention-days: 7
 
-      - name: sqlc generate
-        run: sqlc generate
-
-      - name: Check sqlc codegen drift
-        run: git diff --exit-code internal/platform/dbgen
-
-      - name: sqlc vet
-        run: sqlc vet
-
-      # ── DB integration: migration up/down/up on a disposable test DB ──
-      # If TEST_DATABASE_URL secret is absent (e.g. fork PRs) this step is
-      # skipped with a clear message; the job still passes.
-      - name: Install goose v3.27.3
-        run: go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
-
-      - name: DB migration up/down/up (skipped without secret)
-        env:
-          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
-        run: |
-          if [ -z "$TEST_DATABASE_URL" ]; then
-            echo "::notice::TEST_DATABASE_URL secret absent — DB migration step skipped. This is expected for fork PRs. Set the secret in repository settings to enable the integration check."
-            exit 0
-          fi
-          echo "Running migration on test DB (not dev DB)"
-          goose -dir db/migrations postgres "$TEST_DATABASE_URL" up
-          goose -dir db/migrations postgres "$TEST_DATABASE_URL" down
-          goose -dir db/migrations postgres "$TEST_DATABASE_URL" up
-          echo "Migration up/down/up: PASS"
-
-      - name: Seed idempotency check (skipped without secret)
-        env:
-          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
-        run: |
-          if [ -z "$TEST_DATABASE_URL" ]; then
-            echo "::notice::TEST_DATABASE_URL secret absent — seed check step skipped."
-            exit 0
-          fi
-          echo "Running seed twice to verify idempotency"
-          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
-          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
-          echo "Seed idempotency: PASS"
-
-      - name: Integration tests with DB (skipped without secret)
-        env:
-          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
-        run: |
-          if [ -z "$TEST_DATABASE_URL" ]; then
-            echo "::notice::TEST_DATABASE_URL secret absent — DB integration tests skipped."
-            exit 0
-          fi
-          go test -run TestIntegration ./... -v
-
-  # ── Frontend: install, lint, typecheck, unit tests, production build ──
-  fe-ci:
-    name: Frontend CI
+  frontend-fast:
+    name: Frontend fast gates
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Node from .nvmrc
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies (npm ci)
+      - name: Clean dependencies
+        working-directory: frontend
         run: npm ci
+      - name: Lint, typegen/typecheck, Vitest and production build
+        run: node scripts/verification/fast.mjs frontend
+      - name: Lane summary
+        if: always()
+        run: node scripts/verification/report-summary.mjs frontend-fast
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-fast-reports
+          path: test-results/verification/
+          retention-days: 7
 
-      - name: Lint (ESLint)
-        run: npm run lint
+  database:
+    name: Disposable PostgreSQL gate (required inventory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # No repository DB secret: forks use the same owned disposable DB.
+    # Never migrate/down a shared development, production or secret URL.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Install pinned goose
+        run: go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+      - name: Missing/required/broken URL and disposable-safety regressions
+        run: node --test scripts/verification/database-runner.test.mjs
+      - name: Real disposable DB lifecycle regression
+        run: node --test scripts/verification/database-provision.test.mjs
+      - name: Migrations, seed twice, all Go packages and executed-test inventory
+        run: node scripts/verification/database.mjs --provision --required
+      - name: Lane summary
+        if: always()
+        run: node scripts/verification/report-summary.mjs database
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: database-reports
+          path: test-results/verification/
+          retention-days: 7
 
-      - name: Type check
-        run: npm run typecheck
-
-      - name: Unit tests (Vitest)
-        run: npm run test
-
-      - name: Production build
+  browser:
+    name: Production browser gates (HTTP fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: frontend-fast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Clean dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install pinned Playwright Chromium and OS dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Fresh production build
+        working-directory: frontend
         run: npm run build
+      - name: Owned server readiness/failure/timeout/occupied-port regressions
+        run: node --test scripts/verification/production-server.test.mjs
+      - name: Full auth, landing/R16, generation/artifacts and strict-fixture probe
+        run: node --test scripts/verification/browser.test.mjs
+      - name: Lane summary
+        if: always()
+        run: node scripts/verification/report-summary.mjs browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-fixture-reports
+          path: |
+            test-results/verification/
+            frontend/test-results/
+          retention-days: 7

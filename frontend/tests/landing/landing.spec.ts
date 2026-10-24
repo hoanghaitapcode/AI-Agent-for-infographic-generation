@@ -1,15 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, stubPublicAPI } from "../fixtures";
 
-test("landing fits mobile, tablet and desktop without horizontal overflow", async ({ page }, info) => {
+test.beforeEach(async ({ page }) => { await stubPublicAPI(page); });
+
+for (const theme of ["light", "dark"] as const) test(`landing ${theme} fits mobile, tablet and desktop without horizontal overflow`, async ({ page, context, baseURL }, info) => {
+  await context.addCookies([{ name: "infocraft_theme", value: theme, url: baseURL! }]);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   for (const width of [320, 360, 375, 390, 414, 600, 768, 850, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Ý tưởng của bạn");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Kể chuyện bằng infographic.");
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator(".dark").first()).toHaveCSS("background-color", "rgb(11, 16, 15)");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("color", "rgb(243, 246, 244)");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(page.locator(".landing-theme").first()).toHaveCSS("background-color", theme === "dark" ? "rgb(17, 19, 21)" : "rgb(243, 244, 246)");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("color", theme === "dark" ? "rgb(245, 246, 247)" : "rgb(16, 19, 28)");
+    await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `viewport ${width}`).toBe(true);
     if ([320, 390, 768, 1440].includes(width)) {
       await page.screenshot({ path: info.outputPath(`landing-${width}.png`), fullPage: true });
@@ -24,12 +29,12 @@ test("gallery filter, FAQ and calls to action work", async ({ page }) => {
   await expect(gallery.locator("article")).toHaveCount(4);
   await page.getByRole("button", { name: "Dữ liệu", exact: true }).click();
   await expect(gallery.locator("article")).toHaveCount(1);
-  await expect(gallery).toContainText("Những con số biết kể chuyện");
+  await expect(gallery.getByRole("heading", { name: "Để dữ liệu lên tiếng", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Tất cả", exact: true }).click();
   await expect(gallery.locator("article")).toHaveCount(4);
-  await page.getByRole("button", { name: "Tôi có thể trải nghiệm ngay không?" }).click();
-  await expect(page.getByText("Demo lưu dữ liệu trong trình duyệt", { exact: false })).toBeVisible();
-  await page.getByRole("link", { name: "Khám phá demo", exact: true }).click();
+  await page.getByRole("button", { name: "Tôi có thể dùng các mẫu phía trên không?", exact: true }).click();
+  await expect(page.getByText("Dữ liệu demo được lưu trong trình duyệt và tách biệt với dự án thật.", { exact: false })).toBeVisible();
+  await gallery.getByRole("link", { name: "Thử chỉnh sửa mẫu", exact: true }).click();
   await expect(page).toHaveURL(/\/editor-demo$/);
   await page.goto("/");
   await page.getByRole("link", { name: "Bắt đầu sáng tạo", exact: true }).click();
