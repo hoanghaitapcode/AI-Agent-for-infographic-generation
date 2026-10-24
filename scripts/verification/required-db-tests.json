@@ -12,6 +12,7 @@
   ["editing", "TestEditProposalsIntegration"],
   ["images", "TestArtifactGenerationDatabaseIntegration"],
   ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],
+  ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
   ["versions", "TestVersionAPIIntegration"],
   ["integration", "TestIntegrationWeek2CrossTrackAcceptance"]
 ]

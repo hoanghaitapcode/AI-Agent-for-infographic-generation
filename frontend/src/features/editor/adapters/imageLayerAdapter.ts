@@ -21,7 +21,8 @@ export async function applyImageResult(
   persistence: DocumentPersistence,
   targetElementId: string,
   baseRevision: number,
-  newAssetId: string
+  newAssetId: string,
+  signal?: AbortSignal
 ): Promise<ApplyImageResultOutcome> {
   const snapshot = persistence.snapshot();
   const draft = snapshot.draft;
@@ -82,20 +83,10 @@ export async function applyImageResult(
     return el;
   });
 
-  const updated = persistence.updateDraft({
+  const saved = await persistence.applyUpdate({
     ...draft,
     elements: nextElements,
-  });
-
-  if (!updated) {
-    return {
-      success: false,
-      reason: "update_failed",
-      message: "Không thể cập nhật bản nháp.",
-    };
-  }
-
-  const saved = await persistence.save();
+  }, signal);
   if (!saved) {
     // If save fails due to revision conflict or network error, return conflict
     const state = persistence.snapshot();

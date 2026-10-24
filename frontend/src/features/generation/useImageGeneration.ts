@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getMe } from "@/features/auth/api";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
@@ -264,17 +266,25 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     return () => { stopped = true; clearTimeout(timer); };
   }, [jobId, projectId, pollRetry, notify, clients]);
 
-  async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>, fallback: string) {
+  async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string) {
     if (!mounted.current || operation.current || loading) return false;
     const currentVersion = version.current;
-    const isCurrent = () => mounted.current && version.current === currentVersion;
+    const identity = sessionIdentity.getSnapshot();
+    const isCurrent = () => mounted.current && version.current === currentVersion && sessionIdentity.getSnapshot().epoch === identity.epoch;
     const controller = new AbortController();
     operation.current = controller;
     setBusy(kind);
     setActionError(null);
     const timeout = window.setTimeout(() => controller.abort("timeout"), 45000);
     try {
-      await action(controller.signal, isCurrent);
+      await action(controller.signal, isCurrent, (previous, next) => {
+        committed(previous, next);
+        // The editor's store listener is unmounted in studio. Notify on each
+        // committed write, even if the subsequent provider request fails.
+        if (isCurrent() && identity.userId && !controller.signal.aborted) {
+          versionCache.invalidateList({ userId: identity.userId, projectId, artifactId: artifactId ?? null, sessionEpoch: identity.epoch });
+        }
+      });
       return isCurrent() && !controller.signal.aborted;
     } catch (error) {
       if (!isCurrent()) return false;
@@ -291,7 +301,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
 
   async function generate() {
     if (!prompt.trim() || prompt.length > 2000 || loading || polling || pollError) return;
-    await run("generate", async (signal, isCurrent) => {
+    await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
         if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(prompt, signal); if (!isCurrent()) return; setSavedPrompt(prompt); }
@@ -311,7 +321,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
             const next = await clients.document.save(projectId, { ...spec, elements: [...spec.elements, frame] }, signal);
             if (!isCurrent()) return;
             signal.throwIfAborted();
-            committed(spec, next);
+            onCommitted(spec, next);
             spec = next;
           }
           selected = id;
@@ -374,7 +384,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
   async function apply() {
     const context = currentAttempt.current;
     if (!context?.jobId || !job?.resultAssetId || job.status !== "succeeded" || targetId !== context.targetId) return false;
-    return run("apply", async (signal, isCurrent) => {
+    return run("apply", async (signal, isCurrent, onCommitted) => {
       const latest = await clients.document.load(projectId, signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
@@ -389,7 +399,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
           element.id === target.id && element.kind === "image" ? { ...element, assetId: job.resultAssetId! } : element) }, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
-        committed(latest, saved);
+        onCommitted(latest, saved);
         if (!saved.elements.some(element => element.id === target.id && element.kind === "image" && element.assetId === job.resultAssetId)) {
           throw new Error("Unexpected applied image response");
         }

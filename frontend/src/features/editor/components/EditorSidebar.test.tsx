@@ -6,11 +6,15 @@ import { EditorSidebar } from "./EditorSidebar";
 import type { DocumentAPI } from "../api/documents";
 import type { EditAPI } from "../api/edits";
 import type { VersionAPI } from "@/features/data-versions/types";
+import { versionCache } from "@/features/data-versions/cache";
 import type { imageAPI } from "@/features/images/api";
 import { fixture, titled } from "../tests/fixture";
 import type { DocumentSpec } from "../types";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  versionCache.clear();
+});
 
 describe("EditorSidebar + VersionHistoryPanel integration (R01)", () => {
   function harness(options?: {
@@ -61,6 +65,8 @@ describe("EditorSidebar + VersionHistoryPanel integration (R01)", () => {
         renderTools={(persistence, targetId) => (
           <EditorSidebar
             projectId="test-proj-r01"
+            userId="r01-test-user"
+            sessionEpoch={versionCache.getSessionEpoch()}
             targetId={targetId}
             persistence={persistence}
             clients={{

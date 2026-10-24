@@ -10,6 +10,8 @@ import Link from "next/link";
 import type { NavigationState } from "@/types/navigation";
 import { ROUTES } from "@/lib/constants/routes";
 import { createTimedRequest } from "@/lib/api/request";
+import { getMe } from "@/features/auth/api";
+import { APIError } from "@/lib/api/client";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
 import { authenticatedFetch } from "../api/authenticated-fetch";
 import { PlaceholderCanvas, type CanvasProps } from "../canvas/PlaceholderCanvas";
@@ -27,6 +29,7 @@ export type EditorHostProps = {
   Canvas?: ComponentType<CanvasProps>;
   demo?: boolean;
   embedded?: boolean;
+  sessionRequired?: boolean;
   onNavigationStateChange?: (state: NavigationState) => void;
   renderTools?: (persistence: DocumentPersistenceControls, selectedId: string | null) => ReactNode;
 };
@@ -36,7 +39,7 @@ export function EditorHost(props: EditorHostProps) {
   return <EditorSession key={props.projectId} {...props} />;
 }
 
-function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, renderTools, onNavigationStateChange }: EditorHostProps) {
+function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, sessionRequired = false, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
   const persistence = useDocumentPersistence(projectId, api, restoreAdapter);
   const [selection, setSelection] = useState<string | null>(null);
@@ -64,14 +67,14 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
     const request = createTimedRequest();
     setSessionPending(true);
     try {
-      const response = await authenticatedFetch("/api/v1/auth/me", { cache: "no-store", signal: request.signal });
+      await getMe(request.signal);
       if (!mounted.current) return;
       request.signal.throwIfAborted();
-      notify({ id: "session", kind: response.ok ? "success" : "error", message: response.ok ? "editor.sessionReady"
-        : response.status === 501 ? "editor.authPending" : "editor.sessionInvalid" });
-    } catch {
+      notify({ id: "session", kind: "success", message: "editor.sessionReady" });
+    } catch (error) {
       if (!mounted.current) return;
-      notify({ id: "session", kind: "error", message: "editor.sessionNetwork" });
+      notify({ id: "session", kind: "error", message: error instanceof APIError
+        ? error.status === 501 ? "editor.authPending" : "editor.sessionInvalid" : "editor.sessionNetwork" });
     } finally {
       request.finish();
       checkingSession.current = false;
@@ -86,7 +89,7 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
     </header>}
     {demo && <p className="rounded bg-warning/10 p-3 text-warning">{t("editor.demo")}</p>}
     <DocumentSaveToolbar persistence={persistence} />
-    {persistence.errorStatus === 401 && <section className="rounded border border-warning/30 p-4" aria-label={t("editor.restoreSession")}>
+    {(sessionRequired || persistence.errorStatus === 401) && <section className="rounded border border-warning/30 p-4" aria-label={t("editor.restoreSession")}>
       <p>{t("editor.relogin")}</p>
       <button type="button" disabled={sessionPending} onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2 disabled:opacity-50">{t("editor.checkSession")}</button>
     </section>}

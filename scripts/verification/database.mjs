@@ -52,7 +52,9 @@ try {
     const deadline = Date.now() + 30_000;
     let ready = false;
     while (Date.now() < deadline) {
-      if (execute("docker", ["exec", containerName, "pg_isready", "-U", "r14_test", "-d", "r14_test"]).status === 0) { ready = true; break; }
+      // The image's temporary initialization server only accepts Unix sockets.
+      // Wait for the final TCP listener, not that short-lived server.
+      if (execute("docker", ["exec", containerName, "pg_isready", "-h", "127.0.0.1", "-U", "r14_test", "-d", "r14_test"]).status === 0) { ready = true; break; }
       await delay(200);
     }
     if (!ready) throw new Error("postgres_readiness_timeout");

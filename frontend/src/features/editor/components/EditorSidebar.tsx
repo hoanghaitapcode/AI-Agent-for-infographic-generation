@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { versionCache } from "@/features/data-versions/cache";
 import type { DocumentPersistenceControls } from "../hooks/useDocumentPersistence";
 import type { ImageElement } from "../types";
 import { EditProposalPanel } from "./EditProposalPanel";
@@ -14,13 +15,24 @@ export type EditorTab = "text" | "image" | "history";
 
 export interface EditorSidebarProps {
   projectId: string;
+  userId?: string;
+  sessionEpoch?: number;
   targetId: string | null;
   persistence: DocumentPersistenceControls;
   artifactId?: string;
   clients?: { edit: EditAPI; image: typeof imageAPI; version: VersionAPI };
 }
 
-export function EditorSidebar({ projectId, targetId, persistence, clients, artifactId }: EditorSidebarProps) {
+export function EditorSidebar({ projectId, targetId, persistence, clients, artifactId, userId, sessionEpoch }: EditorSidebarProps) {
+  const cacheScope = useMemo(() => ({ userId: userId ?? "", projectId, artifactId: artifactId ?? null, sessionEpoch: sessionEpoch ?? 0 }), [userId, projectId, artifactId, sessionEpoch]);
+  const store = persistence.store;
+  useEffect(() => {
+    let revision = store.snapshot().savedRevision;
+    return store.subscribe(() => {
+      const next = store.snapshot().savedRevision;
+      if (next !== revision) { revision = next; versionCache.invalidateList(cacheScope); }
+    });
+  }, [store, cacheScope]);
   const [overrideTab, setOverrideTab] = useState<EditorTab | null>(null);
   const [prevTargetId, setPrevTargetId] = useState<string | null>(targetId);
 
@@ -102,14 +114,14 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
           <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold mb-3">Minh họa & Hình ảnh</h2>
             <ImageGenerationPanel
+              userId={userId ?? ""}
+              artifactId={artifactId ?? null}
+              sessionEpoch={sessionEpoch ?? 0}
               api={clients?.image}
               projectId={projectId}
               targetElement={targetImageElement}
               baseRevision={persistence.savedRevision ?? 1}
               persistence={persistence.store}
-              onApplied={() => {
-                void persistence.reload();
-              }}
             />
           </div>
         )}
@@ -117,7 +129,9 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
         {activeTab === "history" && (
           <VersionHistoryPanel
             api={clients?.version}
-            userId={artifactId ? `artifact:${artifactId}` : undefined}
+            userId={userId}
+            artifactId={artifactId ?? null}
+            sessionEpoch={sessionEpoch}
             projectId={projectId}
             baseRevision={persistence.savedRevision ?? 1}
             restoreAction={persistence.restore}

@@ -8,6 +8,7 @@ import {
   type DocumentRestoreAdapter,
 } from "../persistence";
 import { useToast } from "@/components/ui/toast";
+import { sessionIdentity } from "@/features/auth/session-identity";
 
 export function useDocumentPersistence(
   projectId: string,
@@ -25,8 +26,16 @@ export function useDocumentPersistence(
   useEffect(() => {
     const currentLifetime = lifetime;
     mounted.current = true;
+    let epoch = sessionIdentity.getSnapshot().epoch;
+    const unsubscribeSession = sessionIdentity.subscribe(() => {
+      const nextEpoch = sessionIdentity.getSnapshot().epoch;
+      if (nextEpoch === epoch) return;
+      epoch = nextEpoch;
+      ++currentLifetime.current;
+      store.cancelPending();
+    });
     void store.load();
-    return () => { mounted.current = false; ++currentLifetime.current; store.cancelPending(); };
+    return () => { unsubscribeSession(); mounted.current = false; ++currentLifetime.current; store.cancelPending(); };
   }, [store]);
   useEffect(() => {
     if (!state.dirty) return;

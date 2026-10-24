@@ -21,9 +21,11 @@ export type JobResponse = {
   targetId: string;
   baseRevision: number;
   providerJobId?: string;
-  providerMode?: "mock" | "real";
-  idempotencyKey?: string;
   artifactId?: string;
+  providerMode?: "mock" | "real";
+  errorCode?: string;
+  retryable?: boolean;
+  idempotencyKey?: string;
 };
 
 export type JobStatusResponse = {
@@ -38,6 +40,10 @@ export type JobStatusResponse = {
   error?: string;
   createdAt: string;
   updatedAt: string;
+  artifactId?: string;
+  errorCode?: string;
+  retryable?: boolean;
+  idempotencyKey?: string;
 };
 
 export type CapabilitiesResponse = {

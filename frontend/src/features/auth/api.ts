@@ -1,5 +1,14 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient, APIError } from "@/lib/api/client";
 import type { User, LoginCredentials, RegisterCredentials, AuthResponse } from "./types";
+import { sessionIdentity } from "./session-identity";
+
+function verifiedUser(value: unknown): User {
+  const user = typeof value === "object" && value !== null ? value as Record<string, unknown> : null;
+  if (!user || typeof user.id !== "string" || !user.id.trim() || typeof user.email !== "string" || typeof user.displayName !== "string") {
+    throw new Error("Invalid session identity response.");
+  }
+  return { id: user.id, email: user.email, displayName: user.displayName };
+}
 
 export async function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<User> {
   const data = await apiClient<AuthResponse>("/api/v1/auth/login", {
@@ -7,7 +16,10 @@ export async function login(credentials: LoginCredentials, signal?: AbortSignal)
     body: JSON.stringify(credentials),
     signal,
   });
-  return data.user;
+  signal?.throwIfAborted();
+  const user = verifiedUser(data.user);
+  sessionIdentity.begin(user.id);
+  return user;
 }
 
 export async function register(credentials: RegisterCredentials, signal?: AbortSignal): Promise<User> {
@@ -16,21 +28,36 @@ export async function register(credentials: RegisterCredentials, signal?: AbortS
     body: JSON.stringify(credentials),
     signal,
   });
-  return data.user;
+  signal?.throwIfAborted();
+  const user = verifiedUser(data.user);
+  sessionIdentity.begin(user.id);
+  return user;
 }
 
 export async function getMe(signal?: AbortSignal): Promise<User> {
-  const data = await apiClient<{ user: User }>("/api/v1/auth/me", {
-    method: "GET",
-    cache: "no-store",
-    signal,
-  });
-  return data.user;
+  const epoch = sessionIdentity.getSnapshot().epoch;
+  try {
+    const data = await apiClient<{ user: User }>("/api/v1/auth/me", {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    });
+    signal?.throwIfAborted();
+    const user = verifiedUser(data.user);
+    if (!sessionIdentity.verify(user.id, epoch)) throw new Error("Session changed during identity lookup.");
+    return user;
+  } catch (error) {
+    if (error instanceof APIError && error.status === 401) sessionIdentity.end(epoch);
+    throw error;
+  }
 }
 
 export async function logout(signal?: AbortSignal): Promise<void> {
+  const epoch = sessionIdentity.getSnapshot().epoch;
   await apiClient<{ message: string }>("/api/v1/auth/logout", {
     method: "POST",
     signal,
   });
+  signal?.throwIfAborted();
+  sessionIdentity.end(epoch);
 }
