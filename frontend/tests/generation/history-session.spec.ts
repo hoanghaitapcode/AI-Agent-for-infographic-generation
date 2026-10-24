@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../fixtures";
 import source from "../../../docs/contracts/fixtures/document-example.json";
 import type { DocumentSpec } from "../../src/features/editor/types";
 
@@ -8,7 +8,7 @@ const userId = "22222222-2222-4222-8222-222222222222";
 
 async function historyAPI(page: Page, artifact = false) {
   const document: DocumentSpec = { ...structuredClone(source as DocumentSpec), documentId: artifact ? artifactId : source.documentId, revision: 1 };
-  const state = { document, userId, authenticated: true, logoutCalls: 0, meCalls: 0, historyCalls: 0, writes: 0, failHistory: false, saveStatus: 200 };
+  const state = { document, userId, authenticated: true, logoutCalls: 0, meCalls: 0, historyCalls: 0, writes: 0, failHistory: false, historyStatus: 200, saveStatus: 200 };
   const project = { id: projectId, name: "History project", createdAt: "2026-10-22T00:00:00Z", updatedAt: "2026-10-22T00:00:00Z" };
   const item = { ...project, id: artifactId, projectId, name: "History artifact", prompt: "", revision: 1 };
   const base = `/api/v1/projects/${projectId}`;
@@ -34,15 +34,40 @@ async function historyAPI(page: Page, artifact = false) {
     }
     if (path === `${documentBase}/versions`) {
       state.historyCalls++;
+      if (state.historyStatus === 401) return route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Session expired" } } });
       return route.fulfill(state.failHistory
         ? { status: 503, json: { error: { code: "dependency_unavailable", message: "History unavailable" } } }
         : { json: { items: [{ revision: state.document.revision, createdAt: project.createdAt }], limit: 20, offset: 0 } });
     }
     if (path === `${documentBase}/versions/1`) return route.fulfill({ json: { ...(state.userId === userId ? document : state.document), revision: 1 } });
-    return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Fixture endpoint not found" } } });
+    return route.fallback();
   });
   return state;
 }
+
+test("R10-V2: history 401 removes cached previews, preserves draft and allows same-account verification", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await historyAPI(page, true);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}?mode=edit`);
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Keep my unsaved draft after expiry");
+  await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
+  await page.getByRole("button", { name: "Xem trước phiên bản r1", exact: true }).click();
+  await page.getByRole("button", { name: "Đóng xem trước", exact: true }).click();
+  state.authenticated = false;
+  state.historyStatus = 401;
+  await page.getByRole("button", { name: "Làm mới lịch sử phiên bản", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Xem trước phiên bản r1", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Sign in again to view version history.", { exact: true })).toBeVisible();
+  await expect(title).toHaveValue("Keep my unsaved draft after expiry");
+  state.authenticated = true;
+  state.historyStatus = 200;
+  await page.getByRole("button", { name: "Check session", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Xem trước phiên bản r1", exact: true })).toBeVisible();
+  await expect(title).toHaveValue("Keep my unsaved draft after expiry");
+  expect(state.historyCalls).toBe(3);
+  expect(state.writes).toBe(0);
+});
 
 test("R10-T04: account-dialog logout then login keeps history isolated on the real workspace flow", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
@@ -68,6 +93,64 @@ test("R10-T04: account-dialog logout then login keeps history isolated on the re
   await expect(page.getByRole("dialog")).toContainText("New account's private document");
   expect(state.historyCalls).toBe(2);
   expect(state.writes).toBe(0);
+});
+
+test("R10-V2: confirmed expiry fences pending restore and keeps the same-account draft", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await historyAPI(page, true);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}?mode=edit`);
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Keep the draft owned by account A");
+  state.saveStatus = 401;
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Check session", exact: true })).toBeVisible();
+  let releaseIdentity!: () => void;
+  let releaseRestore!: () => void;
+  const identityGate = new Promise<void>(resolve => { releaseIdentity = resolve; });
+  const restoreGate = new Promise<void>(resolve => { releaseRestore = resolve; });
+  let failIdentity = true;
+  let identityReads = 0;
+  let restoreRequests = 0;
+  let restoreSettled = false;
+  await page.route("**/api/v1/auth/me", async route => {
+    if (!failIdentity) return route.fallback();
+    identityReads++;
+    await identityGate;
+    return route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Expired" } } });
+  });
+  await page.route(`**/api/v1/projects/${projectId}/artifacts/${artifactId}/restore`, async route => {
+    restoreRequests++;
+    await restoreGate;
+    try {
+      await route.fulfill({ json: { ...state.document, revision: 2, elements: state.document.elements.map(element => element.kind === "text" ? { ...element, text: "Late restored content" } : element) } });
+    } finally { restoreSettled = true; }
+  });
+  try {
+    await page.getByRole("button", { name: "Check session", exact: true }).click();
+    await expect.poll(() => identityReads).toBe(1);
+    await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
+    await page.getByRole("button", { name: "Xem trước phiên bản r1", exact: true }).click();
+    await page.getByRole("button", { name: "Khôi phục bản này (r1)", exact: true }).click();
+    await page.getByRole("button", { name: "Khôi phục và thay thế", exact: true }).click();
+    await expect.poll(() => restoreRequests).toBe(1);
+    releaseIdentity();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    releaseRestore();
+    await expect.poll(() => restoreSettled).toBe(true);
+    await expect(title).toHaveValue("Keep the draft owned by account A");
+    await expect(title).toBeEditable();
+    await expect(page.getByText("Saved · version 2", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Version restored and document updated.", { exact: true })).toHaveCount(0);
+    failIdentity = false;
+    state.authenticated = true;
+    await page.getByRole("button", { name: "Check session", exact: true }).click();
+    await page.getByRole("button", { name: "Xem trước phiên bản r1", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Khôi phục bản này (r1)", exact: true })).toBeEnabled();
+    await expect(title).toHaveValue("Keep the draft owned by account A");
+  } finally {
+    releaseIdentity();
+    releaseRestore();
+  }
 });
 
 test("R10-T01/T08: verifying a different account drops the old preview without applying its unsaved draft", async ({ page, context, baseURL }) => {

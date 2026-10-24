@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithI18n as render } from "@/i18n/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VersionAPIError } from "../api";
 import { versionCache } from "../cache";

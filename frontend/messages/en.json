@@ -1,4 +1,7 @@
 {
+  "versionHistory": {
+    "sessionRequired": "Sign in again to view version history."
+  },
   "imagePanel": {
     "title": "Image Studio",
     "providerUnknown": "Provider: not confirmed by server",

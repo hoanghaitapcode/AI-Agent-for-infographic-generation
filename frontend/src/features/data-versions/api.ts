@@ -1,4 +1,5 @@
 import type { DocumentSpec } from "../editor/types";
+import { sessionIdentity } from "../auth/session-identity";
 import type {
   VersionAPI,
   VersionListResponse,
@@ -83,6 +84,13 @@ function validateDocumentSpec(value: unknown): DocumentSpec {
 export function createVersionAPI(
   request: typeof fetch = (...args) => fetch(...args)
 ): VersionAPI {
+  const sessionRequest: typeof fetch = async (input, init) => {
+    const epoch = sessionIdentity.getSnapshot().epoch;
+    const response = await request(input, init);
+    init?.signal?.throwIfAborted();
+    if (response.status === 401) sessionIdentity.end(epoch);
+    return response;
+  };
   return {
     async list(
       projectId: string,
@@ -100,7 +108,7 @@ export function createVersionAPI(
         projectId
       )}/versions?${params.toString()}`;
 
-      const response = await request(url, {
+      const response = await sessionRequest(url, {
         method: "GET",
         credentials: "same-origin",
         cache: "no-store",
@@ -145,7 +153,7 @@ export function createVersionAPI(
         projectId
       )}/versions/${encodeURIComponent(revision)}`;
 
-      const response = await request(url, {
+      const response = await sessionRequest(url, {
         method: "GET",
         credentials: "same-origin",
         cache: "no-store",
@@ -189,7 +197,7 @@ export function createVersionAPI(
 
       const url = `/api/v1/projects/${encodeURIComponent(projectId)}/restore`;
 
-      const response = await request(url, {
+      const response = await sessionRequest(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

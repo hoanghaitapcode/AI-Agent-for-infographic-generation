@@ -336,7 +336,7 @@ export function useVersionHistory({
     loading: available ? loading : false,
     loadingMore,
     hasMore,
-    error: available ? error : "Cần xác thực phiên để xem lịch sử.",
+    error: available ? error : null,
     errorCode: available ? errorCode : "unauthenticated",
     selectedRevision: available ? selectedRevision : null,
     previewSpec: available ? previewSpec : null,

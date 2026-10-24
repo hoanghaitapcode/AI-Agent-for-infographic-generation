@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { DocumentSpec } from "../../editor/types";
 import type { CommitNotification } from "../../editor/persistence";
 import { useExportPng, type AssetLoader } from "../export";
@@ -60,6 +61,7 @@ export function VersionHistoryPanel({
   storeErrorStatus,
   storeCurrentRevision,
 }: VersionHistoryPanelProps) {
+  const t = useTranslations("versionHistory");
   const lifetime = useRef(0);
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
@@ -72,6 +74,9 @@ export function VersionHistoryPanel({
     setExportScope({ projectId, userId, artifactId, sessionEpoch, api });
     setExportPending(false);
     setExportFailure(null);
+    setPanelRestoring(false);
+    setPanelRestoreError(null);
+    setPanelRestoreErrorCode(null);
   }
   useEffect(() => {
     const currentLifetime = lifetime;
@@ -84,6 +89,7 @@ export function VersionHistoryPanel({
     loadingMore,
     hasMore,
     error,
+    errorCode,
     selectedRevision,
     previewSpec,
     loadingPreview,
@@ -265,7 +271,7 @@ export function VersionHistoryPanel({
           loading={loading}
           loadingMore={loadingMore}
           hasMore={hasMore}
-          error={error}
+          error={errorCode === "unauthenticated" ? t("sessionRequired") : error}
           selectedRevision={selectedRevision}
           onPreview={selectRevision}
           onLoadMore={loadMore}
@@ -275,6 +281,7 @@ export function VersionHistoryPanel({
 
       {/* Snapshot Preview Modal */}
       <VersionPreviewModal
+        key={JSON.stringify([userId, projectId, artifactId, sessionEpoch])}
         revision={selectedRevision}
         baseRevision={effectiveBaseRevision}
         spec={previewSpec}

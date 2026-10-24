@@ -54,12 +54,12 @@ it("R09-T01: a hung enqueue releases pending at 15s without losing the prompt", 
   expect(prompt().value).toBe("A coastal city");
 });
 
-it("R09-T03: retry after an uncertain response keeps the frozen key and payload despite editing input", async () => {
+it.each(["A different idea", "", "   "])("R09-T03: retry keeps the frozen payload when current input is %j", async editedPrompt => {
   const view = await setup(() => new Promise(() => {}));
   fireEvent.change(prompt(), { target: { value: "A coastal city" } });
   fireEvent.click(generate());
   await tick(15000);
-  fireEvent.change(prompt(), { target: { value: "A different idea" } });
+  fireEvent.change(prompt(), { target: { value: editedPrompt } });
   fireEvent.click(screen.getByRole("button", { name: /Thử lại.*cùng Key/ }));
   await tick(0);
   const posts = view.calls.filter(call => call.path.endsWith("/images/generate"));

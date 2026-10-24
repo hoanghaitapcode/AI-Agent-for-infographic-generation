@@ -26,7 +26,6 @@ export type JobResponse = {
   errorCode?: string;
   retryable?: boolean;
   idempotencyKey?: string;
-  artifactId?: string;
 };
 
 export type JobStatusResponse = {

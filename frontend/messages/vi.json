@@ -1,4 +1,7 @@
 {
+  "versionHistory": {
+    "sessionRequired": "Cần xác thực phiên để xem lịch sử."
+  },
   "imagePanel": {
     "title": "Image Studio",
     "providerUnknown": "Provider: chưa được server xác nhận",

@@ -117,7 +117,7 @@ function ImageGenerationSession({
   const isContentLocked = targetElement.locks?.content ?? false;
 
   const handleGenerate = async () => {
-    if (!available || !isCurrent() || !prompt.trim() || prompt.length > 2000 || activeJobId || mutationPending.current || isContentLocked) return;
+    if (!available || !isCurrent() || (!attempt.current && (!prompt.trim() || prompt.length > 2000)) || activeJobId || mutationPending.current || isContentLocked) return;
     mutationPending.current = true;
 
     setSubmitting(true);
