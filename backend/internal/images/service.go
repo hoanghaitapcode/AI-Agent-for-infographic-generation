@@ -77,9 +77,15 @@ type Job struct {
 	Prompt             string    `json:"prompt,omitempty"`
 	CreatedAt          time.Time `json:"createdAt"`
 	UpdatedAt          time.Time `json:"updatedAt"`
-	RequestFingerprint string    `json:"requestFingerprint,omitempty"`
-	ExecutionPhase     string    `json:"executionPhase,omitempty"`
-	ProviderRequestKey string    `json:"providerRequestKey,omitempty"`
+	RequestFingerprint string     `json:"requestFingerprint,omitempty"`
+	ExecutionPhase     string     `json:"executionPhase,omitempty"`
+	ProviderRequestKey string     `json:"providerRequestKey,omitempty"`
+	LeaseToken         *string    `json:"leaseToken,omitempty"`
+	LeaseExpiresAt     *time.Time `json:"leaseExpiresAt,omitempty"`
+	DispatchedAt       *time.Time `json:"dispatchedAt,omitempty"`
+	StagedResultRef    *string    `json:"stagedResultRef,omitempty"`
+	ErrorCode          *string    `json:"errorCode,omitempty"`
+	Retryable          bool       `json:"retryable,omitempty"`
 }
 
 type CommitOutcome string
@@ -136,6 +142,13 @@ type Repository interface {
 	ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error)
 	UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error
 	ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error)
+	ClaimJob(ctx context.Context, workerID string, leaseDuration time.Duration) (*Job, error)
+	RenewJobLease(ctx context.Context, jobID string, leaseToken string, leaseDuration time.Duration) (bool, error)
+	TransitionJobToDispatching(ctx context.Context, jobID string, leaseToken string) (bool, error)
+	StageJobResult(ctx context.Context, jobID string, leaseToken string, stagedRef string, providerJobID string) (bool, error)
+	FinalizeJobSuccess(ctx context.Context, jobID string, leaseToken string, resultAssetID string) (bool, error)
+	FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error)
+	ReconcileJobs(ctx context.Context) (int, error)
 }
 
 // MemoryRepository là bộ lưu trữ in-memory cho Asset và Job (threadsafety với RWMutex).
@@ -447,6 +460,185 @@ func (r *MemoryRepository) UpdateJobAfterSubmit(ctx context.Context, jobID strin
 	}
 	job.UpdatedAt = time.Now()
 	return nil
+}
+
+func (r *MemoryRepository) ClaimJob(ctx context.Context, workerID string, leaseDuration time.Duration) (*Job, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now()
+	for _, job := range r.jobs {
+		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
+			continue
+		}
+		claimable := false
+		if job.ExecutionPhase == "reserved" && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
+			claimable = true
+		} else if job.ExecutionPhase == "finalizing" && job.StagedResultRef != nil && *job.StagedResultRef != "" && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
+			claimable = true
+		}
+
+		if claimable {
+			token := workerID
+			exp := now.Add(leaseDuration)
+			job.LeaseToken = &token
+			job.LeaseExpiresAt = &exp
+			job.UpdatedAt = now
+			return job, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *MemoryRepository) RenewJobLease(ctx context.Context, jobID string, leaseToken string, leaseDuration time.Duration) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	exp := now.Add(leaseDuration)
+	job.LeaseExpiresAt = &exp
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) TransitionJobToDispatching(ctx context.Context, jobID string, leaseToken string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.ExecutionPhase != "reserved" {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.ExecutionPhase = "dispatching"
+	job.Status = "running"
+	job.DispatchedAt = &now
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) StageJobResult(ctx context.Context, jobID string, leaseToken string, stagedRef string, providerJobID string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.ExecutionPhase = "finalizing"
+	ref := stagedRef
+	job.StagedResultRef = &ref
+	if providerJobID != "" {
+		job.ProviderJobID = providerJobID
+	}
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) FinalizeJobSuccess(ctx context.Context, jobID string, leaseToken string, resultAssetID string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.Status = "succeeded"
+	job.ExecutionPhase = "completed"
+	resID := resultAssetID
+	job.ResultAssetID = &resID
+	job.ErrorMessage = ""
+	job.ErrorCode = nil
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.Status = "failed"
+	job.ExecutionPhase = "failed"
+	code := errorCode
+	job.ErrorCode = &code
+	job.ErrorMessage = errorMessage
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) ReconcileJobs(ctx context.Context) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now()
+	reconciled := 0
+	for _, job := range r.jobs {
+		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
+			continue
+		}
+		if job.ExecutionPhase == "dispatching" && (job.StagedResultRef == nil || *job.StagedResultRef == "") && (job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now)) {
+			job.Status = "failed"
+			job.ExecutionPhase = "unknown"
+			code := "provider_outcome_unknown"
+			job.ErrorCode = &code
+			job.ErrorMessage = "Provider outcome uncertain after lease expiry or restart; manual review required."
+			job.UpdatedAt = now
+			reconciled++
+		} else if job.ExecutionPhase == "legacy_unknown" || (job.Status == "queued" && job.ExecutionPhase == "" && job.CreatedAt.Before(now.Add(-5*time.Minute))) {
+			job.Status = "failed"
+			job.ExecutionPhase = "unknown"
+			code := "provider_outcome_unknown"
+			job.ErrorCode = &code
+			job.ErrorMessage = "Legacy job without durable evidence marked unknown after reconcile."
+			job.UpdatedAt = now
+			reconciled++
+		}
+	}
+	return reconciled, nil
 }
 
 func computeRequestFingerprint(projectID, documentID, targetID string, baseRevision int64, prompt string) string {
@@ -1119,6 +1311,151 @@ func (r *DBRepository) UpdateJobAfterSubmit(ctx context.Context, jobID string, s
 	return err
 }
 
+func (r *DBRepository) ClaimJob(ctx context.Context, workerID string, leaseDuration time.Duration) (*Job, error) {
+	leaseToken := fmt.Sprintf("%s:%s", workerID, newUUID())
+	secs := fmt.Sprintf("%d", int(leaseDuration.Seconds()))
+	row, err := r.queries.ClaimJobForWorker(ctx, dbgen.ClaimJobForWorkerParams{
+		LeaseToken: pgtype.Text{String: leaseToken, Valid: true},
+		Column2:    pgtype.Text{String: secs, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return mapDBJobToJob(row), nil
+}
+
+func (r *DBRepository) RenewJobLease(ctx context.Context, jobID string, leaseToken string, leaseDuration time.Duration) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	secs := fmt.Sprintf("%d", int(leaseDuration.Seconds()))
+	_, err := r.queries.RenewJobLease(ctx, dbgen.RenewJobLeaseParams{
+		ID:         jobUUID,
+		LeaseToken: pgtype.Text{String: leaseToken, Valid: true},
+		Column3:    pgtype.Text{String: secs, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) TransitionJobToDispatching(ctx context.Context, jobID string, leaseToken string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	_, err := r.queries.TransitionJobToDispatching(ctx, dbgen.TransitionJobToDispatchingParams{
+		ID:         jobUUID,
+		LeaseToken: pgtype.Text{String: leaseToken, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) StageJobResult(ctx context.Context, jobID string, leaseToken string, stagedRef string, providerJobID string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	pJobID := pgtype.Text{}
+	if providerJobID != "" {
+		pJobID = pgtype.Text{String: providerJobID, Valid: true}
+	}
+	_, err := r.queries.StageJobResult(ctx, dbgen.StageJobResultParams{
+		ID:              jobUUID,
+		LeaseToken:      pgtype.Text{String: leaseToken, Valid: true},
+		StagedResultRef: pgtype.Text{String: stagedRef, Valid: true},
+		ProviderJobID:   pJobID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, leaseToken string, resultAssetID string) (bool, error) {
+	var jobUUID, assetUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	if err := assetUUID.Scan(resultAssetID); err != nil {
+		return false, fmt.Errorf("invalid asset UUID: %w", err)
+	}
+	_, err := r.queries.FinalizeJobSuccess(ctx, dbgen.FinalizeJobSuccessParams{
+		ID:            jobUUID,
+		LeaseToken:    pgtype.Text{String: leaseToken, Valid: true},
+		ResultAssetID: assetUUID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	eCode := pgtype.Text{}
+	if errorCode != "" {
+		eCode = pgtype.Text{String: errorCode, Valid: true}
+	}
+	eMsg := pgtype.Text{}
+	if errorMessage != "" {
+		eMsg = pgtype.Text{String: errorMessage, Valid: true}
+	}
+	_, err := r.queries.FinalizeJobFailure(ctx, dbgen.FinalizeJobFailureParams{
+		ID:           jobUUID,
+		LeaseToken:   pgtype.Text{String: leaseToken, Valid: true},
+		ErrorCode:    eCode,
+		ErrorMessage: eMsg,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) ReconcileJobs(ctx context.Context) (int, error) {
+	reconciled := 0
+	r1, err := r.queries.ReconcileExpiredDispatchingJobs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to reconcile expired dispatching jobs: %w", err)
+	}
+	reconciled += len(r1)
+
+	r2, err := r.queries.ReconcileLegacyOrphanedJobs(ctx)
+	if err != nil {
+		return reconciled, fmt.Errorf("failed to reconcile legacy orphaned jobs: %w", err)
+	}
+	reconciled += len(r2)
+
+	return reconciled, nil
+}
+
 func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 	var prompt *string
 	if row.Prompt.Valid {
@@ -1189,6 +1526,33 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		provReqKey = row.ProviderRequestKey.String
 	}
 
+	var leaseToken *string
+	if row.LeaseToken.Valid {
+		leaseToken = &row.LeaseToken.String
+	}
+	var leaseExpiresAt *time.Time
+	if row.LeaseExpiresAt.Valid {
+		leaseExpiresAt = &row.LeaseExpiresAt.Time
+	}
+	var dispatchedAt *time.Time
+	if row.DispatchedAt.Valid {
+		dispatchedAt = &row.DispatchedAt.Time
+	}
+	var stagedRef *string
+	if row.StagedResultRef.Valid {
+		stagedRef = &row.StagedResultRef.String
+	}
+	var errorCode *string
+	if row.ErrorCode.Valid {
+		errorCode = &row.ErrorCode.String
+	}
+
+	// Retryable: false if unknown outcome or persistence failed or lease expired
+	retryable := false
+	if errorCode != nil && *errorCode == "provider_unavailable" {
+		retryable = true
+	}
+
 	return &Job{
 		ID:                 idStr,
 		ProjectID:          projStr,
@@ -1207,6 +1571,12 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		RequestFingerprint: reqFingerprint,
 		ExecutionPhase:     row.ExecutionPhase,
 		ProviderRequestKey: provReqKey,
+		LeaseToken:         leaseToken,
+		LeaseExpiresAt:     leaseExpiresAt,
+		DispatchedAt:       dispatchedAt,
+		StagedResultRef:    stagedRef,
+		ErrorCode:          errorCode,
+		Retryable:          retryable,
 	}
 }
 
@@ -1227,8 +1597,21 @@ type Service struct {
 	enhancer              PromptEnhancer
 	validator             *ImageValidator
 	providerMode          string
+	worker                *JobWorker
 	mu                    sync.Mutex
 	reconciliationRecords []ReconciliationRecord
+}
+
+func (s *Service) SetWorker(w *JobWorker) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.worker = w
+}
+
+func (s *Service) Worker() *JobWorker {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.worker
 }
 
 func (s *Service) recordReconciliation(rec ReconciliationRecord) {
@@ -1580,6 +1963,17 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 
 	job := res.Job
 
+	// If background JobWorker is registered, notify worker to pick it up and return reserved job immediately!
+	// This decouples HTTP handler from external provider calls, making it durable across restarts.
+	s.mu.Lock()
+	w := s.worker
+	s.mu.Unlock()
+	if w != nil {
+		w.Notify()
+		return job, nil
+	}
+
+	// Legacy synchronous execution path (kept for backwards-compatibility when worker is not started)
 	// 5. Claim dispatch CAS: reserved -> dispatching
 	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, "reserved")
 	if claimErr != nil {
@@ -1614,7 +2008,7 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 	return job, nil
 }
 
-// GetJobStatus kiểm tra trạng thái job và tự động poll adapter nếu queued/running.
+// GetJobStatus kiểm tra trạng thái job. Khi worker hoạt động, chỉ đọc trạng thái committed từ repository.
 func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string) (*Job, string, error) {
 	var job *Job
 	var err error
@@ -1624,12 +2018,20 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 		job, err = s.repo.GetJobByID(ctx, jobID)
 	}
 	if err != nil {
-		return nil, "", ErrJobNotFound
+		if errors.Is(err, ErrJobNotFound) {
+			return nil, "", ErrJobNotFound
+		}
+		return nil, "", fmt.Errorf("failed to query job status: %w", err)
 	}
 
-	log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s providerJobID=%q", job.ID, job.Status, job.ProviderJobID)
+	log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s phase=%s providerJobID=%q", job.ID, job.Status, job.ExecutionPhase, job.ProviderJobID)
 
-	if (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
+	s.mu.Lock()
+	hasWorker := (s.worker != nil)
+	s.mu.Unlock()
+
+	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
+	if !hasWorker && (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {

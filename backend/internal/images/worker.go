@@ -1,0 +1,332 @@
+package images
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+type WorkerConfig struct {
+	WorkerID      string
+	Concurrency   int
+	PollInterval  time.Duration
+	LeaseDuration time.Duration // default 180s
+	RenewInterval time.Duration // default 15s
+	ExecTimeout   time.Duration // default 120s
+	RetryWindow   time.Duration // default 300s
+}
+
+func DefaultWorkerConfig() WorkerConfig {
+	idBytes := make([]byte, 8)
+	_, _ = rand.Read(idBytes)
+	return WorkerConfig{
+		WorkerID:      "worker-" + hex.EncodeToString(idBytes),
+		Concurrency:   1,
+		PollInterval:  500 * time.Millisecond,
+		LeaseDuration: 180 * time.Second,
+		RenewInterval: 15 * time.Second,
+		ExecTimeout:   120 * time.Second,
+		RetryWindow:   300 * time.Second,
+	}
+}
+
+// JobWorker quản lý vòng đời thực thi job sinh ảnh nền (durable background execution).
+type JobWorker struct {
+	service   *Service
+	repo      Repository
+	executor  Executor
+	store     AssetStore
+	staging   StagingStore
+	cfg       WorkerConfig
+	validator *ImageValidator
+	trigger   chan struct{}
+	mu        sync.Mutex
+	running   bool
+	stopCh    chan struct{}
+	wg        sync.WaitGroup
+}
+
+func NewJobWorker(service *Service, repo Repository, executor Executor, store AssetStore, staging StagingStore, cfg WorkerConfig) *JobWorker {
+	if cfg.Concurrency <= 0 {
+		cfg.Concurrency = 1
+	}
+	if cfg.LeaseDuration <= 0 {
+		cfg.LeaseDuration = 180 * time.Second
+	}
+	if cfg.RenewInterval <= 0 {
+		cfg.RenewInterval = 15 * time.Second
+	}
+	if cfg.ExecTimeout <= 0 {
+		cfg.ExecTimeout = 120 * time.Second
+	}
+	if cfg.RetryWindow <= 0 {
+		cfg.RetryWindow = 300 * time.Second
+	}
+	if cfg.PollInterval <= 0 {
+		cfg.PollInterval = 500 * time.Millisecond
+	}
+	if cfg.WorkerID == "" {
+		idBytes := make([]byte, 8)
+		_, _ = rand.Read(idBytes)
+		cfg.WorkerID = "worker-" + hex.EncodeToString(idBytes)
+	}
+
+	w := &JobWorker{
+		service:   service,
+		repo:      repo,
+		executor:  executor,
+		store:     store,
+		staging:   staging,
+		cfg:       cfg,
+		validator: NewImageValidator(DefaultLimits()),
+		trigger:   make(chan struct{}, 100),
+		stopCh:    make(chan struct{}),
+	}
+	if service != nil {
+		service.SetWorker(w)
+	}
+	return w
+}
+
+// Notify đánh thức worker ngay lập tức khi có job mới được đưa vào hàng đợi.
+func (w *JobWorker) Notify() {
+	select {
+	case w.trigger <- struct{}{}:
+	default:
+	}
+}
+
+// ProcessOne xử lý một job khả dụng (dùng cho tests hoặc step-by-step runner).
+func (w *JobWorker) ProcessOne(ctx context.Context) (bool, error) {
+	job, err := w.repo.ClaimJob(ctx, w.cfg.WorkerID, w.cfg.LeaseDuration)
+	if err != nil {
+		return false, err
+	}
+	if job == nil {
+		return false, nil
+	}
+
+	return true, w.processClaimedJob(ctx, job)
+}
+
+func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
+	leaseToken := w.cfg.WorkerID
+	if job.LeaseToken != nil && *job.LeaseToken != "" {
+		leaseToken = *job.LeaseToken
+	}
+
+	// 1. Khởi chạy heartbeat gia hạn lease (180s lease, renew mỗi 15s)
+	heartbeatCtx, cancelHeartbeat := context.WithCancel(ctx)
+	defer cancelHeartbeat()
+
+	go func() {
+		ticker := time.NewTicker(w.cfg.RenewInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-heartbeatCtx.Done():
+				return
+			case <-ticker.C:
+				renewed, err := w.repo.RenewJobLease(heartbeatCtx, job.ID, leaseToken, w.cfg.LeaseDuration)
+				if err != nil || !renewed {
+					slog.Warn("Job lease renewal stopped or failed", "jobId", job.ID, "leaseToken", leaseToken, "err", err)
+					return
+				}
+			}
+		}
+	}()
+
+	// 2. State machine
+	if job.ExecutionPhase == "reserved" {
+		// CAS transition: reserved -> dispatching trước khi gọi provider
+		claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
+		if err != nil {
+			return fmt.Errorf("failed to transition to dispatching: %w", err)
+		}
+		if !claimed {
+			return errors.New("lease token fencing rejected transition to dispatching")
+		}
+
+		// Gọi Executor với deadline độc lập (120s)
+		execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
+		defer cancelExec()
+
+		execRes, execErr := w.executor.Execute(execCtx, GenerateRequest{
+			Prompt:         job.Prompt,
+			IdempotencyKey: job.ProviderRequestKey,
+		}, job.ProviderRequestKey)
+
+		if execErr != nil {
+			var cErr *ClassifiedError
+			code := "provider_error"
+			if errors.As(execErr, &cErr) {
+				code = cErr.Code
+			} else if errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+				code = "provider_timeout"
+			}
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, execErr.Error())
+			return nil
+		}
+
+		// Validate bytes trước khi stage
+		valRes, valErr := w.validator.ValidateImage(ctx, execRes.ImageBytes)
+		if valErr != nil {
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", "Provider output validation failed: "+valErr.Error())
+			return nil
+		}
+
+		// Ghi durable staging
+		receipt, stageErr := w.staging.Stage(ctx, job.ID, leaseToken, execRes.ImageBytes, valRes.MIME)
+		if stageErr != nil {
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staging_failed", "Failed to stage result: "+stageErr.Error())
+			return stageErr
+		}
+
+		// Checkpoint staging receipt vào DB (chuyển sang 'finalizing')
+		receiptStr := receipt.String()
+		staged, stageDBErr := w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+		if stageDBErr != nil || !staged {
+			slog.Warn("Failed to checkpoint staging receipt in DB", "jobId", job.ID, "err", stageDBErr)
+			return stageDBErr
+		}
+
+		job.ExecutionPhase = "finalizing"
+		job.StagedResultRef = &receiptStr
+	}
+
+	// 3. Finalizing: có durable receipt -> xuất bản asset và commit succeeded
+	if job.ExecutionPhase == "finalizing" && job.StagedResultRef != nil && *job.StagedResultRef != "" {
+		receipt, parseErr := ParseStagingReceipt(*job.StagedResultRef)
+		if parseErr != nil {
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_staging_receipt", parseErr.Error())
+			return nil
+		}
+
+		// Kiểm tra window retry (300s)
+		if receipt.CreatedAt.Add(w.cfg.RetryWindow).Before(time.Now().UTC()) {
+			// Quá thời gian retry window mà chưa commit thành công -> terminal failed
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "result_persistence_failed", "Failed to finalize job within retry window")
+			return nil
+		}
+
+		imageBytes, loadErr := w.staging.Load(ctx, receipt)
+		if loadErr != nil {
+			if errors.Is(loadErr, ErrStagingCorrupt) {
+				_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", loadErr.Error())
+			} else {
+				_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staged_data_lost", loadErr.Error())
+			}
+			return nil
+		}
+
+		// Publish asset bằng cơ chế R02
+		prompt := job.Prompt
+		asset, _, uploadErr := w.service.UploadAssetWithSource(ctx, "", job.ProjectID, imageBytes, receipt.MIMEType, &prompt, "generated")
+		if uploadErr != nil {
+			slog.Error("Failed to upload/publish asset from staged bytes", "jobId", job.ID, "err", uploadErr)
+			return uploadErr
+		}
+
+		// CAS job thành succeeded
+		finalized, finErr := w.repo.FinalizeJobSuccess(ctx, job.ID, leaseToken, asset.ID)
+		if finErr != nil || !finalized {
+			slog.Error("Failed to finalize job status to succeeded in DB", "jobId", job.ID, "err", finErr)
+			return finErr
+		}
+
+		// Dọn dẹp staging sau khi đã commit thành công vào DB
+		_ = w.staging.Delete(ctx, receipt)
+	}
+
+	return nil
+}
+
+// Run bắt đầu worker loop với app lifecycle context.
+func (w *JobWorker) Run(appCtx context.Context) error {
+	w.mu.Lock()
+	if w.running {
+		w.mu.Unlock()
+		return errors.New("worker already running")
+	}
+	w.running = true
+	w.mu.Unlock()
+
+	// 1. Startup reconcile cho legacy/orphaned/expired jobs
+	if count, err := w.repo.ReconcileJobs(appCtx); err == nil && count > 0 {
+		slog.Info("Worker startup reconcile complete", "reconciledJobs", count)
+	}
+
+	ticker := time.NewTicker(w.cfg.PollInterval)
+	defer ticker.Stop()
+
+	concurrency := w.cfg.Concurrency
+	sem := make(chan struct{}, concurrency)
+
+	for {
+		select {
+		case <-appCtx.Done():
+			// Bounded graceful shutdown: đợi các job đang chạy kết thúc
+			w.wg.Wait()
+			w.mu.Lock()
+			w.running = false
+			w.mu.Unlock()
+			return nil
+
+		case <-w.stopCh:
+			w.wg.Wait()
+			w.mu.Lock()
+			w.running = false
+			w.mu.Unlock()
+			return nil
+
+		case <-w.trigger:
+			// Drain any pending trigger signals
+			select {
+			case sem <- struct{}{}:
+				w.wg.Add(1)
+				go func() {
+					defer func() {
+						<-sem
+						w.wg.Done()
+					}()
+					_, _ = w.ProcessOne(appCtx)
+				}()
+			default:
+			}
+
+		case <-ticker.C:
+			select {
+			case sem <- struct{}{}:
+				w.wg.Add(1)
+				go func() {
+					defer func() {
+						<-sem
+						w.wg.Done()
+					}()
+					processed, _ := w.ProcessOne(appCtx)
+					if processed {
+						w.Notify()
+					}
+				}()
+			default:
+			}
+		}
+	}
+}
+
+// Stop dừng worker loop một cách an toàn.
+func (w *JobWorker) Stop() {
+	w.mu.Lock()
+	if !w.running {
+		w.mu.Unlock()
+		return
+	}
+	close(w.stopCh)
+	w.mu.Unlock()
+	w.wg.Wait()
+}

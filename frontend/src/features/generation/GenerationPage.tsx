@@ -112,10 +112,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
                     <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
-                    <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
-                    <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : s("emptyHelp")}</p>
-                    {pollError && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
-                    {!pending && !pollError && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
+                    <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
+                    <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownHelp") : s("emptyHelp")}</p>
+                    {(pollError || job?.errorCode === "provider_outcome_unknown") && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
+                    {!pending && !pollError && job?.errorCode !== "provider_outcome_unknown" && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}
                 <div className={styles.resultNote}><Info size={16} /><p>{t("resultHelp")}</p></div>
                 {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}

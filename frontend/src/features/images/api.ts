@@ -36,6 +36,9 @@ export type JobStatusResponse = {
   resultAssetId?: string;
   assetUrl?: string;
   error?: string;
+  errorCode?: string;
+  retryable?: boolean;
+  executionPhase?: string;
   createdAt: string;
   updatedAt: string;
 };

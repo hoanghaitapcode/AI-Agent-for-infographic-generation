@@ -153,6 +153,9 @@ type Adapters struct {
 	AssetStore    images.AssetStore
 	ImageEnhancer images.PromptEnhancer
 	ImageRepo     images.Repository
+	StagingStore  images.StagingStore
+	ImageExecutor images.Executor
+	JobWorker     *images.JobWorker
 }
 
 // authenticate is TV1's verified-account middleware. With nil, feature routes
@@ -169,9 +172,18 @@ func NewRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler,
 	return NewRouterWithPinger(pool, authenticate, cfg, adapters, poolAsPinger(pool))
 }
 
+func NewRouterWithWorker(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters) (http.Handler, *images.JobWorker) {
+	return buildRouter(pool, authenticate, cfg, adapters, poolAsPinger(pool), true)
+}
+
 // NewRouterWithPinger is the fully-injectable constructor used by tests.
 // Production code should use NewRouter instead.
 func NewRouterWithPinger(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters, pinger DBPinger) http.Handler {
+	h, _ := buildRouter(pool, authenticate, cfg, adapters, pinger, adapters.JobWorker != nil)
+	return h
+}
+
+func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters, pinger DBPinger, enableWorker bool) (http.Handler, *images.JobWorker) {
 	router := chi.NewRouter()
 
 
@@ -286,6 +298,25 @@ func NewRouterWithPinger(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 			Model:  cfg.GeminiModel,
 		}))
 	}
+	var worker *images.JobWorker = adapters.JobWorker
+	if worker == nil && imgAdapter != nil && enableWorker {
+		var executor images.Executor = adapters.ImageExecutor
+		if executor == nil {
+			if ex, ok := imgAdapter.(images.Executor); ok {
+				executor = ex
+			} else {
+				executor = images.NewAdapterExecutor(imgAdapter)
+			}
+		}
+		var staging images.StagingStore = adapters.StagingStore
+		if staging == nil {
+			staging = images.NewFileStagingStore("./storage/staging")
+		}
+		worker = images.NewJobWorker(imageService, repo, executor, store, staging, images.DefaultWorkerConfig())
+	} else if worker != nil {
+		imageService.SetWorker(worker)
+	}
+
 	imageHandler := images.NewHandler(imageService)
 
 	// Tất cả feature routes dùng cùng cơ chế xác thực và identity context.
@@ -315,5 +346,5 @@ func NewRouterWithPinger(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "not_found", "message": "Endpoint chưa được triển khai"}})
 	})
-	return router
+	return router, worker
 }
