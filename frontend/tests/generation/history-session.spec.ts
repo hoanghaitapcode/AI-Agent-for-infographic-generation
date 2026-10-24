@@ -24,6 +24,8 @@ async function historyAPI(page: Page, artifact = false) {
     if (path === base) return route.fulfill({ json: { project } });
     if (path === `${base}/artifacts`) return route.fulfill({ json: { items: [item] } });
     if (path === `${base}/artifacts/${artifactId}`) return route.fulfill({ json: { artifact: item, document: state.document } });
+    if (artifact && path === `${base}/document` && request.method() === "GET") return route.fulfill({ json: state.document });
+    if (artifact && path === `${documentBase}/jobs/latest` && request.method() === "GET") return route.fulfill({ json: { job: null } });
     if (path === `${documentBase}/document`) {
       if (request.method() === "PUT") {
         state.writes++;
