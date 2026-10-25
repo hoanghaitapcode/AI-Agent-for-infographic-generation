@@ -10,9 +10,9 @@ import { useCapability, type CapabilityFetcher } from "../useCapability";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
 import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
-import { imageAPI, type GenerateJobRequest } from "../api";
-import { useImageJobPolling } from "../hooks/useImageJobPolling";
+import { imageAPI } from "../api";
 import { boundedImageRequest } from "../request-lifetime";
+import { useImageWorkflow } from "../useImageWorkflow";
 
 export type ImageGenerationPanelProps = {
   userId: string;
@@ -55,9 +55,6 @@ function ImageGenerationSession({
     return () => { mounted.current = false; controller.abort("scope_changed"); unsubscribe(); };
   }, [sessionEpoch]);
   const [prompt, setPrompt] = useState("");
-  const [attemptView, setAttemptView] = useState<GenerateJobRequest | null>(null);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const attempt = useRef<GenerateJobRequest | null>(null);
   const attemptDocumentId = useRef<string | null>(null);
   const mutationPending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
@@ -67,12 +64,10 @@ function ImageGenerationSession({
   const [applied, setApplied] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
 
-  // Prompt enhancement states (Gemini)
   const [enhancing, setEnhancing] = useState(false);
   const [enhanceError, setEnhanceError] = useState<string | null>(null);
   const [originalPromptBackup, setOriginalPromptBackup] = useState<string | null>(null);
 
-  // Upload states
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadedAsset, setUploadedAsset] = useState<{ assetId: string; url: string; revision: number; documentId: string } | null>(null);
@@ -90,12 +85,39 @@ function ImageGenerationSession({
   const generationLocked =
     capability.status === "ready" && capability.providerMode === "unavailable";
 
-  const { job, polling, error: pollError, checkStatus, stopTracking } = useImageJobPolling({
-    jobId: activeJobId,
-    enabled: Boolean(activeJobId && available),
-    api,
-    context: { projectId, artifactId, idempotencyKey: attemptView?.idempotencyKey, targetId: targetElement?.id ?? "", baseRevision: attemptView?.baseRevision ?? baseRevision },
+  const scope = available && targetElement
+    ? { projectId, artifactId, targetId: targetElement.id, baseRevision, sessionEpoch }
+    : null;
+
+  const { workflow, state: workflowState } = useImageWorkflow({
+    api: { generateImage: api.generateImage, getJobStatus: api.getJobStatus },
+    commit: {
+      apply: async ({ assetId, targetId, signal }) => {
+        const snapshot = persistence.snapshot().draft;
+        const revision = workflowState.attempt?.baseRevision ?? baseRevision;
+        const documentId = attemptDocumentId.current;
+        if (documentId && documentId !== snapshot?.documentId) {
+          return { success: false, reason: "element_missing" as const, status: 409 };
+        }
+        const outcome = await applyImageResult(persistence, targetId, revision, assetId, signal);
+        return outcome.success
+          ? { success: true as const, assetId }
+          : { success: false as const, reason: outcome.reason, message: outcome.message };
+      },
+    },
+    scope,
   });
+
+  // Derived from the shared workflow — no mirrored state effect (avoids update loops).
+  const attemptView = workflowState.attempt;
+  const polling = workflowState.phase === "polling";
+  const pollError = (() => {
+    if (workflowState.error?.kind !== "poll") return null;
+    if (workflowState.error.code === "poll_timed_out" || workflowState.error.code === "budget") return "budget";
+    if (workflowState.error.status === 401) return "session";
+    if (workflowState.error.status === 409) return "conflict";
+    return "statusFailed";
+  })();
 
   const handleAddImageFrame = async () => {
     const draft = persistence.snapshot().draft;
@@ -132,28 +154,23 @@ function ImageGenerationSession({
   const isContentLocked = targetElement.locks?.content ?? false;
 
   const handleGenerate = async () => {
-    if (!available || !isCurrent() || (!attempt.current && (!prompt.trim() || prompt.length > 2000)) || activeJobId || mutationPending.current || isContentLocked) return;
+    if (!available || !isCurrent() || (!attemptView && (!prompt.trim() || prompt.length > 2000)) || workflowState.phase === "polling" || workflowState.phase === "submitting" || mutationPending.current || isContentLocked) return;
     mutationPending.current = true;
 
     setSubmitting(true);
     setSubmitError(null);
     setApplyConflict(null);
 
-    // Generate or reuse idempotency key for retries
-    if (!attempt.current) attemptDocumentId.current = persistence.snapshot().draft?.documentId ?? null;
-    const request = attempt.current ?? Object.freeze({ targetId: targetElement.id, baseRevision, prompt: prompt.trim(), idempotencyKey: crypto.randomUUID() });
-    attempt.current = request;
-    setAttemptView(request);
-
+    if (!attemptView) attemptDocumentId.current = persistence.snapshot().draft?.documentId ?? null;
     try {
-      const res = await boundedImageRequest(15000, signal => api.generateImage(projectId, request, signal), lifetime.current.signal);
-
+      await workflow.start({ prompt: prompt.trim(), targetId: targetElement.id });
       if (!isCurrent()) return;
-      if (!/^[0-9a-f-]{36}$/i.test(res.jobId) || res.projectId !== projectId || res.targetId !== request.targetId || res.baseRevision !== request.baseRevision || !["queued", "running", "succeeded", "failed", "cancelled"].includes(res.status) || (res.artifactId !== undefined && res.artifactId !== artifactId) || (res.idempotencyKey !== undefined && res.idempotencyKey !== request.idempotencyKey)) throw new Error("Invalid job response");
-      setActiveJobId(res.jobId);
-    } catch (err: unknown) {
-      if (!isCurrent()) return;
-      setSubmitError(t(imageErrorKey(err)));
+      const next = workflow.getState();
+      if (next.error?.kind === "submit") {
+        setSubmitError(t(imageErrorKey({ status: next.error.status, code: next.error.code })));
+      } else if (next.attempt && !next.attempt.jobId && next.error) {
+        setSubmitError(t(imageErrorKey({ status: next.error.status, code: next.error.code })));
+      }
     } finally {
       mutationPending.current = false;
       if (isCurrent()) setSubmitting(false);
@@ -162,14 +179,16 @@ function ImageGenerationSession({
 
   const handleRetry = () => {
     // Retrying uses the same idempotency key to prevent duplicate job creation
-    void handleGenerate();
+    const attempt = workflow.getState().attempt;
+    if (!attempt) return;
+    workflow.recover(attempt);
+    setSubmitError(null);
   };
 
   const handleNewJob = () => {
     if (mutationPending.current) return;
-    setActiveJobId(null);
-    attempt.current = null;
-    setAttemptView(null);
+    workflow.clearAttempt();
+    attemptDocumentId.current = null;
     setSubmitError(null);
     setApplyConflict(null);
     setEnhanceError(null);
@@ -178,8 +197,16 @@ function ImageGenerationSession({
     setApplied(false);
   };
 
+  const handleStopTracking = () => {
+    workflow.stopTracking();
+  };
+
+  const handleCheckStatus = () => {
+    void workflow.check();
+  };
+
   const handleEnhance = async () => {
-    if (!available || !isCurrent() || !prompt.trim() || prompt.length > 2000 || mutationPending.current || polling || attempt.current || isContentLocked) return;
+    if (!available || !isCurrent() || !prompt.trim() || prompt.length > 2000 || mutationPending.current || polling || attemptView || isContentLocked) return;
     mutationPending.current = true;
 
     setEnhancing(true);
@@ -194,8 +221,7 @@ function ImageGenerationSession({
       setOriginalPromptBackup(prompt);
       setPrompt(res.enhancedPrompt);
     } catch (err: unknown) {
-      if (!isCurrent()) return;
-      setEnhanceError(t(imageErrorKey(err)));
+      if (isCurrent()) setEnhanceError(t(imageErrorKey(err)));
     } finally {
       mutationPending.current = false;
       if (isCurrent()) setEnhancing(false);
@@ -211,20 +237,27 @@ function ImageGenerationSession({
   };
 
 
-  const handleApply = async (assetId: string, revision = attempt.current?.baseRevision ?? baseRevision, documentId = attemptDocumentId.current) => {
+  const handleApply = async (assetId: string, revision = attemptView?.baseRevision ?? baseRevision, documentId = attemptDocumentId.current) => {
     if (!available || !isCurrent() || mutationPending.current) return;
     mutationPending.current = true;
     setApplying(true);
     setApplyConflict(null);
     try {
       if (documentId !== persistence.snapshot().draft?.documentId) throw Object.assign(new Error("Document changed"), { status: 409 });
-      const outcome = await boundedImageRequest(15000, signal => applyImageResult(persistence, targetElement.id, revision, assetId, signal), lifetime.current.signal);
+      // Align workflow scope revision with the apply-time document context.
+      workflow.setScope({ projectId, artifactId, targetId: targetElement.id, baseRevision: revision, sessionEpoch });
+      const outcome = await workflow.apply({ assetId, targetId: targetElement.id });
       if (!isCurrent()) return;
+      if (!outcome) return;
       if (outcome.success) {
         setApplied(true);
         if (onApplied) onApplied(assetId);
       } else {
-        setApplyConflict({ ...outcome, message: persistence.snapshot().errorStatus ? t(imageErrorKey({ status: persistence.snapshot().errorStatus })) : t("conflict") });
+        setApplyConflict({
+          success: false,
+          reason: outcome.reason,
+          message: outcome.message ?? (persistence.snapshot().errorStatus ? t(imageErrorKey({ status: persistence.snapshot().errorStatus })) : t("conflict")),
+        });
       }
     } catch (error) {
       if (isCurrent()) setApplyConflict({ success: false, reason: "update_failed", message: t(imageErrorKey(error)) });
@@ -236,7 +269,7 @@ function ImageGenerationSession({
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!available || !isCurrent() || !file || mutationPending.current || polling || activeJobId || isContentLocked) return;
+    if (!available || !isCurrent() || !file || mutationPending.current || polling || workflowState.attempt?.jobId || isContentLocked) return;
     mutationPending.current = true;
 
     setUploading(true);
@@ -252,19 +285,19 @@ function ImageGenerationSession({
       if (!/^[0-9a-f-]{36}$/i.test(res.assetId) || res.projectId !== projectId || !uploadDocument) throw new Error("Invalid asset response");
       setUploadedAsset({ assetId: res.assetId, url: `/api/v1/assets/${res.assetId}`, revision: uploadDocument.revision, documentId: uploadDocument.documentId });
     } catch (err: unknown) {
-      if (!isCurrent()) return;
-      const msg = t(imageErrorKey(err));
-      setUploadError(msg);
+      if (isCurrent()) setUploadError(t(imageErrorKey(err)));
     } finally {
       mutationPending.current = false;
       if (isCurrent()) setUploading(false);
     }
   };
 
+  const job = workflowState.job;
+  const activeJobId = workflowState.attempt?.jobId ?? null;
   const busy = submitting || enhancing || uploading || applying || !available;
   const button = "rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground hover:bg-accent disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring";
   const status = submitting ? "submitting" : applying ? "applying" : enhancing ? "enhancing" : uploading ? "uploading"
-    : pollError ? pollError : polling ? "polling" : job?.errorCode === "outcome_unknown" ? "outcomeUnknown" : applied ? "applied" : job?.status ?? "idle";
+    : pollError ? pollError : polling ? "polling" : job?.errorCode === "outcome_unknown" || workflowState.error?.code === "provider_outcome_unknown" ? "outcomeUnknown" : applied || workflowState.phase === "applied" ? "applied" : job?.status ?? "idle";
   return <section aria-label={t("title")} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 text-card-foreground">
     <h3 className="font-semibold">{t("title")}</h3>
     <p className="text-xs text-muted-foreground break-words">
@@ -303,7 +336,7 @@ function ImageGenerationSession({
       <button type="button" className={button} onClick={handleEnhance} disabled={!prompt.trim() || busy || polling || Boolean(attemptView) || isContentLocked}>{t("enhance")}</button>
       {originalPromptBackup && <button type="button" className={button} disabled={busy || polling || Boolean(attemptView)} onClick={handleUndoEnhance}>{t("undo")}</button>}
     </div>
-    {originalPromptBackup && <p className="text-xs">{t("enhanced")}</p>}
+    {originalPromptBackup && <p className="text-xs text-muted-foreground">{t("enhanced")}</p>}
     {enhanceError && <p role="alert" className="text-xs text-destructive">{enhanceError}</p>}
     {attemptView && <p className="text-xs text-muted-foreground">{t("frozen")}</p>}
     {generationLocked && <p role="status" className="text-xs text-muted-foreground break-words">{tc("unavailableLock")}</p>}
@@ -311,8 +344,8 @@ function ImageGenerationSession({
       <button type="button" className={button} disabled={!prompt.trim() || busy || polling || Boolean(activeJobId) || isContentLocked || generationLocked} onClick={handleGenerate}>{t(submitting ? "submitting" : "generate")}</button>
       {submitError && attemptView && !activeJobId && <button type="button" className={button} disabled={busy || isContentLocked} onClick={handleRetry}>{t("retry")}</button>}
       {attemptView && <button type="button" className={button} disabled={busy} onClick={() => setConfirmNew(true)}>{t("newAttempt")}</button>}
-      {polling && <button type="button" className={button} onClick={stopTracking}>{t("stop")}</button>}
-      {(pollError || job?.errorCode === "outcome_unknown") && activeJobId && !polling && <button type="button" className={button} disabled={busy} onClick={checkStatus}>{t("check")}</button>}
+      {polling && <button type="button" className={button} onClick={handleStopTracking}>{t("stop")}</button>}
+      {(pollError || job?.errorCode === "outcome_unknown") && activeJobId && !polling && <button type="button" className={button} disabled={busy} onClick={handleCheckStatus}>{t("check")}</button>}
     </div>
     {submitError && <p role="alert" className="text-xs text-destructive">{submitError}</p>}
     <Modal open={confirmNew} onOpenChange={setConfirmNew} title={t("newAttempt")} description={t("newWarning")}>

@@ -20,7 +20,7 @@ describe("features/auth api", () => {
       expect.stringContaining("/api/v1/auth/login"),
       expect.objectContaining({
         method: "POST",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
@@ -43,7 +43,7 @@ describe("features/auth api", () => {
       expect.stringContaining("/api/v1/auth/register"),
       expect.objectContaining({
         method: "POST",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
@@ -62,7 +62,7 @@ describe("features/auth api", () => {
       expect.stringContaining("/api/v1/auth/me"),
       expect.objectContaining({
         method: "GET",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
@@ -79,7 +79,7 @@ describe("features/auth api", () => {
       expect.stringContaining("/api/v1/auth/logout"),
       expect.objectContaining({
         method: "POST",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
