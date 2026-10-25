@@ -32,7 +32,7 @@ describe("features/projects api", () => {
       expect.stringContaining("/api/v1/projects?limit=10&offset=0"),
       expect.objectContaining({
         method: "GET",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
@@ -57,7 +57,7 @@ describe("features/projects api", () => {
       expect.stringContaining("/api/v1/projects/p-123"),
       expect.objectContaining({
         method: "GET",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
@@ -93,7 +93,7 @@ describe("features/projects api", () => {
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ name: "Dự án mới" }),
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });
@@ -110,7 +110,7 @@ describe("features/projects api", () => {
       expect.stringContaining("/api/v1/projects/p-789"),
       expect.objectContaining({
         method: "DELETE",
-        credentials: "include",
+        credentials: "same-origin",
       })
     );
   });

@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
+// Fail fast so a public backend URL never reaches the client bundle or rewrite.
+const legacyPublicApiUrl = process.env.NEXT_PUBLIC_API_URL;
+if (legacyPublicApiUrl && legacyPublicApiUrl.trim()) {
+  throw new Error(
+    "NEXT_PUBLIC_API_URL must not be set. Browser clients use same-origin /api/* and Next rewrites to API_INTERNAL_URL. " +
+      "Remove NEXT_PUBLIC_API_URL and set API_INTERNAL_URL on the server/build deployment lifecycle instead.",
+  );
+}
+
 const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${process.env.API_INTERNAL_URL ?? "http://127.0.0.1:18080"}/api/:path*` }];
@@ -8,4 +17,3 @@ const nextConfig: NextConfig = {
 };
 
 export default createNextIntlPlugin()(nextConfig);
-
