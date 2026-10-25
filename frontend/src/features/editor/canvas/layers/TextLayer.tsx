@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { TextElement } from "../../types";
 
 export interface TextLayerProps {
@@ -23,14 +24,17 @@ export const TextLayer: React.FC<TextLayerProps> = ({
   onTextChange,
   onEndEdit,
 }) => {
+  const t = useTranslations("canvas");
   const { frame, style, text } = element;
   const { x, y, width, height, rotation = 0, opacity = 1 } = frame;
   const { fontSize = 16, fontWeight = "400", color = "#000000", textAlign = "left" } = style;
 
   const [prevText, setPrevText] = useState(text);
   const [editText, setEditText] = useState(text);
-  if (text !== prevText) {
+  const [previousEditing, setPreviousEditing] = useState(isEditing);
+  if (text !== prevText || isEditing !== previousEditing) {
     setPrevText(text);
+    setPreviousEditing(isEditing);
     setEditText(text);
   }
 
@@ -66,6 +70,7 @@ export const TextLayer: React.FC<TextLayerProps> = ({
   const lineHeight = fontSize * 1.25;
 
   const handleBlur = () => {
+    if (!isEditing || readOnly || element.locks.content) return;
     if (onTextChange && editText !== text) {
       onTextChange(editText);
     }
@@ -100,7 +105,7 @@ export const TextLayer: React.FC<TextLayerProps> = ({
         <foreignObject x={x} y={y} width={width} height={Math.max(height, lines.length * lineHeight + 20)}>
           <textarea
             ref={inputRef}
-            aria-label={`Sửa nội dung ${element.id}`}
+            aria-label={t("editText", { id: element.id })}
             data-testid={`textarea-${element.id}`}
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
@@ -112,10 +117,10 @@ export const TextLayer: React.FC<TextLayerProps> = ({
               fontSize: `${fontSize}px`,
               fontWeight,
               fontFamily,
-              color,
+              color: "var(--foreground)",
               textAlign,
-              backgroundColor: "rgba(255, 255, 255, 0.95)",
-              border: "2px solid #126B5E",
+              backgroundColor: "var(--background)",
+              border: "2px solid var(--primary)",
               borderRadius: "4px",
               padding: "4px",
               outline: "none",

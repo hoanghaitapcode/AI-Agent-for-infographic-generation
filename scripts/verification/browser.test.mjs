@@ -16,7 +16,7 @@ test("R14-T01/T02/T07: all production suites and strict-fixture policy pass thro
   assert.equal(report.status, "pass");
   assert.equal(report.all.fail, 0);
   assert.equal(report.all.skip, 0);
-  assert.ok(report.all.pass >= 50);
+  assert.ok(report.all.pass >= 59);
   assert.equal(report.fixture_policy.status, "pass");
   assert.deepEqual(report.suites.map(value => value.name), ["auth", "landing", "generation"]);
   const server = JSON.parse(readFileSync(resolve(root, "test-results/verification/production-server.json"), "utf8"));

@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useTranslations } from "next-intl";
 import type { DocumentElement, DocumentSpec, ImageElement, ShapeElement, TextElement } from "../types";
 import { updateTextInSpec } from "../adapters/canvasAdapter";
 import { renderSpecToCanvas } from "../../data-versions/export/canvasRenderer";
@@ -20,7 +21,7 @@ import type { CanvasHostProps, CanvasHostRef } from "./types";
 export const CanvasHost = forwardRef<CanvasHostRef, CanvasHostProps>(
   (
     {
-      spec: initialSpec,
+      spec,
       readOnly = false,
       selectedId: controlledSelectedId,
       onSelectionChange,
@@ -31,16 +32,12 @@ export const CanvasHost = forwardRef<CanvasHostRef, CanvasHostProps>(
     },
     ref
   ) => {
-    // Internal active spec state
-    const [spec, setSpec] = useState<DocumentSpec>(initialSpec);
+    const t = useTranslations();
+    // The caller is the only document owner; local state is limited to gestures.
     const specRef = useRef<DocumentSpec>(spec);
     specRef.current = spec;
-
-    // Sync when initialSpec prop changes
-    useEffect(() => {
-      setSpec(initialSpec);
-      specRef.current = initialSpec;
-    }, [initialSpec]);
+    const readOnlyRef = useRef(readOnly);
+    readOnlyRef.current = readOnly;
 
     // Selection state: controlled vs uncontrolled
     const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
@@ -51,6 +48,11 @@ export const CanvasHost = forwardRef<CanvasHostRef, CanvasHostProps>(
 
     // Active text element being edited inline
     const [editingElementId, setEditingElementId] = useState<string | null>(null);
+    const [editScope, setEditScope] = useState({ spec, readOnly });
+    if (editScope.spec !== spec || editScope.readOnly !== readOnly) {
+      setEditScope({ spec, readOnly });
+      setEditingElementId(null);
+    }
 
     const containerRef = useRef<HTMLDivElement>(null);
     const svgRef = useRef<SVGSVGElement>(null);
@@ -70,30 +72,32 @@ export const CanvasHost = forwardRef<CanvasHostRef, CanvasHostProps>(
       [controlledSelectedId, onSelectionChange, editingElementId]
     );
 
+    const selectionDocument = useRef(spec.documentId);
+    useEffect(() => {
+      const changedDocument = selectionDocument.current !== spec.documentId;
+      selectionDocument.current = spec.documentId;
+      if (changedDocument || (activeSelectedId !== null && !spec.elements.some(element => element.id === activeSelectedId))) {
+        handleSelect(null);
+      }
+    }, [spec, activeSelectedId, handleSelect]);
+
     // Text update handler
     const handleTextChange = useCallback(
       (elementId: string, newText: string) => {
-        if (readOnly) return;
+        if (readOnlyRef.current || specRef.current !== spec) return;
 
         const { success, nextSpec } = updateTextInSpec(specRef.current, elementId, newText);
         if (success) {
-          specRef.current = nextSpec;
-          setSpec(nextSpec);
           onChange?.(nextSpec);
         }
       },
-      [readOnly, onChange]
+      [spec, onChange]
     );
 
     // Imperative ref methods
     useImperativeHandle(
       ref,
       () => ({
-        load: (newSpec: DocumentSpec) => {
-          specRef.current = newSpec;
-          setSpec(newSpec);
-          handleSelect(null);
-        },
         getSpec: () => specRef.current,
         getSelection: () => selectedIdRef.current,
         setSelection: (elementId: string | null) => {
@@ -157,6 +161,8 @@ export const CanvasHost = forwardRef<CanvasHostRef, CanvasHostProps>(
           }}
         >
           <svg
+            role="group"
+            aria-label={t("editor.preview")}
             ref={svgRef}
             viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
             width="100%"

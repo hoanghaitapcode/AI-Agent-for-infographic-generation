@@ -14,7 +14,9 @@ import { getMe } from "@/features/auth/api";
 import { APIError } from "@/lib/api/client";
 import { createDocumentAPI, type DocumentAPI } from "../api/documents";
 import { authenticatedFetch } from "../api/authenticated-fetch";
-import { PlaceholderCanvas, type CanvasProps } from "../canvas/PlaceholderCanvas";
+import { CanvasHost } from "../canvas/CanvasHost";
+import { DocumentInspector } from "../canvas/DocumentInspector";
+import type { CanvasProps } from "../canvas/types";
 import { useDocumentPersistence, type DocumentPersistenceControls } from "../hooks/useDocumentPersistence";
 import { DocumentSaveToolbar } from "./DocumentSaveToolbar";
 
@@ -39,10 +41,10 @@ export function EditorHost(props: EditorHostProps) {
   return <EditorSession key={props.projectId} {...props} />;
 }
 
-function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, sessionRequired = false, renderTools, onNavigationStateChange }: EditorHostProps) {
+function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = CanvasHost, demo = false, embedded = false, sessionRequired = false, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
   const persistence = useDocumentPersistence(projectId, api, restoreAdapter);
-  const [selection, setSelection] = useState<string | null>(null);
+  const [selection, setSelection] = useState<string | null | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
   const notify = useToast();
   const checkingSession = useRef(false);
@@ -56,7 +58,9 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
     onNavigationStateChange?.({ dirty: persistence.dirty, busy: persistence.phase === "saving" || persistence.phase === "loading" });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
   }, [onNavigationStateChange, persistence.dirty, persistence.phase]);
-  const selectedId = selection ?? persistence.draft?.elements.find((element) => element.kind === "text")?.id ?? null;
+  const candidate = selection === undefined ? persistence.draft?.elements.find(element => element.kind === "text")?.id ?? null : selection;
+  const selectedId = persistence.draft?.elements.some(element => element.id === candidate) ? candidate : null;
+  if (selection && persistence.draft && selectedId === null) setSelection(null);
   const leave = (event: MouseEvent<HTMLAnchorElement>) => {
     if (persistence.readOnly && persistence.draft) { event.preventDefault(); return; }
     if (persistence.dirty) { event.preventDefault(); setLeaving(true); }
@@ -99,7 +103,10 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
       <Link href={ROUTES.projects} className="m-2 rounded border px-3 py-2">{t("editor.leave")}</Link>
     </section>}
     {persistence.draft && <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelect={setSelection} onChange={persistence.updateDraft} />
+      <div className="min-w-0 space-y-4">
+        <DocumentInspector spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelectionChange={setSelection} onChange={persistence.updateDraft} />
+        <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelectionChange={setSelection} onChange={persistence.updateDraft} />
+      </div>
       {renderTools?.(persistence, selectedId)}
     </div>}
   </Container>;

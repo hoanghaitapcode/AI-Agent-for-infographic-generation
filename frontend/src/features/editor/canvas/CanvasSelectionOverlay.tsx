@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslations } from "next-intl";
 import type { DocumentElement } from "../types";
 
 export interface CanvasSelectionOverlayProps {
@@ -10,6 +11,7 @@ export const CanvasSelectionOverlay: React.FC<CanvasSelectionOverlayProps> = ({
   element,
   readOnly,
 }) => {
+  const t = useTranslations("canvas");
   const { frame, locks } = element;
   const { x, y, width, height, rotation = 0 } = frame;
 
@@ -109,9 +111,9 @@ export const CanvasSelectionOverlay: React.FC<CanvasSelectionOverlayProps> = ({
             fontFamily="sans-serif"
           >
             🔒 {[
-              locks.position && "Vị trí",
-              locks.size && "Kích thước",
-              locks.content && "Nội dung",
+              locks.position && t("positionLock"),
+              locks.size && t("sizeLock"),
+              locks.content && t("contentLock"),
             ]
               .filter(Boolean)
               .join(" · ")}

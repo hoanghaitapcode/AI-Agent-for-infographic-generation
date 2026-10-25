@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState } from "react";
+import { useTranslations } from "next-intl";
 import type { ImageElement } from "../../types";
 
 export interface ImageLayerProps {
@@ -13,6 +14,7 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
   assetBaseUrl = "/api/v1/assets",
   onClick,
 }) => {
+  const t = useTranslations("canvas");
   const { frame, assetId, fit, altText } = element;
   const { x, y, width, height, rotation = 0, opacity = 1 } = frame;
 
@@ -24,7 +26,10 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
   const preserveAspectRatio =
     fit === "cover" ? "xMidYMid slice" : fit === "fill" ? "none" : "xMidYMid meet";
 
-  const isPlaceholder = !assetId;
+  const imageUrl = assetId ? `${assetBaseUrl}/${encodeURIComponent(assetId)}` : null;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = imageUrl !== null && failedUrl === imageUrl;
+  const isPlaceholder = !assetId || failed;
 
   return (
     <g
@@ -48,8 +53,8 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
             height={height}
             rx={8}
             ry={8}
-            fill="#F8FAFC"
-            stroke="#CBD5E1"
+            fill="var(--muted)"
+            stroke="var(--border)"
             strokeWidth={1.5}
             strokeDasharray="6 4"
           />
@@ -64,13 +69,13 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
               rx={6}
               ry={6}
               fill="none"
-              stroke="#64748B"
+              stroke="var(--muted-foreground)"
               strokeWidth={2}
             />
-            <circle cx={15} cy={14} r={4} fill="#64748B" />
+            <circle cx={15} cy={14} r={4} fill="var(--muted-foreground)" />
             <path
               d="M 6 32 L 20 18 L 30 28 L 36 22 L 42 32 Z"
-              fill="#94A3B8"
+              fill="var(--muted-foreground)"
             />
           </g>
 
@@ -79,32 +84,36 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
             x={cx}
             y={cy + 18}
             textAnchor="middle"
-            fill="#475569"
+            fill="var(--foreground)"
             fontSize={13}
             fontWeight="500"
             fontFamily="sans-serif"
           >
-            {altText || "Khung ảnh chờ (Placeholder)"}
+            {failed ? t("imageUnavailable") : altText || t("imagePlaceholder")}
           </text>
           <text
             x={cx}
             y={cy + 36}
             textAnchor="middle"
-            fill="#94A3B8"
+            fill="var(--muted-foreground)"
             fontSize={11}
             fontFamily="sans-serif"
           >
-            (Chưa gắn assetId)
+            {failed ? altText : t("noAsset")}
           </text>
         </g>
       ) : (
         // Real image
         <image
+          key={imageUrl}
+          data-asset-id={assetId}
+          aria-label={altText}
           x={x}
           y={y}
           width={width}
           height={height}
-          href={`${assetBaseUrl}/${encodeURIComponent(assetId)}`}
+          href={imageUrl!}
+          onError={() => setFailedUrl(imageUrl)}
           preserveAspectRatio={preserveAspectRatio}
         />
       )}

@@ -44,7 +44,6 @@ export function CanvasDemoView() {
 
   const handleReset = () => {
     setSpec(standardDocumentFixture);
-    canvasRef.current?.load(standardDocumentFixture);
     setSelectedId(null);
     logEvent("Reset spec back to initial standard fixture");
   };
@@ -166,8 +165,8 @@ export function CanvasDemoView() {
       {/* Main Content Workspace */}
       <div className="flex flex-1 overflow-hidden">
         {/* Canvas Host Center Viewport */}
-        <main className="flex-1 overflow-auto bg-muted p-6 flex flex-col items-center justify-center">
-          <div className="w-full h-full max-h-[85vh] flex items-center justify-center">
+        <main className="min-w-0 flex-1 overflow-auto bg-muted p-6">
+          <div className="w-full">
             <CanvasHost
               ref={canvasRef}
               spec={spec}
@@ -176,7 +175,7 @@ export function CanvasDemoView() {
               onSelectionChange={handleSelectionChange}
               onChange={handleChange}
               scale={scale}
-              className="w-full h-full"
+              className="w-full"
             />
           </div>
         </main>

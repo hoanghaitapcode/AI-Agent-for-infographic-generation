@@ -1,6 +1,7 @@
 import { StrictMode, createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithI18n as render } from "@/i18n/testing";
 import { fixture } from "../tests/fixture";
 import { CanvasHost } from "./CanvasHost";
 import type { CanvasHostRef } from "./types";
@@ -17,6 +18,81 @@ function deepFreeze<T>(obj: T): T {
 afterEach(cleanup);
 
 describe("CanvasHost", () => {
+  it.each(["readOnly", "contentLock", "restoredSpec"] as const)("R11-T04/T05: %s discards the open buffer without erasing accepted text", (transition) => {
+    const spec = fixture();
+    if (spec.elements[0].kind !== "text") throw new Error("Text fixture required");
+    spec.elements[0].text = "Already accepted draft";
+    const onChange = vi.fn();
+    const { rerender } = render(<CanvasHost spec={spec} onChange={onChange} />);
+    fireEvent.doubleClick(screen.getByTestId("text-layer-title-01"));
+    fireEvent.change(screen.getByTestId("textarea-title-01"), { target: { value: "Unaccepted buffer" } });
+    const next = transition === "readOnly" ? spec : structuredClone(spec);
+    if (transition === "contentLock") next.elements[0].locks.content = true;
+    if (transition === "restoredSpec") next.revision = 2;
+    rerender(<CanvasHost spec={next} readOnly={transition === "readOnly"} onChange={onChange} />);
+    expect(screen.queryByTestId("textarea-title-01")).toBeNull();
+    expect(screen.getByTestId("text-layer-title-01").textContent).toBe("Already accepted draft");
+    expect(onChange).not.toHaveBeenCalled();
+    rerender(<CanvasHost spec={next} onChange={onChange} />);
+    fireEvent.doubleClick(screen.getByTestId("text-layer-title-01"));
+    if (transition === "contentLock") expect(screen.queryByTestId("textarea-title-01")).toBeNull();
+    else expect(screen.getByTestId("textarea-title-01")).toHaveProperty("value", "Already accepted draft");
+  });
+
+  it("R11-T04: position/size/content locks remain visible and content-locked text cannot edit", () => {
+    const spec = fixture();
+    spec.elements[0].locks = { position: true, size: true, content: true };
+    const onChange = vi.fn();
+    render(<CanvasHost spec={spec} selectedId="title-01" onChange={onChange} />);
+    expect(screen.getByText(/Vị trí · Kích thước · Nội dung/)).toBeTruthy();
+    fireEvent.doubleClick(screen.getByTestId("text-layer-title-01"));
+    expect(screen.queryByTestId("textarea-title-01")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it("R11-T02: changing documents clears selection even if the next document reuses the element ID", () => {
+    const onSelectionChange = vi.fn();
+    const { rerender } = render(<CanvasHost spec={fixture()} onSelectionChange={onSelectionChange} />);
+    fireEvent.click(screen.getByTestId("text-layer-title-01"));
+    expect(screen.getByTestId("selection-overlay")).toBeTruthy();
+    rerender(<CanvasHost spec={{ ...fixture(), documentId: "99999999-9999-4999-8999-999999999999" }} onSelectionChange={onSelectionChange} />);
+    expect(screen.queryByTestId("selection-overlay")).toBeNull();
+    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+  });
+  it("R11-T08: an unavailable asset keeps its frame and a useful fallback without changing the document", () => {
+    const spec = fixture();
+    const image = spec.elements.find(element => element.kind === "image")!;
+    if (image.kind !== "image") throw new Error("Image fixture required");
+    image.assetId = "55555555-5555-4555-8555-555555555555";
+    const onChange = vi.fn();
+    const { container } = render(<CanvasHost spec={spec} onChange={onChange} />);
+    fireEvent.error(container.querySelector("image")!);
+    expect(screen.getByTestId("image-placeholder-illustration-01")).toBeTruthy();
+    expect(screen.getByText("Không tải được ảnh")).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it("R11-T05: a document change discards only the open text buffer, even when element ID and text match", () => {
+    const first = fixture();
+    const onChange = vi.fn();
+    const { rerender } = render(<CanvasHost spec={first} onChange={onChange} />);
+    fireEvent.doubleClick(screen.getByTestId("text-layer-title-01"));
+    fireEvent.change(screen.getByTestId("textarea-title-01"), { target: { value: "Old scope buffer" } });
+    const second = { ...fixture(), documentId: "99999999-9999-4999-8999-999999999999" };
+    rerender(<CanvasHost spec={second} onChange={onChange} />);
+    expect(screen.queryByTestId("textarea-title-01")).toBeNull();
+    fireEvent.doubleClick(screen.getByTestId("text-layer-title-01"));
+    expect(screen.getByTestId("textarea-title-01")).toHaveProperty("value", "Quy trình thực hiện đồ án");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it("R11-T03: only the owner accepts a text edit; an unchanged prop remains authoritative", () => {
+    const spec = fixture();
+    const onChange = vi.fn();
+    render(<CanvasHost spec={spec} onChange={onChange} />);
+    fireEvent.doubleClick(screen.getByTestId("text-layer-title-01"));
+    fireEvent.change(screen.getByTestId("textarea-title-01"), { target: { value: "Candidate not accepted" } });
+    fireEvent.blur(screen.getByTestId("textarea-title-01"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("text-layer-title-01").textContent).toBe("Quy trình thực hiện đồ án");
+  });
   it("AC1: renders Vietnamese text, rectangle shape, and image placeholder from standard fixture", () => {
     const spec = fixture();
     render(<CanvasHost spec={spec} />);
@@ -140,11 +216,11 @@ describe("CanvasHost", () => {
     removeSpy.mockRestore();
   });
 
-  it("AC5: exposes imperative ref methods (load, getSpec, getSelection, setSelection, exportToCanvas)", async () => {
+  it("AC5: exposes read/export helpers and selection without a second document owner", async () => {
     const hostRef = createRef<CanvasHostRef>();
     const original = fixture();
 
-    render(<CanvasHost ref={hostRef} spec={original} />);
+    const { rerender } = render(<CanvasHost ref={hostRef} spec={original} />);
 
     expect(hostRef.current).not.toBeNull();
 
@@ -162,15 +238,14 @@ describe("CanvasHost", () => {
     });
     expect(screen.getByText(/Nội dung/)).toBeTruthy(); // panel-01 has locks.content = true
 
-    // load new spec
+    // The owner supplies the next document, never an imperative load.
     const newSpec: DocumentSpec = {
       ...original,
       documentId: "99999999-9999-9999-9999-999999999999",
       revision: 3,
     };
-    hostRef.current?.load(newSpec);
+    rerender(<CanvasHost ref={hostRef} spec={newSpec} />);
     expect(hostRef.current?.getSpec().documentId).toBe("99999999-9999-9999-9999-999999999999");
-    expect(hostRef.current?.getSelection()).toBeNull(); // Selection reset after load
   });
 
   it("handles selection and deselection via background click and Escape key", () => {

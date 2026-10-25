@@ -1,5 +1,13 @@
 import type { DocumentSpec } from "../types";
 
+export type CanvasProps = {
+  spec: DocumentSpec;
+  readOnly: boolean;
+  selectedId: string | null;
+  onSelectionChange: (id: string | null) => void;
+  onChange: (spec: DocumentSpec) => void;
+};
+
 export interface CanvasHostProps {
   /**
    * The DocumentSpec v1 data to render. Treated as immutable.
@@ -45,11 +53,6 @@ export interface CanvasHostProps {
 }
 
 export interface CanvasHostRef {
-  /**
-   * Programmatically load a new DocumentSpec.
-   */
-  load: (spec: DocumentSpec) => void;
-
   /**
    * Get the current active DocumentSpec.
    */

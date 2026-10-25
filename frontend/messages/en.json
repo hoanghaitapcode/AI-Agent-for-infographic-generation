@@ -1,4 +1,13 @@
 {
+  "canvas": {
+    "editText": "Edit text {id}",
+    "imageUnavailable": "Image could not be loaded",
+    "imagePlaceholder": "Image placeholder",
+    "noAsset": "No image attached",
+    "positionLock": "Position",
+    "sizeLock": "Size",
+    "contentLock": "Content"
+  },
   "versionHistory": {
     "sessionRequired": "Sign in again to view version history."
   },

@@ -2,19 +2,12 @@
 
 import { useTranslations } from "next-intl";
 
-import type { DocumentSpec } from "../types";
+import type { CanvasProps } from "./types";
+export type { CanvasProps } from "./types";
 import { useId } from "react";
 
-export type CanvasProps = {
-  spec: DocumentSpec;
-  readOnly: boolean;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  onChange: (spec: DocumentSpec) => void;
-};
-
 // Replaceable TV1 canvas boundary. No Fabric JSON or independent document store.
-export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChange }: CanvasProps) {
+export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelectionChange, onChange }: CanvasProps) {
   const t = useTranslations();
   const selected = spec.elements.find((element) => element.id === selectedId);
   const inputId = useId();
@@ -22,7 +15,7 @@ export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChan
     <p className="text-sm text-warning">{t("editor.canvasNotice")}</p>
     <div className="flex flex-wrap gap-2" aria-label={t("editor.selectLayer")}>
       {spec.elements.map((element) => <button key={element.id} type="button" disabled={readOnly}
-        aria-pressed={selectedId === element.id} onClick={() => onSelect(element.id)}
+        aria-pressed={selectedId === element.id} onClick={() => onSelectionChange(element.id)}
         className="rounded border border-input px-3 py-1 disabled:opacity-50">
         {element.id}{element.locks.content ? t("editor.locked") : ""}
       </button>)}

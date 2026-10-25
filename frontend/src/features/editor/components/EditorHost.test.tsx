@@ -13,7 +13,7 @@ it("renders the canvas, edits only selected text and freezes controls during a s
   const api: DocumentAPI = { load: async () => fixture(), save: vi.fn(() => pending.promise) };
   render(<EditorHost projectId="a" api={api} />);
   await screen.findByText("Đã lưu · phiên bản 1");
-  expect(screen.getByRole("img", { name: "Bản xem trước infographic" })).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Bản xem trước infographic" })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Tiêu đề"), { target: { value: "Mới" } });
   fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
   expect(screen.getByLabelText("Tiêu đề")).toHaveProperty("disabled", true);

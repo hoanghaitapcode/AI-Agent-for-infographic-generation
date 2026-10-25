@@ -1,4 +1,13 @@
 {
+  "canvas": {
+    "editText": "Sửa nội dung {id}",
+    "imageUnavailable": "Không tải được ảnh",
+    "imagePlaceholder": "Khung ảnh chờ",
+    "noAsset": "Chưa gắn ảnh",
+    "positionLock": "Vị trí",
+    "sizeLock": "Kích thước",
+    "contentLock": "Nội dung"
+  },
   "versionHistory": {
     "sessionRequired": "Cần xác thực phiên để xem lịch sử."
   },
