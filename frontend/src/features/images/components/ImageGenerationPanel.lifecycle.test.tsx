@@ -34,7 +34,11 @@ async function setup(handle: (req: Incoming) => Promise<Response>, write?: (req:
   };
   const persistence = new DocumentPersistence(projectId, createDocumentAPI(request));
   await persistence.load();
-  const props = { userId: "user-a", artifactId: "artifact-a", sessionEpoch: sessionIdentity.getSnapshot().epoch, projectId, targetElement: initial.elements[0] as ImageElement, baseRevision: 1, persistence, api: createImageAPI(request) };
+  const capabilityFetcher = async () => ({
+    providerMode: "real" as const,
+    imageGeneration: { available: true, providerMode: "real" as const },
+  });
+  const props = { userId: "user-a", artifactId: "artifact-a", sessionEpoch: sessionIdentity.getSnapshot().epoch, projectId, targetElement: initial.elements[0] as ImageElement, baseRevision: 1, persistence, api: createImageAPI(request), capabilityFetcher };
   return { ...render(<ImageGenerationPanel {...props} />), props, calls, persistence };
 }
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };

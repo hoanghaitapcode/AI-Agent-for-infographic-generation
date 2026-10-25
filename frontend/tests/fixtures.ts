@@ -10,7 +10,7 @@ export async function stubPublicAPI(page: Page) {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/auth/me") return route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Authentication required." } } });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [], limit: 12, offset: 0 } });
-    return route.fulfill({ json: { imageGeneration: { mode: "mock", provider: "mock" } } });
+    return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
   });
 }
 

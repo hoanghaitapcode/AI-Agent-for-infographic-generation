@@ -27,12 +27,12 @@ export class VersionAPIError extends Error {
 }
 
 const errorMessages: Record<string, string> = {
-  unauthenticated: "Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại.",
-  not_found: "Không tìm thấy dự án hoặc phiên bản, hoặc bạn không có quyền truy cập.",
-  invalid_request: "Yêu cầu không hợp lệ. Số revision phải là số nguyên dương.",
-  revision_conflict: "Phiên bản đã thay đổi trên máy chủ. Vui lòng làm mới danh sách trước khi khôi phục.",
-  invalid_document: "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.",
-  request_failed: "Không thể tải dữ liệu lịch sử phiên bản. Vui lòng thử lại sau.",
+  unauthenticated: "Your session is no longer valid. Please sign in again.",
+  not_found: "Project or version not found, or you do not have access.",
+  invalid_request: "Invalid request. Revisions must be positive integers.",
+  revision_conflict: "The version changed on the server. Refresh the list before restoring.",
+  invalid_document: "Cannot restore: some attributes on the current draft are locked.",
+  request_failed: "Could not load version history. Please try again later.",
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -49,7 +49,7 @@ function validateVersionSummary(item: unknown): VersionSummary {
     throw new VersionAPIError(
       0,
       "invalid_response",
-      "Dữ liệu phiên bản trả về từ máy chủ không đúng định dạng."
+      "Invalid version payload from the server."
     );
   }
   return {
@@ -75,7 +75,7 @@ function validateDocumentSpec(value: unknown): DocumentSpec {
     throw new VersionAPIError(
       0,
       "invalid_response",
-      "Nội dung bản sao (snapshot) trả về không đúng định dạng tài liệu."
+      "Invalid document snapshot payload from the server."
     );
   }
   return value as DocumentSpec;
@@ -132,7 +132,7 @@ export function createVersionAPI(
         throw new VersionAPIError(
           0,
           "invalid_response",
-          "Phản hồi danh sách phiên bản không đúng định dạng."
+          "Invalid version list payload from the server."
         );
       }
 
@@ -191,7 +191,7 @@ export function createVersionAPI(
         throw new VersionAPIError(
           400,
           "invalid_request",
-          "Yêu cầu không hợp lệ. Số revision phải là số nguyên dương."
+          "Invalid request. Revisions must be positive integers."
         );
       }
 
@@ -228,12 +228,11 @@ export function createVersionAPI(
             : errorMessages[code] ?? errorMessages.request_failed;
 
         if (response.status === 422 && !error.message) {
-          message =
-            "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.";
+          message = "Cannot restore: some attributes on the current draft are locked.";
         } else if (response.status === 409 && !error.message) {
-          message = `Xung đột phiên bản: Máy chủ hiện tại đã có phiên bản mới hơn${
+          message = `Version conflict: the server already has a newer version${
             currentRevision ? ` (r${currentRevision})` : ""
-          }. Vui lòng làm mới danh sách.`;
+          }. Refresh the list.`;
         }
 
         throw new VersionAPIError(

@@ -1,6 +1,100 @@
 {
   "versionHistory": {
-    "sessionRequired": "Cần xác thực phiên để xem lịch sử."
+    "sessionRequired": "Cần xác thực phiên để xem lịch sử.",
+    "panel": {
+      "title": "Quản lý lịch sử",
+      "landmarkAria": "Bảng lịch sử phiên bản",
+      "closeAria": "Đóng bảng lịch sử",
+      "exportFallback": "Không thể xuất ảnh PNG. Vui lòng thử lại.",
+      "restoreFallback": "Khôi phục phiên bản thất bại. Vui lòng thử lại."
+    },
+    "list": {
+      "title": "Lịch sử phiên bản",
+      "count": "{count} phiên bản đã lưu",
+      "subtitle": "Danh sách các bản snapshot của dự án",
+      "refresh": "Làm mới",
+      "refreshAria": "Làm mới lịch sử phiên bản",
+      "errorLabel": "Thông báo lỗi:",
+      "retry": "Thử lại",
+      "loading": "Đang tải lịch sử phiên bản...",
+      "empty": "Chưa có phiên bản lịch sử nào cho dự án này.",
+      "emptyHelp": "Các snapshot sẽ tự động được ghi lại mỗi khi bạn nhấn \"Lưu tài liệu\".",
+      "loadingMore": "Đang tải thêm...",
+      "loadMore": "Tải thêm phiên bản cũ hơn"
+    },
+    "item": {
+      "revision": "Phiên bản r{n}",
+      "latest": "Mới nhất",
+      "root": "Gốc (r1)",
+      "previewAria": "Xem trước phiên bản r{n}",
+      "viewing": "Đang xem",
+      "preview": "Xem trước"
+    },
+    "preview": {
+      "title": "Xem trước phiên bản r{n}",
+      "readOnly": "Chỉ đọc (Read-only)",
+      "closeAria": "Đóng cửa sổ xem trước",
+      "noticeLabel": "Lưu ý:",
+      "notice": "Bạn đang ở chế độ xem trước snapshot lịch sử. Bản nháp và nội dung đang chỉnh sửa trên canvas của bạn hoàn toàn được giữ nguyên và không bị thay thế.",
+      "loading": "Đang tải bản sao r{n}...",
+      "loadFailedLabel": "Lỗi tải bản sao:",
+      "exportFailedLabel": "❌ Lỗi xuất ảnh PNG:",
+      "exportFailedHelp": "Không thể hoàn tất xuất file do tài nguyên (ảnh hoặc font) không tải được hoặc bị lỗi CORS.",
+      "meta": {
+        "revision": "Revision",
+        "canvasSize": "Kích thước Canvas",
+        "background": "Màu nền",
+        "elements": "Số phần tử",
+        "layers": "{count} layer"
+      },
+      "layers": {
+        "title": "Danh sách phần tử trong snapshot",
+        "layerLabel": "Layer #{n}",
+        "shape": "Loại hình: {type} | Fill: {fill}",
+        "image": "Ảnh ({fit}) | Alt: {alt}",
+        "emptyAlt": "(trống)"
+      },
+      "empty": "Bản sao không có phần tử nào.",
+      "restoreConfirm": {
+        "confirmAria": "Xác nhận khôi phục",
+        "title": "Xác nhận khôi phục phiên bản r{n}",
+        "dirty": "Bản nháp hiện tại có thay đổi chưa lưu. Thao tác này sẽ tạo một phiên bản mới (<strong>r{nextRevision}</strong>) từ bản sao r{revision} và <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.",
+        "clean": "Thao tác này sẽ tạo một phiên bản mới (<strong>r{nextRevision}</strong>) từ nội dung của bản sao r{revision} và <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.",
+        "keepDraft": "Giữ bản nháp",
+        "cancel": "Hủy bỏ",
+        "restoring": "Đang khôi phục...",
+        "replace": "Khôi phục và thay thế",
+        "confirm": "Xác nhận thay thế bản nháp"
+      },
+      "footer": {
+        "hint": "Đóng xem trước để tiếp tục chỉnh sửa bản nháp hiện tại.",
+        "exporting": "Đang xuất PNG...",
+        "export": "Xuất PNG (r{n})",
+        "restore": "Khôi phục bản này (r{n})",
+        "close": "Đóng xem trước"
+      }
+    },
+    "errors": {
+      "label": "❌ Lỗi khôi phục:",
+      "session": "Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại.",
+      "locked": "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.",
+      "revisionConflict": "Phiên bản đã thay đổi trên máy chủ. Vui lòng làm mới danh sách trước khi khôi phục.",
+      "network": "Mất kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối.",
+      "loadFailed": "Không thể tải dữ liệu lịch sử phiên bản. Vui lòng thử lại sau.",
+      "loadList": "Không thể tải danh sách phiên bản.",
+      "loadMore": "Không thể tải thêm các phiên bản cũ.",
+      "loadSnapshot": "Không thể tải nội dung phiên bản r{n}.",
+      "exportFailed": "Không thể xuất ảnh PNG. Vui lòng thử lại.",
+      "restoreFailed": "Khôi phục phiên bản thất bại. Vui lòng thử lại.",
+      "unknown": "Đã xảy ra lỗi không xác định. Vui lòng thử lại.",
+      "guidance": {
+        "title": "💡 Hướng dẫn:",
+        "locked": "Một số thuộc tính trên bản nháp hiện tại đang bị khóa (Locked). Vui lòng đóng cửa sổ này, mở khóa các phần tử bị khóa trên canvas, lưu lại (Save) rồi tiến hành khôi phục.",
+        "revisionConflict": "Phiên bản trên máy chủ đã thay đổi{revision}. Vui lòng làm mới danh sách phiên bản và thử lại.",
+        "session": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại ở tab khác; bản nháp của bạn vẫn được giữ nguyên.",
+        "network": "Mất kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối; bản nháp của bạn vẫn được giữ nguyên."
+      }
+    }
   },
   "imagePanel": {
     "title": "Image Studio",
@@ -143,9 +237,18 @@
       },
       "features": {
         "label": "Sáng tạo cùng InfoCraft",
-        "images": { "title": "Bắt đầu bằng một ý tưởng", "description": "Diễn đạt hình ảnh bằng câu chữ. Tạo minh họa để bổ sung vào câu chuyện của bạn." },
-        "frames": { "title": "Chăm chút từng thành phần", "description": "Chọn khung ảnh cần thay thế, xem trước kết quả rồi đưa vào bố cục đang có." },
-        "control": { "title": "Bạn quyết định thay đổi", "description": "Kiểm tra kết quả trước khi áp dụng. Chủ động chọn điều cần sửa và điều muốn giữ." }
+        "images": {
+          "title": "Bắt đầu bằng một ý tưởng",
+          "description": "Diễn đạt hình ảnh bằng câu chữ. Tạo minh họa để bổ sung vào câu chuyện của bạn."
+        },
+        "frames": {
+          "title": "Chăm chút từng thành phần",
+          "description": "Chọn khung ảnh cần thay thế, xem trước kết quả rồi đưa vào bố cục đang có."
+        },
+        "control": {
+          "title": "Bạn quyết định thay đổi",
+          "description": "Kiểm tra kết quả trước khi áp dụng. Chủ động chọn điều cần sửa và điều muốn giữ."
+        }
       },
       "gallery": {
         "eyebrow": "MỘT CHÚT CẢM HỨNG",
@@ -154,31 +257,76 @@
         "notice": "Các thiết kế và số liệu dưới đây dùng để minh họa phong cách. Editor mẫu là trải nghiệm riêng, lưu trong trình duyệt."
       },
       "samples": {
-        "process": { "title": "Ý tưởng thành hành động", "subtitle": "Kể một quy trình, từng bước rõ ràng." },
-        "data": { "title": "Để dữ liệu lên tiếng", "subtitle": "Nhìn thấy câu chuyện sau mỗi con số." },
-        "tips": { "title": "Một chút xanh mỗi ngày", "subtitle": "Bắt đầu bằng những điều giản dị." },
-        "timeline": { "title": "Hành trình của một ý tưởng", "subtitle": "Ghi lại những cột mốc đáng nhớ." },
-        "steps": { "0": "Khám phá", "1": "Kết nối", "2": "Sáng tạo" },
-        "tipsList": { "0": "Mang theo bình nước", "1": "Tái sử dụng đồ dùng", "2": "Đi bộ khi có thể" },
-        "milestones": { "0": "Khởi đầu", "1": "Thử nghiệm", "2": "Bước tiến mới" },
+        "process": {
+          "title": "Ý tưởng thành hành động",
+          "subtitle": "Kể một quy trình, từng bước rõ ràng."
+        },
+        "data": {
+          "title": "Để dữ liệu lên tiếng",
+          "subtitle": "Nhìn thấy câu chuyện sau mỗi con số."
+        },
+        "tips": {
+          "title": "Một chút xanh mỗi ngày",
+          "subtitle": "Bắt đầu bằng những điều giản dị."
+        },
+        "timeline": {
+          "title": "Hành trình của một ý tưởng",
+          "subtitle": "Ghi lại những cột mốc đáng nhớ."
+        },
+        "steps": {
+          "0": "Khám phá",
+          "1": "Kết nối",
+          "2": "Sáng tạo"
+        },
+        "tipsList": {
+          "0": "Mang theo bình nước",
+          "1": "Tái sử dụng đồ dùng",
+          "2": "Đi bộ khi có thể"
+        },
+        "milestones": {
+          "0": "Khởi đầu",
+          "1": "Thử nghiệm",
+          "2": "Bước tiến mới"
+        },
         "footer": "MỘT CÂU CHUYỆN BẰNG HÌNH ẢNH"
       },
       "workflow": {
         "eyebrow": "TỪ Ý TƯỞNG ĐẾN THIẾT KẾ",
         "title": "Từng bước nhỏ. Một câu chuyện rõ ràng.",
         "description": "Bắt đầu với điều bạn muốn kể, hoàn thiện theo cách của bạn.",
-        "idea": { "title": "Diễn đạt ý tưởng", "description": "Mô tả chủ thể, màu sắc và phong cách. Mở dự án để xem lại nội dung trước khi tạo ảnh." },
-        "design": { "title": "Khám phá hình ảnh", "description": "Tạo ảnh minh họa, xem trước kết quả và chọn hình phù hợp với thông điệp của bạn." },
-        "finish": { "title": "Đưa vào thiết kế", "description": "Áp dụng ảnh vào khung đã chọn. Tiếp tục chỉnh sửa các thành phần trong editor." },
+        "idea": {
+          "title": "Diễn đạt ý tưởng",
+          "description": "Mô tả chủ thể, màu sắc và phong cách. Mở dự án để xem lại nội dung trước khi tạo ảnh."
+        },
+        "design": {
+          "title": "Khám phá hình ảnh",
+          "description": "Tạo ảnh minh họa, xem trước kết quả và chọn hình phù hợp với thông điệp của bạn."
+        },
+        "finish": {
+          "title": "Đưa vào thiết kế",
+          "description": "Áp dụng ảnh vào khung đã chọn. Tiếp tục chỉnh sửa các thành phần trong editor."
+        },
         "try": "Trải nghiệm editor mẫu"
       },
       "faq": {
         "title": "Trước khi bắt đầu.",
         "description": "Một vài điều giúp bạn hiểu rõ trải nghiệm InfoCraft.",
-        "start": { "question": "Nhập ý tưởng ở đây sẽ làm gì?", "answer": "Bạn sẽ được yêu cầu đăng nhập nếu chưa có phiên. Sau đó bấm Bắt đầu tạo ảnh để mở dự án mới và chuyển mô tả sang trang tạo ảnh. Yêu cầu sinh ảnh chỉ được gửi khi bạn xác nhận ở trang đó." },
-        "ai": { "question": "InfoCraft tạo ảnh hay cả infographic?", "answer": "Luồng hiện tại hỗ trợ tạo ảnh minh họa từ mô tả và đưa ảnh vào tài liệu có cấu trúc. Chất lượng và khả năng sinh ảnh phụ thuộc dịch vụ AI được cấu hình; khi dùng ảnh mẫu, trang kết quả sẽ hiển thị thông báo. Tạo tự động toàn bộ infographic đang được phát triển." },
-        "templates": { "question": "Tôi có thể dùng các mẫu phía trên không?", "answer": "Đây là các thiết kế minh họa phong cách. Bạn có thể mở editor mẫu để trải nghiệm chỉnh sửa nội dung và xem đề xuất. Dữ liệu demo được lưu trong trình duyệt và tách biệt với dự án thật." },
-        "mobile": { "question": "Tôi có thể bắt đầu trên điện thoại không?", "answer": "Bạn có thể nhập ý tưởng, đăng nhập và mở trang tạo ảnh trên điện thoại. Với bố cục nhiều thành phần, màn hình lớn sẽ thuận tiện hơn khi chỉnh sửa chi tiết." }
+        "start": {
+          "question": "Nhập ý tưởng ở đây sẽ làm gì?",
+          "answer": "Bạn sẽ được yêu cầu đăng nhập nếu chưa có phiên. Sau đó bấm Bắt đầu tạo ảnh để mở dự án mới và chuyển mô tả sang trang tạo ảnh. Yêu cầu sinh ảnh chỉ được gửi khi bạn xác nhận ở trang đó."
+        },
+        "ai": {
+          "question": "InfoCraft tạo ảnh hay cả infographic?",
+          "answer": "Luồng hiện tại hỗ trợ tạo ảnh minh họa từ mô tả và đưa ảnh vào tài liệu có cấu trúc. Chất lượng và khả năng sinh ảnh phụ thuộc dịch vụ AI được cấu hình; khi dùng ảnh mẫu, trang kết quả sẽ hiển thị thông báo. Tạo tự động toàn bộ infographic đang được phát triển."
+        },
+        "templates": {
+          "question": "Tôi có thể dùng các mẫu phía trên không?",
+          "answer": "Đây là các thiết kế minh họa phong cách. Bạn có thể mở editor mẫu để trải nghiệm chỉnh sửa nội dung và xem đề xuất. Dữ liệu demo được lưu trong trình duyệt và tách biệt với dự án thật."
+        },
+        "mobile": {
+          "question": "Tôi có thể bắt đầu trên điện thoại không?",
+          "answer": "Bạn có thể nhập ý tưởng, đăng nhập và mở trang tạo ảnh trên điện thoại. Với bố cục nhiều thành phần, màn hình lớn sẽ thuận tiện hơn khi chỉnh sửa chi tiết."
+        }
       },
       "cta": {
         "title": "Ý tưởng tiếp theo là của bạn.",
@@ -371,21 +519,36 @@
       "navigation": "Điều hướng không gian làm việc",
       "navigationDescription": "Dự án, cảm hứng và tùy chọn tài khoản của bạn.",
       "openNavigation": "Mở menu điều hướng",
-      "nav": { "projects": "Dự án", "templates": "Mẫu thiết kế", "demo": "Editor mẫu", "settings": "Cài đặt" },
+      "nav": {
+        "projects": "Dự án",
+        "templates": "Mẫu thiết kế",
+        "demo": "Editor mẫu",
+        "settings": "Cài đặt"
+      },
       "sidebarTitle": "Một ý tưởng mới mỗi ngày",
       "sidebarDescription": "Tạo hình ảnh và chăm chút từng thành phần trong câu chuyện của bạn.",
       "search": "Tìm kiếm dự án đã tải",
       "searchPlaceholder": "Tìm kiếm dự án…",
       "openAccount": "Mở tài khoản và cài đặt",
       "account": {
-        "title": "Tài khoản & cài đặt", "description": "Thông tin phiên đăng nhập và tùy chọn hiển thị của bạn.",
-        "language": "Ngôn ngữ", "theme": "Giao diện", "logout": "Đăng xuất", "loggingOut": "Đang đăng xuất…"
+        "title": "Tài khoản & cài đặt",
+        "description": "Thông tin phiên đăng nhập và tùy chọn hiển thị của bạn.",
+        "language": "Ngôn ngữ",
+        "theme": "Giao diện",
+        "logout": "Đăng xuất",
+        "loggingOut": "Đang đăng xuất…"
       },
       "exploreTemplates": "Khám phá mẫu thiết kế",
       "filterLabel": "Lọc dự án",
-      "filters": { "all": "Tất cả", "recent": "7 ngày gần đây" },
+      "filters": {
+        "all": "Tất cả",
+        "recent": "7 ngày gần đây"
+      },
       "sortLabel": "Sắp xếp dự án",
-      "sort": { "updated": "Cập nhật mới nhất", "name": "Tên A–Z" },
+      "sort": {
+        "updated": "Cập nhật mới nhất",
+        "name": "Tên A–Z"
+      },
       "results": "{shown} kết quả · {loaded} dự án đã tải",
       "searchScope": "Đang tìm kiếm, lọc và sắp xếp các dự án đã tải. Tải thêm để mở rộng kết quả.",
       "noMatches": "Chưa tìm thấy dự án phù hợp",
@@ -436,32 +599,146 @@
   "generation": {
     "draftSaveFailed": "Chưa lưu được bản nháp prompt. Hãy thử lại trước khi rời artifact này.",
     "entry": "Tạo hình minh họa",
-    "backProjects": "Dự án", "backEditor": "Về trình chỉnh sửa", "loading": "Đang mở không gian sáng tạo…", "retry": "Thử lại",
-    "promptLabel": "Bạn muốn tạo hình ảnh gì?", "promptPlaceholder": "Mô tả chủ đề, những ý chính và điều bạn muốn người xem cảm nhận…",
-    "enhance": "Tinh chỉnh bằng AI", "undoEnhance": "Hoàn tác tinh chỉnh", "target": "Thêm hình minh họa vào", "newFrame": "Khung ảnh mới", "targetUnavailable": "Khung đã chọn không khả dụng", "locked": "Đã khóa nội dung",
-    "generate": "Tạo hình minh họa", "generateAgain": "Tạo lại hình ảnh", "submitting": "Đang gửi yêu cầu…", "retryRequest": "Thử lại yêu cầu cũ",
+    "backProjects": "Dự án",
+    "backEditor": "Về trình chỉnh sửa",
+    "loading": "Đang mở không gian sáng tạo…",
+    "retry": "Thử lại",
+    "promptLabel": "Bạn muốn tạo hình ảnh gì?",
+    "promptPlaceholder": "Mô tả chủ đề, những ý chính và điều bạn muốn người xem cảm nhận…",
+    "enhance": "Tinh chỉnh bằng AI",
+    "undoEnhance": "Hoàn tác tinh chỉnh",
+    "target": "Thêm hình minh họa vào",
+    "newFrame": "Khung ảnh mới",
+    "targetUnavailable": "Khung đã chọn không khả dụng",
+    "locked": "Đã khóa nội dung",
+    "generate": "Tạo hình minh họa",
+    "generateAgain": "Tạo lại hình ảnh",
+    "submitting": "Đang gửi yêu cầu…",
+    "retryRequest": "Thử lại yêu cầu cũ",
     "unconfirmed": "Chưa xác nhận được yêu cầu này. Thử lại để kiểm tra kết quả mà không tạo yêu cầu trùng.",
-    "login": "Đăng nhập lại", "loadFailed": "Chưa mở được dự án. Kiểm tra kết nối rồi thử lại.", "sessionExpired": "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.", "notFound": "Dự án không khả dụng hoặc bạn không có quyền truy cập.", "documentChanged": "Tài liệu đã thay đổi. Mở trình chỉnh sửa và kiểm tra phiên bản mới nhất trước khi thử lại.",
-    "submitFailed": "Chưa xác nhận được yêu cầu tạo ảnh. Vui lòng thử lại cùng yêu cầu.", "enhanceFailed": "Chưa tinh chỉnh được mô tả. Nội dung của bạn vẫn được giữ.", "enhanceUnavailable": "Tính năng tinh chỉnh AI hiện chưa khả dụng. Bạn có thể dùng mô tả của mình.", "applyFailed": "Chưa áp dụng được hình minh họa. Tài liệu của bạn vẫn được giữ.", "pollFailed": "Việc kiểm tra trạng thái tạo ảnh bị gián đoạn.", "pollTimedOut": "Tạo ảnh mất nhiều thời gian hơn dự kiến. Hãy kiểm tra lại trạng thái.",
-    "checkStatus": "Kiểm tra trạng thái", "waitingHelp": "Hình minh họa đang được chuẩn bị. Bạn có thể đợi kết quả ngay tại đây.",
-    "providerOutcomeUnknownTitle": "Chưa xác định kết quả", "providerOutcomeUnknownHelp": "Hệ thống đã khởi động lại trong quá trình xử lý. Hãy làm mới để kiểm tra hoặc tạo yêu cầu mới.", "providerOutcomeUnknown": "Kết quả tạo ảnh chưa thể xác định sau khi máy chủ khởi động lại.",
-    "statuses": { "queued": "Hình minh họa đang chờ xử lý", "running": "Đang tạo hình minh họa…", "succeeded": "Hình minh họa đã sẵn sàng", "failed": "Tạo ảnh chưa thành công. Bạn có thể thử lại.", "cancelled": "Yêu cầu tạo ảnh đã bị hủy. Bạn có thể thử lại." },
-    "mockNotice": "Đây là ảnh mẫu từ dịch vụ mô phỏng, không phải kết quả từ AI thật.", "readyToast": "Hình minh họa đã sẵn sàng để xem lại.", "generationFailed": "Chưa tạo được hình minh họa.", "enhancedToast": "Đã tinh chỉnh mô tả của bạn.", "appliedToast": "Đã áp dụng hình minh họa và lưu tài liệu.",
-    "resultHelp": "Xem lại kết quả trước khi áp dụng. Tài liệu chỉ thay đổi khi bạn xác nhận.", "resultAlt": "Hình minh họa được tạo", "imageLoadFailed": "Chưa tải được hình minh họa. Vui lòng thử lại.", "loadingImage": "Đang tải hình minh họa…", "download": "Tải về", "downloadStarted": "Đã bắt đầu tải ảnh.", "apply": "Áp dụng vào tài liệu", "applied": "Đã áp dụng", "applying": "Đang áp dụng…", "confirmTitle": "Áp dụng hình minh họa này?", "confirmDescription": "Hình ảnh trong khung đã chọn sẽ được thay thế và lưu thành phiên bản tài liệu mới.", "confirmApply": "Áp dụng và lưu", "cancel": "Hủy", "reselectTarget": "Chọn lại khung ảnh ban đầu trong Tùy chọn để áp dụng kết quả này.", "openEditor": "Mở trình chỉnh sửa",
+    "login": "Đăng nhập lại",
+    "loadFailed": "Chưa mở được dự án. Kiểm tra kết nối rồi thử lại.",
+    "sessionExpired": "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.",
+    "notFound": "Dự án không khả dụng hoặc bạn không có quyền truy cập.",
+    "documentChanged": "Tài liệu đã thay đổi. Mở trình chỉnh sửa và kiểm tra phiên bản mới nhất trước khi thử lại.",
+    "submitFailed": "Chưa xác nhận được yêu cầu tạo ảnh. Vui lòng thử lại cùng yêu cầu.",
+    "enhanceFailed": "Chưa tinh chỉnh được mô tả. Nội dung của bạn vẫn được giữ.",
+    "enhanceUnavailable": "Tính năng tinh chỉnh AI hiện chưa khả dụng. Bạn có thể dùng mô tả của mình.",
+    "applyFailed": "Chưa áp dụng được hình minh họa. Tài liệu của bạn vẫn được giữ.",
+    "pollFailed": "Việc kiểm tra trạng thái tạo ảnh bị gián đoạn.",
+    "pollTimedOut": "Tạo ảnh mất nhiều thời gian hơn dự kiến. Hãy kiểm tra lại trạng thái.",
+    "checkStatus": "Kiểm tra trạng thái",
+    "waitingHelp": "Hình minh họa đang được chuẩn bị. Bạn có thể đợi kết quả ngay tại đây.",
+    "providerOutcomeUnknownTitle": "Chưa xác định kết quả",
+    "providerOutcomeUnknownHelp": "Hệ thống đã khởi động lại trong quá trình xử lý. Hãy làm mới để kiểm tra hoặc tạo yêu cầu mới.",
+    "providerOutcomeUnknown": "Kết quả tạo ảnh chưa thể xác định sau khi máy chủ khởi động lại.",
+    "statuses": {
+      "queued": "Hình minh họa đang chờ xử lý",
+      "running": "Đang tạo hình minh họa…",
+      "succeeded": "Hình minh họa đã sẵn sàng",
+      "failed": "Tạo ảnh chưa thành công. Bạn có thể thử lại.",
+      "cancelled": "Yêu cầu tạo ảnh đã bị hủy. Bạn có thể thử lại."
+    },
+    "mockNotice": "Đây là ảnh mẫu từ dịch vụ mô phỏng, không phải kết quả từ AI thật.",
+    "readyToast": "Hình minh họa đã sẵn sàng để xem lại.",
+    "generationFailed": "Chưa tạo được hình minh họa.",
+    "enhancedToast": "Đã tinh chỉnh mô tả của bạn.",
+    "appliedToast": "Đã áp dụng hình minh họa và lưu tài liệu.",
+    "resultHelp": "Xem lại kết quả trước khi áp dụng. Tài liệu chỉ thay đổi khi bạn xác nhận.",
+    "resultAlt": "Hình minh họa được tạo",
+    "imageLoadFailed": "Chưa tải được hình minh họa. Vui lòng thử lại.",
+    "loadingImage": "Đang tải hình minh họa…",
+    "download": "Tải về",
+    "downloadStarted": "Đã bắt đầu tải ảnh.",
+    "apply": "Áp dụng vào tài liệu",
+    "applied": "Đã áp dụng",
+    "applying": "Đang áp dụng…",
+    "confirmTitle": "Áp dụng hình minh họa này?",
+    "confirmDescription": "Hình ảnh trong khung đã chọn sẽ được thay thế và lưu thành phiên bản tài liệu mới.",
+    "confirmApply": "Áp dụng và lưu",
+    "cancel": "Hủy",
+    "reselectTarget": "Chọn lại khung ảnh ban đầu trong Tùy chọn để áp dụng kết quả này.",
+    "openEditor": "Mở trình chỉnh sửa",
     "studio": {
-      "workspace": "Không gian làm việc", "navigation": "Điều hướng không gian làm việc", "createImage": "Tạo hình ảnh", "editor": "Trình chỉnh sửa",
-      "sidebarTitle": "Vài dòng mô tả. Một góc nhìn mới.", "sidebarHelp": "Để ý tưởng thành hình, rồi trở thành một phần trong câu chuyện của bạn.", "untitled": "Hình minh họa mới",
-      "eyebrow": "GÓC SÁNG TẠO CỦA BẠN", "title": "Hôm nay, bạn muốn kể điều gì?", "description": "Mô tả ý tưởng. Tạo hình minh họa. Kể câu chuyện theo cách của bạn.",
-      "promptHeading": "Bắt đầu từ câu chữ", "promptDescription": "Một mô tả rõ ràng là khởi đầu cho hình ảnh đẹp.", "promptHelp": "Thêm chủ đề, cảm xúc, màu sắc hoặc phong cách bạn hình dung. Mô tả của bạn sẽ định hướng hình ảnh.",
-      "inspiration": "Cần một chút cảm hứng?", "examples": { "nature": "Thành phố xanh", "education": "Cùng nhau học hỏi", "technology": "Tương lai công việc" },
-      "examplePrompts": { "nature": "Một thành phố xanh yên bình với đường phố rợp bóng cây, xe đạp và những khu vườn trên mái nhà. Màu sắc tự nhiên dịu nhẹ, ánh sáng buổi sớm, phong cách minh họa phẳng gọn gàng.", "education": "Nhóm học sinh cùng học quanh một chiếc bàn, chia sẻ ý tưởng và sách. Minh họa vẽ tay gần gũi, màu sắc ấm áp và không khí thân thiện.", "technology": "Minh họa con người cộng tác cùng công nghệ trong không gian làm việc hiện đại, sáng sủa. Hình khối đơn giản, điểm nhấn xanh dương và xanh lá, cảm giác lạc quan." },
-      "destinationHelp": "Chọn nơi thêm kết quả. Bạn sẽ xem lại và xác nhận trước khi áp dụng hình ảnh.", "oneImage": "Một hình minh họa cho mỗi yêu cầu", "creating": "Đang tạo hình minh họa…",
-      "result": "Hình minh họa của bạn", "status": { "empty": "Chưa tạo ảnh", "creating": "Đang tạo", "ready": "Sẵn sàng xem lại", "interrupted": "Kiểm tra trạng thái" },
-      "emptyTitle": "Ý tưởng mới bắt đầu từ đây", "emptyHelp": "Mô tả điều bạn hình dung ở ô bên cạnh. Hình minh họa sẽ xuất hiện tại đây sau khi tạo.", "interruptedTitle": "Cùng kiểm tra hình minh họa", "previewLabel": "DÀNH CHỖ CHO TRÍ TƯỞNG TƯỢNG", "poweredBy": "SÁNG TẠO CÙNG INFOCRAFT", "bottomNote": "Thêm một chút chi tiết để hình ảnh gần hơn với điều bạn hình dung."
+      "workspace": "Không gian làm việc",
+      "navigation": "Điều hướng không gian làm việc",
+      "createImage": "Tạo hình ảnh",
+      "editor": "Trình chỉnh sửa",
+      "sidebarTitle": "Vài dòng mô tả. Một góc nhìn mới.",
+      "sidebarHelp": "Để ý tưởng thành hình, rồi trở thành một phần trong câu chuyện của bạn.",
+      "untitled": "Hình minh họa mới",
+      "eyebrow": "GÓC SÁNG TẠO CỦA BẠN",
+      "title": "Hôm nay, bạn muốn kể điều gì?",
+      "description": "Mô tả ý tưởng. Tạo hình minh họa. Kể câu chuyện theo cách của bạn.",
+      "promptHeading": "Bắt đầu từ câu chữ",
+      "promptDescription": "Một mô tả rõ ràng là khởi đầu cho hình ảnh đẹp.",
+      "promptHelp": "Thêm chủ đề, cảm xúc, màu sắc hoặc phong cách bạn hình dung. Mô tả của bạn sẽ định hướng hình ảnh.",
+      "inspiration": "Cần một chút cảm hứng?",
+      "examples": {
+        "nature": "Thành phố xanh",
+        "education": "Cùng nhau học hỏi",
+        "technology": "Tương lai công việc"
+      },
+      "examplePrompts": {
+        "nature": "Một thành phố xanh yên bình với đường phố rợp bóng cây, xe đạp và những khu vườn trên mái nhà. Màu sắc tự nhiên dịu nhẹ, ánh sáng buổi sớm, phong cách minh họa phẳng gọn gàng.",
+        "education": "Nhóm học sinh cùng học quanh một chiếc bàn, chia sẻ ý tưởng và sách. Minh họa vẽ tay gần gũi, màu sắc ấm áp và không khí thân thiện.",
+        "technology": "Minh họa con người cộng tác cùng công nghệ trong không gian làm việc hiện đại, sáng sủa. Hình khối đơn giản, điểm nhấn xanh dương và xanh lá, cảm giác lạc quan."
+      },
+      "destinationHelp": "Chọn nơi thêm kết quả. Bạn sẽ xem lại và xác nhận trước khi áp dụng hình ảnh.",
+      "oneImage": "Một hình minh họa cho mỗi yêu cầu",
+      "creating": "Đang tạo hình minh họa…",
+      "result": "Hình minh họa của bạn",
+      "status": {
+        "empty": "Chưa tạo ảnh",
+        "creating": "Đang tạo",
+        "ready": "Sẵn sàng xem lại",
+        "interrupted": "Kiểm tra trạng thái"
+      },
+      "emptyTitle": "Ý tưởng mới bắt đầu từ đây",
+      "emptyHelp": "Mô tả điều bạn hình dung ở ô bên cạnh. Hình minh họa sẽ xuất hiện tại đây sau khi tạo.",
+      "interruptedTitle": "Cùng kiểm tra hình minh họa",
+      "previewLabel": "DÀNH CHỖ CHO TRÍ TƯỞNG TƯỢNG",
+      "poweredBy": "SÁNG TẠO CÙNG INFOCRAFT",
+      "bottomNote": "Thêm một chút chi tiết để hình ảnh gần hơn với điều bạn hình dung."
     }
   },
   "artifacts": {
-    "workspace": "Không gian dự án", "listTitle": "Artifacts", "backProjects": "Về danh sách dự án", "openSidebar": "Mở danh sách artifact", "contentTabs": "Công cụ artifact", "generate": "Tạo nội dung", "edit": "Chỉnh sửa", "create": "Tạo artifact", "createTitle": "Tạo artifact", "renameTitle": "Đổi tên artifact", "renameNamed": "Đổi tên {name}", "deleteNamed": "Xóa {name}", "nameLabel": "Tên artifact", "nameHelp": "Nhập tên tối đa 120 ký tự.", "save": "Lưu", "saving": "Đang lưu…", "saveFailed": "Không thể lưu. Vui lòng thử lại.", "cancel": "Hủy", "loading": "Đang tải không gian dự án…", "loadFailed": "Không thể tải dữ liệu dự án.", "retry": "Thử lại", "emptyTitle": "Chưa có artifact", "emptyHelp": "Tạo artifact đầu tiên để bắt đầu.", "notFound": "Artifact không khả dụng", "notFoundHelp": "Chọn artifact khác hoặc tạo artifact mới.", "deleteTitle": "Xóa artifact?", "deleteDescription": "Xóa “{name}”? Không thể hoàn tác thao tác này.", "delete": "Xóa", "deleting": "Đang xóa…", "deleteFailed": "Không thể xóa. Vui lòng thử lại.", "discardTitle": "Bỏ thay đổi chưa lưu?", "discardDescription": "Tiếp tục có thể làm mất thay đổi chưa lưu.", "discard": "Bỏ thay đổi và tiếp tục", "stay": "Ở lại", "leaving": "Đang tiếp tục…", "waitForSave": "Vui lòng chờ thao tác hiện tại hoàn tất."
+    "workspace": "Không gian dự án",
+    "listTitle": "Artifacts",
+    "backProjects": "Về danh sách dự án",
+    "openSidebar": "Mở danh sách artifact",
+    "contentTabs": "Công cụ artifact",
+    "generate": "Tạo nội dung",
+    "edit": "Chỉnh sửa",
+    "create": "Tạo artifact",
+    "createTitle": "Tạo artifact",
+    "renameTitle": "Đổi tên artifact",
+    "renameNamed": "Đổi tên {name}",
+    "deleteNamed": "Xóa {name}",
+    "nameLabel": "Tên artifact",
+    "nameHelp": "Nhập tên tối đa 120 ký tự.",
+    "save": "Lưu",
+    "saving": "Đang lưu…",
+    "saveFailed": "Không thể lưu. Vui lòng thử lại.",
+    "cancel": "Hủy",
+    "loading": "Đang tải không gian dự án…",
+    "loadFailed": "Không thể tải dữ liệu dự án.",
+    "retry": "Thử lại",
+    "emptyTitle": "Chưa có artifact",
+    "emptyHelp": "Tạo artifact đầu tiên để bắt đầu.",
+    "notFound": "Artifact không khả dụng",
+    "notFoundHelp": "Chọn artifact khác hoặc tạo artifact mới.",
+    "deleteTitle": "Xóa artifact?",
+    "deleteDescription": "Xóa “{name}”? Không thể hoàn tác thao tác này.",
+    "delete": "Xóa",
+    "deleting": "Đang xóa…",
+    "deleteFailed": "Không thể xóa. Vui lòng thử lại.",
+    "discardTitle": "Bỏ thay đổi chưa lưu?",
+    "discardDescription": "Tiếp tục có thể làm mất thay đổi chưa lưu.",
+    "discard": "Bỏ thay đổi và tiếp tục",
+    "stay": "Ở lại",
+    "leaving": "Đang tiếp tục…",
+    "waitForSave": "Vui lòng chờ thao tác hiện tại hoàn tất."
   },
   "mock": {
     "failed": "Không khởi tạo được API mock. Kiểm tra mockServiceWorker.js rồi tải lại trang.",
@@ -524,6 +801,26 @@
     "saved": "Đã lưu · phiên bản {revision}",
     "serverRevision": "Server đang ở phiên bản {revision}. Sao chép nội dung cần giữ trước khi tải bản mới.",
     "locked": " · khóa nội dung",
-    "source": "Nguồn: {provider} · revision {revision}"
+    "source": "Nguồn: {provider} · revision {revision}",
+    "tabs": {
+      "label": "Bảng điều khiển chỉnh sửa",
+      "text": "Văn bản AI",
+      "image": "Ảnh minh họa",
+      "history": "Lịch sử & Xuất",
+      "media": "Minh họa & Hình ảnh"
+    }
+  },
+  "capability": {
+    "current": "Chế độ sinh ảnh hiện tại: {mode}",
+    "loading": "Đang kiểm tra chế độ sinh ảnh...",
+    "loadFailed": "Không thể kiểm tra chế độ sinh ảnh.",
+    "retry": "Thử lại",
+    "unavailableLock": "Hệ thống sinh ảnh hiện không khả dụng. Không thể tạo yêu cầu mới; các kết quả trước đó vẫn được giữ.",
+    "mode": {
+      "mock": "mock",
+      "real": "thực",
+      "unavailable": "không khả dụng",
+      "unknown": "chưa được server xác nhận"
+    }
   }
 }

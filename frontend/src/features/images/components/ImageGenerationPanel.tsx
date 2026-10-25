@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { Modal } from "@/components/common/Modal";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { imageErrorKey } from "../errors";
+import { useCapability, type CapabilityFetcher } from "../useCapability";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
 import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
@@ -21,7 +22,8 @@ export type ImageGenerationPanelProps = {
   targetElement: ImageElement | null;
   baseRevision: number;
   persistence: DocumentPersistence;
-  api?: Pick<typeof imageAPI, "uploadAsset" | "generateImage" | "getJobStatus"> & Partial<Pick<typeof imageAPI, "enhancePrompt">>;
+  api?: Pick<typeof imageAPI, "uploadAsset" | "generateImage" | "getJobStatus"> & Partial<Pick<typeof imageAPI, "enhancePrompt" | "getCapabilities">>;
+  capabilityFetcher?: CapabilityFetcher;
   onApplied?: (assetId: string) => void;
 };
 
@@ -35,9 +37,11 @@ function ImageGenerationSession({
   baseRevision,
   persistence,
   api = imageAPI,
+  capabilityFetcher,
   onApplied,
 }: ImageGenerationPanelProps) {
   const t = useTranslations("imagePanel");
+  const tc = useTranslations("capability");
   const mounted = useRef(false);
   const lifetime = useRef(new AbortController());
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
@@ -74,6 +78,17 @@ function ImageGenerationSession({
   const [uploadedAsset, setUploadedAsset] = useState<{ assetId: string; url: string; revision: number; documentId: string } | null>(null);
   const [fileName, setFileName] = useState("");
   const [addingFrame, setAddingFrame] = useState(false);
+
+  const capabilityFetch = useCallback<CapabilityFetcher>(
+    (signal) => {
+      if (typeof api.getCapabilities === "function") return api.getCapabilities!(signal);
+      return imageAPI.getCapabilities(signal);
+    },
+    [api]
+  );
+  const capability = useCapability(capabilityFetcher ?? capabilityFetch);
+  const generationLocked =
+    capability.status === "ready" && capability.providerMode === "unavailable";
 
   const { job, polling, error: pollError, checkStatus, stopTracking } = useImageJobPolling({
     jobId: activeJobId,
@@ -252,7 +267,19 @@ function ImageGenerationSession({
     : pollError ? pollError : polling ? "polling" : job?.errorCode === "outcome_unknown" ? "outcomeUnknown" : applied ? "applied" : job?.status ?? "idle";
   return <section aria-label={t("title")} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 text-card-foreground">
     <h3 className="font-semibold">{t("title")}</h3>
-    <p className="text-xs text-muted-foreground">{t(job?.providerMode === "mock" ? "providerMock" : job?.providerMode === "real" ? "providerReal" : "providerUnknown")}</p>
+    <p className="text-xs text-muted-foreground break-words">
+      {capability.status === "loading"
+        ? tc("loading")
+        : capability.status === "error"
+        ? tc("loadFailed")
+        : tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}
+    </p>
+    {capability.status === "error" && (
+      <button type="button" className="rounded border border-border bg-muted p-2 text-xs disabled:opacity-50" onClick={capability.retry}>
+        {tc("retry")}
+      </button>
+    )}
+    <p className="text-xs text-muted-foreground break-words">{t(job?.providerMode === "mock" ? "providerMock" : job?.providerMode === "real" ? "providerReal" : "providerUnknown")}</p>
     <p role="status" aria-live="polite" aria-atomic="true" className="break-words text-xs">{t(status)}</p>
     <p className="break-all text-xs">{t("target")}: <code>{targetElement.id}</code></p>
     <p className="text-xs">{t("revision", { revision: attemptView?.baseRevision ?? baseRevision })}</p>
@@ -279,8 +306,9 @@ function ImageGenerationSession({
     {originalPromptBackup && <p className="text-xs">{t("enhanced")}</p>}
     {enhanceError && <p role="alert" className="text-xs text-destructive">{enhanceError}</p>}
     {attemptView && <p className="text-xs text-muted-foreground">{t("frozen")}</p>}
+    {generationLocked && <p role="status" className="text-xs text-muted-foreground break-words">{tc("unavailableLock")}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={button} disabled={!prompt.trim() || busy || polling || Boolean(activeJobId) || isContentLocked} onClick={handleGenerate}>{t(submitting ? "submitting" : "generate")}</button>
+      <button type="button" className={button} disabled={!prompt.trim() || busy || polling || Boolean(activeJobId) || isContentLocked || generationLocked} onClick={handleGenerate}>{t(submitting ? "submitting" : "generate")}</button>
       {submitError && attemptView && !activeJobId && <button type="button" className={button} disabled={busy || isContentLocked} onClick={handleRetry}>{t("retry")}</button>}
       {attemptView && <button type="button" className={button} disabled={busy} onClick={() => setConfirmNew(true)}>{t("newAttempt")}</button>}
       {polling && <button type="button" className={button} onClick={stopTracking}>{t("stop")}</button>}

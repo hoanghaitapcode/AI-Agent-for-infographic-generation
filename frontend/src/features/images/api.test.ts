@@ -55,7 +55,7 @@ describe("Image API", () => {
     });
     const apiFallback = createImageAPI(mockFetchFallback as unknown as typeof fetch);
     await expect(apiFallback.uploadAsset("11111111-1111-1111-1111-111111111111", file))
-      .rejects.toThrow("Kích thước hình ảnh vượt quá giới hạn tối đa cho phép");
+      .rejects.toThrow("Image dimensions exceed the maximum allowed size");
   });
 
   it("generateImage sends request payload and returns JobResponse", async () => {

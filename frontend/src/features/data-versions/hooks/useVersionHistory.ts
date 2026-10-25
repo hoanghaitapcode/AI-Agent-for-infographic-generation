@@ -42,6 +42,7 @@ export function useVersionHistory({
   const [previewSpec, setPreviewSpec] = useState<DocumentSpec | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewErrorCode, setPreviewErrorCode] = useState<string | null>(null);
 
   // Restore state
   const [isRestoring, setIsRestoring] = useState(false);
@@ -76,6 +77,7 @@ export function useVersionHistory({
     setPreviewSpec(null);
     setLoadingPreview(false);
     setPreviewError(null);
+    setPreviewErrorCode(null);
     setIsRestoring(false);
     setRestoreError(null);
     setRestoreErrorCode(null);
@@ -115,12 +117,8 @@ export function useVersionHistory({
         });
       }).catch((err: unknown) => {
         if (!isCurrent()) return;
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Không thể tải danh sách phiên bản.";
         const code = err instanceof VersionAPIError ? err.code : "error";
-        setError(msg);
+        setError(err instanceof Error ? err.message : "Version list load failed");
         setErrorCode(code);
       }).finally(() => {
         request.finish();
@@ -177,12 +175,8 @@ export function useVersionHistory({
       });
     } catch (err: unknown) {
       if (!isCurrent()) return;
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Không thể tải thêm các phiên bản cũ.";
       const code = err instanceof VersionAPIError ? err.code : "error";
-      setError(msg);
+      setError(err instanceof Error ? err.message : "Version list load failed");
       setErrorCode(code);
     } finally {
       request.finish();
@@ -223,6 +217,7 @@ export function useVersionHistory({
       }
 
       setLoadingPreview(true);
+      setPreviewErrorCode(null);
       const request = beginRequest();
       try {
         const spec = await api.get(projectId, revision, request.signal);
@@ -232,11 +227,9 @@ export function useVersionHistory({
         versionCache.setSnapshot(cacheScope, revision, spec);
       } catch (err: unknown) {
         if (!isCurrent()) return;
-        const msg =
-          err instanceof Error
-            ? err.message
-            : `Không thể tải nội dung phiên bản r${revision}.`;
-        setPreviewError(msg);
+        const code = err instanceof VersionAPIError ? err.code : "error";
+        setPreviewError(err instanceof Error ? err.message : "Snapshot load failed");
+        setPreviewErrorCode(code);
         setPreviewSpec(null);
       } finally {
         request.finish();
@@ -258,6 +251,7 @@ export function useVersionHistory({
     setSelectedRevision(null);
     setPreviewSpec(null);
     setPreviewError(null);
+    setPreviewErrorCode(null);
     clearRestoreError();
   }, [clearRestoreError]);
 
@@ -291,16 +285,7 @@ export function useVersionHistory({
       } catch (err: unknown) {
         if (!isCurrent()) throw err;
         const code = err instanceof VersionAPIError ? err.code : "error";
-        let msg =
-          err instanceof Error
-            ? err.message
-            : "Khôi phục phiên bản thất bại. Vui lòng thử lại.";
-        if (err instanceof VersionAPIError && err.status === 422) {
-          msg =
-            err.message ||
-            "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục.";
-        }
-        setRestoreError(msg);
+        setRestoreError(err instanceof Error ? err.message : "Restore failed");
         setRestoreErrorCode(code);
         throw err;
       } finally {
@@ -342,6 +327,7 @@ export function useVersionHistory({
     previewSpec: available ? previewSpec : null,
     loadingPreview,
     previewError,
+    previewErrorCode,
     isRestoring,
     restoreError,
     restoreErrorCode,

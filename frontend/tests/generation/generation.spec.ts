@@ -12,6 +12,7 @@ async function mockAPI(page: Page, failFirst = false) {
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me")) return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     if (path.endsWith("/document")) {
       if (route.request().method() === "PUT") {
         document = { ...route.request().postDataJSON().spec, revision: document.revision + 1 };

@@ -95,7 +95,7 @@ export async function defaultLoadAsset(
       reject(
         new ExportError(
           "asset_load_failed",
-          `Không thể tải hình ảnh cho asset ID "${assetId}". Lỗi kết nối, CORS hoặc không tìm thấy tài nguyên.`
+          `Could not load the image for asset ID "${assetId}". Connection, CORS, or missing resource error.`
         )
       );
     };
@@ -258,7 +258,7 @@ async function renderImageElement(
   if (!element.assetId) {
     throw new ExportError(
       "asset_load_failed",
-      `Phần tử ảnh "${element.id}" không có assetId. Không thể xuất tệp PNG khi tài liệu thiếu hình ảnh.`
+      `Image element "${element.id}" has no assetId. Cannot export PNG while the document is missing images.`
     );
   }
 
@@ -316,7 +316,7 @@ export async function renderSpecToCanvas(
   if (!ctx) {
     throw new ExportError(
       "canvas_error",
-      "Không thể khởi tạo ngữ cảnh vẽ 2D (Canvas 2D context)."
+      "Could not initialize the 2D canvas drawing context."
     );
   }
 

@@ -127,9 +127,9 @@ describe("Version API Client", () => {
 
     const api = createVersionAPI(mockFetch as unknown as typeof fetch);
 
-    await expect(api.get("project-abc", 1)).rejects.toThrow(
-      "Nội dung bản sao (snapshot) trả về không đúng định dạng tài liệu."
-    );
+    await expect(api.get("project-abc", 1)).rejects.toMatchObject({
+      code: "invalid_response",
+    });
   });
 
   describe("Restore API", () => {
@@ -169,12 +169,14 @@ describe("Version API Client", () => {
       const mockFetch = vi.fn();
       const api = createVersionAPI(mockFetch as unknown as typeof fetch);
 
-      await expect(api.restore("project-abc", 0, 5)).rejects.toThrow(
-        "Yêu cầu không hợp lệ. Số revision phải là số nguyên dương."
-      );
-      await expect(api.restore("project-abc", 2, -1)).rejects.toThrow(
-        "Yêu cầu không hợp lệ. Số revision phải là số nguyên dương."
-      );
+      await expect(api.restore("project-abc", 0, 5)).rejects.toMatchObject({
+        status: 400,
+        code: "invalid_request",
+      });
+      await expect(api.restore("project-abc", 2, -1)).rejects.toMatchObject({
+        status: 400,
+        code: "invalid_request",
+      });
       expect(mockFetch).not.toHaveBeenCalled();
     });
 

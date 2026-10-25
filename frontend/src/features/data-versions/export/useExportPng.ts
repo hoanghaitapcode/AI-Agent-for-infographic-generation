@@ -63,7 +63,7 @@ export function useExportPng({
         const msg =
           err instanceof Error
             ? err.message
-            : "Đã xảy ra lỗi không xác định khi xuất tệp PNG.";
+            : "An unknown error occurred while exporting the PNG file.";
         if (scope === lifetime.current) setExportError(msg);
         throw err;
       } finally {
