@@ -68,16 +68,16 @@ export class ImageAPIError extends Error {
 }
 
 const defaultMessages: Record<string, string> = {
-  idempotency_conflict: "Yêu cầu sinh ảnh trùng idempotencyKey nhưng khác thông tin gửi.",
-  not_found: "Không tìm thấy dự án hoặc phần tử mục tiêu.",
-  payload_too_large: "File hoặc nội dung tải lên vượt quá giới hạn dung lượng cho phép.",
-  invalid_media_type: "Định dạng file không được hỗ trợ (chỉ chấp nhận PNG và JPEG).",
-  invalid_image: "Dữ liệu hình ảnh bị hỏng hoặc không đúng định dạng chuẩn.",
-  image_dimensions_exceeded: "Kích thước hình ảnh vượt quá giới hạn tối đa cho phép (8192px hoặc 16M pixel).",
-  dependency_unavailable: "Hệ thống xử lý ảnh đang bận, vui lòng thử lại sau.",
-  provider_unavailable: "Hệ thống sinh ảnh tạm thời không khả dụng.",
-  missing_file: "Thiếu file trong yêu cầu tải lên.",
-  invalid_request: "Thông tin yêu cầu không hợp lệ.",
+  idempotency_conflict: "Duplicate idempotencyKey with different request payload.",
+  not_found: "Project or target element not found.",
+  payload_too_large: "File or content exceeds the size limit.",
+  invalid_media_type: "Unsupported file format (only PNG and JPEG are accepted).",
+  invalid_image: "Corrupted image data or an unsupported format.",
+  image_dimensions_exceeded: "Image dimensions exceed the maximum allowed size (8192px or 16M pixels).",
+  dependency_unavailable: "Image processing is busy, please try again later.",
+  provider_unavailable: "Image generation is temporarily unavailable.",
+  missing_file: "Missing file in the upload request.",
+  invalid_request: "Invalid request payload.",
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -108,7 +108,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "upload_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể upload file.");
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Upload failed.");
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -132,7 +132,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "generate_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể khởi tạo job sinh ảnh.");
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Could not start the generation job.");
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -151,7 +151,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "job_status_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể kiểm tra trạng thái job.");
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Could not check the job status.");
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -181,7 +181,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
       const message =
         typeof errObj.message === "string"
           ? errObj.message
-          : defaultMessages[code] ?? "Không thể tối ưu prompt bằng AI.";
+          : defaultMessages[code] ?? "Prompt enhancement failed.";
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -200,7 +200,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "capabilities_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : "Không thể lấy thông tin capabilities.";
+      const message = typeof errObj.message === "string" ? errObj.message : "Could not load capabilities.";
       throw new ImageAPIError(response.status, code, message);
     }
 

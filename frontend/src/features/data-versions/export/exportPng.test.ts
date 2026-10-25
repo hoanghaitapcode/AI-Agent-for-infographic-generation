@@ -276,9 +276,9 @@ describe("PNG Export Engine (W2-TV4-04)", () => {
         isDirty: true,
         targetCanvas: canvas,
       })
-    ).rejects.toThrow(
-      "Bản nháp có thay đổi chưa được lưu. Vui lòng lưu tài liệu trước khi xuất PNG hoặc xuất một phiên bản từ lịch sử."
-    );
+    ).rejects.toMatchObject({
+      code: "dirty_draft",
+    });
 
     await expect(
       exportDocumentAsPng({

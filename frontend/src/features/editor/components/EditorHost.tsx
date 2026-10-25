@@ -98,7 +98,7 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
       <button type="button" onClick={() => setLeaving(false)} className="m-2 rounded border px-3 py-2">{t("editor.stay")}</button>
       <Link href={ROUTES.projects} className="m-2 rounded border px-3 py-2">{t("editor.leave")}</Link>
     </section>}
-    {persistence.draft && <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    {persistence.draft && <div className="grid gap-6 min-w-0 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
       <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelect={setSelection} onChange={persistence.updateDraft} />
       {renderTools?.(persistence, selectedId)}
     </div>}

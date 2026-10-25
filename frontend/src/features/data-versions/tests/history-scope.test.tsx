@@ -36,7 +36,8 @@ it("R10-T05/T06: a committed revision refreshes visible history without turning 
   render(<VersionHistoryPanel {...scope} api={api} />);
   await screen.findByText("Phiên bản r1");
   act(() => versionCache.invalidateList(scope));
-  await screen.findByText("History temporarily unavailable");
+  // Uncoded failures surface a localized generic message, never the raw error text.
+  await screen.findByText("Đã xảy ra lỗi không xác định. Vui lòng thử lại.");
   expect(api.restore).not.toHaveBeenCalled();
 });
 

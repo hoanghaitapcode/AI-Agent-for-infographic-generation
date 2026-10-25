@@ -44,6 +44,7 @@ async function studioAPI(page: Page) {
     }
     if (path === `/api/v1/jobs/${jobId}`) { state.statusReads++; return route.fulfill(state.statusCode === 200 ? { json: state.job } : { status: state.statusCode, json: { error: { code: "dependency_unavailable" } } }); }
     if (path === `/api/v1/assets/${assetId}`) return route.fulfill({ contentType: "image/png", body: png });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     return route.fallback();
   });
   return state;

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { versionCache } from "@/features/data-versions/cache";
 import type { DocumentPersistenceControls } from "../hooks/useDocumentPersistence";
 import type { ImageElement } from "../types";
@@ -13,6 +14,8 @@ import type { imageAPI } from "@/features/images/api";
 
 export type EditorTab = "text" | "image" | "history";
 
+const TAB_ORDER: EditorTab[] = ["text", "image", "history"];
+
 export interface EditorSidebarProps {
   projectId: string;
   userId?: string;
@@ -24,6 +27,7 @@ export interface EditorSidebarProps {
 }
 
 export function EditorSidebar({ projectId, targetId, persistence, clients, artifactId, userId, sessionEpoch }: EditorSidebarProps) {
+  const t = useTranslations("editor");
   const cacheScope = useMemo(() => ({ userId: userId ?? "", projectId, artifactId: artifactId ?? null, sessionEpoch: sessionEpoch ?? 0 }), [userId, projectId, artifactId, sessionEpoch]);
   const store = persistence.store;
   useEffect(() => {
@@ -35,6 +39,7 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
   }, [store, cacheScope]);
   const [overrideTab, setOverrideTab] = useState<EditorTab | null>(null);
   const [prevTargetId, setPrevTargetId] = useState<string | null>(targetId);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Khi selection thay đổi, reset override tab để ưu tiên ngữ cảnh phần tử được chọn
   if (prevTargetId !== targetId) {
@@ -54,52 +59,63 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
       : (persistence.draft?.elements.find((el) => el.kind === "image") as ImageElement | undefined) ??
         null;
 
+  const handleTabKeyDown = (event: React.KeyboardEvent, index: number) => {
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % TAB_ORDER.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = TAB_ORDER.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    setOverrideTab(TAB_ORDER[next]);
+    tabRefs.current[next]?.focus();
+  };
+
+  const tabClassName = (tab: EditorTab) =>
+    `flex-1 min-w-0 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all ${
+      activeTab === tab
+        ? "bg-card text-foreground shadow-xs"
+        : "text-muted-foreground hover:text-foreground"
+    }`;
+
+  const renderTab = (tab: EditorTab, icon: string, label: string) => {
+    const index = TAB_ORDER.indexOf(tab);
+    return (
+      <button
+        key={tab}
+        type="button"
+        role="tab"
+        id={`editor-tab-${tab}`}
+        ref={(el) => { tabRefs.current[index] = el; }}
+        aria-selected={activeTab === tab}
+        aria-controls={`editor-tabpanel-${tab}`}
+        tabIndex={activeTab === tab ? 0 : -1}
+        onClick={() => setOverrideTab(tab)}
+        onKeyDown={(event) => handleTabKeyDown(event, index)}
+        className={tabClassName(tab)}
+      >
+        <span aria-hidden="true">{icon}</span>
+        <span className="truncate">{label}</span>
+      </button>
+    );
+  };
+
   return (
     <div className="flex flex-col space-y-4">
       {/* THANH ĐIỀU HƯỚNG TAB */}
-      <div className="flex rounded-xl border border-border bg-muted/60 p-1 shadow-xs">
-        <button
-          type="button"
-          onClick={() => setOverrideTab("text")}
-          className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all ${
-            activeTab === "text"
-              ? "bg-card text-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span>✍️</span>
-          <span>Văn bản AI</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setOverrideTab("image")}
-          className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all ${
-            activeTab === "image"
-              ? "bg-card text-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span>🖼️</span>
-          <span>Ảnh minh họa</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setOverrideTab("history")}
-          className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all ${
-            activeTab === "history"
-              ? "bg-card text-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span>🕒</span>
-          <span>Lịch sử & Xuất</span>
-        </button>
+      <div role="tablist" aria-label={t("tabs.label")} className="flex rounded-xl border border-border bg-muted/60 p-1 shadow-xs">
+        {renderTab("text", "✍️", t("tabs.text"))}
+        {renderTab("image", "🖼️", t("tabs.image"))}
+        {renderTab("history", "🕒", t("tabs.history"))}
       </div>
 
       {/* NỘI DUNG TỪNG TAB */}
-      <div className="min-w-0">
+      <div
+        role="tabpanel"
+        id={`editor-tabpanel-${activeTab}`}
+        aria-labelledby={`editor-tab-${activeTab}`}
+        className="min-w-0"
+      >
         {activeTab === "text" && (
           <EditProposalPanel
             api={clients?.edit}
@@ -112,7 +128,7 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
 
         {activeTab === "image" && (
           <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-            <h2 className="text-base font-semibold mb-3">Minh họa & Hình ảnh</h2>
+            <h2 className="text-base font-semibold mb-3">{t("tabs.media")}</h2>
             <ImageGenerationPanel
               userId={userId ?? ""}
               artifactId={artifactId ?? null}

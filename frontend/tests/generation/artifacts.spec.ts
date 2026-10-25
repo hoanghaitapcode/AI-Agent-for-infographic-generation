@@ -18,6 +18,7 @@ async function workspaceAPI(page: Page) {
   await page.route("**/api/v1/**", async route => {
     const req = route.request(); const path = new URL(req.url()).pathname; const method = req.method();
     if (path.endsWith("/auth/me")) return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [project], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project } });
     if (path === `/api/v1/projects/${projectId}/document`) return route.fulfill({ json: docs.get(firstId) });
@@ -131,8 +132,8 @@ test("R10-T05: studio apply invalidates history cached while the editor is unmou
   const state = await workspaceAPI(page);
   state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
   await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-  await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
-  await expect(page.getByText("Phiên bản r1", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /History & Export/ }).click();
+  await expect(page.getByText("Version r1", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await page.getByLabel("What would you like to create?").fill("A green coastal city");
   await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
@@ -142,9 +143,9 @@ test("R10-T05: studio apply invalidates history cached while the editor is unmou
   await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.getByText("Saved · version 2", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
-  await expect(page.getByText("Phiên bản r2", { exact: true })).toBeVisible();
-  await expect(page.getByText("Phiên bản r1", { exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: /History & Export/ }).click();
+  await expect(page.getByText("Version r2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Version r1", { exact: true })).toHaveCount(0);
 });
 
 for (const locale of ["vi", "en"]) {
@@ -159,7 +160,7 @@ for (const locale of ["vi", "en"]) {
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (/MISSING_MESSAGE|INVALID_MESSAGE|hydrat/i.test(message.text())) errors.push(message.text()); });
     await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-    await page.getByRole("button", { name: /Ảnh minh họa/ }).click();
+    await page.getByRole("tab", { name: locale === "vi" ? /Ảnh minh họa/ : /Illustrations/ }).click();
     const panel = page.getByRole("region", { name: "Image Studio", exact: true });
     await panel.getByRole("textbox").fill("A coastal city");
     await panel.getByRole("button", { name: locale === "vi" ? "Sinh ảnh mới" : "Generate image", exact: true }).click();
@@ -171,8 +172,8 @@ for (const locale of ["vi", "en"]) {
     expect(writes).toEqual([`/api/v1/projects/${projectId}/artifacts/${firstId}/document`]);
     await expect(page.locator(`image[data-asset-id="${assetId}"]`)).toHaveAttribute("href", `/api/v1/assets/${assetId}`);
     await page.screenshot({ path: info.outputPath(`r09-artifact-${locale}.png`), fullPage: true });
-    await page.getByRole("button", { name: /Lịch sử & Xuất/ }).click();
-    await expect(page.getByText("Phiên bản r2", { exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: locale === "vi" ? /Lịch sử & Xuất/ : /History & Export/ }).click();
+    await expect(page.getByText(locale === "vi" ? "Phiên bản r2" : "Version r2", { exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
@@ -187,7 +188,7 @@ test("R09-T04/T08: editor recovers a job-read 503 using GET only and keeps the p
     ? route.fulfill({ status: 503, json: { error: { code: "dependency_unavailable", message: "SECRET upstream stack" } } })
     : route.fallback());
   await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-  await page.getByRole("button", { name: /Ảnh minh họa/ }).click();
+  await page.getByRole("tab", { name: /Illustrations/ }).click();
   const panel = page.getByRole("region", { name: "Image Studio", exact: true });
   await panel.getByRole("textbox").fill("A coastal city");
   await panel.getByRole("button", { name: "Generate image", exact: true }).click();

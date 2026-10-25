@@ -90,7 +90,7 @@ describe("EditorSidebar + VersionHistoryPanel integration (R01)", () => {
     await screen.findByText("Đã lưu · phiên bản 5");
 
     // Chuyển sang tab Lịch sử & Xuất
-    fireEvent.click(screen.getByRole("button", { name: /Lịch sử & Xuất/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Lịch sử & Xuất/i }));
 
     // Thấy danh sách phiên bản r5 và r1
     await screen.findByText("Phiên bản r5");
@@ -136,7 +136,7 @@ describe("EditorSidebar + VersionHistoryPanel integration (R01)", () => {
     await screen.findByText(/Chưa lưu/);
 
     // Chuyển sang tab Lịch sử & Xuất
-    fireEvent.click(screen.getByRole("button", { name: /Lịch sử & Xuất/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Lịch sử & Xuất/i }));
     await screen.findByText("Phiên bản r1");
 
     // Xem trước r1
@@ -177,7 +177,7 @@ describe("EditorSidebar + VersionHistoryPanel integration (R01)", () => {
     await screen.findByText(/Chưa lưu/);
 
     // Mở lịch sử và restore r1
-    fireEvent.click(screen.getByRole("button", { name: /Lịch sử & Xuất/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Lịch sử & Xuất/i }));
     await screen.findByText("Phiên bản r1");
     fireEvent.click(screen.getByRole("button", { name: "Xem trước phiên bản r1" }));
     await screen.findByRole("button", { name: "Khôi phục bản này (r1)" });

@@ -6,6 +6,7 @@ import type { DocumentSpec } from "../../editor/types";
 import type { CommitNotification } from "../../editor/persistence";
 import { useExportPng, type AssetLoader } from "../export";
 import { useVersionHistory } from "../hooks/useVersionHistory";
+import { versionErrorKind } from "../errors";
 import type { VersionAPI } from "../types";
 import { versionAPI } from "../api";
 import { createTimedRequest } from "@/lib/api/request";
@@ -39,6 +40,15 @@ export interface VersionHistoryPanelProps {
   storeCurrentRevision?: number | null;
 }
 
+const errorCodeFromStatus = (status?: number) =>
+  status === 409
+    ? "revision_conflict"
+    : status === 422
+    ? "invalid_document"
+    : status === 401
+    ? "unauthenticated"
+    : "failed";
+
 export function VersionHistoryPanel({
   projectId,
   userId = "",
@@ -66,6 +76,7 @@ export function VersionHistoryPanel({
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportFailure, setExportFailure] = useState<string | null>(null);
+  const [exportFailureCode, setExportFailureCode] = useState<string | null>(null);
   const [panelRestoring, setPanelRestoring] = useState(false);
   const [panelRestoreError, setPanelRestoreError] = useState<string | null>(null);
   const [panelRestoreErrorCode, setPanelRestoreErrorCode] = useState<string | null>(null);
@@ -74,6 +85,7 @@ export function VersionHistoryPanel({
     setExportScope({ projectId, userId, artifactId, sessionEpoch, api });
     setExportPending(false);
     setExportFailure(null);
+    setExportFailureCode(null);
     setPanelRestoring(false);
     setPanelRestoreError(null);
     setPanelRestoreErrorCode(null);
@@ -94,6 +106,7 @@ export function VersionHistoryPanel({
     previewSpec,
     loadingPreview,
     previewError,
+    previewErrorCode,
     isRestoring,
     restoreError,
     restoreErrorCode,
@@ -151,22 +164,18 @@ export function VersionHistoryPanel({
           if (result.reason === "confirmation_required") {
             return;
           }
-          const msg = storeError || "Khôi phục phiên bản thất bại. Vui lòng thử lại.";
-          const code =
-            storeErrorStatus === 409
-              ? "revision_conflict"
-              : storeErrorStatus === 422
-              ? "invalid_document"
-              : storeErrorStatus === 401
-              ? "unauthenticated"
-              : "failed";
-          setPanelRestoreError(msg);
+          const code = errorCodeFromStatus(storeErrorStatus);
+          setPanelRestoreError(storeError || t("errors.restoreFailed"));
           setPanelRestoreErrorCode(code);
         }
       } catch (err: unknown) {
         if (scope !== lifetime.current) return;
-        const msg = err instanceof Error ? err.message : "Khôi phục phiên bản thất bại. Vui lòng thử lại.";
-        setPanelRestoreError(msg);
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code: unknown }).code)
+            : "failed";
+        setPanelRestoreError(err instanceof Error ? err.message : t("errors.restoreFailed"));
+        setPanelRestoreErrorCode(code);
       } finally {
         if (scope === lifetime.current) {
           setPanelRestoring(false);
@@ -197,6 +206,7 @@ export function VersionHistoryPanel({
     exporting.current = true;
     setExportPending(true);
     setExportFailure(null);
+    setExportFailureCode(null);
     clearExportError();
     try {
       if (onExport) {
@@ -215,37 +225,51 @@ export function VersionHistoryPanel({
       if (!isCurrent()) return;
       await exportPng(targetSpec, false);
     } catch (error) {
-      if (isCurrent()) setExportFailure(error instanceof Error ? error.message : "Không thể xuất ảnh PNG. Vui lòng thử lại.");
+      if (isCurrent()) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code: unknown }).code)
+            : "export_failed";
+        setExportFailure(error instanceof Error ? error.message : t("panel.exportFallback"));
+        setExportFailureCode(code);
+      }
     } finally {
       if (isCurrent()) { exporting.current = false; setExportPending(false); }
     }
   };
 
-  const clearExportFailure = () => { setExportFailure(null); clearExportError(); };
+  const clearExportFailure = () => { setExportFailure(null); setExportFailureCode(null); clearExportError(); };
   const handleClosePreview = () => {
     clearExportFailure();
     closePreview();
   };
 
+  const listError =
+    errorCode === "unauthenticated"
+      ? t("sessionRequired")
+      : error
+      ? t(`errors.${versionErrorKind(errorCode)}`)
+      : null;
+
   return (
     <aside
-      aria-label="Bảng lịch sử phiên bản"
-      className={`flex flex-col bg-white border border-slate-200 rounded-xl p-4 shadow-sm ${className}`}
+      aria-label={t("panel.landmarkAria")}
+      className={`flex flex-col min-w-0 bg-card border border-border rounded-xl p-4 shadow-sm text-card-foreground ${className}`}
     >
       {/* Top panel bar */}
       <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <span className="text-lg">🕒</span>
-          <span className="font-bold text-slate-800 text-sm">
-            Quản lý lịch sử
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-lg" aria-hidden="true">🕒</span>
+          <span className="font-bold text-foreground text-sm truncate">
+            {t("panel.title")}
           </span>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng bảng lịch sử"
-            className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+            aria-label={t("panel.closeAria")}
+            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
           >
             <svg
               className="w-4 h-4"
@@ -271,7 +295,7 @@ export function VersionHistoryPanel({
           loading={loading}
           loadingMore={loadingMore}
           hasMore={hasMore}
-          error={errorCode === "unauthenticated" ? t("sessionRequired") : error}
+          error={listError}
           selectedRevision={selectedRevision}
           onPreview={selectRevision}
           onLoadMore={loadMore}
@@ -287,18 +311,12 @@ export function VersionHistoryPanel({
         spec={previewSpec}
         loading={loadingPreview}
         error={previewError}
+        errorCode={previewErrorCode}
         isRestoring={restoreAction ? panelRestoring : isRestoring}
         restoreError={restoreAction ? (panelRestoreError || storeError) : restoreError}
         restoreErrorCode={
           restoreAction
-            ? panelRestoreErrorCode ||
-              (storeErrorStatus === 409
-                ? "revision_conflict"
-                : storeErrorStatus === 422
-                ? "invalid_document"
-                : storeErrorStatus === 401
-                ? "unauthenticated"
-                : null)
+            ? panelRestoreErrorCode || errorCodeFromStatus(storeErrorStatus)
             : restoreErrorCode
         }
         currentRevision={storeCurrentRevision}
@@ -313,6 +331,7 @@ export function VersionHistoryPanel({
         onExport={handleExport}
         isExporting={isExporting || exportPending}
         exportError={exportFailure ?? exportError}
+        exportErrorCode={exportFailureCode}
         onClearExportError={clearExportFailure}
       />
     </aside>
