@@ -1,0 +1,142 @@
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/i18n/testing";
+import { GenerationPage } from "./GenerationPage";
+import { fixture } from "@/features/editor/tests/fixture";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { logout } from "@/features/auth/api";
+
+const router = { push: vi.fn(), replace: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const projectId = "11111111-1111-4111-8111-111111111111";
+const artifactId = "44444444-4444-4444-8444-444444444444";
+const jobId = "22222222-2222-4222-8222-222222222222";
+const assetId = "33333333-3333-4333-8333-333333333333";
+type Incoming = { path: string; method: string; body: unknown; signal?: AbortSignal | null };
+
+async function setup(handle: (request: Incoming) => Promise<Response>) {
+  const calls: Incoming[] = [];
+  let document = { ...fixture(), documentId: artifactId };
+  let prompt = "";
+  const request: typeof fetch = async (url, options) => {
+    const req = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body, signal: options?.signal };
+    calls.push(req);
+    if (req.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
+    if (req.path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
+    if (req.path.endsWith("/document")) {
+      if (req.method === "PUT") document = { ...(req.body as { spec: typeof document }).spec, revision: document.revision + 1 };
+      return Response.json(document);
+    }
+    if (req.path.endsWith(`/artifacts/${artifactId}`)) {
+      if (req.method === "PATCH") prompt = (req.body as { prompt: string }).prompt;
+      return Response.json({ artifact: { id: artifactId, prompt } });
+    }
+    if (req.path.endsWith("/jobs/latest")) return Response.json({ job: null });
+    return handle(req);
+  };
+  vi.stubGlobal("fetch", request);
+  await act(async () => { render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded />); });
+  return { calls };
+}
+const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const promptInput = () => screen.getByLabelText("Bạn muốn tạo hình ảnh gì?") as HTMLTextAreaElement;
+beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it("studio: a hung prompt enhancement releases controls at 15s and preserves the idea", async () => {
+  await setup(() => new Promise(() => {}));
+  fireEvent.change(promptInput(), { target: { value: "Keep my coastal town" } });
+  fireEvent.click(screen.getByRole("button", { name: /Tinh chỉnh bằng AI/ }));
+  await tick(14999);
+  expect(promptInput().disabled).toBe(true);
+  await tick(1);
+  expect(promptInput().disabled).toBe(false);
+  expect(promptInput().value).toBe("Keep my coastal town");
+});
+
+it("studio: uncertain enqueue times out at 15s and retries the identical request without another document write", async () => {
+  const view = await setup(() => new Promise(() => {}));
+  fireEvent.change(promptInput(), { target: { value: "A coastal illustration" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  await tick(15000);
+  const retry = screen.getByRole("button", { name: "Thử lại yêu cầu cũ" }) as HTMLButtonElement;
+  expect(retry.disabled).toBe(false);
+  fireEvent.click(retry);
+  await tick(0);
+  const posts = view.calls.filter(req => req.path.endsWith("/images/generate"));
+  expect(posts).toHaveLength(2);
+  expect(posts[1].body).toEqual(posts[0].body);
+  expect(view.calls.filter(req => req.path.endsWith("/document") && req.method === "PUT")).toHaveLength(0);
+});
+
+it("studio: a hung status read stops at 10s and recovery only reads the known job", async () => {
+  let reads = 0;
+  let accepted: Record<string, unknown> = {};
+  const view = await setup(async req => {
+    if (req.path.endsWith("/images/generate")) { accepted = { ...req.body as object, projectId, artifactId, jobId, status: "queued" }; return Response.json(accepted); }
+    if (req.path.endsWith(`/jobs/${jobId}`)) {
+      if (++reads === 1) return new Promise(() => {});
+      return Response.json({ ...accepted, status: "succeeded", resultAssetId: assetId });
+    }
+    return new Response("", { status: 404 });
+  });
+  fireEvent.change(promptInput(), { target: { value: "A coastal illustration" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  await tick(10000);
+  fireEvent.click(screen.getByRole("button", { name: "Kiểm tra trạng thái" }));
+  await tick(0);
+  expect(reads).toBe(2);
+  expect(view.calls.filter(req => req.path.endsWith("/images/generate"))).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Áp dụng vào tài liệu" })).toBeTruthy();
+});
+
+it("studio: logout fences a late job response while retaining the entered prompt", async () => {
+  let release!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { release = resolve; });
+  let accepted: Record<string, unknown> = {};
+  await setup(async req => {
+    if (req.path.endsWith("/auth/logout")) return Response.json({ message: "Logged out" });
+    if (req.path.endsWith("/images/generate")) { accepted = { ...req.body as object, projectId, artifactId, jobId, status: "queued" }; return Response.json(accepted); }
+    if (req.path.endsWith(`/jobs/${jobId}`)) return held;
+    return new Response("", { status: 404 });
+  });
+  fireEvent.change(promptInput(), { target: { value: "Keep this idea" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  await act(async () => { await logout(); release(Response.json({ ...accepted, status: "succeeded", resultAssetId: assetId })); });
+  expect(screen.queryByRole("button", { name: "Áp dụng vào tài liệu" })).toBeNull();
+  expect(promptInput().value).toBe("Keep this idea");
+});
+
+it.each([
+  ["mock", "provider-job-1", true],
+  ["real", "mock-looking-id", false],
+  [undefined, "mock-looking-id", false],
+] as const)("studio: provider mode %s is not inferred from providerJobId %s", async (providerMode, providerJobId, expectedMock) => {
+  let accepted: Record<string, unknown> = {};
+  await setup(async req => {
+    if (req.path.endsWith("/images/generate")) { accepted = { ...req.body as object, projectId, artifactId, jobId, status: "queued", providerJobId }; return Response.json(accepted); }
+    if (req.path.endsWith(`/jobs/${jobId}`)) return Response.json({ ...accepted, providerMode, status: "succeeded", resultAssetId: assetId });
+    return new Response("", { status: 404 });
+  });
+  fireEvent.change(promptInput(), { target: { value: "Coastal town" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  expect(Boolean(screen.queryByText("Đây là ảnh mẫu từ dịch vụ mô phỏng, không phải kết quả từ AI thật."))).toBe(expectedMock);
+});
+
+it.each(["artifactId", "idempotencyKey"] as const)("studio: status with a mismatched %s cannot become an applicable result", async field => {
+  let accepted: Record<string, unknown> = {};
+  await setup(async req => {
+    if (req.path.endsWith("/images/generate")) { accepted = { ...req.body as object, projectId, artifactId, jobId, status: "queued" }; return Response.json(accepted); }
+    if (req.path.endsWith(`/jobs/${jobId}`)) return Response.json({ ...accepted, [field]: "99999999-9999-4999-8999-999999999999", status: "succeeded", resultAssetId: assetId });
+    return new Response("", { status: 404 });
+  });
+  fireEvent.change(promptInput(), { target: { value: "Only this artifact" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  expect(screen.queryByRole("button", { name: "Áp dụng vào tài liệu" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Kiểm tra trạng thái" })).toBeTruthy();
+});

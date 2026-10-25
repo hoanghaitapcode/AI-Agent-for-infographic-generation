@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { getMe } from "@/features/auth/api";
 import { sessionIdentity } from "@/features/auth/session-identity";
@@ -17,6 +17,7 @@ import { generationDraftKey } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
 import { createTimedRequest } from "@/lib/api/request";
 import type { GenerationAttempt as Attempt } from "@/types/generation";
+import { boundedImageRequest } from "@/features/images/request-lifetime";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -55,6 +56,11 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
 export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "") {
   const router = useRouter();
   const notify = useToast();
+  const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
+  const ownerId = useRef<string | null>(null);
+  const [verifiedSession, setVerifiedSession] = useState<{ epoch: number | null; userId: string | null }>({ epoch: null, userId: null });
+  const verifiedEpoch = verifiedSession.epoch;
+  const sessionReady = verifiedEpoch === identity.epoch && verifiedSession.userId === identity.userId && Boolean(identity.userId);
   const clients = useMemo(() => {
     if (!artifactId) return { document: documentAPI, image: imageAPI };
     const request = createArtifactFetch(projectId, artifactId);
@@ -106,11 +112,11 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     setAppliedJob(null);
   }
   const jobId = attempt?.jobId;
-  const [pollScope, setPollScope] = useState({ jobId, projectId, pollRetry, notify });
-  if (pollScope.jobId !== jobId || pollScope.projectId !== projectId || pollScope.pollRetry !== pollRetry || pollScope.notify !== notify) {
-    setPollScope({ jobId, projectId, pollRetry, notify });
+  const [pollScope, setPollScope] = useState({ jobId, projectId, pollRetry, notify, epoch: identity.epoch });
+  if (pollScope.jobId !== jobId || pollScope.projectId !== projectId || pollScope.pollRetry !== pollRetry || pollScope.notify !== notify || pollScope.epoch !== identity.epoch) {
+    setPollScope({ jobId, projectId, pollRetry, notify, epoch: identity.epoch });
     setJob(null);
-    setPolling(Boolean(jobId));
+    setPolling(Boolean(jobId && sessionReady));
     setPollError(null);
   }
 
@@ -123,6 +129,24 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let epoch = sessionIdentity.getSnapshot().epoch;
+    return sessionIdentity.subscribe(() => {
+      const next = sessionIdentity.getSnapshot();
+      if (next.epoch === epoch) return;
+      epoch = next.epoch;
+      operation.current?.abort("session_changed");
+      operation.current = null;
+      setBusy(null);
+      setSavingPrompt(false);
+      setActionError("sessionExpired");
+      if (next.userId && ownerId.current && next.userId !== ownerId.current) {
+        setPrompt(""); setSavedPrompt(""); setDocument(null); setProject(null);
+        setAttempt(null); setJob(null); setReload(value => value + 1);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -139,10 +163,13 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         const user = await getMe(request.signal);
         if (!active) return;
         request.signal.throwIfAborted();
+        const epoch = sessionIdentity.getSnapshot().epoch;
+        ownerId.current = user.id;
+        setVerifiedSession({ epoch, userId: user.id });
         const [projectResult, documentResult] = await Promise.allSettled([
           getProject(projectId, request.signal), clients.document.load(projectId, request.signal),
         ]);
-        if (!active) return;
+        if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
         request.signal.throwIfAborted();
         if (projectResult.status === "rejected") throw projectResult.reason;
         if (documentResult.status === "rejected") throw documentResult.reason;
@@ -159,7 +186,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
             apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
             apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
           ]);
-          if (!active) return;
+          if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
           request.signal.throwIfAborted();
           setPrompt(metadata.artifact.prompt);
           setSavedPrompt(metadata.artifact.prompt);
@@ -205,13 +232,14 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
 
   const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
     if (!artifactId) return;
+    if (sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) throw new Error("Session changed before saving prompt");
     await apiClient(`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`, {
       method: "PATCH", body: JSON.stringify({ prompt: value }), signal,
     });
     signal.throwIfAborted();
-  }, [projectId, artifactId]);
+  }, [projectId, artifactId, verifiedEpoch]);
   useEffect(() => {
-    if (!artifactId || loading || prompt === savedPrompt) return;
+    if (!artifactId || loading || prompt === savedPrompt || !sessionReady) return;
     let active = true;
     const timer = setTimeout(() => {
       setSavingPrompt(true); setDraftError(false);
@@ -225,23 +253,27 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         .finally(() => { if (active) setSavingPrompt(false); });
     }, 600);
     return () => { active = false; clearTimeout(timer); };
-  }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry]);
+  }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry, sessionReady]);
 
   useEffect(() => {
-    if (!jobId) return;
+    if (!jobId || !sessionReady) return;
+    const epoch = identity.epoch;
     const context = currentAttempt.current;
     if (!context) return;
+    const scope = new AbortController();
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
     const poll = async () => {
       const request = createTimedRequest();
       try {
-        const next = await clients.image.getJobStatus(jobId!, request.signal);
-        if (stopped) return;
+        const next = await boundedImageRequest(10000, signal => clients.image.getJobStatus(jobId!, signal), AbortSignal.any([scope.signal, request.signal]));
+        if (stopped || sessionIdentity.getSnapshot().epoch !== epoch) return;
         request.signal.throwIfAborted();
         if (next.jobId !== jobId || next.projectId !== projectId || next.targetId !== context.targetId ||
             next.baseRevision !== context.baseRevision || !["queued", "running", "succeeded", "failed", "cancelled"].includes(next.status) ||
+            (next.artifactId !== undefined && next.artifactId !== artifactId) ||
+            (next.idempotencyKey !== undefined && next.idempotencyKey !== context.idempotencyKey) ||
             (next.status === "succeeded" && (!next.resultAssetId || !uuid.test(next.resultAssetId)))) {
           throw new Error("Unexpected job response");
         }
@@ -258,7 +290,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
           timer = setTimeout(() => { void poll(); }, 1500);
         }
       } catch (error) {
-        if (stopped) return;
+        if (stopped || sessionIdentity.getSnapshot().epoch !== epoch) return;
         const key = errorKey(error, "pollFailed");
         setPollError(key);
         setPolling(false);
@@ -266,11 +298,11 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
       } finally { request.finish(); }
     };
     void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [jobId, projectId, pollRetry, notify, clients]);
+    return () => { stopped = true; scope.abort("scope_changed"); clearTimeout(timer); };
+  }, [jobId, projectId, artifactId, pollRetry, notify, clients, identity.epoch, sessionReady]);
 
   async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string) {
-    if (!mounted.current || operation.current || loading) return false;
+    if (!mounted.current || operation.current || loading || !sessionReady) return false;
     const currentVersion = version.current;
     const identity = sessionIdentity.getSnapshot();
     const isCurrent = () => mounted.current && version.current === currentVersion && sessionIdentity.getSnapshot().epoch === identity.epoch;
@@ -344,9 +376,9 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
       }
       let response: JobResponse;
       try {
-        response = await clients.image.generateImage(projectId, {
+        response = await boundedImageRequest(15000, requestSignal => clients.image.generateImage(projectId, {
           targetId: request.targetId, baseRevision: request.baseRevision, prompt: request.prompt, idempotencyKey: request.idempotencyKey,
-        }, signal);
+        }, requestSignal), signal);
       } catch (error) {
         // A definitive rejection is editable; an uncertain network/5xx result
         // must retain the exact request and key until its outcome is known.
@@ -360,7 +392,10 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
       }
       if (!isCurrent()) return;
       signal.throwIfAborted();
-      if (!uuid.test(response.jobId) || response.projectId !== projectId || response.targetId !== request.targetId || response.baseRevision !== request.baseRevision) {
+      if (!uuid.test(response.jobId) || response.projectId !== projectId || response.targetId !== request.targetId || response.baseRevision !== request.baseRevision ||
+          !["queued", "running", "succeeded", "failed", "cancelled"].includes(response.status) ||
+          (response.artifactId !== undefined && response.artifactId !== artifactId) ||
+          (response.idempotencyKey !== undefined && response.idempotencyKey !== request.idempotencyKey)) {
         throw new Error("Unexpected generation response");
       }
       setAppliedJob(null);
@@ -372,7 +407,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
   async function enhance() {
     if (!prompt.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
     await run("enhance", async (signal, isCurrent) => {
-      const response = await clients.image.enhancePrompt(projectId, prompt.trim(), signal);
+      const response = await boundedImageRequest(15000, requestSignal => clients.image.enhancePrompt(projectId, prompt.trim(), requestSignal), signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
       if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length > 2000) {
@@ -415,7 +450,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     }, "applyFailed");
   }
 
-  return { project, document, loading, loadError, refresh: () => setReload(value => value + 1),
+  return { project, document, sessionReady, loading, loadError, refresh: () => setReload(value => value + 1),
     promptDirty: Boolean(artifactId && prompt !== savedPrompt), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
     prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },

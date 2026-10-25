@@ -9,8 +9,8 @@ import { Modal } from "@/components/common/Modal";
 import { useToast } from "@/components/ui/toast";
 import { createTimedRequest } from "@/lib/api/request";
 
-export function GeneratedResult({ assetId, projectId, editorPath, applied, canApply, busy, onApply }: {
-  assetId: string; projectId: string; editorPath?: string; applied: boolean; canApply: boolean; busy: boolean; onApply: () => Promise<boolean>;
+export function GeneratedResult({ assetId, projectId, editorPath, applied, canApply, busy, applyError, onApply }: {
+  assetId: string; projectId: string; editorPath?: string; applied: boolean; canApply: boolean; busy: boolean; applyError?: string; onApply: () => Promise<boolean>;
 }) {
   const t = useTranslations("generation");
   const notify = useToast();
@@ -59,6 +59,7 @@ export function GeneratedResult({ assetId, projectId, editorPath, applied, canAp
       <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={busy || applied || !canApply || !imageReady || failed}>{applied ? <Check /> : <ArrowRight />}{applied ? t("applied") : t("apply")}</Button>
     </div>
     <Modal open={confirmOpen} onOpenChange={setConfirmOpen} title={t("confirmTitle")} description={t("confirmDescription")} busy={busy}>
+      {applyError && <p role="alert" className="mt-4 text-sm text-destructive">{applyError}</p>}
       <div className="mt-6 flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(false)}>{t("cancel")}</Button>
         <Button disabled={busy} onClick={async () => { if (await onApply()) setConfirmOpen(false); }}>{busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{busy ? t("applying") : t("confirmApply")}</Button></div>
     </Modal>

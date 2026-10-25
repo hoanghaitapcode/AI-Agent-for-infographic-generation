@@ -28,14 +28,14 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const { job, attempt, busy, pollError, loading, loadError } = generation;
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
-  const locked = Boolean(busy || waiting || pollError || unresolved);
-  const isMock = attempt?.providerJobId?.startsWith("mock-") === true;
+  const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady);
+  const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
-  const resultAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
+  const resultAsset = !generation.sessionReady ? undefined : job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
-  const canGenerate = Boolean(generation.prompt.trim()) && generation.prompt.length <= 2000 && !busy && !waiting && !pollError;
+  const canGenerate = generation.sessionReady && Boolean(generation.prompt.trim()) && generation.prompt.length <= 2000 && !busy && !waiting && !pollError;
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const editorPath = artifactId ? `/projects/${projectId}/artifacts/${artifactId}?mode=edit` : `/projects/${projectId}/edit`;
   useEffect(() => {
@@ -109,7 +109,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
               <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading">{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
-                {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} onApply={generation.apply} />
+                {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
                     <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
                     <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
