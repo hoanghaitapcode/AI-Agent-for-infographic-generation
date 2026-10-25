@@ -149,7 +149,6 @@ export const CanvasHost = forwardRef<CanvasHostRef, CanvasHostProps>(
         ref={containerRef}
         data-testid="canvas-host-container"
         className={`relative flex items-center justify-center overflow-auto p-4 ${className}`}
-        style={{ minHeight: "100%" }}
       >
         <div
           className="relative transition-transform duration-150 ease-out shadow-2xl rounded-sm"

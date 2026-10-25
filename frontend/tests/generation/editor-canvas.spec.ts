@@ -57,8 +57,13 @@ test("R11-T01/T03: real artifact canvas renders layers and saves inline text thr
   const state = await editorAPI(page);
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}?mode=edit`);
   await expect(page.getByText("Saved · version 1", { exact: true })).toBeVisible();
-  await page.screenshot({ path: info.outputPath("r11-editor-before-or-after.png"), fullPage: true });
   const canvas = page.getByTestId("canvas-host-svg");
+  const inspectorBox = await page.getByLabel("Title", { exact: true }).boundingBox();
+  const canvasBox = await canvas.boundingBox();
+  expect(inspectorBox).not.toBeNull();
+  expect(canvasBox).not.toBeNull();
+  expect(canvasBox!.y - inspectorBox!.y - inspectorBox!.height).toBeLessThan(100);
+  await page.screenshot({ path: info.outputPath("r11-editor-before-or-after.png"), fullPage: true });
   await expect(canvas).toHaveAttribute("viewBox", "0 0 1080 1440");
   await expect(canvas.locator('[data-element-id="panel-01"] rect')).toHaveAttribute("fill", "#E8F3F0");
   await expect(canvas.locator("image")).toHaveAttribute("href", `/api/v1/assets/${assetId}`);
