@@ -124,7 +124,7 @@ test("R11-T02/T07: restore updates committed canvas and clears missing selection
     await page.getByRole("button", { name: "Xác nhận thay thế bản nháp", exact: true }).click();
     await expect.poll(() => pendingRestores).toBe(1);
     await expect(page.getByLabel("Title", { exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
     releaseRestore();
     await expect(page.getByText("Saved · version 3", { exact: true })).toBeVisible();
     await expect(canvas.getByTestId("text-layer-title-01")).toHaveCount(0);
