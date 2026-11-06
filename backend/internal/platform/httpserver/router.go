@@ -19,6 +19,7 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
+	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
@@ -32,6 +33,10 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 }
 
 func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
+	return NewWithPlanning(pool, authenticate, provider, nil)
+}
+
+func NewWithPlanning(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider, planningService *planning.Service) http.Handler {
 	router := chi.NewRouter()
 	allowedOrigins := []string{
 		"http://localhost:3000",
@@ -178,6 +183,9 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 		editing.NewHandlerWithProvider(editingService, provider).Routes(r)
 		versionRepo := versions.NewRepository(pool)
 		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
+		if planningService != nil {
+			planningService.Routes(r)
+		}
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)

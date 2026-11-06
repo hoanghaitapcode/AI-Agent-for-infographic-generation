@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"infocraft.local/api/internal/auth"
+	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/database"
 	"infocraft.local/api/internal/platform/httpserver"
 	"infocraft.local/api/internal/platform/textprovider"
@@ -60,9 +61,20 @@ func run() error {
 	if os.Getenv("INFOCRAFT_TEXT_PROVIDER") == "mock" {
 		provider = textprovider.LiteralMock{}
 	}
+	planningService := planning.NewService(dbPool, flagEnabled("ENABLE_ARTICLE_PLANNING"), planningProvider())
+	workerCtx, stopWorkers := context.WithCancel(ctx)
+	workersDone := make(chan struct{})
+	go func() {
+		defer close(workersDone)
+		planningService.RunWorkers(workerCtx)
+	}()
+	defer func() {
+		stopWorkers()
+		<-workersDone
+	}()
 	authService := auth.NewService(dbPool)
 	server := &http.Server{
-		Addr: address, Handler: httpserver.NewWithTextProvider(dbPool, auth.RequireAuth(authService), provider),
+		Addr: address, Handler: httpserver.NewWithPlanning(dbPool, auth.RequireAuth(authService), provider, planningService),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second,
 	}
@@ -80,6 +92,30 @@ func run() error {
 		return server.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+func planningProvider() planning.AnalysisProvider {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFOCRAFT_PLANNING_TEXT_PROVIDER"))) {
+	case "mock":
+		if flagEnabled("DEV_MODE") {
+			return planning.MockAnalysisProvider{}
+		}
+		slog.Warn("Planning mock requires DEV_MODE")
+	case "real":
+		provider, err := planning.NewGeminiAnalysisProvider(
+			os.Getenv("INFOCRAFT_PLANNING_GEMINI_API_KEY"), os.Getenv("INFOCRAFT_PLANNING_GEMINI_MODEL"), 0,
+		)
+		if err == nil {
+			return provider
+		}
+		slog.Warn("Planning Gemini provider configuration is invalid")
+	}
+	return nil
+}
+
+func flagEnabled(name string) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
+	return v == "true" || v == "1" || v == "yes"
 }
 
 func loadDotEnv() error {
@@ -123,13 +159,7 @@ func loadDotEnv() error {
 // via ALLOW_DB_FALLBACK or DEV_MODE environment variables.
 // Defaults to false to prevent unintended fallback outside local dev.
 func checkDBFallbackAllowed() bool {
-	for _, env := range []string{"ALLOW_DB_FALLBACK", "DEV_MODE"} {
-		v := strings.ToLower(strings.TrimSpace(os.Getenv(env)))
-		if v == "true" || v == "1" || v == "yes" {
-			return true
-		}
-	}
-	return false
+	return flagEnabled("ALLOW_DB_FALLBACK") || flagEnabled("DEV_MODE")
 }
 
 // setupDB initializes the database pool. If connection fails:

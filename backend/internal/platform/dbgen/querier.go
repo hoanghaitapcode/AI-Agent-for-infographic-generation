@@ -11,6 +11,10 @@ import (
 )
 
 type Querier interface {
+	CheckPlanningArtifact(ctx context.Context, arg CheckPlanningArtifactParams) (pgtype.UUID, error)
+	CheckpointPlanningAnalysis(ctx context.Context, arg CheckpointPlanningAnalysisParams) (int64, error)
+	ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
+	CountActivePlanningJobs(ctx context.Context, ownerID pgtype.UUID) (int64, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
@@ -22,6 +26,7 @@ type Querier interface {
 	DeleteProjectByIDAndOwner(ctx context.Context, arg DeleteProjectByIDAndOwnerParams) (pgtype.UUID, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	DeleteSessionsByUserID(ctx context.Context, userID pgtype.UUID) error
+	FailPlanningJob(ctx context.Context, arg FailPlanningJobParams) (int64, error)
 	GetAssetByID(ctx context.Context, id pgtype.UUID) (Asset, error)
 	GetAssetByIDAndOwner(ctx context.Context, arg GetAssetByIDAndOwnerParams) (Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
@@ -33,14 +38,34 @@ type Querier interface {
 	GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwnerParams) (Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
 	GetNextQueuedJob(ctx context.Context) (Job, error)
+	GetPlanningAnalysis(ctx context.Context, arg GetPlanningAnalysisParams) ([]byte, error)
+	GetPlanningAnalysisOrigin(ctx context.Context, arg GetPlanningAnalysisOriginParams) (GetPlanningAnalysisOriginRow, error)
+	GetPlanningBrief(ctx context.Context, arg GetPlanningBriefParams) ([]byte, error)
+	GetPlanningJob(ctx context.Context, arg GetPlanningJobParams) (PlanningJob, error)
+	GetPlanningJobByKey(ctx context.Context, arg GetPlanningJobByKeyParams) (PlanningJob, error)
+	GetPlanningMutation(ctx context.Context, arg GetPlanningMutationParams) (GetPlanningMutationRow, error)
+	GetPlanningSource(ctx context.Context, arg GetPlanningSourceParams) ([]byte, error)
+	GetPlanningWorkspace(ctx context.Context, arg GetPlanningWorkspaceParams) (PlanningWorkspace, error)
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
 	GetSessionWithUserByTokenHash(ctx context.Context, tokenHash string) (GetSessionWithUserByTokenHashRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
+	HeartbeatPlanningJob(ctx context.Context, arg HeartbeatPlanningJobParams) (int64, error)
+	InsertPlanningAnalysis(ctx context.Context, arg InsertPlanningAnalysisParams) error
+	InsertPlanningBrief(ctx context.Context, arg InsertPlanningBriefParams) error
+	InsertPlanningJob(ctx context.Context, arg InsertPlanningJobParams) (PlanningJob, error)
+	InsertPlanningMutation(ctx context.Context, arg InsertPlanningMutationParams) error
+	InsertPlanningSource(ctx context.Context, arg InsertPlanningSourceParams) error
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
+	ListPlanningJobs(ctx context.Context, arg ListPlanningJobsParams) ([]PlanningJob, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
+	LockPlanningAdmission(ctx context.Context, ownerID pgtype.UUID) error
+	LockPlanningArtifact(ctx context.Context, arg LockPlanningArtifactParams) (pgtype.UUID, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
+	MarkPlanningProviderCall(ctx context.Context, arg MarkPlanningProviderCallParams) (int64, error)
+	SavePlanningWorkspace(ctx context.Context, arg SavePlanningWorkspaceParams) (PlanningWorkspace, error)
+	SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)

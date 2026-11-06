@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api/client";
 import type { User, LoginCredentials, RegisterCredentials, AuthResponse } from "./types";
+import { announceSessionChange } from "./session-change";
 
 export async function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<User> {
   const data = await apiClient<AuthResponse>("/api/v1/auth/login", {
@@ -7,6 +8,7 @@ export async function login(credentials: LoginCredentials, signal?: AbortSignal)
     body: JSON.stringify(credentials),
     signal,
   });
+  announceSessionChange();
   return data.user;
 }
 
@@ -16,6 +18,7 @@ export async function register(credentials: RegisterCredentials, signal?: AbortS
     body: JSON.stringify(credentials),
     signal,
   });
+  announceSessionChange();
   return data.user;
 }
 
@@ -33,4 +36,5 @@ export async function logout(signal?: AbortSignal): Promise<void> {
     method: "POST",
     signal,
   });
+  announceSessionChange(true);
 }
