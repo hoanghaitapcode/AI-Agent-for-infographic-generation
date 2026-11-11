@@ -14,7 +14,7 @@ test("R14 fast lane executes Go tests/vet and pinned sqlc generate/vet/drift wit
   assert.equal(report.status, "pass");
   assert.equal(report.database_status, "not_run");
   assert.equal(report.all.fail, 0);
-  assert.deepEqual(report.database_required, { executed: 17, pass: 0, fail: 0, skip: 17, not_run: 0 });
+  assert.deepEqual(report.database_required, { executed: 20, pass: 0, fail: 0, skip: 20, not_run: 0 });
   for (const name of ["go-vet", "go-test", "sqlc-generate", "sqlc-drift", "sqlc-vet"]) assert.ok(report.steps.some(step => step.name === name && step.status === "pass"), name);
 });
 

@@ -1,5 +1,6 @@
 import { apiClient, APIError } from "@/lib/api/client";
 import type { User, LoginCredentials, RegisterCredentials, AuthResponse } from "./types";
+import { announceSessionChange } from "./session-change";
 import { sessionIdentity } from "./session-identity";
 
 function verifiedUser(value: unknown): User {
@@ -19,6 +20,7 @@ export async function login(credentials: LoginCredentials, signal?: AbortSignal)
   signal?.throwIfAborted();
   const user = verifiedUser(data.user);
   sessionIdentity.begin(user.id);
+  announceSessionChange();
   return user;
 }
 
@@ -31,6 +33,7 @@ export async function register(credentials: RegisterCredentials, signal?: AbortS
   signal?.throwIfAborted();
   const user = verifiedUser(data.user);
   sessionIdentity.begin(user.id);
+  announceSessionChange();
   return user;
 }
 
@@ -60,4 +63,5 @@ export async function logout(signal?: AbortSignal): Promise<void> {
   });
   signal?.throwIfAborted();
   sessionIdentity.end(epoch);
+  announceSessionChange(true);
 }

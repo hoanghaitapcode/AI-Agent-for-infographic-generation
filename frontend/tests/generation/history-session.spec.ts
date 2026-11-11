@@ -16,6 +16,9 @@ async function historyAPI(page: Page, artifact = false) {
   await page.route("**/api/v1/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (artifact && path === `${documentBase}/planning/workspace` && request.method() === "GET") return route.fulfill({ json: {
+      workspace: { projectId, artifactId, version: 0 }, articlePlanning: { enabled: false, schemaVersion: 1 },
+    } });
     const user = { id: state.userId, displayName: "History user", email: "history@example.com" };
     if (path.endsWith("/auth/me")) { state.meCalls++; return route.fulfill(state.authenticated ? { json: { user } } : { status: 401, json: { error: { code: "unauthenticated", message: "Expired" } } }); }
     if (path.endsWith("/auth/logout")) { state.authenticated = false; state.logoutCalls++; return route.fulfill({ json: { message: "Logged out" } }); }

@@ -18,6 +18,7 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
+	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
@@ -148,14 +149,15 @@ func redactError(err error) string {
 
 // Adapters holds pluggable adapters for NewRouter.
 type Adapters struct {
-	ImageAdapter  images.ImageAdapter
-	TextProvider  textprovider.Provider
-	AssetStore    images.AssetStore
-	ImageEnhancer images.PromptEnhancer
-	ImageRepo     images.Repository
-	StagingStore  images.StagingStore
-	ImageExecutor images.Executor
-	JobWorker     *images.JobWorker
+	PlanningService *planning.Service
+	ImageAdapter    images.ImageAdapter
+	TextProvider    textprovider.Provider
+	AssetStore      images.AssetStore
+	ImageEnhancer   images.PromptEnhancer
+	ImageRepo       images.Repository
+	StagingStore    images.StagingStore
+	ImageExecutor   images.Executor
+	JobWorker       *images.JobWorker
 }
 
 // authenticate is TV1's verified-account middleware. With nil, feature routes
@@ -166,6 +168,10 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 
 func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
 	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider})
+}
+
+func NewWithPlanning(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider, service *planning.Service) http.Handler {
+	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider, PlanningService: service})
 }
 
 func NewRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters) http.Handler {
@@ -185,7 +191,6 @@ func NewRouterWithPinger(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 
 func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters, pinger DBPinger, enableWorker bool) (http.Handler, *images.JobWorker) {
 	router := chi.NewRouter()
-
 
 	allowedOrigins := cfg.CORSAllowedOrigins
 	if len(allowedOrigins) == 0 {
@@ -332,6 +337,9 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		editing.NewHandlerWithProvider(editingService, adapters.TextProvider).Routes(r)
 		versionRepo := versions.NewRepository(pool)
 		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
+		if adapters.PlanningService != nil {
+			adapters.PlanningService.Routes(r)
+		}
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)

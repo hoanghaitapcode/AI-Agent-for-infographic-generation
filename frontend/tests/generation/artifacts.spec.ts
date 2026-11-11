@@ -34,6 +34,9 @@ async function workspaceAPI(page: Page) {
       const [id, ...parts] = path.slice(base.length + 1).split("/"); const endpoint = parts.join("/");
       const artifact = items.find(item => item.id === id);
       if (!artifact) return route.fulfill({ status: 404, json: { error: { code: "not_found" } } });
+      if (endpoint === "planning/workspace" && method === "GET") return route.fulfill({ json: {
+        workspace: { projectId, artifactId: id, version: 0 }, articlePlanning: { enabled: false, schemaVersion: 1 },
+      } });
       if (!endpoint) {
         if (method === "DELETE") { items.splice(items.indexOf(artifact), 1); docs.delete(id); jobs.delete(id); return route.fulfill({ status: 204 }); }
         if (method === "PATCH") Object.assign(artifact, req.postDataJSON());

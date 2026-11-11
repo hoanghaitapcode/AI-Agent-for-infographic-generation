@@ -11,5 +11,5 @@ export default async function Page({ params, searchParams }: {
   const { mode } = await searchParams;
   const projectId = id.toLowerCase();
   const selectedId = artifactId.toLowerCase();
-  return <ProjectWorkspace key={`${projectId}:${selectedId}`} projectId={projectId} artifactId={selectedId} mode={mode === "edit" ? "edit" : "generate"} />;
+  return <ProjectWorkspace key={`${projectId}:${selectedId}`} projectId={projectId} artifactId={selectedId} mode={mode === "edit" || mode === "analysis" ? mode : "generate"} />;
 }

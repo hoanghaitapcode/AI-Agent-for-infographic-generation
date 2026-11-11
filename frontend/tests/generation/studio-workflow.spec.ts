@@ -18,6 +18,9 @@ async function studioAPI(page: Page) {
   const artifact = `${base}/artifacts/${artifactId}`;
   await page.route("**/api/v1/**", async route => {
     const request = route.request(); const path = new URL(request.url()).pathname;
+    if (path === `${artifact}/planning/workspace` && request.method() === "GET") return route.fulfill({ json: {
+      workspace: { projectId, artifactId, version: 0 }, articlePlanning: { enabled: false, schemaVersion: 1 },
+    } });
     if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } } });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [project], limit: 12, offset: 0 } });
     if (path === base) return route.fulfill({ json: { project } });

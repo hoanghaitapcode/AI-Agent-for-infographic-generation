@@ -15,6 +15,8 @@ import { createTimedRequest } from "@/lib/api/request";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import { GenerationPage } from "@/features/generation/GenerationPage";
+import { PlanningWorkspace } from "@/features/generation/planning/PlanningWorkspace";
+import { planningApi } from "@/features/generation/planning/api";
 import { ConnectedEditor } from "@/features/editor/components/ConnectedEditor";
 import type { NavigationState } from "@/types/navigation";
 import { createArtifact, deleteArtifact, listArtifacts, updateArtifact } from "./api";
@@ -34,6 +36,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [planningAvailable, setPlanningAvailable] = useState(false);
   const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Artifact | null>(null);
   const [name, setName] = useState("");
@@ -56,6 +59,18 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     return () => { mounted.current = false; listVersion.current += 1; };
   }, []);
   useEffect(() => { navigating.current = false; }, [artifactId, mode]);
+
+  useEffect(() => {
+    if (!selected) return;
+    let current = true;
+    planningApi({ projectId, artifactId: selected.id }).workspace().then(({ workspace, articlePlanning }) => {
+      if (current) setPlanningAvailable(Boolean(
+        workspace.projectId === projectId && workspace.artifactId === selected.id &&
+        ((articlePlanning?.enabled && articlePlanning.schemaVersion === 1) || workspace.version > 0),
+      ));
+    }).catch(() => { if (current) setPlanningAvailable(false); });
+    return () => { current = false; };
+  }, [projectId, selected]);
 
   const handleAuthError = useCallback((error: unknown) => {
     if (!(error instanceof APIError) || (error.status !== 401 && error.status !== 403)) return false;
@@ -224,7 +239,8 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         </Sheet>
         <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
         {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
-          {(["generate", "edit"] as const).map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
+          {(["generate", "analysis", "edit"] as const).filter(tab => tab !== "analysis" || planningAvailable || mode === "analysis")
+            .map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
       </header>
       {navigationState.busy && <p role="status" className={styles.notice}>{t("waitForSave")}</p>}
@@ -233,7 +249,9 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         {loading ? <p role="status" className={styles.empty}>{t("loading")}</p>
           : selected ? mode === "edit"
             ? <ConnectedEditor key={`${projectId}:${selected.id}:edit`} projectId={projectId} artifactId={selected.id} embedded onNavigationStateChange={reportNavigationState} />
-            : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt} onArtifactChanged={reloadArtifacts} onNavigationStateChange={reportNavigationState} />
+            : mode === "analysis"
+              ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} />
+              : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt} onArtifactChanged={reloadArtifacts} onNavigationStateChange={reportNavigationState} />
             : !loadFailed && <section className={styles.empty}><FileImage size={40} /><h2>{t(artifactId ? "notFound" : "emptyTitle")}</h2><p>{t(artifactId ? "notFoundHelp" : "emptyHelp")}</p><Button disabled={locked} onClick={() => guard(() => openName({ kind: "create" }))}><Plus />{t("create")}</Button></section>}
       </main>
     </div>

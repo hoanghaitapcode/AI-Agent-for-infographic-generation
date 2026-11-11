@@ -64,6 +64,89 @@ type Job struct {
 	ErrorCode          pgtype.Text        `json:"error_code"`
 }
 
+type PlanningAnalysis struct {
+	ID         pgtype.UUID `json:"id"`
+	ProjectID  pgtype.UUID `json:"project_id"`
+	ArtifactID pgtype.UUID `json:"artifact_id"`
+	SourceID   pgtype.UUID `json:"source_id"`
+	BriefID    pgtype.UUID `json:"brief_id"`
+	Snapshot   []byte      `json:"snapshot"`
+}
+
+type PlanningBrief struct {
+	ID         pgtype.UUID `json:"id"`
+	ProjectID  pgtype.UUID `json:"project_id"`
+	ArtifactID pgtype.UUID `json:"artifact_id"`
+	Snapshot   []byte      `json:"snapshot"`
+}
+
+type PlanningDirectionSet struct {
+	ID         pgtype.UUID `json:"id"`
+	ProjectID  pgtype.UUID `json:"project_id"`
+	ArtifactID pgtype.UUID `json:"artifact_id"`
+	AnalysisID pgtype.UUID `json:"analysis_id"`
+	BriefID    pgtype.UUID `json:"brief_id"`
+	Snapshot   []byte      `json:"snapshot"`
+}
+
+type PlanningJob struct {
+	ID                   pgtype.UUID        `json:"id"`
+	OwnerID              pgtype.UUID        `json:"owner_id"`
+	ProjectID            pgtype.UUID        `json:"project_id"`
+	ArtifactID           pgtype.UUID        `json:"artifact_id"`
+	Kind                 string             `json:"kind"`
+	Status               string             `json:"status"`
+	IdempotencyKey       pgtype.UUID        `json:"idempotency_key"`
+	RequestHash          []byte             `json:"request_hash"`
+	BaseWorkspaceVersion int64              `json:"base_workspace_version"`
+	SourceID             pgtype.UUID        `json:"source_id"`
+	BriefID              pgtype.UUID        `json:"brief_id"`
+	ResultType           pgtype.Text        `json:"result_type"`
+	ResultID             pgtype.UUID        `json:"result_id"`
+	Error                []byte             `json:"error"`
+	ProviderMode         string             `json:"provider_mode"`
+	LeaseToken           pgtype.UUID        `json:"lease_token"`
+	LeaseExpiresAt       pgtype.Timestamptz `json:"lease_expires_at"`
+	RunStartedAt         pgtype.Timestamptz `json:"run_started_at"`
+	CallsStarted         int32              `json:"calls_started"`
+	Checkpoint           []byte             `json:"checkpoint"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PlanningMutation struct {
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	ProjectID      pgtype.UUID        `json:"project_id"`
+	ArtifactID     pgtype.UUID        `json:"artifact_id"`
+	Operation      string             `json:"operation"`
+	IdempotencyKey pgtype.UUID        `json:"idempotency_key"`
+	RequestHash    []byte             `json:"request_hash"`
+	Response       []byte             `json:"response"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlanningSource struct {
+	ID             pgtype.UUID `json:"id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	ArtifactID     pgtype.UUID `json:"artifact_id"`
+	ParentSourceID pgtype.UUID `json:"parent_source_id"`
+	Snapshot       []byte      `json:"snapshot"`
+}
+
+type PlanningWorkspace struct {
+	ProjectID         pgtype.UUID        `json:"project_id"`
+	ArtifactID        pgtype.UUID        `json:"artifact_id"`
+	Version           int64              `json:"version"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	SourceID          pgtype.UUID        `json:"source_id"`
+	BriefID           pgtype.UUID        `json:"brief_id"`
+	AnalysisID        pgtype.UUID        `json:"analysis_id"`
+	DirectionSetID    pgtype.UUID        `json:"direction_set_id"`
+	DirectionID       pgtype.Text        `json:"direction_id"`
+	OutlineID         pgtype.UUID        `json:"outline_id"`
+	ApprovedOutlineID pgtype.UUID        `json:"approved_outline_id"`
+}
+
 type Project struct {
 	ID        pgtype.UUID        `json:"id"`
 	OwnerID   pgtype.UUID        `json:"owner_id"`
