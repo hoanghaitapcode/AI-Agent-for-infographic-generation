@@ -48,7 +48,7 @@ test("R14-T06: the old prefix-selected test cannot stand in for all required DB 
   assert.equal(result.status, 1);
   assert.equal(result.report?.status, "fail");
   assert.equal(result.report.required.pass, 1);
-  assert.equal(result.report.required.not_run, 16);
+  assert.equal(result.report.required.not_run, 19);
   assert.ok(result.report.tests.some(value => value.test === "TestArtifactAPIIntegration" && value.status === "not_run"));
 });
 
