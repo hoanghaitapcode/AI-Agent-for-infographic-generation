@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { getMe } from "@/features/auth/api";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
-import { createImageAPI, imageAPI, type JobResponse, type JobStatusResponse } from "@/features/images/api";
+import { createImageAPI, imageAPI, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
 import { apiClient } from "@/lib/api/client";
 import { useToast } from "@/components/ui/toast";
@@ -15,6 +17,8 @@ import { generationDraftKey } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
 import { createTimedRequest } from "@/lib/api/request";
 import type { GenerationAttempt as Attempt } from "@/types/generation";
+import { boundedImageRequest } from "@/features/images/request-lifetime";
+import { createImageGenerationWorkflow, type FrozenAttempt } from "@/features/images/workflow";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,7 +29,7 @@ function errorKey(error: unknown, fallback: string) {
   if (status === 403 || status === 404) return "notFound";
   if (status === 409) return "documentChanged";
   if (code === "gemini_not_configured") return "enhanceUnavailable";
-  if (code === "poll_timed_out") return "pollTimedOut";
+  if (code === "poll_timed_out" || code === "budget") return "pollTimedOut";
   return fallback;
 }
 
@@ -50,9 +54,26 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
   } catch { return null; }
 }
 
+function toAttempt(frozen: FrozenAttempt): Attempt {
+  return {
+    projectId: frozen.projectId,
+    targetId: frozen.targetId,
+    prompt: frozen.prompt,
+    baseRevision: frozen.baseRevision,
+    idempotencyKey: frozen.idempotencyKey,
+    jobId: frozen.jobId,
+    providerJobId: frozen.providerJobId,
+  };
+}
+
 export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "") {
   const router = useRouter();
   const notify = useToast();
+  const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
+  const ownerId = useRef<string | null>(null);
+  const [verifiedSession, setVerifiedSession] = useState<{ epoch: number | null; userId: string | null }>({ epoch: null, userId: null });
+  const verifiedEpoch = verifiedSession.epoch;
+  const sessionReady = verifiedEpoch === identity.epoch && verifiedSession.userId === identity.userId && Boolean(identity.userId);
   const clients = useMemo(() => {
     if (!artifactId) return { document: documentAPI, image: imageAPI };
     const request = createArtifactFetch(projectId, artifactId);
@@ -82,7 +103,6 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [polling, setPolling] = useState(false);
   const [pollError, setPollError] = useState<string | null>(null);
-  const [pollRetry, setPollRetry] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [appliedJob, setAppliedJob] = useState<string | null>(null);
   const [loadScope, setLoadScope] = useState({ projectId, artifactId, initialTargetId, reload, router });
@@ -103,25 +123,128 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     setTargetId("");
     setAppliedJob(null);
   }
-  const jobId = attempt?.jobId;
-  const [pollScope, setPollScope] = useState({ jobId, projectId, pollRetry, notify });
-  if (pollScope.jobId !== jobId || pollScope.projectId !== projectId || pollScope.pollRetry !== pollRetry || pollScope.notify !== notify) {
-    setPollScope({ jobId, projectId, pollRetry, notify });
-    setJob(null);
-    setPolling(Boolean(jobId));
-    setPollError(null);
-  }
 
-  function remember(next: Attempt) {
+  // Shared sequencing: submit / poll / apply live in the workflow.
+  // Document apply lives in a callback (not the store constructor) so render
+  // only wires effects; currentAttempt is read when apply actually runs.
+  const applyToDocument = useCallback(async (args: { assetId: string; targetId: string; signal: AbortSignal }) => {
+    const { assetId, targetId: target, signal } = args;
+    const context = currentAttempt.current;
+    const latest = await clients.document.load(projectId, signal);
+    const targetEl = latest.elements.find(element => element.id === target);
+    if (!targetEl || targetEl.kind !== "image" || targetEl.locks.content) {
+      return { success: false as const, reason: "element_missing" as const, status: 409 };
+    }
+    if (targetEl.assetId === assetId) return { success: true as const, assetId };
+    if (context && latest.revision !== context.baseRevision) {
+      return { success: false as const, reason: "revision_changed" as const, status: 409 };
+    }
+    const saved = await clients.document.save(projectId, { ...latest, elements: latest.elements.map(element =>
+      element.id === targetEl.id && element.kind === "image" ? { ...element, assetId } : element) }, signal);
+    if (!saved.elements.some(element => element.id === targetEl.id && element.kind === "image" && element.assetId === assetId)) {
+      return { success: false as const, reason: "update_failed" as const };
+    }
+    committed(latest, saved);
+    const identitySnapshot = sessionIdentity.getSnapshot();
+    if (identitySnapshot.userId && !signal.aborted) {
+      versionCache.invalidateList({ userId: identitySnapshot.userId, projectId, artifactId: artifactId ?? null, sessionEpoch: identitySnapshot.epoch });
+    }
+    setDocument(saved);
+    return { success: true as const, assetId };
+  }, [clients, projectId, artifactId]);
+
+  const workflow = useMemo(() => createImageGenerationWorkflow({
+    api: {
+      generateImage: (id, req, signal) => clients.image.generateImage(id, req, signal),
+      getJobStatus: (id, signal) => clients.image.getJobStatus(id, signal),
+      enhancePrompt: (id, p, signal) => clients.image.enhancePrompt(id, p, signal),
+    },
+    // Real commit adapter is installed in the effect below (never used before then).
+    commit: { apply: () => Promise.resolve({ success: false as const, reason: "update_failed" as const }) },
+  }), [clients]);
+
+  useEffect(() => {
+    workflow.configure({
+      api: {
+        generateImage: (id, req, signal) => clients.image.generateImage(id, req, signal),
+        getJobStatus: (id, signal) => clients.image.getJobStatus(id, signal),
+        enhancePrompt: (id, p, signal) => clients.image.enhancePrompt(id, p, signal),
+      },
+      commit: { apply: applyToDocument },
+    });
+  }, [workflow, clients, applyToDocument]);
+
+  useEffect(() => () => { workflow.cancelPending(); }, [workflow]);
+
+  const remember = useCallback((next: Attempt | null) => {
     currentAttempt.current = next;
     setAttempt(next);
-    try { if (storageKey.current) sessionStorage.setItem(storageKey.current, JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
-  }
+    try {
+      if (storageKey.current) {
+        if (next) sessionStorage.setItem(storageKey.current, JSON.stringify(next));
+        else sessionStorage.removeItem(storageKey.current);
+      }
+    } catch { /* Storage may be unavailable. */ }
+  }, []);
+
+  // Mirror workflow state → studio UI (single subscription; no per-field loops).
+  useEffect(() => workflow.subscribe(state => {
+    if (!mounted.current) return;
+    setJob(state.job);
+    setPolling(state.phase === "polling");
+    if (state.attempt) remember(toAttempt(state.attempt));
+    else if (attempt && state.phase === "idle" && state.error) { /* keep attempt on submit error for retry */ }
+    if (state.error?.kind === "poll") {
+      const key = errorKey({ code: state.error.code, status: state.error.status }, "pollFailed");
+      setPollError(key);
+      setPolling(false);
+      notify({ id: `generation:${projectId}`, kind: "error", message: `generation.${key}` });
+    } else if (state.phase === "polling") {
+      setPollError(null);
+    }
+    if (state.phase === "ready" && state.job && state.job.status === "succeeded" && state.job.jobId) {
+      setPolling(false);
+      notify({
+        id: `generation:${projectId}`,
+        kind: "success",
+        message: state.job.errorCode === "provider_outcome_unknown" ? "generation.providerOutcomeUnknown" : "generation.readyToast",
+      });
+    } else if (state.phase === "failed" && state.job && (state.job.status === "failed" || state.job.status === "cancelled")) {
+      setPolling(false);
+      notify({ id: `generation:${projectId}`, kind: "error", message: "generation.generationFailed" });
+    }
+    if (state.appliedJobId) setAppliedJob(state.appliedJobId);
+  }), [workflow, notify, projectId, remember, attempt]);
+
+  useEffect(() => {
+    workflow.setScope(sessionReady && targetId
+      ? { projectId, artifactId, targetId, baseRevision: document?.revision ?? 1, sessionEpoch: identity.epoch }
+      : null);
+  }, [workflow, sessionReady, projectId, artifactId, targetId, document?.revision, identity.epoch]);
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+    return () => { mounted.current = false; workflow.cancelPending(); };
+  }, [workflow]);
+
+  useEffect(() => {
+    let epoch = sessionIdentity.getSnapshot().epoch;
+    return sessionIdentity.subscribe(() => {
+      const next = sessionIdentity.getSnapshot();
+      if (next.epoch === epoch) return;
+      epoch = next.epoch;
+      workflow.invalidateSession(next.epoch);
+      operation.current?.abort("session_changed");
+      operation.current = null;
+      setBusy(null);
+      setSavingPrompt(false);
+      setActionError("sessionExpired");
+      if (next.userId && ownerId.current && next.userId !== ownerId.current) {
+        setPrompt(""); setSavedPrompt(""); setDocument(null); setProject(null);
+        setAttempt(null); setJob(null); setReload(value => value + 1);
+      }
+    });
+  }, [workflow]);
 
   useEffect(() => {
     let active = true;
@@ -137,10 +260,13 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         const user = await getMe(request.signal);
         if (!active) return;
         request.signal.throwIfAborted();
+        const epoch = sessionIdentity.getSnapshot().epoch;
+        ownerId.current = user.id;
+        setVerifiedSession({ epoch, userId: user.id });
         const [projectResult, documentResult] = await Promise.allSettled([
           getProject(projectId, request.signal), clients.document.load(projectId, request.signal),
         ]);
-        if (!active) return;
+        if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
         request.signal.throwIfAborted();
         if (projectResult.status === "rejected") throw projectResult.reason;
         if (documentResult.status === "rejected") throw documentResult.reason;
@@ -157,7 +283,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
             apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
             apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
           ]);
-          if (!active) return;
+          if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
           request.signal.throwIfAborted();
           setPrompt(metadata.artifact.prompt);
           setSavedPrompt(metadata.artifact.prompt);
@@ -170,8 +296,22 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         if (cached) {
           currentAttempt.current = cached;
           setAttempt(cached);
-          if (!artifactId || !cached.jobId) setPrompt(cached.prompt);
           setTargetId(cached.targetId);
+          // Restore into the workflow without auto-submitting.
+          workflow.seed({
+            projectId, targetId: cached.targetId, baseRevision: cached.baseRevision,
+            prompt: cached.prompt, idempotencyKey: cached.idempotencyKey, jobId: cached.jobId,
+            providerJobId: cached.providerJobId, artifactId: artifactId ?? null,
+          });
+          if (cached.jobId) {
+            // Resume tracking a known job without creating a new generation.
+            workflow.recover({
+              projectId, targetId: cached.targetId, baseRevision: cached.baseRevision,
+              prompt: cached.prompt, idempotencyKey: cached.idempotencyKey, jobId: cached.jobId,
+              providerJobId: cached.providerJobId, artifactId: artifactId ?? null,
+            }, epoch);
+          }
+          if (!artifactId || !cached.jobId) setPrompt(cached.prompt);
         } else {
           try {
             const draftKey = generationDraftKey(user.id, projectId);
@@ -199,17 +339,18 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     }
     void load();
     return () => { active = false; ++currentVersion.current; };
-  }, [projectId, artifactId, initialTargetId, reload, router, clients]);
+  }, [projectId, artifactId, initialTargetId, reload, router, clients, workflow]);
 
   const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
     if (!artifactId) return;
+    if (sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) throw new Error("Session changed before saving prompt");
     await apiClient(`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`, {
       method: "PATCH", body: JSON.stringify({ prompt: value }), signal,
     });
     signal.throwIfAborted();
-  }, [projectId, artifactId]);
+  }, [projectId, artifactId, verifiedEpoch]);
   useEffect(() => {
-    if (!artifactId || loading || prompt === savedPrompt) return;
+    if (!artifactId || loading || prompt === savedPrompt || !sessionReady) return;
     let active = true;
     const timer = setTimeout(() => {
       setSavingPrompt(true); setDraftError(false);
@@ -223,58 +364,25 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         .finally(() => { if (active) setSavingPrompt(false); });
     }, 600);
     return () => { active = false; clearTimeout(timer); };
-  }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry]);
+  }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry, sessionReady]);
 
-  useEffect(() => {
-    if (!jobId) return;
-    const context = currentAttempt.current;
-    if (!context) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const startedAt = Date.now();
-    const poll = async () => {
-      const request = createTimedRequest();
-      try {
-        const next = await clients.image.getJobStatus(jobId!, request.signal);
-        if (stopped) return;
-        request.signal.throwIfAborted();
-        if (next.jobId !== jobId || next.projectId !== projectId || next.targetId !== context.targetId ||
-            next.baseRevision !== context.baseRevision || !["queued", "running", "succeeded", "failed", "cancelled"].includes(next.status) ||
-            (next.status === "succeeded" && (!next.resultAssetId || !uuid.test(next.resultAssetId)))) {
-          throw new Error("Unexpected job response");
-        }
-        setJob(next);
-        if (next.status === "succeeded" || next.status === "failed" || next.status === "cancelled") {
-          setPolling(false);
-          notify({ id: `generation:${projectId}`, kind: next.status === "succeeded" ? "success" : "error",
-            message: next.status === "succeeded" ? "generation.readyToast" : "generation.generationFailed" });
-        } else {
-          if (Date.now() - startedAt > 180000) throw Object.assign(new Error("Polling timed out"), { code: "poll_timed_out" });
-          timer = setTimeout(() => { void poll(); }, 1500);
-        }
-      } catch (error) {
-        if (stopped) return;
-        const key = errorKey(error, "pollFailed");
-        setPollError(key);
-        setPolling(false);
-        notify({ id: `generation:${projectId}`, kind: "error", message: `generation.${key}` });
-      } finally { request.finish(); }
-    };
-    void poll();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [jobId, projectId, pollRetry, notify, clients]);
-
-  async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>, fallback: string) {
-    if (!mounted.current || operation.current || loading) return false;
+  async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string) {
+    if (!mounted.current || operation.current || loading || !sessionReady) return false;
     const currentVersion = version.current;
-    const isCurrent = () => mounted.current && version.current === currentVersion;
+    const identitySnapshot = sessionIdentity.getSnapshot();
+    const isCurrent = () => mounted.current && version.current === currentVersion && sessionIdentity.getSnapshot().epoch === identitySnapshot.epoch;
     const controller = new AbortController();
     operation.current = controller;
     setBusy(kind);
     setActionError(null);
     const timeout = window.setTimeout(() => controller.abort("timeout"), 45000);
     try {
-      await action(controller.signal, isCurrent);
+      await action(controller.signal, isCurrent, (previous, next) => {
+        committed(previous, next);
+        if (isCurrent() && identitySnapshot.userId && !controller.signal.aborted) {
+          versionCache.invalidateList({ userId: identitySnapshot.userId, projectId, artifactId: artifactId ?? null, sessionEpoch: identitySnapshot.epoch });
+        }
+      });
       return isCurrent() && !controller.signal.aborted;
     } catch (error) {
       if (!isCurrent()) return false;
@@ -291,7 +399,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
 
   async function generate() {
     if (!prompt.trim() || prompt.length > 2000 || loading || polling || pollError) return;
-    await run("generate", async (signal, isCurrent) => {
+    await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
         if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(prompt, signal); if (!isCurrent()) return; setSavedPrompt(prompt); }
@@ -311,7 +419,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
             const next = await clients.document.save(projectId, { ...spec, elements: [...spec.elements, frame] }, signal);
             if (!isCurrent()) return;
             signal.throwIfAborted();
-            committed(spec, next);
+            onCommitted(spec, next);
             spec = next;
           }
           selected = id;
@@ -328,38 +436,48 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         setJob(null);
         setAppliedJob(null);
         remember(request);
+      } else {
+        // Uncertain retry: recover the frozen attempt through the shared workflow.
+        remember(request);
       }
-      let response: JobResponse;
-      try {
-        response = await clients.image.generateImage(projectId, {
-          targetId: request.targetId, baseRevision: request.baseRevision, prompt: request.prompt, idempotencyKey: request.idempotencyKey,
-        }, signal);
-      } catch (error) {
-        // A definitive rejection is editable; an uncertain network/5xx result
-        // must retain the exact request and key until its outcome is known.
-        const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
-        if (isCurrent() && !signal.aborted && typeof status === "number" && [400, 403, 404, 409, 422].includes(status)) {
-          currentAttempt.current = null;
-          setAttempt(null);
-          try { if (storageKey.current) sessionStorage.removeItem(storageKey.current); } catch { /* Storage may be unavailable. */ }
-        }
-        throw error;
+
+      // Seed the same attempt into the workflow so start() never mints a second key.
+      workflow.seed({
+        projectId, targetId: request.targetId, baseRevision: request.baseRevision,
+        prompt: request.prompt, idempotencyKey: request.idempotencyKey,
+        jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
+      });
+
+      workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
+      const frozen: FrozenAttempt = {
+        projectId, targetId: request.targetId, baseRevision: request.baseRevision,
+        prompt: request.prompt, idempotencyKey: request.idempotencyKey,
+        jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
+      };
+      if (frozen.jobId) {
+        workflow.recover(frozen);
+        return;
       }
+      await workflow.start({ prompt: request.prompt, targetId: request.targetId });
       if (!isCurrent()) return;
-      signal.throwIfAborted();
-      if (!uuid.test(response.jobId) || response.projectId !== projectId || response.targetId !== request.targetId || response.baseRevision !== request.baseRevision) {
-        throw new Error("Unexpected generation response");
+      const next = workflow.getState();
+      if (next.error) {
+        const status = next.error.status;
+        if (typeof status === "number" && [400, 403, 404, 409, 422].includes(status)) {
+          remember(null);
+        }
+        throw Object.assign(new Error(next.error.code), { status, code: next.error.code });
       }
+      if (next.attempt) remember(toAttempt(next.attempt));
+      setJob(next.job);
       setAppliedJob(null);
-      setJob(null);
-      remember({ ...request, jobId: response.jobId, providerJobId: response.providerJobId });
     }, "submitFailed");
   }
 
   async function enhance() {
     if (!prompt.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
     await run("enhance", async (signal, isCurrent) => {
-      const response = await clients.image.enhancePrompt(projectId, prompt.trim(), signal);
+      const response = await boundedImageRequest(15000, requestSignal => clients.image.enhancePrompt(projectId, prompt.trim(), requestSignal), signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
       if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length > 2000) {
@@ -375,38 +493,38 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     const context = currentAttempt.current;
     if (!context?.jobId || !job?.resultAssetId || job.status !== "succeeded" || targetId !== context.targetId) return false;
     return run("apply", async (signal, isCurrent) => {
-      const latest = await clients.document.load(projectId, signal);
+      workflow.setScope({ projectId, artifactId, targetId: context.targetId, baseRevision: context.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
+      const outcome = await workflow.apply({ assetId: job.resultAssetId, jobId: context.jobId, targetId: context.targetId });
       if (!isCurrent()) return;
-      signal.throwIfAborted();
-      const target = latest.elements.find(element => element.id === context.targetId);
-      if (!target || target.kind !== "image" || target.locks.content) {
-        throw new DocumentAPIError(409, "target_changed", "Target unavailable");
+      if (!outcome) return;
+      if (!outcome.success) {
+        throw Object.assign(new Error(outcome.reason), { status: outcome.status ?? 409, code: outcome.reason });
       }
-      let saved = latest;
-      if (target.assetId !== job.resultAssetId) {
-        if (latest.revision !== context.baseRevision) throw new DocumentAPIError(409, "revision_conflict", "Document changed");
-        saved = await clients.document.save(projectId, { ...latest, elements: latest.elements.map(element =>
-          element.id === target.id && element.kind === "image" ? { ...element, assetId: job.resultAssetId! } : element) }, signal);
-        if (!isCurrent()) return;
-        signal.throwIfAborted();
-        committed(latest, saved);
-        if (!saved.elements.some(element => element.id === target.id && element.kind === "image" && element.assetId === job.resultAssetId)) {
-          throw new Error("Unexpected applied image response");
-        }
+      const identitySnapshot = sessionIdentity.getSnapshot();
+      if (identitySnapshot.userId && !signal.aborted) {
+        versionCache.invalidateList({ userId: identitySnapshot.userId, projectId, artifactId: artifactId ?? null, sessionEpoch: identitySnapshot.epoch });
       }
-      if (!isCurrent()) return;
-      signal.throwIfAborted();
-      setDocument(saved);
       setAppliedJob(context.jobId ?? null);
       notify({ id: `generation:${projectId}`, kind: "success", message: "generation.appliedToast" });
     }, "applyFailed");
   }
 
-  return { project, document, loading, loadError, refresh: () => setReload(value => value + 1),
+  const retryPolling = useCallback(() => {
+    const frozen = currentAttempt.current;
+    if (!frozen?.jobId) return;
+    setPollError(null);
+    workflow.recover({
+      projectId, targetId: frozen.targetId, baseRevision: frozen.baseRevision,
+      prompt: frozen.prompt, idempotencyKey: frozen.idempotencyKey, jobId: frozen.jobId,
+      providerJobId: frozen.providerJobId, artifactId: artifactId ?? null,
+    });
+  }, [workflow, projectId, artifactId]);
+
+  return { project, document, sessionReady, loading, loadError, refresh: () => setReload(value => value + 1),
     promptDirty: Boolean(artifactId && prompt !== savedPrompt), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
     prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
-    attempt, job, busy, polling, pollError, retryPolling: () => setPollRetry(value => value + 1), actionError,
+    attempt, job, busy, polling, pollError, retryPolling, actionError,
     applied: Boolean(job && (appliedJob === job.jobId || document?.elements.some(element =>
       element.id === job.targetId && element.kind === "image" && element.assetId === job.resultAssetId))),
     generate, enhance, apply };

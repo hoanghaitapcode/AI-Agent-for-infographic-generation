@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { DocumentSpec } from "../../editor/types";
+import type { CommitNotification } from "../../editor/persistence";
 import { useExportPng, type AssetLoader } from "../export";
 import { useVersionHistory } from "../hooks/useVersionHistory";
+import { versionErrorKind } from "../errors";
 import type { VersionAPI } from "../types";
 import { versionAPI } from "../api";
 import { createTimedRequest } from "@/lib/api/request";
 import { VersionList } from "./VersionList";
 import { VersionPreviewModal } from "./VersionPreviewModal";
+import { versionCache } from "../cache";
 
 export interface VersionHistoryPanelProps {
   projectId: string;
   userId?: string;
+  artifactId?: string | null;
+  sessionEpoch?: number;
   baseRevision?: number;
   api?: VersionAPI;
   pageSize?: number;
@@ -23,11 +29,31 @@ export interface VersionHistoryPanelProps {
   onExport?: (revision: number) => Promise<void> | void;
   loadAsset?: AssetLoader;
   className?: string;
+  restoreAction?: (
+    sourceRevision: number,
+    options?: { discardDraft?: boolean }
+  ) => Promise<{ ok: boolean; revision?: number; reason?: "busy" | "confirmation_required" | "failed" | "stale_scope" }>;
+  isDirty?: boolean;
+  subscribeCommit?: (listener: (notification: CommitNotification) => void) => () => void;
+  storeError?: string | null;
+  storeErrorStatus?: number;
+  storeCurrentRevision?: number | null;
 }
+
+const errorCodeFromStatus = (status?: number) =>
+  status === 409
+    ? "revision_conflict"
+    : status === 422
+    ? "invalid_document"
+    : status === 401
+    ? "unauthenticated"
+    : "failed";
 
 export function VersionHistoryPanel({
   projectId,
-  userId = "default-user",
+  userId = "",
+  artifactId = null,
+  sessionEpoch = 0,
   baseRevision,
   api,
   pageSize = 20,
@@ -38,32 +64,49 @@ export function VersionHistoryPanel({
   onExport,
   loadAsset,
   className = "",
+  restoreAction,
+  isDirty = false,
+  subscribeCommit,
+  storeError,
+  storeErrorStatus,
+  storeCurrentRevision,
 }: VersionHistoryPanelProps) {
+  const t = useTranslations("versionHistory");
   const lifetime = useRef(0);
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportFailure, setExportFailure] = useState<string | null>(null);
-  const [exportScope, setExportScope] = useState({ projectId, userId, api });
-  if (exportScope.projectId !== projectId || exportScope.userId !== userId || exportScope.api !== api) {
-    setExportScope({ projectId, userId, api });
+  const [exportFailureCode, setExportFailureCode] = useState<string | null>(null);
+  const [panelRestoring, setPanelRestoring] = useState(false);
+  const [panelRestoreError, setPanelRestoreError] = useState<string | null>(null);
+  const [panelRestoreErrorCode, setPanelRestoreErrorCode] = useState<string | null>(null);
+  const [exportScope, setExportScope] = useState({ projectId, userId, artifactId, sessionEpoch, api });
+  if (exportScope.artifactId !== artifactId || exportScope.sessionEpoch !== sessionEpoch || exportScope.projectId !== projectId || exportScope.userId !== userId || exportScope.api !== api) {
+    setExportScope({ projectId, userId, artifactId, sessionEpoch, api });
     setExportPending(false);
     setExportFailure(null);
+    setExportFailureCode(null);
+    setPanelRestoring(false);
+    setPanelRestoreError(null);
+    setPanelRestoreErrorCode(null);
   }
   useEffect(() => {
     const currentLifetime = lifetime;
     exporting.current = false;
     return () => { ++currentLifetime.current; };
-  }, [projectId, userId, api]);
+  }, [projectId, userId, artifactId, sessionEpoch, api]);
   const {
     versions,
     loading,
     loadingMore,
     hasMore,
     error,
+    errorCode,
     selectedRevision,
     previewSpec,
     loadingPreview,
     previewError,
+    previewErrorCode,
     isRestoring,
     restoreError,
     restoreErrorCode,
@@ -76,9 +119,18 @@ export function VersionHistoryPanel({
   } = useVersionHistory({
     projectId,
     userId,
+    artifactId,
+    sessionEpoch,
     api,
     pageSize,
   });
+
+  useEffect(() => {
+    if (!subscribeCommit) return;
+    return subscribeCommit(() => {
+      void refresh();
+    });
+  }, [subscribeCommit, refresh]);
 
   const { exportPng, isExporting, exportError, clearExportError } = useExportPng({
     projectId,
@@ -89,12 +141,52 @@ export function VersionHistoryPanel({
 
   const effectiveBaseRevision =
     baseRevision ?? (versions.length > 0 ? versions[0].revision : 1);
+  const isCurrentSession = () => versionCache.isCurrent({ userId, projectId, artifactId, sessionEpoch });
 
-  const handleRestore = async (sourceRevision: number) => {
+  const handleRestore = async (sourceRevision: number, options?: { discardDraft?: boolean }) => {
     const scope = lifetime.current;
+    clearRestoreError();
+    setPanelRestoreError(null);
+    setPanelRestoreErrorCode(null);
+
+    if (restoreAction) {
+      setPanelRestoring(true);
+      try {
+        const result = await restoreAction(sourceRevision, options);
+        if (scope !== lifetime.current) return;
+        if (result.ok) {
+          if (onRestore) {
+            onRestore(sourceRevision);
+          }
+          closePreview();
+          await refresh();
+        } else {
+          if (result.reason === "confirmation_required") {
+            return;
+          }
+          const code = errorCodeFromStatus(storeErrorStatus);
+          setPanelRestoreError(storeError || t("errors.restoreFailed"));
+          setPanelRestoreErrorCode(code);
+        }
+      } catch (err: unknown) {
+        if (scope !== lifetime.current) return;
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code: unknown }).code)
+            : "failed";
+        setPanelRestoreError(err instanceof Error ? err.message : t("errors.restoreFailed"));
+        setPanelRestoreErrorCode(code);
+      } finally {
+        if (scope === lifetime.current) {
+          setPanelRestoring(false);
+        }
+      }
+      return;
+    }
+
     try {
       const newDoc = await restore(sourceRevision, effectiveBaseRevision);
-      if (scope !== lifetime.current) return;
+      if (scope !== lifetime.current || !isCurrentSession()) return;
       if (onRestoreSuccess) {
         onRestoreSuccess(newDoc);
       }
@@ -108,12 +200,13 @@ export function VersionHistoryPanel({
   };
 
   const handleExport = async (revision: number) => {
-    if (exporting.current) return;
+    if (exporting.current || !isCurrentSession()) return;
     const scope = lifetime.current;
-    const isCurrent = () => scope === lifetime.current;
+    const isCurrent = () => scope === lifetime.current && isCurrentSession();
     exporting.current = true;
     setExportPending(true);
     setExportFailure(null);
+    setExportFailureCode(null);
     clearExportError();
     try {
       if (onExport) {
@@ -132,37 +225,51 @@ export function VersionHistoryPanel({
       if (!isCurrent()) return;
       await exportPng(targetSpec, false);
     } catch (error) {
-      if (isCurrent()) setExportFailure(error instanceof Error ? error.message : "Không thể xuất ảnh PNG. Vui lòng thử lại.");
+      if (isCurrent()) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code: unknown }).code)
+            : "export_failed";
+        setExportFailure(error instanceof Error ? error.message : t("panel.exportFallback"));
+        setExportFailureCode(code);
+      }
     } finally {
       if (isCurrent()) { exporting.current = false; setExportPending(false); }
     }
   };
 
-  const clearExportFailure = () => { setExportFailure(null); clearExportError(); };
+  const clearExportFailure = () => { setExportFailure(null); setExportFailureCode(null); clearExportError(); };
   const handleClosePreview = () => {
     clearExportFailure();
     closePreview();
   };
 
+  const listError =
+    errorCode === "unauthenticated"
+      ? t("sessionRequired")
+      : error
+      ? t(`errors.${versionErrorKind(errorCode)}`)
+      : null;
+
   return (
     <aside
-      aria-label="Bảng lịch sử phiên bản"
-      className={`flex flex-col bg-white border border-slate-200 rounded-xl p-4 shadow-sm ${className}`}
+      aria-label={t("panel.landmarkAria")}
+      className={`flex flex-col min-w-0 bg-card border border-border rounded-xl p-4 shadow-sm text-card-foreground ${className}`}
     >
       {/* Top panel bar */}
       <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <span className="text-lg">🕒</span>
-          <span className="font-bold text-slate-800 text-sm">
-            Quản lý lịch sử
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-lg" aria-hidden="true">🕒</span>
+          <span className="font-bold text-foreground text-sm truncate">
+            {t("panel.title")}
           </span>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng bảng lịch sử"
-            className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+            aria-label={t("panel.closeAria")}
+            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
           >
             <svg
               className="w-4 h-4"
@@ -188,7 +295,7 @@ export function VersionHistoryPanel({
           loading={loading}
           loadingMore={loadingMore}
           hasMore={hasMore}
-          error={error}
+          error={listError}
           selectedRevision={selectedRevision}
           onPreview={selectRevision}
           onLoadMore={loadMore}
@@ -198,20 +305,33 @@ export function VersionHistoryPanel({
 
       {/* Snapshot Preview Modal */}
       <VersionPreviewModal
+        key={JSON.stringify([userId, projectId, artifactId, sessionEpoch])}
         revision={selectedRevision}
         baseRevision={effectiveBaseRevision}
         spec={previewSpec}
         loading={loadingPreview}
         error={previewError}
-        isRestoring={isRestoring}
-        restoreError={restoreError}
-        restoreErrorCode={restoreErrorCode}
-        onClearRestoreError={clearRestoreError}
+        errorCode={previewErrorCode}
+        isRestoring={restoreAction ? panelRestoring : isRestoring}
+        restoreError={restoreAction ? (panelRestoreError || storeError) : restoreError}
+        restoreErrorCode={
+          restoreAction
+            ? panelRestoreErrorCode || errorCodeFromStatus(storeErrorStatus)
+            : restoreErrorCode
+        }
+        currentRevision={storeCurrentRevision}
+        isDirty={isDirty}
+        onClearRestoreError={() => {
+          clearRestoreError();
+          setPanelRestoreError(null);
+          setPanelRestoreErrorCode(null);
+        }}
         onClose={handleClosePreview}
         onRestore={handleRestore}
         onExport={handleExport}
         isExporting={isExporting || exportPending}
         exportError={exportFailure ?? exportError}
+        exportErrorCode={exportFailureCode}
         onClearExportError={clearExportFailure}
       />
     </aside>

@@ -26,6 +26,38 @@ describe("Image API", () => {
     }));
   });
 
+  it("uploadAsset throws mapped ImageAPIError for corrupt image or limit errors", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: {
+          code: "invalid_image",
+          message: "Corrupt or truncated image data.",
+        },
+      }),
+    });
+
+    const api = createImageAPI(mockFetch as unknown as typeof fetch);
+    const file = new File(["dummy"], "bad.png", { type: "image/png" });
+    await expect(api.uploadAsset("11111111-1111-1111-1111-111111111111", file))
+      .rejects.toThrow("Corrupt or truncated image data.");
+
+    // Fallback to default message when error.message is missing
+    const mockFetchFallback = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: {
+          code: "image_dimensions_exceeded",
+        },
+      }),
+    });
+    const apiFallback = createImageAPI(mockFetchFallback as unknown as typeof fetch);
+    await expect(apiFallback.uploadAsset("11111111-1111-1111-1111-111111111111", file))
+      .rejects.toThrow("Image dimensions exceed the maximum allowed size");
+  });
+
   it("generateImage sends request payload and returns JobResponse", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -90,5 +122,48 @@ describe("Image API", () => {
 
     expect(res.status).toBe("succeeded");
     expect(res.assetUrl).toBe("/api/v1/assets/00000000-0000-0000-0000-000000000001");
+  });
+
+  it("getCapabilities fetches capabilities and providerMode", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        providerMode: "mock",
+        imageGeneration: {
+          available: true,
+          providerMode: "mock",
+        },
+      }),
+    });
+
+    const api = createImageAPI(mockFetch as unknown as typeof fetch);
+    const res = await api.getCapabilities();
+
+    expect(res.providerMode).toBe("mock");
+    expect(res.imageGeneration.available).toBe(true);
+    expect(mockFetch).toHaveBeenCalledWith("/api/v1/capabilities", expect.objectContaining({
+      method: "GET",
+      cache: "no-store",
+    }));
+  });
+
+  it("generateImage throws mapped ImageAPIError on 503 provider_unavailable", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        error: {
+          code: "provider_unavailable",
+          message: "Image generation provider is currently unavailable.",
+        },
+      }),
+    });
+
+    const api = createImageAPI(mockFetch as unknown as typeof fetch);
+    await expect(api.generateImage("11111111-1111-1111-1111-111111111111", {
+      targetId: "elem-1",
+      baseRevision: 1,
+      prompt: "Prompt",
+    })).rejects.toThrow("Image generation provider is currently unavailable.");
   });
 });

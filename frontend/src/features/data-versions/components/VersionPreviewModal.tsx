@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import type { DocumentElement, DocumentSpec } from "../../editor/types";
+import { hasRestoreGuidance, versionErrorKind } from "../errors";
+import { useDialogA11y } from "@/components/hooks/useDialogA11y";
 
 export interface VersionPreviewModalProps {
   revision: number | null;
@@ -9,15 +12,19 @@ export interface VersionPreviewModalProps {
   spec: DocumentSpec | null;
   loading?: boolean;
   error?: string | null;
+  errorCode?: string | null;
   isRestoring?: boolean;
   restoreError?: string | null;
   restoreErrorCode?: string | null;
+  currentRevision?: number | null;
+  isDirty?: boolean;
   onClearRestoreError?: () => void;
   onClose: () => void;
-  onRestore?: (revision: number) => Promise<void> | void;
+  onRestore?: (revision: number, options?: { discardDraft?: boolean }) => Promise<void> | void;
   onExport?: (revision: number) => Promise<void> | void;
   isExporting?: boolean;
   exportError?: string | null;
+  exportErrorCode?: string | null;
   onClearExportError?: () => void;
 }
 
@@ -27,22 +34,28 @@ export function VersionPreviewModal({
   spec,
   loading = false,
   error = null,
+  errorCode = null,
   isRestoring = false,
   restoreError = null,
   restoreErrorCode = null,
+  currentRevision = null,
+  isDirty = false,
   onClearRestoreError,
   onClose,
   onRestore,
   onExport,
   isExporting = false,
   exportError = null,
+  exportErrorCode = null,
   onClearExportError,
 }: VersionPreviewModalProps) {
+  const t = useTranslations("versionHistory");
   const [confirmingRevision, setConfirmingRevision] = useState<number | null>(
     null
   );
   const confirmingRestore =
     revision !== null && confirmingRevision === revision;
+  const dialogRef = useDialogA11y(revision !== null, onClose);
 
   if (revision === null) return null;
 
@@ -51,32 +64,38 @@ export function VersionPreviewModal({
     onClose();
   };
 
+  const nextRevision = (baseRevision ?? revision) + 1;
+  const restoreKind = versionErrorKind(restoreErrorCode ?? "unknown");
+  const previewKind = versionErrorKind(errorCode ?? "unknown");
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="preview-modal-title"
+      tabIndex={-1}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
     >
-      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-slate-200 bg-white shadow-2xl">
+      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+          <div className="flex min-w-0 items-center gap-3">
             <h2
               id="preview-modal-title"
-              className="text-lg font-bold text-slate-900"
+              className="text-lg font-bold text-foreground truncate"
             >
-              Xem trước phiên bản r{revision}
+              {t("preview.title", { n: revision })}
             </h2>
-            <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-              Chỉ đọc (Read-only)
+            <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground">
+              {t("preview.readOnly")}
             </span>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Đóng cửa sổ xem trước"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            aria-label={t("preview.closeAria")}
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <svg
               className="h-5 w-5"
@@ -95,45 +114,42 @@ export function VersionPreviewModal({
         </div>
 
         {/* Notice alert */}
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-3">
-          <p className="text-xs text-amber-900 leading-relaxed">
-            <span className="font-semibold">Lưu ý:</span> Bạn đang ở chế độ xem
-            trước snapshot lịch sử. Bản nháp và nội dung đang chỉnh sửa trên
-            canvas của bạn hoàn toàn được giữ nguyên và không bị thay thế.
+        <div className="bg-warning/10 border-b border-warning/40 px-6 py-3">
+          <p className="text-xs text-foreground leading-relaxed">
+            <span className="font-semibold">{t("preview.noticeLabel")}</span>{" "}
+            {t("preview.notice")}
           </p>
         </div>
 
         {/* Body content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {loading && (
-            <div className="flex flex-col items-center justify-center py-12 text-slate-500">
-              <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent" />
-              <p className="mt-3 text-sm">Đang tải bản sao r{revision}...</p>
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              <p className="mt-3 text-sm">{t("preview.loading", { n: revision })}</p>
             </div>
           )}
 
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
             >
-              <p className="font-semibold">Lỗi tải bản sao:</p>
-              <p className="mt-1">{error}</p>
+              <p className="font-semibold">{t("preview.loadFailedLabel")}</p>
+              <p className="mt-1 break-words">{t(`errors.${previewKind}`)}</p>
             </div>
           )}
 
           {exportError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 p-3.5 text-xs text-red-900 space-y-1"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive space-y-1"
             >
-              <div className="flex items-center gap-1.5 font-bold text-red-800">
-                <span>❌ Lỗi xuất ảnh PNG:</span>
-                <span>{exportError}</span>
+              <div className="flex items-center gap-1.5 font-bold">
+                <span>{t("preview.exportFailedLabel")}</span>
+                <span>{t(`errors.${versionErrorKind(exportErrorCode ?? "export_failed")}`)}</span>
               </div>
-              <p className="text-red-700 leading-relaxed">
-                Không thể hoàn tất xuất file do tài nguyên (ảnh hoặc font) không tải được hoặc bị lỗi CORS.
-              </p>
+              <p className="leading-relaxed">{t("preview.exportFailedHelp")}</p>
             </div>
           )}
 
@@ -141,91 +157,88 @@ export function VersionPreviewModal({
             <div className="space-y-4">
               {/* Document Metadata Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block">Revision</span>
-                  <span className="font-semibold text-slate-900 text-sm">
+                <div className="p-3 rounded-lg bg-muted border border-border">
+                  <span className="text-muted-foreground block">{t("preview.meta.revision")}</span>
+                  <span className="font-semibold text-foreground text-sm">
                     r{spec.revision}
                   </span>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block">Kích thước Canvas</span>
-                  <span className="font-semibold text-slate-900 text-sm">
+                <div className="p-3 rounded-lg bg-muted border border-border">
+                  <span className="text-muted-foreground block">{t("preview.meta.canvasSize")}</span>
+                  <span className="font-semibold text-foreground text-sm">
                     {spec.canvas.width} × {spec.canvas.height}
                   </span>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block">Màu nền</span>
+                <div className="p-3 rounded-lg bg-muted border border-border">
+                  <span className="text-muted-foreground block">{t("preview.meta.background")}</span>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span
-                      className="inline-block h-4 w-4 rounded-sm border border-slate-300"
+                      className="inline-block h-4 w-4 rounded-sm border border-input"
                       style={{ backgroundColor: spec.canvas.backgroundColor }}
                     />
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-foreground">
                       {spec.canvas.backgroundColor}
                     </span>
                   </div>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block">Số phần tử</span>
-                  <span className="font-semibold text-slate-900 text-sm">
-                    {spec.elements.length} layer
+                <div className="p-3 rounded-lg bg-muted border border-border">
+                  <span className="text-muted-foreground block">{t("preview.meta.elements")}</span>
+                  <span className="font-semibold text-foreground text-sm">
+                    {t("preview.meta.layers", { count: spec.elements.length })}
                   </span>
                 </div>
               </div>
 
               {/* Elements List Preview */}
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
-                  Danh sách phần tử trong snapshot
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  {t("preview.layers.title")}
                 </h3>
                 <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                   {spec.elements.map((element: DocumentElement, idx) => (
                     <div
                       key={element.id || idx}
-                      className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-start justify-between text-xs"
+                      className="p-3 rounded-lg border border-border bg-muted/40 flex items-start justify-between gap-2 text-xs"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] uppercase font-bold ${
-                              element.kind === "text"
-                                ? "bg-purple-100 text-purple-800"
-                                : element.kind === "shape"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-cyan-100 text-cyan-800"
-                            }`}
-                          >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded font-mono text-[10px] uppercase font-bold bg-secondary text-secondary-foreground">
                             {element.kind}
                           </span>
-                          <span className="font-medium text-slate-700">
-                            Layer #{idx + 1}
+                          <span className="font-medium text-foreground">
+                            {t("preview.layers.layerLabel", { n: idx + 1 })}
                           </span>
                         </div>
                         {element.kind === "text" && (
-                          <p className="text-slate-900 italic font-serif truncate max-w-md">
+                          <p className="text-foreground italic font-serif truncate max-w-md">
                             &quot;{element.text}&quot;
                           </p>
                         )}
                         {element.kind === "shape" && (
-                          <p className="text-slate-600">
-                            Loại hình: {element.shapeType} | Fill:{" "}
-                            {element.style.fill}
+                          <p className="text-muted-foreground break-words">
+                            {t("preview.layers.shape", {
+                              type: element.shapeType,
+                              fill: element.style.fill,
+                            })}
                           </p>
                         )}
                         {element.kind === "image" && (
-                          <p className="text-slate-600">
-                            Ảnh ({element.fit}) | Alt: {element.altText || "(trống)"}
+                          <p className="text-muted-foreground break-words">
+                            {t("preview.layers.image", {
+                              fit: element.fit,
+                              alt: element.altText || t("preview.layers.emptyAlt"),
+                            })}
                           </p>
                         )}
                       </div>
-                      <span className="text-slate-400 font-mono text-[11px] shrink-0">
+                      <span className="text-muted-foreground font-mono text-[11px] shrink-0">
                         {element.frame.width}×{element.frame.height}
                       </span>
                     </div>
                   ))}
                   {spec.elements.length === 0 && (
-                    <p className="text-xs text-slate-400 italic py-2">
-                      Bản sao không có phần tử nào.
+                    <p className="text-xs text-muted-foreground italic py-2">
+                      {t("preview.empty")}
                     </p>
                   )}
                 </div>
@@ -237,22 +250,31 @@ export function VersionPreviewModal({
         {/* Footer actions */}
         {confirmingRestore ? (
           <div
-            role="region"
-            aria-label="Xác nhận khôi phục"
-            className="border-t border-amber-200 bg-amber-50/90 p-5 rounded-b-xl space-y-3"
+            role="alertdialog"
+            aria-label={t("preview.restoreConfirm.confirmAria")}
+            aria-labelledby="restore-confirm-title"
+            className="border-t border-warning/40 bg-warning/10 p-5 rounded-b-xl space-y-3"
           >
             <div className="flex items-start gap-3">
               <span className="text-xl shrink-0" aria-hidden="true">
                 ⚠️
               </span>
-              <div className="text-xs text-amber-950 space-y-1">
-                <p className="font-bold text-sm">
-                  Xác nhận khôi phục phiên bản r{revision}
+              <div className="text-xs text-foreground space-y-1">
+                <p id="restore-confirm-title" className="font-bold text-sm">
+                  {t("preview.restoreConfirm.title", { n: revision })}
                 </p>
-                <p className="text-amber-900 leading-relaxed">
-                  Thao tác này sẽ tạo một phiên bản mới (
-                  <strong>r{(baseRevision ?? revision) + 1}</strong>) từ nội dung của bản sao r{revision} và{" "}
-                  <strong>thay thế bản nháp hiện tại</strong> trên canvas của bạn.
+                <p className="leading-relaxed">
+                  {isDirty
+                    ? t.rich("preview.restoreConfirm.dirty", {
+                        revision,
+                        nextRevision,
+                        strong: (chunks) => <strong>{chunks}</strong>,
+                      })
+                    : t.rich("preview.restoreConfirm.clean", {
+                        revision,
+                        nextRevision,
+                        strong: (chunks) => <strong>{chunks}</strong>,
+                      })}
                 </p>
               </div>
             </div>
@@ -260,28 +282,28 @@ export function VersionPreviewModal({
             {restoreError && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900 space-y-1.5"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive space-y-1.5"
               >
-                <div className="flex items-center gap-1.5 font-bold text-red-800">
-                  <span>❌ Lỗi khôi phục:</span>
-                  <span>{restoreError}</span>
+                <div className="flex items-center gap-1.5 font-bold">
+                  <span>{t("errors.label")}</span>
+                  <span>{t(`errors.${restoreKind}`)}</span>
                 </div>
-                {(restoreErrorCode === "invalid_document" ||
-                  restoreError.includes("khóa") ||
-                  restoreError.includes("lock")) && (
-                  <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
-                    💡 <strong>Hướng dẫn:</strong> Một số thuộc tính trên bản nháp hiện tại đang bị khóa (Locked). Vui lòng đóng cửa sổ này, mở khóa các phần tử bị khóa trên canvas, lưu lại (Save) rồi tiến hành khôi phục.
-                  </p>
-                )}
-                {restoreErrorCode === "revision_conflict" && (
-                  <p className="font-medium text-red-850 bg-red-100 p-2 rounded border border-red-200 leading-relaxed">
-                    💡 <strong>Hướng dẫn:</strong> Phiên bản trên máy chủ đã thay đổi. Vui lòng làm mới danh sách phiên bản và thử lại.
+                {hasRestoreGuidance(restoreKind) && (
+                  <p className="font-medium bg-destructive/15 p-2 rounded border border-destructive/30 leading-relaxed">
+                    <strong>{t("errors.guidance.title")}</strong>{" "}
+                    <span>
+                      {restoreKind === "revisionConflict"
+                        ? t("errors.guidance.revisionConflict", {
+                            revision: currentRevision ? ` (r${currentRevision})` : "",
+                          })
+                        : t(`errors.guidance.${restoreKind}`)}
+                    </span>
                   </p>
                 )}
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 disabled={isRestoring}
@@ -289,44 +311,46 @@ export function VersionPreviewModal({
                   setConfirmingRevision(null);
                   onClearRestoreError?.();
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-50"
+                className="rounded-lg border border-input bg-background px-3.5 py-2 text-xs font-medium text-foreground shadow-xs hover:bg-accent transition-colors disabled:opacity-50"
               >
-                Hủy bỏ
+                {isDirty ? t("preview.restoreConfirm.keepDraft") : t("preview.restoreConfirm.cancel")}
               </button>
               <button
                 type="button"
                 disabled={isRestoring}
-                onClick={() => onRestore?.(revision)}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                onClick={() => onRestore?.(revision, { discardDraft: isDirty })}
+                className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-1.5"
               >
                 {isRestoring ? (
                   <>
-                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    Đang khôi phục...
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
+                    {t("preview.restoreConfirm.restoring")}
                   </>
+                ) : isDirty ? (
+                  t("preview.restoreConfirm.replace")
                 ) : (
-                  "Xác nhận thay thế bản nháp"
+                  t("preview.restoreConfirm.confirm")
                 )}
               </button>
             </div>
           </div>
         ) : (
-          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3 rounded-b-xl">
-            <p className="text-xs text-slate-500">
-              Đóng xem trước để tiếp tục chỉnh sửa bản nháp hiện tại.
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted px-6 py-3 rounded-b-xl">
+            <p className="text-xs text-muted-foreground break-words">
+              {t("preview.footer.hint")}
             </p>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {onExport && (
                 <button
                   type="button"
                   disabled={isExporting || loading || !!error}
                   onClick={() => onExport(revision)}
-                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  className="rounded-lg border border-input bg-background px-3.5 py-2 text-xs font-semibold text-foreground shadow-xs hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isExporting ? (
                     <>
-                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-600 border-t-transparent" />
-                      Đang xuất PNG...
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-foreground border-t-transparent" />
+                      {t("preview.footer.exporting")}
                     </>
                   ) : (
                     <>
@@ -343,7 +367,7 @@ export function VersionPreviewModal({
                           d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
                         />
                       </svg>
-                      Xuất PNG (r{revision})
+                      {t("preview.footer.export", { n: revision })}
                     </>
                   )}
                 </button>
@@ -352,17 +376,17 @@ export function VersionPreviewModal({
                 <button
                   type="button"
                   onClick={() => setConfirmingRevision(revision)}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                  className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition-opacity"
                 >
-                  Khôi phục bản này (r{revision})
+                  {t("preview.footer.restore", { n: revision })}
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-100 transition-colors"
+                className="rounded-lg border border-input bg-background px-4 py-2 text-xs font-medium text-foreground shadow-xs hover:bg-accent transition-colors"
               >
-                Đóng xem trước
+                {t("preview.footer.close")}
               </button>
             </div>
           </div>

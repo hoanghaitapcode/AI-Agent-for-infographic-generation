@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import type { User, LoginCredentials, RegisterCredentials } from "../types";
 import { getMe, login as apiLogin, register as apiRegister, logout as apiLogout } from "../api";
+import { APIError } from "@/lib/api/client";
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
@@ -18,9 +19,11 @@ export function useAuth() {
           setIsLoading(false);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!ignore) {
-          setUser(null);
+          if (err instanceof APIError && err.status === 401) {
+            setUser(null);
+          }
           setIsLoading(false);
         }
       });
@@ -37,8 +40,10 @@ export function useAuth() {
       const currentUser = await getMe();
       setUser(currentUser);
       return currentUser;
-    } catch {
-      setUser(null);
+    } catch (err) {
+      if (err instanceof APIError && err.status === 401) {
+        setUser(null);
+      }
       return null;
     } finally {
       setIsLoading(false);
@@ -81,8 +86,12 @@ export function useAuth() {
     setIsLoading(true);
     try {
       await apiLogout();
-    } finally {
       setUser(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Đăng xuất thất bại";
+      setError(msg);
+      throw err;
+    } finally {
       setIsLoading(false);
     }
   };

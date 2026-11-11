@@ -21,6 +21,11 @@ export type JobResponse = {
   targetId: string;
   baseRevision: number;
   providerJobId?: string;
+  artifactId?: string;
+  providerMode?: "mock" | "real";
+  errorCode?: string;
+  retryable?: boolean;
+  idempotencyKey?: string;
 };
 
 export type JobStatusResponse = {
@@ -29,11 +34,25 @@ export type JobStatusResponse = {
   projectId: string;
   targetId: string;
   baseRevision: number;
+  providerMode?: "mock" | "real";
   resultAssetId?: string;
   assetUrl?: string;
   error?: string;
+  errorCode?: string;
+  retryable?: boolean;
+  executionPhase?: string;
   createdAt: string;
   updatedAt: string;
+  artifactId?: string;
+  idempotencyKey?: string;
+};
+
+export type CapabilitiesResponse = {
+  providerMode: "mock" | "real" | "unavailable";
+  imageGeneration: {
+    available: boolean;
+    providerMode: "mock" | "real" | "unavailable";
+  };
 };
 
 export class ImageAPIError extends Error {
@@ -49,11 +68,16 @@ export class ImageAPIError extends Error {
 }
 
 const defaultMessages: Record<string, string> = {
-  idempotency_conflict: "Yêu cầu sinh ảnh trùng idempotencyKey nhưng khác thông tin gửi.",
-  not_found: "Không tìm thấy dự án hoặc phần tử mục tiêu.",
-  payload_too_large: "File vượt quá giới hạn 10 MiB.",
-  invalid_media_type: "Định dạng file không được hỗ trợ (chỉ chấp nhận PNG và JPEG).",
-  invalid_request: "Thông tin yêu cầu không hợp lệ.",
+  idempotency_conflict: "Duplicate idempotencyKey with different request payload.",
+  not_found: "Project or target element not found.",
+  payload_too_large: "File or content exceeds the size limit.",
+  invalid_media_type: "Unsupported file format (only PNG and JPEG are accepted).",
+  invalid_image: "Corrupted image data or an unsupported format.",
+  image_dimensions_exceeded: "Image dimensions exceed the maximum allowed size (8192px or 16M pixels).",
+  dependency_unavailable: "Image processing is busy, please try again later.",
+  provider_unavailable: "Image generation is temporarily unavailable.",
+  missing_file: "Missing file in the upload request.",
+  invalid_request: "Invalid request payload.",
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -84,7 +108,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "upload_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể upload file.");
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Upload failed.");
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -108,7 +132,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "generate_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể khởi tạo job sinh ảnh.");
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Could not start the generation job.");
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -127,7 +151,7 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     if (!response.ok) {
       const errObj = record(body) && record(body.error) ? body.error : {};
       const code = typeof errObj.code === "string" ? errObj.code : "job_status_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Không thể kiểm tra trạng thái job.");
+      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Could not check the job status.");
       throw new ImageAPIError(response.status, code, message);
     }
 
@@ -157,14 +181,33 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
       const message =
         typeof errObj.message === "string"
           ? errObj.message
-          : defaultMessages[code] ?? "Không thể tối ưu prompt bằng AI.";
+          : defaultMessages[code] ?? "Prompt enhancement failed.";
       throw new ImageAPIError(response.status, code, message);
     }
 
     return body as EnhancePromptResponse;
   }
 
-  return { uploadAsset, generateImage, getJobStatus, enhancePrompt };
+  async function getCapabilities(signal?: AbortSignal): Promise<CapabilitiesResponse> {
+    const response = await request("/api/v1/capabilities", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = record(body) && record(body.error) ? body.error : {};
+      const code = typeof errObj.code === "string" ? errObj.code : "capabilities_failed";
+      const message = typeof errObj.message === "string" ? errObj.message : "Could not load capabilities.";
+      throw new ImageAPIError(response.status, code, message);
+    }
+
+    return body as CapabilitiesResponse;
+  }
+
+  return { uploadAsset, generateImage, getJobStatus, enhancePrompt, getCapabilities };
 }
 
 export type EnhancePromptResponse = {

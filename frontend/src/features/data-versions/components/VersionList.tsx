@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import type { VersionSummary } from "../types";
 import { VersionItem } from "./VersionItem";
 
@@ -8,6 +9,7 @@ export interface VersionListProps {
   loading?: boolean;
   loadingMore?: boolean;
   hasMore?: boolean;
+  /** Already-localized error text (mapped from a stable error code upstream). */
   error?: string | null;
   selectedRevision?: number | null;
   onPreview: (revision: number) => void;
@@ -26,28 +28,29 @@ export function VersionList({
   onLoadMore,
   onRefresh,
 }: VersionListProps) {
+  const t = useTranslations("versionHistory");
   const latestRevision = versions.length > 0 ? versions[0].revision : null;
 
   return (
     <div className="flex flex-col h-full space-y-4">
       {/* Header with Title and Refresh */}
-      <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-        <div>
-          <h3 className="font-semibold text-slate-900 text-sm">
-            Lịch sử phiên bản
+      <div className="flex items-center justify-between pb-2 border-b border-border">
+        <div className="min-w-0">
+          <h3 className="font-semibold text-foreground text-sm">
+            {t("list.title")}
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-muted-foreground break-words">
             {versions.length > 0
-              ? `${versions.length} phiên bản đã lưu`
-              : "Danh sách các bản snapshot của dự án"}
+              ? t("list.count", { count: versions.length })
+              : t("list.subtitle")}
           </p>
         </div>
         <button
           type="button"
           disabled={loading || loadingMore}
           onClick={onRefresh}
-          aria-label="Làm mới lịch sử phiên bản"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors disabled:opacity-50"
+          aria-label={t("list.refreshAria")}
+          className="flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-input bg-background text-foreground hover:bg-accent transition-colors disabled:opacity-50"
         >
           <svg
             className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
@@ -62,7 +65,7 @@ export function VersionList({
               d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
             />
           </svg>
-          Làm mới
+          {t("list.refresh")}
         </button>
       </div>
 
@@ -70,19 +73,19 @@ export function VersionList({
       {error && (
         <div
           role="alert"
-          className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 space-y-2"
+          className="p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-xs text-destructive space-y-2"
         >
           <div className="flex items-start justify-between">
-            <div>
-              <p className="font-semibold">Thông báo lỗi:</p>
-              <p className="mt-0.5">{error}</p>
+            <div className="min-w-0">
+              <p className="font-semibold">{t("list.errorLabel")}</p>
+              <p className="mt-0.5 break-words">{error}</p>
             </div>
             <button
               type="button"
               onClick={onRefresh}
-              className="text-xs underline font-medium hover:text-red-950 shrink-0 ml-2"
+              className="text-xs underline font-medium shrink-0 ml-2 hover:opacity-80"
             >
-              Thử lại
+              {t("list.retry")}
             </button>
           </div>
         </div>
@@ -90,20 +93,20 @@ export function VersionList({
 
       {/* Loading initial list */}
       {loading && versions.length === 0 && (
-        <div className="py-8 flex flex-col items-center justify-center text-slate-500">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
-          <span className="text-xs mt-2">Đang tải lịch sử phiên bản...</span>
+        <div className="py-8 flex flex-col items-center justify-center text-muted-foreground">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <span className="text-xs mt-2">{t("list.loading")}</span>
         </div>
       )}
 
       {/* Empty state */}
       {!loading && !error && versions.length === 0 && (
-        <div className="py-8 text-center border border-dashed rounded-lg border-slate-300 p-4">
-          <p className="text-xs text-slate-500">
-            Chưa có phiên bản lịch sử nào cho dự án này.
+        <div className="py-8 text-center border border-dashed rounded-lg border-border p-4">
+          <p className="text-xs text-muted-foreground break-words">
+            {t("list.empty")}
           </p>
-          <p className="text-[11px] text-slate-400 mt-1">
-            Các snapshot sẽ tự động được ghi lại mỗi khi bạn nhấn &quot;Lưu tài liệu&quot;.
+          <p className="text-[11px] text-muted-foreground/80 mt-1 break-words">
+            {t("list.emptyHelp")}
           </p>
         </div>
       )}
@@ -129,15 +132,15 @@ export function VersionList({
                 type="button"
                 disabled={loadingMore}
                 onClick={onLoadMore}
-                className="w-full py-2 px-3 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                className="w-full py-2 px-3 text-xs font-medium text-foreground bg-muted hover:bg-accent rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
                 {loadingMore ? (
                   <>
-                    <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-600 border-t-transparent" />
-                    Đang tải thêm...
+                    <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-foreground border-t-transparent" />
+                    {t("list.loadingMore")}
                   </>
                 ) : (
-                  "Tải thêm phiên bản cũ hơn"
+                  t("list.loadMore")
                 )}
               </button>
             </div>

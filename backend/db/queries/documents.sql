@@ -43,3 +43,10 @@ SELECT id
 FROM assets
 WHERE id = ANY(sqlc.arg(asset_ids)::uuid[]) AND project_id = sqlc.arg(project_id)
 FOR KEY SHARE;
+
+-- name: LockDocumentByID :one
+SELECT id, project_id, revision, spec, created_at, updated_at
+FROM documents
+WHERE id = $1 AND project_id = $2
+FOR UPDATE;
+

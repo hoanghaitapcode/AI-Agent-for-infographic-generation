@@ -116,9 +116,24 @@ func (a *GPTi2Adapter) setResult(jobID string, res images.GenerateResult) {
 	a.jobs[jobID] = res
 }
 
-func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateRequest) {
-	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.Timeout)
-	defer cancel()
+func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, providerKey string) (images.ImageResult, error) {
+	if strings.TrimSpace(a.cfg.APIKey) == "" {
+		log.Printf("[GPTi2Adapter] Execute REJECTED: APIKey missing (redactedKey=%s)", a.cfg.RedactKey())
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "provider_unavailable",
+			Message:   ErrProviderConfigMissing.Error(),
+			Retryable: false,
+		}
+	}
+
+	key := providerKey
+	if key == "" {
+		key = req.IdempotencyKey
+	}
+	if key == "" {
+		key = fmt.Sprintf("req-%d", time.Now().UnixNano())
+	}
+	jobID := fmt.Sprintf("gpti2-%s", key)
 
 	payload := gpti2Request{
 		Model:      a.cfg.Model,
@@ -131,110 +146,113 @@ func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateReques
 
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         fmt.Sprintf("marshal request failed: %v", err),
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "provider_error",
+			Message:   fmt.Sprintf("marshal request failed: %v", err),
+			Retryable: false,
+		}
 	}
 
 	url := strings.TrimRight(a.cfg.BaseURL, "/") + "/images/generations"
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         fmt.Sprintf("create request failed: %v", err),
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "provider_error",
+			Message:   fmt.Sprintf("create request failed: %v", err),
+			Retryable: false,
+		}
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
-	if req.IdempotencyKey != "" {
-		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
+	if key != "" {
+		httpReq.Header.Set("Idempotency-Key", key)
 	}
 
-	log.Printf("[GPTi2Adapter] Generating image: model=%s quality=%s size=%s key=%s prompt=%q",
+	log.Printf("[GPTi2Adapter] Generating image synchronously: model=%s quality=%s size=%s key=%s prompt=%q",
 		a.cfg.Model, a.cfg.Quality, a.cfg.Size, a.cfg.RedactKey(), req.Prompt)
 
 	resp, err := a.cfg.HTTPClient.Do(httpReq)
 	if err != nil {
-		log.Printf("[GPTi2Adapter] HTTP request error: %v", err)
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         fmt.Sprintf("GPTi2 network error: %v", err),
-		})
-		return
+		if errors.Is(err, context.DeadlineExceeded) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+			return images.ImageResult{}, &images.ClassifiedError{
+				Code:      "provider_timeout",
+				Message:   "GPTi2 request timed out",
+				Retryable: false,
+				Err:       err,
+			}
+		}
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "provider_unavailable",
+			Message:   fmt.Sprintf("GPTi2 network error: %v", err),
+			Retryable: false,
+			Err:       err,
+		}
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         fmt.Sprintf("read response failed: %v", err),
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "provider_error",
+			Message:   fmt.Sprintf("read response failed: %v", err),
+			Retryable: false,
+		}
 	}
 
 	if resp.StatusCode == http.StatusPaymentRequired {
 		log.Printf("[GPTi2Adapter] Insufficient balance: 402")
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         ErrGPTi2InsufficientBalance.Error(),
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "insufficient_balance",
+			Message:   ErrGPTi2InsufficientBalance.Error(),
+			Retryable: false,
+		}
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized {
 		log.Printf("[GPTi2Adapter] Unauthorized: 401")
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         ErrProviderUnauthorized.Error(),
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "provider_unavailable",
+			Message:   ErrProviderUnauthorized.Error(),
+			Retryable: false,
+		}
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		log.Printf("[GPTi2Adapter] Rate limit exceeded: 429")
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         ErrRateLimitExceeded.Error(),
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "rate_limit_exceeded",
+			Message:   ErrRateLimitExceeded.Error(),
+			Retryable: false,
+		}
 	}
 
 	if resp.StatusCode != http.StatusOK {
 		var gErr gpti2Response
 		_ = json.Unmarshal(respBytes, &gErr)
 		errMsg := fmt.Sprintf("GPTi2 API error HTTP %d", resp.StatusCode)
+		code := "provider_error"
 		if gErr.Error != nil && gErr.Error.Message != "" {
 			errMsg = fmt.Sprintf("GPTi2 error: %s (%s)", gErr.Error.Message, gErr.Error.Code)
+			if strings.Contains(strings.ToLower(gErr.Error.Code), "policy") || strings.Contains(strings.ToLower(gErr.Error.Message), "content filter") {
+				code = "content_policy_violation"
+			}
 		}
 		log.Printf("[GPTi2Adapter] Non-200 response: %s", errMsg)
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         errMsg,
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      code,
+			Message:   errMsg,
+			Retryable: false,
+		}
 	}
 
 	var gResp gpti2Response
 	if err := json.Unmarshal(respBytes, &gResp); err != nil || len(gResp.Data) == 0 {
-		a.setResult(jobID, images.GenerateResult{
-			ProviderJobID: jobID,
-			Status:        "failed",
-			Error:         "Invalid response envelope from GPTi2",
-		})
-		return
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "invalid_image_data",
+			Message:   "Invalid response envelope from GPTi2",
+			Retryable: false,
+		}
 	}
 
 	item := gResp.Data[0]
@@ -242,39 +260,58 @@ func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateReques
 	if item.B64JSON != "" {
 		decoded, err := base64.StdEncoding.DecodeString(item.B64JSON)
 		if err != nil {
-			a.setResult(jobID, images.GenerateResult{
-				ProviderJobID: jobID,
-				Status:        "failed",
-				Error:         fmt.Sprintf("Failed to decode base64 image: %v", err),
-			})
-			return
+			return images.ImageResult{}, &images.ClassifiedError{
+				Code:      "invalid_image_data",
+				Message:   fmt.Sprintf("Failed to decode base64 image: %v", err),
+				Retryable: false,
+			}
 		}
 		imgBytes = decoded
 	} else if item.URL != "" {
 		downloaded, err := a.downloadImage(ctx, item.URL)
 		if err != nil {
-			a.setResult(jobID, images.GenerateResult{
-				ProviderJobID: jobID,
-				Status:        "failed",
-				Error:         fmt.Sprintf("Failed to download image from URL: %v", err),
-			})
-			return
+			return images.ImageResult{}, &images.ClassifiedError{
+				Code:      "provider_unavailable",
+				Message:   fmt.Sprintf("Failed to download image from URL: %v", err),
+				Retryable: false,
+			}
 		}
 		imgBytes = downloaded
 	} else {
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "invalid_image_data",
+			Message:   "No image data returned in GPTi2 response",
+			Retryable: false,
+		}
+	}
+
+	log.Printf("[GPTi2Adapter] Generation SUCCESS: jobID=%s bytesLen=%d priceVND=%d", jobID, len(imgBytes), gResp.PriceVND)
+	return images.ImageResult{
+		ProviderJobID: jobID,
+		ImageBytes:    imgBytes,
+		MIMEType:      "image/png",
+		PriceVND:      gResp.PriceVND,
+	}, nil
+}
+
+func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateRequest) {
+	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.Timeout)
+	defer cancel()
+
+	res, err := a.Execute(ctx, req, jobID)
+	if err != nil {
 		a.setResult(jobID, images.GenerateResult{
 			ProviderJobID: jobID,
 			Status:        "failed",
-			Error:         "No image data returned in GPTi2 response",
+			Error:         err.Error(),
 		})
 		return
 	}
 
-	log.Printf("[GPTi2Adapter] Generation SUCCESS: jobID=%s bytesLen=%d priceVND=%d", jobID, len(imgBytes), gResp.PriceVND)
 	a.setResult(jobID, images.GenerateResult{
-		ProviderJobID: jobID,
+		ProviderJobID: res.ProviderJobID,
 		Status:        "succeeded",
-		ImageBytes:    imgBytes,
+		ImageBytes:    res.ImageBytes,
 	})
 }
 

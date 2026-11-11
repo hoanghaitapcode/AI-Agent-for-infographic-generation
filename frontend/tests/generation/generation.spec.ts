@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../fixtures";
 import source from "../../../docs/contracts/fixtures/document-example.json";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
@@ -12,6 +12,7 @@ async function mockAPI(page: Page, failFirst = false) {
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me")) return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     if (path.endsWith("/document")) {
       if (route.request().method() === "PUT") {
         document = { ...route.request().postDataJSON().spec, revision: document.revision + 1 };
@@ -30,7 +31,7 @@ async function mockAPI(page: Page, failFirst = false) {
     if (path.endsWith(`/assets/${assetId}`)) return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64") });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [{ id: projectId, name: "A greener tomorrow", createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" }], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project: { id: projectId, name: "A greener tomorrow", createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" } } });
-    return route.fulfill({ status: 404, json: {} });
+    return route.fallback();
   });
   return { requests, saves };
 }

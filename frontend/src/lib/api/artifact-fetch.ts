@@ -1,4 +1,4 @@
-import { authenticatedFetch } from "@/features/editor/api/authenticated-fetch";
+import { authenticatedFetch } from "./transport";
 
 // Existing document/editor clients retain their contracts; only their URL scope changes.
 export function createArtifactFetch(projectId: string, artifactId: string, request: typeof fetch = authenticatedFetch): typeof fetch {

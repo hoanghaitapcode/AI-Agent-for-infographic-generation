@@ -11,27 +11,131 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimJobDispatch = `-- name: ClaimJobDispatch :one
+UPDATE jobs
+SET execution_phase = 'dispatching', updated_at = statement_timestamp()
+WHERE id = $1 AND execution_phase = $2
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
+`
+
+type ClaimJobDispatchParams struct {
+	ID             pgtype.UUID `json:"id"`
+	ExecutionPhase string      `json:"execution_phase"`
+}
+
+func (q *Queries) ClaimJobDispatch(ctx context.Context, arg ClaimJobDispatchParams) (Job, error) {
+	row := q.db.QueryRow(ctx, claimJobDispatch, arg.ID, arg.ExecutionPhase)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
+const claimJobForWorker = `-- name: ClaimJobForWorker :one
+WITH candidate AS (
+    SELECT id
+    FROM jobs
+    WHERE status NOT IN ('succeeded', 'failed', 'cancelled')
+      AND (
+          (execution_phase = 'reserved' AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at < statement_timestamp()))
+          OR (execution_phase = 'finalizing' AND staged_result_ref IS NOT NULL AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at < statement_timestamp()))
+      )
+    ORDER BY created_at ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE jobs j
+SET lease_token = $1,
+    lease_expires_at = statement_timestamp() + ($2 || ' seconds')::interval,
+    updated_at = statement_timestamp()
+FROM candidate
+WHERE j.id = candidate.id
+RETURNING j.id, j.project_id, j.document_id, j.kind, j.status, j.idempotency_key, j.request_payload, j.provider, j.provider_job_id, j.target_id, j.base_revision, j.result_asset_id, j.error_message, j.created_at, j.updated_at, j.request_fingerprint, j.execution_phase, j.provider_request_key, j.lease_token, j.lease_expires_at, j.dispatched_at, j.staged_result_ref, j.error_code
+`
+
+type ClaimJobForWorkerParams struct {
+	LeaseToken pgtype.Text `json:"lease_token"`
+	Column2    pgtype.Text `json:"column_2"`
+}
+
+func (q *Queries) ClaimJobForWorker(ctx context.Context, arg ClaimJobForWorkerParams) (Job, error) {
+	row := q.db.QueryRow(ctx, claimJobForWorker, arg.LeaseToken, arg.Column2)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (
-    id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision
+    id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, request_fingerprint, execution_phase, provider_request_key
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
 )
-RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
 `
 
 type CreateJobParams struct {
-	ID             pgtype.UUID `json:"id"`
-	ProjectID      pgtype.UUID `json:"project_id"`
-	DocumentID     pgtype.UUID `json:"document_id"`
-	Kind           string      `json:"kind"`
-	Status         string      `json:"status"`
-	IdempotencyKey string      `json:"idempotency_key"`
-	RequestPayload []byte      `json:"request_payload"`
-	Provider       string      `json:"provider"`
-	ProviderJobID  pgtype.Text `json:"provider_job_id"`
-	TargetID       string      `json:"target_id"`
-	BaseRevision   int32       `json:"base_revision"`
+	ID                 pgtype.UUID `json:"id"`
+	ProjectID          pgtype.UUID `json:"project_id"`
+	DocumentID         pgtype.UUID `json:"document_id"`
+	Kind               string      `json:"kind"`
+	Status             string      `json:"status"`
+	IdempotencyKey     string      `json:"idempotency_key"`
+	RequestPayload     []byte      `json:"request_payload"`
+	Provider           string      `json:"provider"`
+	ProviderJobID      pgtype.Text `json:"provider_job_id"`
+	TargetID           string      `json:"target_id"`
+	BaseRevision       int32       `json:"base_revision"`
+	RequestFingerprint pgtype.Text `json:"request_fingerprint"`
+	ExecutionPhase     string      `json:"execution_phase"`
+	ProviderRequestKey pgtype.Text `json:"provider_request_key"`
 }
 
 func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, error) {
@@ -47,6 +151,9 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		arg.ProviderJobID,
 		arg.TargetID,
 		arg.BaseRevision,
+		arg.RequestFingerprint,
+		arg.ExecutionPhase,
+		arg.ProviderRequestKey,
 	)
 	var i Job
 	err := row.Scan(
@@ -65,6 +172,117 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
+const finalizeJobFailure = `-- name: FinalizeJobFailure :one
+UPDATE jobs
+SET status = 'failed',
+    execution_phase = 'failed',
+    error_code = $3,
+    error_message = $4,
+    updated_at = statement_timestamp()
+WHERE id = $1 AND lease_token = $2 AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
+`
+
+type FinalizeJobFailureParams struct {
+	ID           pgtype.UUID `json:"id"`
+	LeaseToken   pgtype.Text `json:"lease_token"`
+	ErrorCode    pgtype.Text `json:"error_code"`
+	ErrorMessage pgtype.Text `json:"error_message"`
+}
+
+func (q *Queries) FinalizeJobFailure(ctx context.Context, arg FinalizeJobFailureParams) (Job, error) {
+	row := q.db.QueryRow(ctx, finalizeJobFailure,
+		arg.ID,
+		arg.LeaseToken,
+		arg.ErrorCode,
+		arg.ErrorMessage,
+	)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
+const finalizeJobSuccess = `-- name: FinalizeJobSuccess :one
+UPDATE jobs
+SET status = 'succeeded',
+    execution_phase = 'completed',
+    result_asset_id = $3,
+    error_message = NULL,
+    error_code = NULL,
+    updated_at = statement_timestamp()
+WHERE id = $1 AND lease_token = $2 AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
+`
+
+type FinalizeJobSuccessParams struct {
+	ID            pgtype.UUID `json:"id"`
+	LeaseToken    pgtype.Text `json:"lease_token"`
+	ResultAssetID pgtype.UUID `json:"result_asset_id"`
+}
+
+func (q *Queries) FinalizeJobSuccess(ctx context.Context, arg FinalizeJobSuccessParams) (Job, error) {
+	row := q.db.QueryRow(ctx, finalizeJobSuccess, arg.ID, arg.LeaseToken, arg.ResultAssetID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
 	)
 	return i, err
 }
@@ -81,7 +299,7 @@ func (q *Queries) GetDocumentIDByProject(ctx context.Context, projectID pgtype.U
 }
 
 const getJobByID = `-- name: GetJobByID :one
-SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
 FROM jobs
 WHERE id = $1
 `
@@ -105,12 +323,20 @@ func (q *Queries) GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error) {
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
 	)
 	return i, err
 }
 
 const getJobByIDAndOwner = `-- name: GetJobByIDAndOwner :one
-SELECT j.id, j.project_id, j.document_id, j.kind, j.status, j.idempotency_key, j.request_payload, j.provider, j.provider_job_id, j.target_id, j.base_revision, j.result_asset_id, j.error_message, j.created_at, j.updated_at
+SELECT j.id, j.project_id, j.document_id, j.kind, j.status, j.idempotency_key, j.request_payload, j.provider, j.provider_job_id, j.target_id, j.base_revision, j.result_asset_id, j.error_message, j.created_at, j.updated_at, j.request_fingerprint, j.execution_phase, j.provider_request_key, j.lease_token, j.lease_expires_at, j.dispatched_at, j.staged_result_ref, j.error_code
 FROM jobs j
 JOIN projects p ON j.project_id = p.id
 WHERE j.id = $1 AND p.owner_id = $2
@@ -140,12 +366,20 @@ func (q *Queries) GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwner
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
 	)
 	return i, err
 }
 
 const getJobByIdempotencyKey = `-- name: GetJobByIdempotencyKey :one
-SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
 FROM jobs
 WHERE project_id = $1 AND idempotency_key = $2
 `
@@ -174,12 +408,20 @@ func (q *Queries) GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempo
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
 	)
 	return i, err
 }
 
 const getNextQueuedJob = `-- name: GetNextQueuedJob :one
-SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+SELECT id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
 FROM jobs
 WHERE status = 'queued'
 ORDER BY created_at ASC
@@ -206,15 +448,296 @@ func (q *Queries) GetNextQueuedJob(ctx context.Context) (Job, error) {
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
+const reconcileExpiredDispatchingJobs = `-- name: ReconcileExpiredDispatchingJobs :many
+UPDATE jobs
+SET status = 'failed',
+    execution_phase = 'unknown',
+    error_code = 'provider_outcome_unknown',
+    error_message = 'Provider outcome uncertain after lease expiry or restart; manual review required.',
+    updated_at = statement_timestamp()
+WHERE execution_phase = 'dispatching'
+  AND staged_result_ref IS NULL
+  AND (lease_expires_at IS NOT NULL AND lease_expires_at < statement_timestamp())
+  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+RETURNING id, project_id, idempotency_key, execution_phase, error_code
+`
+
+type ReconcileExpiredDispatchingJobsRow struct {
+	ID             pgtype.UUID `json:"id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	ExecutionPhase string      `json:"execution_phase"`
+	ErrorCode      pgtype.Text `json:"error_code"`
+}
+
+func (q *Queries) ReconcileExpiredDispatchingJobs(ctx context.Context) ([]ReconcileExpiredDispatchingJobsRow, error) {
+	rows, err := q.db.Query(ctx, reconcileExpiredDispatchingJobs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReconcileExpiredDispatchingJobsRow{}
+	for rows.Next() {
+		var i ReconcileExpiredDispatchingJobsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.IdempotencyKey,
+			&i.ExecutionPhase,
+			&i.ErrorCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reconcileLegacyOrphanedJobs = `-- name: ReconcileLegacyOrphanedJobs :many
+UPDATE jobs
+SET status = 'failed',
+    execution_phase = 'unknown',
+    error_code = 'provider_outcome_unknown',
+    error_message = 'Legacy job without durable evidence marked unknown after reconcile.',
+    updated_at = statement_timestamp()
+WHERE (execution_phase = 'legacy_unknown' OR (status IN ('queued', 'running') AND execution_phase IS NULL))
+  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+  AND created_at < statement_timestamp() - INTERVAL '5 minutes'
+RETURNING id, project_id, idempotency_key, execution_phase, error_code
+`
+
+type ReconcileLegacyOrphanedJobsRow struct {
+	ID             pgtype.UUID `json:"id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	ExecutionPhase string      `json:"execution_phase"`
+	ErrorCode      pgtype.Text `json:"error_code"`
+}
+
+func (q *Queries) ReconcileLegacyOrphanedJobs(ctx context.Context) ([]ReconcileLegacyOrphanedJobsRow, error) {
+	rows, err := q.db.Query(ctx, reconcileLegacyOrphanedJobs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReconcileLegacyOrphanedJobsRow{}
+	for rows.Next() {
+		var i ReconcileLegacyOrphanedJobsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.IdempotencyKey,
+			&i.ExecutionPhase,
+			&i.ErrorCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const renewJobLease = `-- name: RenewJobLease :one
+UPDATE jobs
+SET lease_expires_at = statement_timestamp() + ($3 || ' seconds')::interval,
+    updated_at = statement_timestamp()
+WHERE id = $1 AND lease_token = $2 AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+RETURNING id, lease_token, lease_expires_at
+`
+
+type RenewJobLeaseParams struct {
+	ID         pgtype.UUID `json:"id"`
+	LeaseToken pgtype.Text `json:"lease_token"`
+	Column3    pgtype.Text `json:"column_3"`
+}
+
+type RenewJobLeaseRow struct {
+	ID             pgtype.UUID        `json:"id"`
+	LeaseToken     pgtype.Text        `json:"lease_token"`
+	LeaseExpiresAt pgtype.Timestamptz `json:"lease_expires_at"`
+}
+
+func (q *Queries) RenewJobLease(ctx context.Context, arg RenewJobLeaseParams) (RenewJobLeaseRow, error) {
+	row := q.db.QueryRow(ctx, renewJobLease, arg.ID, arg.LeaseToken, arg.Column3)
+	var i RenewJobLeaseRow
+	err := row.Scan(&i.ID, &i.LeaseToken, &i.LeaseExpiresAt)
+	return i, err
+}
+
+const stageJobResult = `-- name: StageJobResult :one
+UPDATE jobs
+SET execution_phase = 'finalizing',
+    staged_result_ref = $3,
+    provider_job_id = COALESCE($4, provider_job_id),
+    updated_at = statement_timestamp()
+WHERE id = $1 AND lease_token = $2 AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
+`
+
+type StageJobResultParams struct {
+	ID              pgtype.UUID `json:"id"`
+	LeaseToken      pgtype.Text `json:"lease_token"`
+	StagedResultRef pgtype.Text `json:"staged_result_ref"`
+	ProviderJobID   pgtype.Text `json:"provider_job_id"`
+}
+
+func (q *Queries) StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error) {
+	row := q.db.QueryRow(ctx, stageJobResult,
+		arg.ID,
+		arg.LeaseToken,
+		arg.StagedResultRef,
+		arg.ProviderJobID,
+	)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
+const transitionJobToDispatching = `-- name: TransitionJobToDispatching :one
+UPDATE jobs
+SET execution_phase = 'dispatching',
+    status = 'running',
+    dispatched_at = statement_timestamp(),
+    updated_at = statement_timestamp()
+WHERE id = $1 AND lease_token = $2 AND execution_phase = 'reserved' AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
+`
+
+type TransitionJobToDispatchingParams struct {
+	ID         pgtype.UUID `json:"id"`
+	LeaseToken pgtype.Text `json:"lease_token"`
+}
+
+func (q *Queries) TransitionJobToDispatching(ctx context.Context, arg TransitionJobToDispatchingParams) (Job, error) {
+	row := q.db.QueryRow(ctx, transitionJobToDispatching, arg.ID, arg.LeaseToken)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
+const updateJobAfterSubmit = `-- name: UpdateJobAfterSubmit :one
+UPDATE jobs
+SET status = $2, provider_job_id = COALESCE($3, provider_job_id), execution_phase = $4, error_message = COALESCE($5, error_message), updated_at = statement_timestamp()
+WHERE id = $1
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
+`
+
+type UpdateJobAfterSubmitParams struct {
+	ID             pgtype.UUID `json:"id"`
+	Status         string      `json:"status"`
+	ProviderJobID  pgtype.Text `json:"provider_job_id"`
+	ExecutionPhase string      `json:"execution_phase"`
+	ErrorMessage   pgtype.Text `json:"error_message"`
+}
+
+func (q *Queries) UpdateJobAfterSubmit(ctx context.Context, arg UpdateJobAfterSubmitParams) (Job, error) {
+	row := q.db.QueryRow(ctx, updateJobAfterSubmit,
+		arg.ID,
+		arg.Status,
+		arg.ProviderJobID,
+		arg.ExecutionPhase,
+		arg.ErrorMessage,
+	)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.DocumentID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestPayload,
+		&i.Provider,
+		&i.ProviderJobID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.ResultAssetID,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
 	)
 	return i, err
 }
 
 const updateJobStatus = `-- name: UpdateJobStatus :one
 UPDATE jobs
-SET status = $2, provider_job_id = COALESCE($3, provider_job_id), result_asset_id = COALESCE($4, result_asset_id), error_message = COALESCE($5, error_message), updated_at = statement_timestamp()
+SET status = $2, provider_job_id = COALESCE($3, provider_job_id), result_asset_id = COALESCE($4, result_asset_id), error_message = COALESCE($5, error_message), execution_phase = CASE WHEN $2 = 'succeeded' THEN 'completed' WHEN $2 IN ('failed', 'cancelled') THEN 'failed' ELSE execution_phase END, updated_at = statement_timestamp()
 WHERE id = $1
-RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at
+RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code
 `
 
 type UpdateJobStatusParams struct {
@@ -250,6 +773,14 @@ func (q *Queries) UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequestFingerprint,
+		&i.ExecutionPhase,
+		&i.ProviderRequestKey,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.DispatchedAt,
+		&i.StagedResultRef,
+		&i.ErrorCode,
 	)
 	return i, err
 }

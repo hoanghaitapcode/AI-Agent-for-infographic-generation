@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +26,7 @@ var (
 	ErrInvalidMediaType    = errors.New("unsupported image format")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 	ErrDocumentChanged     = errors.New("artifact document changed or target unavailable")
+	ErrProviderUnavailable = errors.New("image generation provider is currently unavailable")
 )
 
 func newUUID() string {
@@ -63,19 +63,67 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
-	ID             string    `json:"jobId"`
-	ProjectID      string    `json:"projectId"`
-	DocumentID     string    `json:"artifactId,omitempty"`
-	TargetID       string    `json:"targetId"`
-	BaseRevision   int64     `json:"baseRevision"`
-	IdempotencyKey string    `json:"idempotencyKey"`
-	ProviderJobID  string    `json:"providerJobId"`
-	Status         string    `json:"status"` // "queued" | "running" | "succeeded" | "failed" | "cancelled"
-	ResultAssetID  *string   `json:"resultAssetId,omitempty"`
-	ErrorMessage   string    `json:"error,omitempty"`
-	Prompt         string    `json:"prompt,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID                 string    `json:"jobId"`
+	ProjectID          string    `json:"projectId"`
+	DocumentID         string    `json:"artifactId,omitempty"`
+	TargetID           string    `json:"targetId"`
+	BaseRevision       int64     `json:"baseRevision"`
+	IdempotencyKey     string    `json:"idempotencyKey"`
+	ProviderJobID      string    `json:"providerJobId"`
+	ProviderMode       string    `json:"providerMode"` // "mock" | "real"
+	Status             string    `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ResultAssetID      *string   `json:"resultAssetId,omitempty"`
+	ErrorMessage       string    `json:"error,omitempty"`
+	Prompt             string    `json:"prompt,omitempty"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
+	RequestFingerprint string     `json:"requestFingerprint,omitempty"`
+	ExecutionPhase     string     `json:"executionPhase,omitempty"`
+	ProviderRequestKey string     `json:"providerRequestKey,omitempty"`
+	LeaseToken         *string    `json:"leaseToken,omitempty"`
+	LeaseExpiresAt     *time.Time `json:"leaseExpiresAt,omitempty"`
+	DispatchedAt       *time.Time `json:"dispatchedAt,omitempty"`
+	StagedResultRef    *string    `json:"stagedResultRef,omitempty"`
+	ErrorCode          *string    `json:"errorCode,omitempty"`
+	Retryable          bool       `json:"retryable,omitempty"`
+}
+
+type CommitOutcome string
+
+const (
+	CommitOutcomeKnown   CommitOutcome = "known"
+	CommitOutcomeUnknown CommitOutcome = "unknown"
+)
+
+type PublishResult struct {
+	Asset         *Asset
+	Reused        bool
+	CommitOutcome CommitOutcome
+}
+
+type GenerationScope struct {
+	OwnerID   string
+	ProjectID string
+}
+
+type NormalizedGenerationInput struct {
+	ArtifactID     string
+	TargetID       string
+	BaseRevision   int64
+	Prompt         string
+	IdempotencyKey string
+	Fingerprint    string
+	DocumentSpec   []byte
+}
+
+type ProviderInfo struct {
+	ProviderName string
+	ProviderMode string
+}
+
+type ReservationResult struct {
+	Job     *Job
+	Created bool
 }
 
 type Repository interface {
@@ -83,12 +131,24 @@ type Repository interface {
 	GetAssetByIDAndOwner(ctx context.Context, id string, ownerID string) (*Asset, error)
 	GetAssetByID(ctx context.Context, id string) (*Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, projectID string, contentHash string) (*Asset, error)
+	PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error)
 	CreateJob(ctx context.Context, job *Job) error
 	SaveJob(ctx context.Context, job *Job) error
 	GetJobByIDAndOwner(ctx context.Context, id string, ownerID string) (*Job, error)
 	GetJobByID(ctx context.Context, id string) (*Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, projectID string, key string) (*Job, error)
 	VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool
+	ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error)
+	ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error)
+	UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error
+	ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error)
+	ClaimJob(ctx context.Context, workerID string, leaseDuration time.Duration) (*Job, error)
+	RenewJobLease(ctx context.Context, jobID string, leaseToken string, leaseDuration time.Duration) (bool, error)
+	TransitionJobToDispatching(ctx context.Context, jobID string, leaseToken string) (bool, error)
+	StageJobResult(ctx context.Context, jobID string, leaseToken string, stagedRef string, providerJobID string) (bool, error)
+	FinalizeJobSuccess(ctx context.Context, jobID string, leaseToken string, resultAssetID string) (bool, error)
+	FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error)
+	ReconcileJobs(ctx context.Context) (int, error)
 }
 
 // MemoryRepository là bộ lưu trữ in-memory cho Asset và Job (threadsafety với RWMutex).
@@ -97,6 +157,8 @@ type MemoryRepository struct {
 	assets         map[string]*Asset
 	jobs           map[string]*Job
 	jobsByIdempKey map[string]*Job
+	projects       map[string]string
+	documents      map[string]map[string][]byte
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -104,6 +166,8 @@ func NewMemoryRepository() *MemoryRepository {
 		assets:         make(map[string]*Asset),
 		jobs:           make(map[string]*Job),
 		jobsByIdempKey: make(map[string]*Job),
+		projects:       make(map[string]string),
+		documents:      make(map[string]map[string][]byte),
 	}
 }
 
@@ -112,6 +176,40 @@ func (r *MemoryRepository) CreateAsset(ctx context.Context, asset *Asset) error 
 	defer r.mu.Unlock()
 	r.assets[asset.ID] = asset
 	return nil
+}
+
+func (r *MemoryRepository) PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.verifyProjectOwnerLocked(projectID, ownerID) {
+		return nil, ErrProjectNotFound
+	}
+
+	// Deterministic lookup: sort by created_at, id
+	var winner *Asset
+	for _, a := range r.assets {
+		if a.ProjectID == projectID && a.ContentHash == candidate.ContentHash {
+			if winner == nil || a.CreatedAt.Before(winner.CreatedAt) || (a.CreatedAt.Equal(winner.CreatedAt) && a.ID < winner.ID) {
+				winner = a
+			}
+		}
+	}
+
+	if winner != nil {
+		return &PublishResult{
+			Asset:         winner,
+			Reused:        true,
+			CommitOutcome: CommitOutcomeKnown,
+		}, nil
+	}
+
+	r.assets[candidate.ID] = candidate
+	return &PublishResult{
+		Asset:         candidate,
+		Reused:        false,
+		CommitOutcome: CommitOutcomeKnown,
+	}, nil
 }
 
 func (r *MemoryRepository) GetAssetByIDAndOwner(ctx context.Context, id string, ownerID string) (*Asset, error) {
@@ -191,17 +289,428 @@ func (r *MemoryRepository) GetJobByIdempotencyKey(ctx context.Context, projectID
 	return job, nil
 }
 
-func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool {
+func (r *MemoryRepository) SetProjectOwner(projectID string, ownerID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.projects[projectID] = ownerID
+}
+
+func (r *MemoryRepository) verifyProjectOwnerLocked(projectID string, ownerID string) bool {
+	if len(r.projects) == 0 {
+		return true
+	}
+	owner, exists := r.projects[projectID]
+	if !exists {
+		return false
+	}
+	if ownerID != "" && owner != ownerID {
+		return false
+	}
 	return true
+}
+
+func (r *MemoryRepository) VerifyProjectOwner(ctx context.Context, projectID string, ownerID string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.verifyProjectOwnerLocked(projectID, ownerID)
+}
+
+func (r *MemoryRepository) CreateProject(projectID string, ownerID string) {
+	r.SetProjectOwner(projectID, ownerID)
+}
+
+func (r *MemoryRepository) AllJobs() []*Job {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	jobs := make([]*Job, 0, len(r.jobs))
+	for _, j := range r.jobs {
+		jobs = append(jobs, j)
+	}
+	return jobs
+}
+
+func (r *MemoryRepository) SetDocument(projectID, documentID string, spec []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.documents[projectID] == nil {
+		r.documents[projectID] = make(map[string][]byte)
+	}
+	r.documents[projectID][documentID] = spec
+}
+
+func (r *MemoryRepository) ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.verifyProjectOwnerLocked(projectID, ownerID) {
+		return "", nil, ErrProjectNotFound
+	}
+	docs := r.documents[projectID]
+	if len(docs) == 0 {
+		if artifactID != "" {
+			return artifactID, nil, nil
+		}
+		return "doc-" + projectID, nil, nil
+	}
+	if artifactID != "" {
+		spec, exists := docs[artifactID]
+		if !exists {
+			return "", nil, ErrProjectNotFound
+		}
+		return artifactID, spec, nil
+	}
+	for id, spec := range docs {
+		return id, spec, nil
+	}
+	return "doc-" + projectID, nil, nil
+}
+
+func (r *MemoryRepository) ArtifactDocument(ctx context.Context, projectID, ownerID, artifactID string) ([]byte, error) {
+	_, spec, err := r.ResolveProjectDocument(ctx, projectID, ownerID, artifactID)
+	return spec, err
+}
+
+func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.verifyProjectOwnerLocked(scope.ProjectID, scope.OwnerID) {
+		return nil, ErrProjectNotFound
+	}
+
+	key := scope.ProjectID + ":" + input.IdempotencyKey
+	if existing, exists := r.jobsByIdempKey[key]; exists {
+		if matchFingerprint(existing, input) {
+			return &ReservationResult{
+				Job:     existing,
+				Created: false,
+			}, nil
+		}
+		return nil, ErrIdempotencyConflict
+	}
+
+	if len(input.DocumentSpec) > 0 {
+		if err := validateTargetElementInSpec(input.DocumentSpec, input.TargetID, input.BaseRevision); err != nil {
+			return nil, err
+		}
+	}
+
+	jobID := newUUID()
+	provReqKey := "req-" + jobID
+
+	job := &Job{
+		ID:                 jobID,
+		ProjectID:          scope.ProjectID,
+		DocumentID:         input.ArtifactID,
+		TargetID:           input.TargetID,
+		BaseRevision:       input.BaseRevision,
+		IdempotencyKey:     input.IdempotencyKey,
+		ProviderJobID:      "",
+		ProviderMode:       provider.ProviderMode,
+		Status:             "queued",
+		Prompt:             input.Prompt,
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
+		RequestFingerprint: input.Fingerprint,
+		ExecutionPhase:     "reserved",
+		ProviderRequestKey: provReqKey,
+	}
+
+	r.jobs[job.ID] = job
+	r.jobsByIdempKey[key] = job
+
+	return &ReservationResult{
+		Job:     job,
+		Created: true,
+	}, nil
+}
+
+func (r *MemoryRepository) ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, ErrJobNotFound
+	}
+	if job.ExecutionPhase != expectedPhase {
+		return false, nil
+	}
+	job.ExecutionPhase = "dispatching"
+	job.UpdatedAt = time.Now()
+	return true, nil
+}
+
+func (r *MemoryRepository) UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return ErrJobNotFound
+	}
+	if status != "" {
+		job.Status = status
+	}
+	if providerJobID != "" {
+		job.ProviderJobID = providerJobID
+	}
+	if phase != "" {
+		job.ExecutionPhase = phase
+	}
+	if errMsg != "" {
+		job.ErrorMessage = errMsg
+	}
+	job.UpdatedAt = time.Now()
+	return nil
+}
+
+func (r *MemoryRepository) ClaimJob(ctx context.Context, workerID string, leaseDuration time.Duration) (*Job, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now()
+	for _, job := range r.jobs {
+		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
+			continue
+		}
+		claimable := false
+		if job.ExecutionPhase == "reserved" && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
+			claimable = true
+		} else if job.ExecutionPhase == "finalizing" && job.StagedResultRef != nil && *job.StagedResultRef != "" && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
+			claimable = true
+		}
+
+		if claimable {
+			token := workerID
+			exp := now.Add(leaseDuration)
+			job.LeaseToken = &token
+			job.LeaseExpiresAt = &exp
+			job.UpdatedAt = now
+			return job, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *MemoryRepository) RenewJobLease(ctx context.Context, jobID string, leaseToken string, leaseDuration time.Duration) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	exp := now.Add(leaseDuration)
+	job.LeaseExpiresAt = &exp
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) TransitionJobToDispatching(ctx context.Context, jobID string, leaseToken string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.ExecutionPhase != "reserved" {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.ExecutionPhase = "dispatching"
+	job.Status = "running"
+	job.DispatchedAt = &now
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) StageJobResult(ctx context.Context, jobID string, leaseToken string, stagedRef string, providerJobID string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.ExecutionPhase = "finalizing"
+	ref := stagedRef
+	job.StagedResultRef = &ref
+	if providerJobID != "" {
+		job.ProviderJobID = providerJobID
+	}
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) FinalizeJobSuccess(ctx context.Context, jobID string, leaseToken string, resultAssetID string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.Status = "succeeded"
+	job.ExecutionPhase = "completed"
+	resID := resultAssetID
+	job.ResultAssetID = &resID
+	job.ErrorMessage = ""
+	job.ErrorCode = nil
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	job, exists := r.jobs[jobID]
+	if !exists {
+		return false, nil
+	}
+	now := time.Now()
+	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
+		return false, nil
+	}
+	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
+		return false, nil
+	}
+	job.Status = "failed"
+	job.ExecutionPhase = "failed"
+	code := errorCode
+	job.ErrorCode = &code
+	job.ErrorMessage = errorMessage
+	job.UpdatedAt = now
+	return true, nil
+}
+
+func (r *MemoryRepository) ReconcileJobs(ctx context.Context) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now()
+	reconciled := 0
+	for _, job := range r.jobs {
+		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
+			continue
+		}
+		if job.ExecutionPhase == "dispatching" && (job.StagedResultRef == nil || *job.StagedResultRef == "") && (job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now)) {
+			job.Status = "failed"
+			job.ExecutionPhase = "unknown"
+			code := "provider_outcome_unknown"
+			job.ErrorCode = &code
+			job.ErrorMessage = "Provider outcome uncertain after lease expiry or restart; manual review required."
+			job.UpdatedAt = now
+			reconciled++
+		} else if job.ExecutionPhase == "legacy_unknown" || (job.Status == "queued" && job.ExecutionPhase == "" && job.CreatedAt.Before(now.Add(-5*time.Minute))) {
+			job.Status = "failed"
+			job.ExecutionPhase = "unknown"
+			code := "provider_outcome_unknown"
+			job.ErrorCode = &code
+			job.ErrorMessage = "Legacy job without durable evidence marked unknown after reconcile."
+			job.UpdatedAt = now
+			reconciled++
+		}
+	}
+	return reconciled, nil
+}
+
+func computeRequestFingerprint(projectID, documentID, targetID string, baseRevision int64, prompt string) string {
+	raw := fmt.Sprintf("%s:%s:%s:%d:%s", projectID, documentID, targetID, baseRevision, prompt)
+	hash := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(hash[:])
+}
+
+func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
+	if existing.RequestFingerprint != "" && input.Fingerprint != "" {
+		return existing.RequestFingerprint == input.Fingerprint
+	}
+	if existing.DocumentID != input.ArtifactID && input.ArtifactID != "" && existing.DocumentID != "" {
+		return false
+	}
+	if existing.TargetID != input.TargetID {
+		return false
+	}
+	if existing.BaseRevision != input.BaseRevision {
+		return false
+	}
+	if existing.Prompt != "" && input.Prompt != "" && existing.Prompt != input.Prompt {
+		return false
+	}
+	return true
+}
+
+func validateTargetElementInSpec(specBytes []byte, targetID string, baseRevision int64) error {
+	var doc struct {
+		Revision int64 `json:"revision"`
+		Elements []struct {
+			ID    string `json:"id"`
+			Kind  string `json:"kind"`
+			Locks struct {
+				Content bool `json:"content"`
+			} `json:"locks"`
+		} `json:"elements"`
+	}
+	if err := json.Unmarshal(specBytes, &doc); err != nil {
+		return ErrDocumentChanged
+	}
+	if doc.Revision != baseRevision {
+		return ErrDocumentChanged
+	}
+	valid := false
+	for _, el := range doc.Elements {
+		if el.ID == targetID && el.Kind == "image" && !el.Locks.Content {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return ErrDocumentChanged
+	}
+	return nil
+}
+
+
+
+// DB là interface kết nối DB hỗ trợ cả Queries lẫn Transaction.
+type DB interface {
+	dbgen.DBTX
+	Begin(context.Context) (pgx.Tx, error)
 }
 
 // DBRepository quản lý metadata qua PostgreSQL.
 type DBRepository struct {
 	queries *dbgen.Queries
-	db      dbgen.DBTX
+	db      DB
 }
 
-func NewDBRepository(db dbgen.DBTX) *DBRepository {
+func NewDBRepository(db DB) *DBRepository {
 	return &DBRepository{
 		queries: dbgen.New(db),
 		db:      db,
@@ -292,6 +801,101 @@ func (r *DBRepository) GetAssetByProjectAndHash(ctx context.Context, projectID s
 	return mapDBAssetToAsset(row), nil
 }
 
+func (r *DBRepository) PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(projectID); err != nil {
+		return nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+
+	q := r.queries.WithTx(tx)
+
+	if ownerID != "" {
+		var ownerUUID pgtype.UUID
+		if err := ownerUUID.Scan(ownerID); err != nil {
+			return nil, ErrProjectNotFound
+		}
+		if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{
+			ID:      projUUID,
+			OwnerID: ownerUUID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	} else {
+		if _, err := q.LockProjectByID(ctx, projUUID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	}
+
+	winnerRow, err := q.GetAssetByProjectAndHash(ctx, dbgen.GetAssetByProjectAndHashParams{
+		ProjectID:   projUUID,
+		ContentHash: candidate.ContentHash,
+	})
+	if err == nil {
+		_ = tx.Commit(ctx)
+		return &PublishResult{
+			Asset:         mapDBAssetToAsset(winnerRow),
+			Reused:        true,
+			CommitOutcome: CommitOutcomeKnown,
+		}, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to query existing asset in tx: %w", err)
+	}
+
+	var assetUUID pgtype.UUID
+	if err := assetUUID.Scan(candidate.ID); err != nil {
+		return nil, fmt.Errorf("invalid candidate asset UUID: %w", err)
+	}
+	prompt := pgtype.Text{}
+	if candidate.Prompt != nil {
+		prompt = pgtype.Text{String: *candidate.Prompt, Valid: true}
+	}
+	source := candidate.Source
+	if source == "" {
+		source = "upload"
+	}
+
+	createdRow, err := q.CreateAsset(ctx, dbgen.CreateAssetParams{
+		ID:            assetUUID,
+		ProjectID:     projUUID,
+		StorageBucket: "assets",
+		StoragePath:   candidate.StoragePath,
+		MimeType:      candidate.MIMEType,
+		SizeBytes:     candidate.SizeBytes,
+		ContentHash:   candidate.ContentHash,
+		Source:        source,
+		Prompt:        prompt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to insert candidate asset: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return &PublishResult{
+			Asset:         candidate,
+			Reused:        false,
+			CommitOutcome: CommitOutcomeUnknown,
+		}, err
+	}
+
+	return &PublishResult{
+		Asset:         mapDBAssetToAsset(createdRow),
+		Reused:        false,
+		CommitOutcome: CommitOutcomeKnown,
+	}, nil
+}
+
 func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	var jobUUID, projUUID pgtype.UUID
 	if err := jobUUID.Scan(job.ID); err != nil {
@@ -312,10 +916,22 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		}
 	}
 
+	providerMode := job.ProviderMode
+	if providerMode == "" {
+		if strings.HasPrefix(job.ProviderJobID, "mock-") {
+			providerMode = "mock"
+		} else if job.ProviderJobID != "" {
+			providerMode = "real"
+		} else {
+			providerMode = "mock"
+		}
+	}
+
 	payloadMap := map[string]any{
 		"targetId":     job.TargetID,
 		"baseRevision": job.BaseRevision,
 		"prompt":       job.Prompt,
+		"providerMode": providerMode,
 	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
@@ -325,23 +941,39 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	}
 
 	kind := "generate_image"
-	provider := "mock"
-	if job.ProviderJobID != "" && !strings.HasPrefix(job.ProviderJobID, "mock-") {
+	provider := providerMode
+	if provider == "real" {
 		provider = "gpti2"
 	}
 
+	phase := job.ExecutionPhase
+	if phase == "" {
+		phase = "completed"
+	}
+	provReqKey := job.ProviderRequestKey
+	if provReqKey == "" {
+		provReqKey = "req-" + job.ID
+	}
+	reqFingerprint := pgtype.Text{}
+	if job.RequestFingerprint != "" {
+		reqFingerprint = pgtype.Text{String: job.RequestFingerprint, Valid: true}
+	}
+
 	_, err := r.queries.CreateJob(ctx, dbgen.CreateJobParams{
-		ID:             jobUUID,
-		ProjectID:      projUUID,
-		DocumentID:     docUUID,
-		Kind:           kind,
-		Status:         job.Status,
-		IdempotencyKey: job.IdempotencyKey,
-		RequestPayload: payloadBytes,
-		Provider:       provider,
-		ProviderJobID:  providerJobID,
-		TargetID:       job.TargetID,
-		BaseRevision:   int32(job.BaseRevision),
+		ID:                 jobUUID,
+		ProjectID:          projUUID,
+		DocumentID:         docUUID,
+		Kind:               kind,
+		Status:             job.Status,
+		IdempotencyKey:     job.IdempotencyKey,
+		RequestPayload:     payloadBytes,
+		Provider:           provider,
+		ProviderJobID:      providerJobID,
+		TargetID:           job.TargetID,
+		BaseRevision:       int32(job.BaseRevision),
+		RequestFingerprint: reqFingerprint,
+		ExecutionPhase:     phase,
+		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
 	})
 	return err
 }
@@ -443,6 +1075,387 @@ func (r *DBRepository) VerifyProjectOwner(ctx context.Context, projectID string,
 	return err == nil
 }
 
+func (r *DBRepository) ResolveProjectDocument(ctx context.Context, projectID string, ownerID string, artifactID string) (string, []byte, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(projectID); err != nil {
+		return "", nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	if ownerID != "" {
+		var ownerUUID pgtype.UUID
+		if err := ownerUUID.Scan(ownerID); err != nil {
+			return "", nil, ErrProjectNotFound
+		}
+		if !r.VerifyProjectOwner(ctx, projectID, ownerID) {
+			return "", nil, ErrProjectNotFound
+		}
+	}
+
+	if artifactID != "" {
+		var docUUID pgtype.UUID
+		if err := docUUID.Scan(artifactID); err != nil {
+			return "", nil, ErrProjectNotFound
+		}
+		var spec []byte
+		var query string
+		var args []any
+		if ownerID != "" {
+			query = `SELECT d.spec FROM documents d JOIN projects p ON p.id = d.project_id WHERE d.id = $1 AND d.project_id = $2 AND p.owner_id = $3`
+			args = []any{docUUID, projUUID, ownerID}
+		} else {
+			query = `SELECT spec FROM documents WHERE id = $1 AND project_id = $2`
+			args = []any{docUUID, projUUID}
+		}
+		err := r.db.QueryRow(ctx, query, args...).Scan(&spec)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", nil, ErrProjectNotFound
+			}
+			return "", nil, err
+		}
+		return artifactID, spec, nil
+	}
+
+	// Legacy request: resolve first document
+	var docID pgtype.UUID
+	var spec []byte
+	err := r.db.QueryRow(ctx, `SELECT id, spec FROM documents WHERE project_id = $1 ORDER BY created_at ASC, id ASC LIMIT 1`, projUUID).Scan(&docID, &spec)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil, ErrProjectNotFound
+		}
+		return "", nil, err
+	}
+	return uuidToString(docID), spec, nil
+}
+
+func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(scope.ProjectID); err != nil {
+		return nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+
+	q := r.queries.WithTx(tx)
+
+	if scope.OwnerID != "" {
+		var ownerUUID pgtype.UUID
+		if err := ownerUUID.Scan(scope.OwnerID); err != nil {
+			return nil, ErrProjectNotFound
+		}
+		if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{
+			ID:      projUUID,
+			OwnerID: ownerUUID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	} else {
+		if _, err := q.LockProjectByID(ctx, projUUID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrProjectNotFound
+			}
+			return nil, err
+		}
+	}
+
+	existingRow, err := q.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
+		ProjectID:      projUUID,
+		IdempotencyKey: input.IdempotencyKey,
+	})
+	if err == nil {
+		existing := mapDBJobToJob(existingRow)
+		if matchFingerprint(existing, input) {
+			_ = tx.Commit(ctx)
+			return &ReservationResult{Job: existing, Created: false}, nil
+		}
+		return nil, ErrIdempotencyConflict
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to check existing idempotency key: %w", err)
+	}
+
+	var docUUID pgtype.UUID
+	if err := docUUID.Scan(input.ArtifactID); err != nil {
+		return nil, fmt.Errorf("invalid document UUID: %w", err)
+	}
+
+	docRow, err := q.LockDocumentByID(ctx, dbgen.LockDocumentByIDParams{
+		ID:        docUUID,
+		ProjectID: projUUID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrProjectNotFound
+		}
+		return nil, fmt.Errorf("failed to lock document: %w", err)
+	}
+
+	if int64(docRow.Revision) != input.BaseRevision {
+		return nil, ErrDocumentChanged
+	}
+
+	if len(docRow.Spec) > 0 {
+		if err := validateTargetElementInSpec(docRow.Spec, input.TargetID, input.BaseRevision); err != nil {
+			return nil, err
+		}
+	}
+
+	jobID := newUUID()
+	var jobUUID pgtype.UUID
+	_ = jobUUID.Scan(jobID)
+
+	providerName := provider.ProviderName
+	if providerName == "" {
+		providerName = "mock"
+	}
+	if provider.ProviderMode == "real" {
+		providerName = "gpti2"
+	}
+
+	payloadMap := map[string]any{
+		"targetId":     input.TargetID,
+		"baseRevision": input.BaseRevision,
+		"prompt":       input.Prompt,
+		"providerMode": provider.ProviderMode,
+	}
+	payloadBytes, _ := json.Marshal(payloadMap)
+
+	provReqKey := "req-" + jobID
+
+	createdRow, err := q.CreateJob(ctx, dbgen.CreateJobParams{
+		ID:                 jobUUID,
+		ProjectID:          projUUID,
+		DocumentID:         docUUID,
+		Kind:               "generate_image",
+		Status:             "queued",
+		IdempotencyKey:     input.IdempotencyKey,
+		RequestPayload:     payloadBytes,
+		Provider:           providerName,
+		ProviderJobID:      pgtype.Text{Valid: false},
+		TargetID:           input.TargetID,
+		BaseRevision:       int32(input.BaseRevision),
+		RequestFingerprint: pgtype.Text{String: input.Fingerprint, Valid: true},
+		ExecutionPhase:     "reserved",
+		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "unique") {
+			_ = tx.Rollback(context.Background())
+			if exRow, qErr := r.queries.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
+				ProjectID:      projUUID,
+				IdempotencyKey: input.IdempotencyKey,
+			}); qErr == nil {
+				existing := mapDBJobToJob(exRow)
+				if matchFingerprint(existing, input) {
+					return &ReservationResult{Job: existing, Created: false}, nil
+				}
+				return nil, ErrIdempotencyConflict
+			}
+		}
+		return nil, fmt.Errorf("failed to reserve job: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit reservation: %w", err)
+	}
+
+	return &ReservationResult{Job: mapDBJobToJob(createdRow), Created: true}, nil
+}
+
+func (r *DBRepository) ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+
+	_, err := r.queries.ClaimJobDispatch(ctx, dbgen.ClaimJobDispatchParams{
+		ID:             jobUUID,
+		ExecutionPhase: expectedPhase,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) UpdateJobAfterSubmit(ctx context.Context, jobID string, status string, providerJobID string, phase string, errMsg string) error {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return fmt.Errorf("invalid job UUID: %w", err)
+	}
+	pJobID := pgtype.Text{}
+	if providerJobID != "" {
+		pJobID = pgtype.Text{String: providerJobID, Valid: true}
+	}
+	eMsg := pgtype.Text{}
+	if errMsg != "" {
+		eMsg = pgtype.Text{String: errMsg, Valid: true}
+	}
+	_, err := r.queries.UpdateJobAfterSubmit(ctx, dbgen.UpdateJobAfterSubmitParams{
+		ID:             jobUUID,
+		Status:         status,
+		ProviderJobID:  pJobID,
+		ExecutionPhase: phase,
+		ErrorMessage:   eMsg,
+	})
+	return err
+}
+
+func (r *DBRepository) ClaimJob(ctx context.Context, workerID string, leaseDuration time.Duration) (*Job, error) {
+	leaseToken := fmt.Sprintf("%s:%s", workerID, newUUID())
+	secs := fmt.Sprintf("%d", int(leaseDuration.Seconds()))
+	row, err := r.queries.ClaimJobForWorker(ctx, dbgen.ClaimJobForWorkerParams{
+		LeaseToken: pgtype.Text{String: leaseToken, Valid: true},
+		Column2:    pgtype.Text{String: secs, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return mapDBJobToJob(row), nil
+}
+
+func (r *DBRepository) RenewJobLease(ctx context.Context, jobID string, leaseToken string, leaseDuration time.Duration) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	secs := fmt.Sprintf("%d", int(leaseDuration.Seconds()))
+	_, err := r.queries.RenewJobLease(ctx, dbgen.RenewJobLeaseParams{
+		ID:         jobUUID,
+		LeaseToken: pgtype.Text{String: leaseToken, Valid: true},
+		Column3:    pgtype.Text{String: secs, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) TransitionJobToDispatching(ctx context.Context, jobID string, leaseToken string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	_, err := r.queries.TransitionJobToDispatching(ctx, dbgen.TransitionJobToDispatchingParams{
+		ID:         jobUUID,
+		LeaseToken: pgtype.Text{String: leaseToken, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) StageJobResult(ctx context.Context, jobID string, leaseToken string, stagedRef string, providerJobID string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	pJobID := pgtype.Text{}
+	if providerJobID != "" {
+		pJobID = pgtype.Text{String: providerJobID, Valid: true}
+	}
+	_, err := r.queries.StageJobResult(ctx, dbgen.StageJobResultParams{
+		ID:              jobUUID,
+		LeaseToken:      pgtype.Text{String: leaseToken, Valid: true},
+		StagedResultRef: pgtype.Text{String: stagedRef, Valid: true},
+		ProviderJobID:   pJobID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, leaseToken string, resultAssetID string) (bool, error) {
+	var jobUUID, assetUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	if err := assetUUID.Scan(resultAssetID); err != nil {
+		return false, fmt.Errorf("invalid asset UUID: %w", err)
+	}
+	_, err := r.queries.FinalizeJobSuccess(ctx, dbgen.FinalizeJobSuccessParams{
+		ID:            jobUUID,
+		LeaseToken:    pgtype.Text{String: leaseToken, Valid: true},
+		ResultAssetID: assetUUID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error) {
+	var jobUUID pgtype.UUID
+	if err := jobUUID.Scan(jobID); err != nil {
+		return false, fmt.Errorf("invalid job UUID: %w", err)
+	}
+	eCode := pgtype.Text{}
+	if errorCode != "" {
+		eCode = pgtype.Text{String: errorCode, Valid: true}
+	}
+	eMsg := pgtype.Text{}
+	if errorMessage != "" {
+		eMsg = pgtype.Text{String: errorMessage, Valid: true}
+	}
+	_, err := r.queries.FinalizeJobFailure(ctx, dbgen.FinalizeJobFailureParams{
+		ID:           jobUUID,
+		LeaseToken:   pgtype.Text{String: leaseToken, Valid: true},
+		ErrorCode:    eCode,
+		ErrorMessage: eMsg,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *DBRepository) ReconcileJobs(ctx context.Context) (int, error) {
+	reconciled := 0
+	r1, err := r.queries.ReconcileExpiredDispatchingJobs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to reconcile expired dispatching jobs: %w", err)
+	}
+	reconciled += len(r1)
+
+	r2, err := r.queries.ReconcileLegacyOrphanedJobs(ctx)
+	if err != nil {
+		return reconciled, fmt.Errorf("failed to reconcile legacy orphaned jobs: %w", err)
+	}
+	reconciled += len(r2)
+
+	return reconciled, nil
+}
+
 func mapDBAssetToAsset(row dbgen.Asset) *Asset {
 	var prompt *string
 	if row.Prompt.Valid {
@@ -485,53 +1498,195 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 
 	var promptStr string
+	providerMode := row.Provider
+	if providerMode == "gpti2" {
+		providerMode = "real"
+	}
 	if len(row.RequestPayload) > 0 {
 		var payload map[string]any
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			if p, ok := payload["prompt"].(string); ok {
 				promptStr = p
 			}
+			if pm, ok := payload["providerMode"].(string); ok && pm != "" {
+				providerMode = pm
+			}
 		}
+	}
+	if providerMode == "" {
+		providerMode = "mock"
+	}
+
+	var reqFingerprint string
+	if row.RequestFingerprint.Valid {
+		reqFingerprint = row.RequestFingerprint.String
+	}
+	var provReqKey string
+	if row.ProviderRequestKey.Valid {
+		provReqKey = row.ProviderRequestKey.String
+	}
+
+	var leaseToken *string
+	if row.LeaseToken.Valid {
+		leaseToken = &row.LeaseToken.String
+	}
+	var leaseExpiresAt *time.Time
+	if row.LeaseExpiresAt.Valid {
+		leaseExpiresAt = &row.LeaseExpiresAt.Time
+	}
+	var dispatchedAt *time.Time
+	if row.DispatchedAt.Valid {
+		dispatchedAt = &row.DispatchedAt.Time
+	}
+	var stagedRef *string
+	if row.StagedResultRef.Valid {
+		stagedRef = &row.StagedResultRef.String
+	}
+	var errorCode *string
+	if row.ErrorCode.Valid {
+		errorCode = &row.ErrorCode.String
+	}
+
+	// Retryable: false if unknown outcome or persistence failed or lease expired
+	retryable := false
+	if errorCode != nil && *errorCode == "provider_unavailable" {
+		retryable = true
 	}
 
 	return &Job{
-		ID:             idStr,
-		ProjectID:      projStr,
-		DocumentID:     uuidToString(row.DocumentID),
-		TargetID:       row.TargetID,
-		BaseRevision:   int64(row.BaseRevision),
-		IdempotencyKey: row.IdempotencyKey,
-		ProviderJobID:  providerJobID,
-		Status:         row.Status,
-		ResultAssetID:  resultAssetID,
-		ErrorMessage:   errMsg,
-		Prompt:         promptStr,
-		CreatedAt:      row.CreatedAt.Time,
-		UpdatedAt:      row.UpdatedAt.Time,
+		ID:                 idStr,
+		ProjectID:          projStr,
+		DocumentID:         uuidToString(row.DocumentID),
+		TargetID:           row.TargetID,
+		BaseRevision:       int64(row.BaseRevision),
+		IdempotencyKey:     row.IdempotencyKey,
+		ProviderJobID:      providerJobID,
+		ProviderMode:       providerMode,
+		Status:             row.Status,
+		ResultAssetID:      resultAssetID,
+		ErrorMessage:       errMsg,
+		Prompt:             promptStr,
+		CreatedAt:          row.CreatedAt.Time,
+		UpdatedAt:          row.UpdatedAt.Time,
+		RequestFingerprint: reqFingerprint,
+		ExecutionPhase:     row.ExecutionPhase,
+		ProviderRequestKey: provReqKey,
+		LeaseToken:         leaseToken,
+		LeaseExpiresAt:     leaseExpiresAt,
+		DispatchedAt:       dispatchedAt,
+		StagedResultRef:    stagedRef,
+		ErrorCode:          errorCode,
+		Retryable:          retryable,
 	}
+}
+
+// ReconciliationRecord lưu vết các attempt mồ côi hoặc lỗi cleanup để đối soát ngoại tuyến.
+type ReconciliationRecord struct {
+	AttemptID   string    `json:"attemptId"`
+	StoragePath string    `json:"storagePath"`
+	ProjectID   string    `json:"projectId"`
+	Reason      string    `json:"reason"`
+	Timestamp   time.Time `json:"timestamp"`
 }
 
 // Service chứa nghiệp vụ xử lý Asset và Job sinh ảnh.
 type Service struct {
-	store    AssetStore
-	adapter  ImageAdapter
-	repo     Repository
-	enhancer PromptEnhancer
+	store                 AssetStore
+	adapter               ImageAdapter
+	repo                  Repository
+	enhancer              PromptEnhancer
+	validator             *ImageValidator
+	providerMode          string
+	worker                *JobWorker
+	mu                    sync.Mutex
+	reconciliationRecords []ReconciliationRecord
+}
+
+func (s *Service) SetWorker(w *JobWorker) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.worker = w
+}
+
+func (s *Service) Worker() *JobWorker {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.worker
+}
+
+func (s *Service) recordReconciliation(rec ReconciliationRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reconciliationRecords = append(s.reconciliationRecords, rec)
+	log.Printf("[ImagesService] Reconciliation record: attemptId=%s path=%s reason=%s", rec.AttemptID, rec.StoragePath, rec.Reason)
+}
+
+func (s *Service) ReconciliationRecords() []ReconciliationRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	copied := make([]ReconciliationRecord, len(s.reconciliationRecords))
+	copy(copied, s.reconciliationRecords)
+	return copied
+}
+
+func (s *Service) SetProviderMode(mode string) {
+	s.providerMode = mode
+}
+
+func (s *Service) ProviderMode() string {
+	if s.providerMode != "" {
+		return s.providerMode
+	}
+	if s.adapter == nil {
+		return "unavailable"
+	}
+	return "mock"
 }
 
 func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Service {
 	if repo == nil {
 		repo = NewMemoryRepository()
 	}
-	return &Service{
-		store:   store,
-		adapter: adapter,
-		repo:    repo,
+	mode := "mock"
+	if adapter == nil {
+		mode = "unavailable"
 	}
+	return &Service{
+		store:        store,
+		adapter:      adapter,
+		repo:         repo,
+		validator:    NewImageValidator(DefaultLimits()),
+		providerMode: mode,
+	}
+}
+
+func NewServiceWithLimits(store AssetStore, adapter ImageAdapter, repo Repository, limits ValidationLimits) *Service {
+	svc := NewService(store, adapter, repo)
+	svc.validator = NewImageValidator(limits)
+	return svc
+}
+
+func (s *Service) Limits() ValidationLimits {
+	if s.validator == nil {
+		return DefaultLimits()
+	}
+	return s.validator.Limits()
+}
+
+func (s *Service) SetValidator(v *ImageValidator) {
+	s.validator = v
+}
+
+func (s *Service) SetLimits(limits ValidationLimits) {
+	s.validator = NewImageValidator(limits)
 }
 
 func (s *Service) SetEnhancer(enhancer PromptEnhancer) {
 	s.enhancer = enhancer
+}
+
+func (s *Service) Repository() Repository {
+	return s.repo
 }
 
 func (s *Service) EnhancePrompt(ctx context.Context, rawPrompt string) (string, error) {
@@ -557,60 +1712,98 @@ func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, pro
 		}
 	}
 
-	// 10 MiB limit check
-	if len(data) > 10*1024*1024 {
-		return nil, "", ErrFileTooLarge
+	if s.validator == nil {
+		s.validator = NewImageValidator(DefaultLimits())
 	}
 
-	// Strict image MIME validation (PNG & JPEG only)
-	detectedMime := http.DetectContentType(data)
-	finalMime := detectedMime
-	if !isSupportedImageMIME(detectedMime) && !isSupportedImageMIME(headerMime) {
-		return nil, "", ErrInvalidMediaType
-	}
-	if isSupportedImageMIME(detectedMime) {
-		finalMime = detectedMime
-	} else {
-		finalMime = headerMime
-	}
-
-	hashBytes := sha256.Sum256(data)
-	contentHash := hex.EncodeToString(hashBytes[:])
-
-	// Deduplication check per project
-	if existing, err := s.repo.GetAssetByProjectAndHash(ctx, projectID, contentHash); err == nil && existing != nil {
-		return existing, s.store.URL(existing.StoragePath), nil
-	}
-
-	storagePath, err := s.store.Save(ctx, projectID, contentHash, finalMime, data)
+	validated, err := s.validator.ValidateImage(ctx, data)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to save asset to store: %w", err)
+		return nil, "", err
+	}
+
+	// 1. Fast dedup lookup per project. Lỗi DB phải dừng, không coi là cache miss!
+	existing, err := s.repo.GetAssetByProjectAndHash(ctx, projectID, validated.Hash)
+	if err == nil && existing != nil {
+		return existing, s.store.URL(existing.StoragePath), nil
+	} else if err != nil && !errors.Is(err, ErrAssetNotFound) {
+		return nil, "", fmt.Errorf("failed to query existing asset: %w", err)
+	}
+
+	// 2. Upload candidate riêng ngoài transaction với attemptId duy nhất
+	attemptID := newUUID()
+	ownedObj, err := s.store.CreateCandidate(ctx, projectID, validated.Hash, validated.MIME, validated.Bytes, attemptID)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to save asset candidate to store: %w", err)
 	}
 
 	if source == "" {
 		source = "upload"
 	}
 
-	assetID := newUUID()
-	asset := &Asset{
-		ID:          assetID,
+	candidateAsset := &Asset{
+		ID:          newUUID(),
 		ProjectID:   projectID,
-		ContentHash: contentHash,
-		MIMEType:    finalMime,
-		SizeBytes:   int64(len(data)),
-		StoragePath: storagePath,
+		ContentHash: validated.Hash,
+		MIMEType:    validated.MIME,
+		SizeBytes:   int64(len(validated.Bytes)),
+		StoragePath: ownedObj.StoragePath,
 		Source:      source,
 		Prompt:      prompt,
-		CreatedAt:   time.Now(),
+		CreatedAt:   time.Now().UTC(),
 	}
 
-	if err := s.repo.CreateAsset(ctx, asset); err != nil {
-		// Clean up stored file if DB insert fails
-		_ = s.store.Delete(ctx, storagePath)
-		return nil, "", fmt.Errorf("failed to save asset metadata: %w", err)
+	// 3. Publish candidate qua transaction ngắn có project row lock
+	pubRes, pubErr := s.repo.PublishCandidate(ctx, ownerID, projectID, candidateAsset)
+	if pubErr == nil && pubRes != nil && pubRes.CommitOutcome == CommitOutcomeKnown {
+		if pubRes.Reused {
+			// Loser: trả winner và chỉ dọn candidate riêng, không bao giờ xóa winner path
+			if delErr := s.store.DeleteOwned(ctx, ownedObj); delErr != nil {
+				s.recordReconciliation(ReconciliationRecord{
+					AttemptID:   attemptID,
+					StoragePath: ownedObj.StoragePath,
+					ProjectID:   projectID,
+					Reason:      fmt.Sprintf("cleanup loser candidate failed: %v", delErr),
+					Timestamp:   time.Now().UTC(),
+				})
+			}
+			return pubRes.Asset, s.store.URL(pubRes.Asset.StoragePath), nil
+		}
+		// Winner mới: candidate trở thành published object
+		return pubRes.Asset, s.store.URL(pubRes.Asset.StoragePath), nil
 	}
 
-	return asset, s.store.URL(storagePath), nil
+	// 4. Xử lý lỗi publish hoặc kết quả commit chưa rõ
+	if errors.Is(pubErr, ErrProjectNotFound) {
+		_ = s.store.DeleteOwned(context.Background(), ownedObj)
+		return nil, "", ErrProjectNotFound
+	}
+
+	// Commit/network outcome chưa rõ: re-query bằng candidate asset ID bằng bounded recovery context
+	recoveryCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	persisted, checkErr := s.repo.GetAssetByID(recoveryCtx, candidateAsset.ID)
+	if checkErr == nil && persisted != nil {
+		// Có reference trong DB -> giữ lại object, trả asset thành công
+		return persisted, s.store.URL(persisted.StoragePath), nil
+	}
+
+	if checkErr != nil && errors.Is(checkErr, ErrAssetNotFound) {
+		// Chắc chắn không có trong DB -> có thể DeleteOwned
+		_ = s.store.DeleteOwned(recoveryCtx, ownedObj)
+		return nil, "", fmt.Errorf("failed to save asset metadata: %w", pubErr)
+	}
+
+	// DB vẫn lỗi: giữ object, ghi reconciliation record với attemptId; không đoán bừa "insert failed" rồi xóa
+	s.recordReconciliation(ReconciliationRecord{
+		AttemptID:   attemptID,
+		StoragePath: ownedObj.StoragePath,
+		ProjectID:   projectID,
+		Reason:      fmt.Sprintf("commit uncertain, db check error: %v", checkErr),
+		Timestamp:   time.Now().UTC(),
+	})
+
+	return nil, "", fmt.Errorf("failed to save asset metadata: %w", pubErr)
 }
 
 func isSupportedImageMIME(mime string) bool {
@@ -640,8 +1833,23 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 	return asset, data, nil
 }
 
-// GenerateImage tạo một job sinh ảnh minh họa.
+func (s *Service) providerName() string {
+	mode := s.ProviderMode()
+	if mode == "real" {
+		return "gpti2"
+	}
+	if mode == "" {
+		return "mock"
+	}
+	return mode
+}
+
+// GenerateImage tạo một job sinh ảnh minh họa theo R03 (Reservation + CAS Claim Dispatch).
 func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string, artifactIDs ...string) (*Job, error) {
+	if s.ProviderMode() == "unavailable" || s.adapter == nil {
+		return nil, ErrProviderUnavailable
+	}
+
 	if projectID == "" {
 		return nil, errors.New("projectId is required")
 	}
@@ -649,103 +1857,158 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 		return nil, errors.New("targetId is required")
 	}
 
+	if idempotencyKey != "" {
+		trimmed := strings.TrimSpace(idempotencyKey)
+		if trimmed == "" || len(idempotencyKey) > 200 {
+			return nil, errors.New("invalid idempotency key")
+		}
+		idempotencyKey = trimmed
+	} else {
+		idempotencyKey = newUUID()
+	}
+
 	if ownerID != "" {
 		if !s.repo.VerifyProjectOwner(ctx, projectID, ownerID) {
 			return nil, ErrProjectNotFound
 		}
 	}
+
 	artifactID := ""
 	if len(artifactIDs) > 0 {
 		artifactID = artifactIDs[0]
 	}
-	// Resolve artifact ownership before submitting any billable provider request.
-	var artifactSpec []byte
-	if artifactID != "" {
-		resolver, ok := s.repo.(interface {
-			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
-		})
-		if !ok {
-			return nil, ErrProjectNotFound
-		}
-		var err error
-		artifactSpec, err = resolver.ArtifactDocument(ctx, projectID, ownerID, artifactID)
-		if err != nil {
-			return nil, ErrProjectNotFound
-		}
-	}
 
-	if idempotencyKey != "" {
-		if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
-			if existing.DocumentID != artifactID && artifactID != "" || existing.TargetID != targetID || existing.BaseRevision != baseRevision || (existing.Prompt != "" && prompt != "" && existing.Prompt != prompt) {
-				return nil, ErrIdempotencyConflict
+	// 1. Resolve concrete document UUID and verify artifact ownership
+	var docSpec []byte
+	resolvedDocID := artifactID
+	if artifactID != "" {
+		if resolver, ok := s.repo.(interface {
+			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
+		}); ok {
+			var err error
+			docSpec, err = resolver.ArtifactDocument(ctx, projectID, ownerID, artifactID)
+			if err != nil {
+				return nil, ErrProjectNotFound
 			}
-			return existing, nil
+		} else {
+			var err error
+			resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, projectID, ownerID, artifactID)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
-		idempotencyKey = newUUID()
-	}
-	if artifactID != "" {
-		var doc struct {
-			Revision int64 `json:"revision"`
-			Elements []struct {
-				ID    string `json:"id"`
-				Kind  string `json:"kind"`
-				Locks struct {
-					Content bool `json:"content"`
-				} `json:"locks"`
-			} `json:"elements"`
-		}
-		if json.Unmarshal(artifactSpec, &doc) != nil || doc.Revision != baseRevision {
-			return nil, ErrDocumentChanged
-		}
-		valid := false
-		for _, el := range doc.Elements {
-			if el.ID == targetID && el.Kind == "image" && !el.Locks.Content {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			return nil, ErrDocumentChanged
+		var err error
+		resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, projectID, ownerID, "")
+		if err != nil {
+			return nil, err
 		}
 	}
 
-	submitRes, err := s.adapter.Submit(ctx, GenerateRequest{
+	// 2. Compute canonical request fingerprint
+	fingerprint := computeRequestFingerprint(projectID, resolvedDocID, targetID, baseRevision, prompt)
+
+	// 3. Fast lookup for existing key: replay if same fingerprint, 409 if different
+	// Spec: "Tìm existing key. Nếu có: compare immutable fingerprint rồi replay response;
+	// không đòi revision hiện tại còn bằng base cũ của request đã được nhận trước đó."
+	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
+		if matchFingerprint(existing, NormalizedGenerationInput{
+			ArtifactID:   resolvedDocID,
+			TargetID:     targetID,
+			BaseRevision: baseRevision,
+			Prompt:       prompt,
+			Fingerprint:  fingerprint,
+		}) {
+			return existing, nil
+		}
+		return nil, ErrIdempotencyConflict
+	} else if err != nil && !errors.Is(err, ErrJobNotFound) {
+		return nil, fmt.Errorf("failed to lookup job by idempotency key: %w", err)
+	}
+
+	// 4. Validate document spec if present for NEW request before reserving
+	if len(docSpec) > 0 {
+		if err := validateTargetElementInSpec(docSpec, targetID, baseRevision); err != nil {
+			return nil, err
+		}
+	}
+
+	// 4. Reserve Generation in atomic short transaction
+	scope := GenerationScope{
+		OwnerID:   ownerID,
+		ProjectID: projectID,
+	}
+	input := NormalizedGenerationInput{
+		ArtifactID:     resolvedDocID,
+		TargetID:       targetID,
+		BaseRevision:   baseRevision,
 		Prompt:         prompt,
 		IdempotencyKey: idempotencyKey,
-	})
+		Fingerprint:    fingerprint,
+		DocumentSpec:   docSpec,
+	}
+	providerInfo := ProviderInfo{
+		ProviderName: s.providerName(),
+		ProviderMode: s.ProviderMode(),
+	}
+
+	res, err := s.repo.ReserveGeneration(ctx, scope, input, providerInfo)
 	if err != nil {
-		return nil, fmt.Errorf("failed to submit image generation job: %w", err)
+		return nil, err
+	}
+
+	if !res.Created {
+		return res.Job, nil
+	}
+
+	job := res.Job
+
+	// If background JobWorker is registered, notify worker to pick it up and return reserved job immediately!
+	// This decouples HTTP handler from external provider calls, making it durable across restarts.
+	s.mu.Lock()
+	w := s.worker
+	s.mu.Unlock()
+	if w != nil {
+		w.Notify()
+		return job, nil
+	}
+
+	// Legacy synchronous execution path (kept for backwards-compatibility when worker is not started)
+	// 5. Claim dispatch CAS: reserved -> dispatching
+	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, "reserved")
+	if claimErr != nil {
+		return job, fmt.Errorf("failed to claim job dispatch: %w", claimErr)
+	}
+	if !claimed {
+		return job, nil
+	}
+
+	// 6. Submit to external adapter using derived provider request key
+	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
+		Prompt:         job.Prompt,
+		IdempotencyKey: job.ProviderRequestKey,
+	})
+	if submitErr != nil {
+		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())
+		job.Status = "failed"
+		job.ExecutionPhase = "failed"
+		job.ErrorMessage = submitErr.Error()
+		return nil, fmt.Errorf("failed to submit image generation job: %w", submitErr)
 	}
 
 	status := submitRes.Status
 	if status == "" || status == "pending" {
 		status = "queued"
 	}
-
-	jobID := newUUID()
-	job := &Job{
-		ID:             jobID,
-		ProjectID:      projectID,
-		DocumentID:     artifactID,
-		TargetID:       targetID,
-		BaseRevision:   baseRevision,
-		IdempotencyKey: idempotencyKey,
-		ProviderJobID:  submitRes.ProviderJobID,
-		Status:         status,
-		Prompt:         prompt,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
-	}
-
-	if err := s.repo.CreateJob(ctx, job); err != nil {
-		return nil, fmt.Errorf("failed to save job: %w", err)
-	}
+	_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, status, submitRes.ProviderJobID, "dispatched", "")
+	job.Status = status
+	job.ProviderJobID = submitRes.ProviderJobID
+	job.ExecutionPhase = "dispatched"
 
 	return job, nil
 }
 
-// GetJobStatus kiểm tra trạng thái job và tự động poll adapter nếu queued/running.
+// GetJobStatus kiểm tra trạng thái job. Khi worker hoạt động, chỉ đọc trạng thái committed từ repository.
 func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string) (*Job, string, error) {
 	var job *Job
 	var err error
@@ -755,12 +2018,20 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 		job, err = s.repo.GetJobByID(ctx, jobID)
 	}
 	if err != nil {
-		return nil, "", ErrJobNotFound
+		if errors.Is(err, ErrJobNotFound) {
+			return nil, "", ErrJobNotFound
+		}
+		return nil, "", fmt.Errorf("failed to query job status: %w", err)
 	}
 
-	log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s providerJobID=%q", job.ID, job.Status, job.ProviderJobID)
+	log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s phase=%s providerJobID=%q", job.ID, job.Status, job.ExecutionPhase, job.ProviderJobID)
 
-	if (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
+	s.mu.Lock()
+	hasWorker := (s.worker != nil)
+	s.mu.Unlock()
+
+	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
+	if !hasWorker && (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {
@@ -771,7 +2042,13 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 				}
 				asset, _, err := s.UploadAssetWithSource(ctx, "", job.ProjectID, pollRes.ImageBytes, "image/png", &prompt, "generated")
 				if err != nil {
-					log.Printf("[ImagesService] Failed to save generated asset: %v", err)
+					log.Printf("[ImagesService] Failed to validate/save generated asset: %v", err)
+					job.Status = "failed"
+					job.ErrorMessage = "provider output validation failed: " + err.Error()
+					job.UpdatedAt = time.Now()
+					if saveErr := s.repo.SaveJob(ctx, job); saveErr != nil {
+						log.Printf("[ImagesService] Failed to update job status to failed: %v", saveErr)
+					}
 				} else {
 					job.Status = "succeeded"
 					job.ResultAssetID = &asset.ID

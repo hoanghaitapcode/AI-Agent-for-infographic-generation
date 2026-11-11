@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../fixtures";
 import source from "../../../docs/contracts/fixtures/document-example.json";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
@@ -18,6 +18,7 @@ async function workspaceAPI(page: Page) {
   await page.route("**/api/v1/**", async route => {
     const req = route.request(); const path = new URL(req.url()).pathname; const method = req.method();
     if (path.endsWith("/auth/me")) return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [project], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project } });
     if (path === `/api/v1/projects/${projectId}/document`) return route.fulfill({ json: docs.get(firstId) });
@@ -33,6 +34,9 @@ async function workspaceAPI(page: Page) {
       const [id, ...parts] = path.slice(base.length + 1).split("/"); const endpoint = parts.join("/");
       const artifact = items.find(item => item.id === id);
       if (!artifact) return route.fulfill({ status: 404, json: { error: { code: "not_found" } } });
+      if (endpoint === "planning/workspace" && method === "GET") return route.fulfill({ json: {
+        workspace: { projectId, artifactId: id, version: 0 }, articlePlanning: { enabled: false, schemaVersion: 1 },
+      } });
       if (!endpoint) {
         if (method === "DELETE") { items.splice(items.indexOf(artifact), 1); docs.delete(id); jobs.delete(id); return route.fulfill({ status: 204 }); }
         if (method === "PATCH") Object.assign(artifact, req.postDataJSON());
@@ -43,7 +47,22 @@ async function workspaceAPI(page: Page) {
         if (method === "PUT") { const doc = { ...req.postDataJSON().spec, revision: docs.get(id)!.revision + 1 }; docs.set(id, doc); artifact.revision = doc.revision; }
         return route.fulfill({ json: docs.get(id) });
       }
+      if (endpoint === "restore" && method === "POST") {
+        const { baseRevision } = req.postDataJSON();
+        const doc = { ...docs.get(id)!, revision: baseRevision + 1 };
+        docs.set(id, doc);
+        artifact.revision = doc.revision;
+        return route.fulfill({ json: doc });
+      }
+      if (endpoint === "versions") {
+        return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: "2026-10-18T00:00:00Z" }], limit: 20, offset: 0 } });
+      }
+      if (endpoint.startsWith("versions/")) {
+        const rev = Number(endpoint.slice("versions/".length));
+        return route.fulfill({ json: { ...docs.get(id)!, revision: rev } });
+      }
       if (endpoint === "jobs/latest") return route.fulfill({ json: { job: jobs.get(id) ?? null } });
+      if (endpoint === "versions") return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: project.createdAt }], limit: 20, offset: 0 } });
       if (endpoint === "images/generate") {
         const body = req.postDataJSON(); generationRequests.push({ ...body, artifactId: id });
         const job = { ...body, projectId, artifactId: id, jobId: "22222222-2222-4222-8222-222222222222", status: "succeeded", resultAssetId: assetId };
@@ -52,7 +71,7 @@ async function workspaceAPI(page: Page) {
     }
     if (path.includes("/jobs/")) return route.fulfill({ json: [...jobs.values()].find(job => path.endsWith(String(job.jobId))) });
     if (path.endsWith(`/assets/${assetId}`)) return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64") });
-    return route.fulfill({ status: 404, json: { error: { code: "not_found" } } });
+    return route.fallback();
   });
   return { items, docs, generationRequests, documentRequests };
 }
@@ -109,6 +128,81 @@ test("project workspace manages independent artifacts and restores a generated r
   expect(state.docs.has(secondId)).toBe(false);
   expect(state.documentRequests).toContain(secondId);
   expect(errors).toEqual([]);
+});
+
+test("R10-T05: studio apply invalidates history cached while the editor is unmounted", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await workspaceAPI(page);
+  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
+  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
+  await page.getByRole("tab", { name: /History & Export/ }).click();
+  await expect(page.getByText("Version r1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await page.getByLabel("What would you like to create?").fill("A green coastal city");
+  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Apply to document", exact: true }).click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByText("Saved · version 2", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /History & Export/ }).click();
+  await expect(page.getByText("Version r2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Version r1", { exact: true })).toHaveCount(0);
+});
+
+for (const locale of ["vi", "en"]) {
+  test(`R09-T09: ${locale} real artifact editor generates and applies through its scoped persistence`, async ({ page, context, baseURL }, info) => {
+    await context.addCookies([{ name: "infocraft_locale", value: locale, url: baseURL! }]);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const state = await workspaceAPI(page);
+    state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
+    const writes: string[] = [];
+    const errors: string[] = [];
+    page.on("request", request => { if (request.method() === "PUT" && new URL(request.url()).pathname.endsWith("/document")) writes.push(new URL(request.url()).pathname); });
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => { if (/MISSING_MESSAGE|INVALID_MESSAGE|hydrat/i.test(message.text())) errors.push(message.text()); });
+    await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
+    await page.getByRole("tab", { name: locale === "vi" ? /Ảnh minh họa/ : /Illustrations/ }).click();
+    const panel = page.getByRole("region", { name: "Image Studio", exact: true });
+    await panel.getByRole("textbox").fill("A coastal city");
+    await panel.getByRole("button", { name: locale === "vi" ? "Sinh ảnh mới" : "Generate image", exact: true }).click();
+    const apply = panel.getByRole("button", { name: locale === "vi" ? /Gắn vào phần tử/ : /Apply to element/ });
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await expect(page.getByText(locale === "vi" ? "Đã lưu · phiên bản 2" : "Saved · version 2", { exact: true })).toBeVisible();
+    await expect(apply).toBeDisabled();
+    expect(writes).toEqual([`/api/v1/projects/${projectId}/artifacts/${firstId}/document`]);
+    await expect(page.locator(`image[data-asset-id="${assetId}"]`)).toHaveAttribute("href", `/api/v1/assets/${assetId}`);
+    await page.screenshot({ path: info.outputPath(`r09-artifact-${locale}.png`), fullPage: true });
+    await page.getByRole("tab", { name: locale === "vi" ? /Lịch sử & Xuất/ : /History & Export/ }).click();
+    await expect(page.getByText(locale === "vi" ? "Phiên bản r2" : "Version r2", { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test("R09-T04/T08: editor recovers a job-read 503 using GET only and keeps the prompt", async ({ page, context, baseURL }, info) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await workspaceAPI(page);
+  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
+  let reads = 0;
+  await page.route("**/api/v1/jobs/*", route => ++reads === 1
+    ? route.fulfill({ status: 503, json: { error: { code: "dependency_unavailable", message: "SECRET upstream stack" } } })
+    : route.fallback());
+  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
+  await page.getByRole("tab", { name: /Illustrations/ }).click();
+  const panel = page.getByRole("region", { name: "Image Studio", exact: true });
+  await panel.getByRole("textbox").fill("A coastal city");
+  await panel.getByRole("button", { name: "Generate image", exact: true }).click();
+  await expect(panel.getByRole("status")).toContainText("Unable to read status");
+  await expect(panel.getByRole("textbox")).toHaveValue("A coastal city");
+  await expect(page.getByText("SECRET upstream stack", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("r09-status-recovery.png"), fullPage: true });
+  await panel.getByRole("button", { name: "Check status", exact: true }).click();
+  await expect(panel.getByRole("button", { name: /Apply to element/ })).toBeEnabled();
+  expect(reads).toBe(2);
+  expect(state.generationRequests).toHaveLength(1);
 });
 
 test("Vietnamese mobile workspace exposes the artifact sidebar without overflow", async ({ page, context, baseURL }, info) => {

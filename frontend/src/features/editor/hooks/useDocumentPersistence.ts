@@ -2,20 +2,40 @@
 
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { documentAPI, type DocumentAPI } from "../api/documents";
-import { DocumentPersistence } from "../persistence";
+import {
+  DocumentPersistence,
+  type DocumentRestoreFn,
+  type DocumentRestoreAdapter,
+} from "../persistence";
 import { useToast } from "@/components/ui/toast";
+import { sessionIdentity } from "@/features/auth/session-identity";
 
-export function useDocumentPersistence(projectId: string, api: DocumentAPI = documentAPI) {
+export function useDocumentPersistence(
+  projectId: string,
+  api: DocumentAPI = documentAPI,
+  restoreDependency?: DocumentRestoreFn | DocumentRestoreAdapter
+) {
   const notify = useToast();
-  const store = useMemo(() => new DocumentPersistence(projectId, api), [projectId, api]);
+  const store = useMemo(
+    () => new DocumentPersistence(projectId, api, restoreDependency),
+    [projectId, api, restoreDependency]
+  );
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const mounted = useRef(false);
   const lifetime = useRef(0);
   useEffect(() => {
     const currentLifetime = lifetime;
     mounted.current = true;
+    let epoch = sessionIdentity.getSnapshot().epoch;
+    const unsubscribeSession = sessionIdentity.subscribe(() => {
+      const nextEpoch = sessionIdentity.getSnapshot().epoch;
+      if (nextEpoch === epoch) return;
+      epoch = nextEpoch;
+      ++currentLifetime.current;
+      store.cancelPending();
+    });
     void store.load();
-    return () => { mounted.current = false; ++currentLifetime.current; store.cancelPending(); };
+    return () => { unsubscribeSession(); mounted.current = false; ++currentLifetime.current; store.cancelPending(); };
   }, [store]);
   useEffect(() => {
     if (!state.dirty) return;
@@ -43,6 +63,36 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
     return success;
   }
 
+  async function reportRestore(
+    sourceRevision: number,
+    options?: { discardDraft?: boolean }
+  ) {
+    const scope = lifetime.current;
+    const before = store.snapshot();
+    if (before.phase === "saving" || before.phase === "loading") {
+      return { ok: false as const, reason: "busy" as const };
+    }
+    const result = await store.restore(sourceRevision, options);
+    if (!mounted.current || scope !== lifetime.current) {
+      return { ok: false as const, reason: "stale_scope" as const };
+    }
+    const after = store.snapshot();
+    if (result.ok) {
+      notify({ id: `document:${projectId}`, kind: "success", message: "notifications.documentRestored" });
+    } else if (after !== before && after.error) {
+      const failure =
+        after.errorStatus === 401
+          ? "notifications.documentSessionExpired"
+          : after.errorStatus === 409
+          ? "notifications.documentConflict"
+          : after.errorStatus === 404
+          ? "notifications.documentNotFound"
+          : "notifications.documentFailed";
+      notify({ id: `document:${projectId}`, kind: "error", message: failure });
+    }
+    return result;
+  }
+
   return {
     ...state,
     store,
@@ -53,6 +103,9 @@ export function useDocumentPersistence(projectId: string, api: DocumentAPI = doc
     applyOperation: (submit: Parameters<DocumentPersistence["applyOperation"]>[0]) =>
       report(() => store.applyOperation(submit), "notifications.proposalApplied"),
     reload: (discardDraft = false) => report(() => store.load(discardDraft), "notifications.documentReloaded"),
+    restore: (sourceRevision: number, options?: { discardDraft?: boolean }) =>
+      reportRestore(sourceRevision, options),
+    subscribeCommit: store.subscribeCommit,
   };
 }
 

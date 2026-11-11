@@ -1,5 +1,6 @@
-import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/i18n/testing";
 import { ImageGenerationPanel } from "./ImageGenerationPanel";
 import { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement, DocumentSpec } from "../../editor/types";
@@ -43,6 +44,7 @@ describe("ImageGenerationPanel component", () => {
     const persistence = new DocumentPersistence("proj-1", api);
     render(
       <ImageGenerationPanel
+        userId="user-a" artifactId={null} sessionEpoch={0}
         projectId="proj-1"
         targetElement={null}
         baseRevision={1}
@@ -53,7 +55,7 @@ describe("ImageGenerationPanel component", () => {
     expect(screen.getByText(/Chọn một phần tử hình ảnh/i)).toBeTruthy();
   });
 
-  it("renders panel with mock provider label and target element info", async () => {
+  it("does not invent a provider mode when the server has not supplied one", async () => {
     const api = createMockDocumentAPI();
     const persistence = new DocumentPersistence("proj-1", api);
     await persistence.load();
@@ -62,6 +64,7 @@ describe("ImageGenerationPanel component", () => {
 
     render(
       <ImageGenerationPanel
+        userId="user-a" artifactId={null} sessionEpoch={0}
         projectId="proj-1"
         targetElement={targetEl}
         baseRevision={1}
@@ -69,9 +72,9 @@ describe("ImageGenerationPanel component", () => {
       />
     );
 
-    expect(screen.getByText(/Provider: Mock Generator/i)).toBeTruthy();
+    expect(screen.getByText(/Provider: chưa được server xác nhận/i)).toBeTruthy();
     expect(screen.getByText("elem-img-1")).toBeTruthy();
-    expect(screen.getByText("r1")).toBeTruthy();
+    expect(screen.getByText(/r1/)).toBeTruthy();
   });
 
   it("submits prompt, polls job status, and applies result to element", async () => {
@@ -82,7 +85,7 @@ describe("ImageGenerationPanel component", () => {
     const targetEl = sampleDoc.elements[0] as ImageElement;
 
     const mockGenerateImage = vi.fn().mockResolvedValue({
-      jobId: "job-100",
+      jobId: "22222222-2222-4222-8222-222222222222",
       status: "queued",
       projectId: "proj-1",
       targetId: "elem-img-1",
@@ -90,13 +93,13 @@ describe("ImageGenerationPanel component", () => {
     });
 
     const mockGetJobStatus = vi.fn().mockResolvedValue({
-      jobId: "job-100",
+      jobId: "22222222-2222-4222-8222-222222222222",
       status: "succeeded",
       projectId: "proj-1",
       targetId: "elem-img-1",
       baseRevision: 1,
-      resultAssetId: "asset-generated-999",
-      assetUrl: "/api/v1/assets/asset-generated-999",
+      resultAssetId: "33333333-3333-4333-8333-333333333333",
+      assetUrl: "/api/v1/assets/33333333-3333-4333-8333-333333333333",
       createdAt: "2026-10-02T10:00:00Z",
       updatedAt: "2026-10-02T10:00:02Z",
     });
@@ -111,6 +114,7 @@ describe("ImageGenerationPanel component", () => {
 
     render(
       <ImageGenerationPanel
+        userId="user-a" artifactId={null} sessionEpoch={0}
         projectId="proj-1"
         targetElement={targetEl}
         baseRevision={1}
@@ -134,24 +138,24 @@ describe("ImageGenerationPanel component", () => {
           baseRevision: 1,
           prompt: "A futuristic diagram",
         }),
-        undefined
+        expect.any(AbortSignal)
       );
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/SUCCEEDED/i)).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toContain("Ảnh sẵn sàng");
     });
 
     const applyBtn = screen.getByRole("button", { name: /Gắn vào phần tử/i });
     fireEvent.click(applyBtn);
 
     await waitFor(() => {
-      expect(onApplied).toHaveBeenCalledWith("asset-generated-999");
+      expect(onApplied).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333");
     });
 
     const updatedDraft = persistence.snapshot().draft;
     const imgEl = updatedDraft?.elements.find((e) => e.id === "elem-img-1") as ImageElement;
-    expect(imgEl.assetId).toBe("asset-generated-999");
+    expect(imgEl.assetId).toBe("33333333-3333-4333-8333-333333333333");
   });
 
   it("enhances prompt using AI and allows undoing back to original prompt", async () => {
@@ -173,6 +177,7 @@ describe("ImageGenerationPanel component", () => {
 
     render(
       <ImageGenerationPanel
+        userId="user-a" artifactId={null} sessionEpoch={0}
         projectId="proj-1"
         targetElement={sampleDoc.elements[0] as ImageElement}
         baseRevision={1}
@@ -188,7 +193,7 @@ describe("ImageGenerationPanel component", () => {
     fireEvent.click(enhanceBtn);
 
     await waitFor(() => {
-      expect(mockEnhancePrompt).toHaveBeenCalledWith("proj-1", "kính hiển vi");
+      expect(mockEnhancePrompt).toHaveBeenCalledWith("proj-1", "kính hiển vi", expect.any(AbortSignal));
     });
 
     await waitFor(() => {

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithI18n as render } from "@/i18n/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VersionAPIError } from "../api";
 import { versionCache } from "../cache";
@@ -205,12 +206,10 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
   it("AC 3: Hiển thị thông báo khi gặp lỗi 401/404 và cách ly cache giữa các tài khoản", async () => {
     const mockApiError: VersionAPI = {
       list: vi.fn(async () => {
-        throw new Error(
-          "Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại."
-        );
+        throw new VersionAPIError(401, "unauthenticated", "unauthorized");
       }),
       get: vi.fn(async () => {
-        throw new Error("Not found");
+        throw new VersionAPIError(404, "not_found", "not found");
       }),
       restore: vi.fn(),
     };
@@ -223,21 +222,21 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
       />
     );
 
-    // Hiển thị thông báo lỗi 401 rõ ràng
+    // Hiển thị thông báo lỗi 401 rõ ràng (localized từ error code, không in raw message)
     await waitFor(() => {
       expect(
-        screen.getByText("Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại.")
+        screen.getByText("Cần xác thực phiên để xem lịch sử.")
       ).toBeTruthy();
     });
 
     // Kiểm tra cache cách ly: dữ liệu user-A không tồn tại ở user-B
-    versionCache.set("user-A", "proj-X", {
+    versionCache.set({ userId: "user-A", projectId: "proj-X", artifactId: null, sessionEpoch: 0 }, {
       versions: [{ revision: 5, createdAt: "2026-10-03T10:00:00Z" }],
       hasMore: false,
       offset: 1,
       snapshots: new Map(),
     });
-    expect(versionCache.get("user-B", "proj-X")).toBeUndefined();
+    expect(versionCache.get({ userId: "user-B", projectId: "proj-X", artifactId: null, sessionEpoch: 0 })).toBeUndefined();
   });
 
   // AC 4: Refresh history sau save chỉ cập nhật list, không ghi đè canvas draft.
@@ -481,10 +480,17 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" }));
 
-    // Hiển thị thông báo lỗi và hướng dẫn mở khóa
+    // Hiển thị thông báo lỗi và hướng dẫn mở khóa (localized từ error code, không in raw server message)
     await waitFor(() => {
-      expect(screen.getByText(/lock violation: element position locked/)).toBeTruthy();
-      expect(screen.getByText(/Một số thuộc tính trên bản nháp hiện tại đang bị khóa/)).toBeTruthy();
+      expect(screen.getByText("❌ Lỗi khôi phục:")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục."
+        )
+      ).toBeTruthy();
+      expect(
+        screen.getByText(/mở khóa các phần tử bị khóa trên canvas/)
+      ).toBeTruthy();
     });
 
     // Không thay thế draft
@@ -539,10 +545,17 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Xác nhận thay thế bản nháp" }));
 
-    // Hiển thị thông báo lỗi conflict
+    // Hiển thị thông báo lỗi conflict (localized từ error code, không in raw server message)
     await waitFor(() => {
-      expect(screen.getByText(/conflict: document revision changed from 3 to 4/)).toBeTruthy();
-      expect(screen.getByText(/Phiên bản trên máy chủ đã thay đổi/)).toBeTruthy();
+      expect(screen.getByText("❌ Lỗi khôi phục:")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Phiên bản đã thay đổi trên máy chủ. Vui lòng làm mới danh sách trước khi khôi phục."
+        )
+      ).toBeTruthy();
+      expect(
+        screen.getByText(/Phiên bản trên máy chủ đã thay đổi/)
+      ).toBeTruthy();
     });
 
     // Không thay thế draft

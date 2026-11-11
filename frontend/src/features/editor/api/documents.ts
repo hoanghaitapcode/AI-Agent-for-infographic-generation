@@ -20,11 +20,11 @@ export interface DocumentAPI {
 }
 
 const messages: Record<string, string> = {
-  unauthenticated: "Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại; bản nháp vẫn được giữ ở trang này.",
-  not_found: "Không tìm thấy tài liệu hoặc bạn không có quyền truy cập.",
-  revision_conflict: "Tài liệu đã thay đổi ở phiên khác. Bản nháp của bạn vẫn được giữ.",
-  invalid_document: "Tài liệu không hợp lệ hoặc chứa thay đổi ở phần đang khóa. Hãy kiểm tra lại.",
-  payload_too_large: "Tài liệu vượt quá giới hạn 1 MiB.",
+  unauthenticated: "Your session is no longer valid. Sign in again; your draft stays on this page.",
+  not_found: "Document not found, or you do not have access.",
+  revision_conflict: "The document changed in another session. Your draft is preserved.",
+  invalid_document: "The document is invalid or contains locked-section changes. Review it again.",
+  payload_too_large: "The document exceeds the 1 MiB limit.",
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>

@@ -30,6 +30,8 @@ export function validateAuth(values: AuthValues, mode: AuthMode): AuthErrors {
 
 export function authFailure(error: unknown): { fields?: AuthErrors; message?: string } {
   if (!(error instanceof APIError)) return { message: "auth.errors.network" };
+  // Transport classification: no HTTP response reached us.
+  if (error.code === "network" || error.code === "timeout" || error.status === 0) return { message: "auth.errors.network" };
   if (error.code === "email_exists") return { fields: { email: "auth.errors.emailExists" } };
   if (error.code === "invalid_credentials") return { message: "auth.errors.credentials" };
   if (error.code === "account_disabled") return { message: "auth.errors.disabled" };

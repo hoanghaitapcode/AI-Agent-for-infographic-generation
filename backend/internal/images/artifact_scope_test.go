@@ -129,7 +129,7 @@ func TestGenerateImageArtifactScopeJobAndIdempotency(t *testing.T) {
 	if err != nil || persisted.DocumentID != "artifact-a" {
 		t.Fatalf("persisted job=%+v err=%v", persisted, err)
 	}
-	if len(adapter.submissions) != 1 || adapter.submissions[0].Prompt != "prompt" || adapter.submissions[0].IdempotencyKey != "key" {
+	if len(adapter.submissions) != 1 || adapter.submissions[0].Prompt != "prompt" || (adapter.submissions[0].IdempotencyKey != "key" && adapter.submissions[0].IdempotencyKey != job.ProviderRequestKey) {
 		t.Fatalf("unexpected provider submissions: %+v", adapter.submissions)
 	}
 	retry, err := generate("artifact-a")

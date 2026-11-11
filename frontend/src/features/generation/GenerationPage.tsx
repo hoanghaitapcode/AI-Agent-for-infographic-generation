@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
+import { useCapability } from "@/features/images/useCapability";
 import { GeneratedResult } from "./GeneratedResult";
 import styles from "./generation.module.css";
 import type { NavigationState } from "@/types/navigation";
@@ -24,18 +25,22 @@ export function GenerationPage(props: GenerationPageProps) {
 function GenerationStudio({ projectId, initialTargetId, artifactId, initialPrompt, embedded, onArtifactChanged, onNavigationStateChange }: GenerationPageProps) {
   const t = useTranslations("generation");
   const s = useTranslations("generation.studio");
+  const tc = useTranslations("capability");
   const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt);
+  const capability = useCapability();
   const { job, attempt, busy, pollError, loading, loadError } = generation;
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
-  const locked = Boolean(busy || waiting || pollError || unresolved);
-  const isMock = attempt?.providerJobId?.startsWith("mock-") === true;
+  const generationLocked =
+    capability.status === "ready" && capability.providerMode === "unavailable";
+  const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
+  const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
-  const resultAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
+  const resultAsset = !generation.sessionReady ? undefined : job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
-  const canGenerate = Boolean(generation.prompt.trim()) && generation.prompt.length <= 2000 && !busy && !waiting && !pollError;
+  const canGenerate = generation.sessionReady && Boolean(generation.prompt.trim()) && generation.prompt.length <= 2000 && !busy && !waiting && !pollError && !generationLocked;
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const editorPath = artifactId ? `/projects/${projectId}/artifacts/${artifactId}?mode=edit` : `/projects/${projectId}/edit`;
   useEffect(() => {
@@ -109,15 +114,19 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
               <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading">{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
-                {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} onApply={generation.apply} />
+                {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
                     <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
-                    <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
-                    <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : s("emptyHelp")}</p>
-                    {pollError && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
-                    {!pending && !pollError && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
+                    <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
+                    <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownHelp") : s("emptyHelp")}</p>
+                    {(pollError || job?.errorCode === "provider_outcome_unknown") && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
+                    {!pending && !pollError && job?.errorCode !== "provider_outcome_unknown" && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}
                 <div className={styles.resultNote}><Info size={16} /><p>{t("resultHelp")}</p></div>
+                {capability.status === "loading" && <p className={styles.notice}>{tc("loading")}</p>}
+                {capability.status === "error" && <p role="alert" className={styles.notice}>{tc("loadFailed")}</p>}
+                {capability.status === "ready" && <p className={styles.notice}>{tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}</p>}
+                {generationLocked && <p role="status" className={styles.notice}>{tc("unavailableLock")}</p>}
                 {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}
                 <div className={styles.previewCaption}><Sparkles size={12} />{s("poweredBy")}</div>
               </section>

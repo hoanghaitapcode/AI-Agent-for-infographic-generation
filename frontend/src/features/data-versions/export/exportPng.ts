@@ -19,7 +19,7 @@ export async function canvasToBlob(
           reject(
             new ExportError(
               "canvas_error",
-              "Không thể tạo dữ liệu ảnh PNG từ canvas (toBlob returned null)."
+              "Could not produce PNG data from the canvas (toBlob returned null)."
             )
           );
         }
@@ -45,7 +45,7 @@ export async function canvasToBlob(
           "canvas_error",
           err instanceof Error
             ? err.message
-            : "Lỗi chuyển đổi canvas thành dữ liệu ảnh."
+            : "Failed to convert the canvas into image data."
         )
       );
     }
@@ -61,7 +61,7 @@ export async function exportDocumentAsPng(
   if (isDirty) {
     throw new ExportError(
       "dirty_draft",
-      "Bản nháp có thay đổi chưa được lưu. Vui lòng lưu tài liệu trước khi xuất PNG hoặc xuất một phiên bản từ lịch sử."
+      "The draft has unsaved changes. Save the document before exporting PNG, or export a version from history."
     );
   }
 

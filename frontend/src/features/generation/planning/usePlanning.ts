@@ -61,8 +61,13 @@ function fromJob(job: Job): AnalysisRequest {
 }
 
 function errorCode(error: unknown) {
-  if (error instanceof APIError) return error.status === 401 ? "unauthenticated" : error.code;
+  if (error instanceof APIError) return error.status === 0 ? "unconfirmed" : error.status === 401 ? "unauthenticated" : error.code;
   return "unconfirmed";
+}
+
+function requestRejected(error: unknown) {
+  return error instanceof APIError && error.status >= 400 && error.status < 500 &&
+    error.status !== 429 && error.code !== "request_in_progress";
 }
 
 function bindCommitted(workspace: Workspace, request: WorkspaceRequest) {
@@ -404,7 +409,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       let next = found;
       if (!next) {
         try { next = (await api.enqueue(payload)).job; } catch (issue) {
-          if (current() && issue instanceof APIError && issue.status < 500 && issue.status !== 429 && issue.code !== "request_in_progress") {
+          if (current() && requestRejected(issue)) {
             setPendingAttempt(null);
             saveBackup(key, { attempt: undefined });
           }
@@ -474,8 +479,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         setDirectionDraft(nextDraft);
         saveBackup(key, { directions: nextDraft });
       } catch (issue) {
-        if (current() && issue instanceof APIError && issue.status < 500 &&
-          issue.status !== 429 && issue.code !== "request_in_progress") {
+        if (current() && requestRejected(issue)) {
           setDirectionDraft(null);
           saveBackup(key, { directions: undefined });
         }

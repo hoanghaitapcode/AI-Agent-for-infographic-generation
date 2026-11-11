@@ -21,5 +21,5 @@ WHERE id = $1;
 SELECT id, project_id, storage_bucket, storage_path, mime_type, size_bytes, content_hash, source, prompt, created_at
 FROM assets
 WHERE project_id = $1 AND content_hash = $2
-ORDER BY created_at ASC
+ORDER BY created_at ASC, id ASC
 LIMIT 1;

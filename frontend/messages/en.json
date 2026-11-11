@@ -1,4 +1,156 @@
 {
+  "versionHistory": {
+    "sessionRequired": "Sign in again to view version history.",
+    "panel": {
+      "title": "History manager",
+      "landmarkAria": "Version history panel",
+      "closeAria": "Close history panel",
+      "exportFallback": "Could not export the PNG image. Please try again.",
+      "restoreFallback": "Version restore failed. Please try again."
+    },
+    "list": {
+      "title": "Version history",
+      "count": "{count} saved versions",
+      "subtitle": "Snapshots of this project",
+      "refresh": "Refresh",
+      "refreshAria": "Refresh version history",
+      "errorLabel": "Error:",
+      "retry": "Retry",
+      "loading": "Loading version history...",
+      "empty": "No version history yet for this project.",
+      "emptyHelp": "Snapshots are recorded automatically whenever you press \"Save document\".",
+      "loadingMore": "Loading more...",
+      "loadMore": "Load older versions"
+    },
+    "item": {
+      "revision": "Version r{n}",
+      "latest": "Latest",
+      "root": "Origin (r1)",
+      "previewAria": "Preview version r{n}",
+      "viewing": "Viewing",
+      "preview": "Preview"
+    },
+    "preview": {
+      "title": "Preview version r{n}",
+      "readOnly": "Read-only",
+      "closeAria": "Close preview window",
+      "noticeLabel": "Note:",
+      "notice": "You are previewing a historical snapshot. Your draft and canvas content are kept unchanged and will not be replaced.",
+      "loading": "Loading snapshot r{n}...",
+      "loadFailedLabel": "Snapshot load error:",
+      "exportFailedLabel": "❌ PNG export error:",
+      "exportFailedHelp": "The export could not complete because an asset (image or font) failed to load or hit CORS.",
+      "meta": {
+        "revision": "Revision",
+        "canvasSize": "Canvas size",
+        "background": "Background",
+        "elements": "Elements",
+        "layers": "{count} layers"
+      },
+      "layers": {
+        "title": "Elements in this snapshot",
+        "layerLabel": "Layer #{n}",
+        "shape": "Shape: {type} | Fill: {fill}",
+        "image": "Image ({fit}) | Alt: {alt}",
+        "emptyAlt": "(empty)"
+      },
+      "empty": "This snapshot has no elements.",
+      "restoreConfirm": {
+        "confirmAria": "Confirm restore",
+        "title": "Confirm restore of version r{n}",
+        "dirty": "Your current draft has unsaved changes. This will create a new version (<strong>r{nextRevision}</strong>) from snapshot r{revision} and <strong>replace your current draft</strong> on the canvas.",
+        "clean": "This will create a new version (<strong>r{nextRevision}</strong>) from snapshot r{revision} and <strong>replace your current draft</strong> on the canvas.",
+        "keepDraft": "Keep draft",
+        "cancel": "Cancel",
+        "restoring": "Restoring...",
+        "replace": "Restore and replace",
+        "confirm": "Confirm draft replacement"
+      },
+      "footer": {
+        "hint": "Close the preview to continue editing your current draft.",
+        "exporting": "Exporting PNG...",
+        "export": "Export PNG (r{n})",
+        "restore": "Restore this version (r{n})",
+        "close": "Close preview"
+      }
+    },
+    "errors": {
+      "label": "❌ Restore error:",
+      "session": "Your session is no longer valid. Please sign in again.",
+      "locked": "Cannot restore: some attributes on the current draft are locked. Unlock the elements first.",
+      "revisionConflict": "The version changed on the server. Refresh the list before restoring.",
+      "network": "Lost connection to the server. Please check your connection.",
+      "loadFailed": "Could not load version history. Please try again later.",
+      "loadList": "Could not load the version list.",
+      "loadMore": "Could not load older versions.",
+      "loadSnapshot": "Could not load the contents of version r{n}.",
+      "exportFailed": "Could not export the PNG image. Please try again.",
+      "restoreFailed": "Version restore failed. Please try again.",
+      "unknown": "An unknown error occurred. Please try again.",
+      "guidance": {
+        "title": "💡 Guidance:",
+        "locked": "Some attributes on the current draft are locked (Locked). Close this window, unlock the elements on the canvas, save, then restore again.",
+        "revisionConflict": "The server version changed{revision}. Refresh the version list and try again.",
+        "session": "Your session expired. Sign in again in another tab; your draft is preserved.",
+        "network": "Lost connection to the server. Check your connection; your draft is preserved."
+      }
+    }
+  },
+  "imagePanel": {
+    "title": "Image Studio",
+    "providerUnknown": "Provider: not confirmed by server",
+    "providerMock": "Provider: mock",
+    "providerReal": "Provider: real",
+    "target": "Target element",
+    "revision": "Original revision: r{revision}",
+    "locked": "The target content is locked.",
+    "noTarget": "No image frame on the canvas",
+    "chooseTarget": "Select an image element or add an image frame to the document.",
+    "addFrame": "Add image frame to canvas",
+    "upload": "Upload an image",
+    "uploaded": "Upload complete!",
+    "applyUpload": "Apply uploaded image",
+    "selectedFile": "Selected file: {name}",
+    "prompt": "Image description (Prompt)",
+    "placeholder": "Describe the image to generate…",
+    "enhance": "Enhance with AI",
+    "enhanced": "Enhanced with AI",
+    "undo": "Undo prompt enhancement",
+    "generate": "Generate image",
+    "submitting": "Submitting request…",
+    "polling": "Tracking job…",
+    "enhancing": "Enhancing…",
+    "uploading": "Uploading image…",
+    "applying": "Applying…",
+    "idle": "Ready for a request.",
+    "retry": "Retry the same request and key",
+    "check": "Check status",
+    "stop": "Stop tracking",
+    "newAttempt": "New request",
+    "confirmNew": "Confirm new request",
+    "keepAttempt": "Keep previous request",
+    "newWarning": "The previous job may still run on the server. A new key can create another image.",
+    "frozen": "This attempt retains its prompt, target, revision and key. Choose New request to change its content.",
+    "apply": "Apply to element ({target})",
+    "applied": "Image applied",
+    "ready": "The image is ready to review and apply.",
+    "queued": "Queued",
+    "running": "Running",
+    "succeeded": "Image ready",
+    "failed": "The job failed. No new job will be created automatically.",
+    "cancelled": "The server reports this job cancelled.",
+    "outcomeUnknown": "The provider outcome is unknown. No automatic regeneration; review before starting a new request.",
+    "generatedAlt": "Generated result",
+    "uploadedAlt": "Uploaded image",
+    "session": "Your session needs to be checked. Your draft is retained; sign in before retrying.",
+    "conflict": "The document or target changed. Your draft and result are retained; review before retrying.",
+    "invalid": "Unable to process this content or format. Check the input before retrying.",
+    "timeout": "The request timed out. Its server outcome may be unknown; it will not be resubmitted automatically.",
+    "requestFailed": "Unable to complete the request. Your input is retained; you can retry manually.",
+    "statusFailed": "Unable to read status. The job may still be running on the server; check again manually.",
+    "budget": "The 180-second tracking budget ended. The job may still be running on the server.",
+    "stopped": "Local tracking stopped; the server job was not cancelled."
+  },
   "common": {
     "home": "InfoCraft VI — Home",
     "features": "Features",
@@ -37,6 +189,7 @@
     "darkEnabled": "Dark mode enabled.",
     "documentSaved": "Your changes have been saved.",
     "documentReloaded": "The latest version has been loaded.",
+    "documentRestored": "Version restored and document updated.",
     "proposalReady": "Your suggestion is ready. Preview it before confirming.",
     "proposalFailed": "Cannot create a suggestion. Please try again.",
     "proposalClarification": "Describe the new content for the selected title. Only one text element can be edited at a time.",
@@ -84,9 +237,18 @@
       },
       "features": {
         "label": "Create with InfoCraft",
-        "images": { "title": "Start with an idea", "description": "Describe your image in words. Create an illustration to bring into your story." },
-        "frames": { "title": "Refine each element", "description": "Choose an image frame to replace, preview the result, and add it to your existing layout." },
-        "control": { "title": "You choose what changes", "description": "Review the result before applying it. Decide what to update and what to keep." }
+        "images": {
+          "title": "Start with an idea",
+          "description": "Describe your image in words. Create an illustration to bring into your story."
+        },
+        "frames": {
+          "title": "Refine each element",
+          "description": "Choose an image frame to replace, preview the result, and add it to your existing layout."
+        },
+        "control": {
+          "title": "You choose what changes",
+          "description": "Review the result before applying it. Decide what to update and what to keep."
+        }
       },
       "gallery": {
         "eyebrow": "A LITTLE INSPIRATION",
@@ -95,31 +257,76 @@
         "notice": "These designs and figures illustrate visual styles. The sample editor is a separate experience saved in your browser."
       },
       "samples": {
-        "process": { "title": "Ideas into action", "subtitle": "Tell a process, one clear step at a time." },
-        "data": { "title": "Let the data speak", "subtitle": "Find the story behind every number." },
-        "tips": { "title": "A little greener, every day", "subtitle": "Start with the simple things." },
-        "timeline": { "title": "The journey of an idea", "subtitle": "Capture the milestones that matter." },
-        "steps": { "0": "Discover", "1": "Connect", "2": "Create" },
-        "tipsList": { "0": "Carry a water bottle", "1": "Reuse everyday items", "2": "Walk when you can" },
-        "milestones": { "0": "The beginning", "1": "Experiment", "2": "A new step forward" },
+        "process": {
+          "title": "Ideas into action",
+          "subtitle": "Tell a process, one clear step at a time."
+        },
+        "data": {
+          "title": "Let the data speak",
+          "subtitle": "Find the story behind every number."
+        },
+        "tips": {
+          "title": "A little greener, every day",
+          "subtitle": "Start with the simple things."
+        },
+        "timeline": {
+          "title": "The journey of an idea",
+          "subtitle": "Capture the milestones that matter."
+        },
+        "steps": {
+          "0": "Discover",
+          "1": "Connect",
+          "2": "Create"
+        },
+        "tipsList": {
+          "0": "Carry a water bottle",
+          "1": "Reuse everyday items",
+          "2": "Walk when you can"
+        },
+        "milestones": {
+          "0": "The beginning",
+          "1": "Experiment",
+          "2": "A new step forward"
+        },
         "footer": "A STORY TOLD VISUALLY"
       },
       "workflow": {
         "eyebrow": "FROM IDEA TO DESIGN",
         "title": "Small steps. A clearer story.",
         "description": "Start with what you want to say, then make it your own.",
-        "idea": { "title": "Describe your idea", "description": "Describe the subject, colors, and style. Open a project to review your text before generating an image." },
-        "design": { "title": "Explore your image", "description": "Generate an illustration, preview the result, and choose what fits your message." },
-        "finish": { "title": "Bring it into your design", "description": "Apply the image to your selected frame. Continue refining the elements in the editor." },
+        "idea": {
+          "title": "Describe your idea",
+          "description": "Describe the subject, colors, and style. Open a project to review your text before generating an image."
+        },
+        "design": {
+          "title": "Explore your image",
+          "description": "Generate an illustration, preview the result, and choose what fits your message."
+        },
+        "finish": {
+          "title": "Bring it into your design",
+          "description": "Apply the image to your selected frame. Continue refining the elements in the editor."
+        },
         "try": "Explore the sample editor"
       },
       "faq": {
         "title": "Before you begin.",
         "description": "A few things to know about the InfoCraft experience.",
-        "start": { "question": "What happens when I enter an idea?", "answer": "You will be asked to sign in if needed. Then select Start creating an image to open a new project and bring your description to the image workspace. An image request is sent only when you confirm it there." },
-        "ai": { "question": "Does InfoCraft create images or whole infographics?", "answer": "The current flow creates illustrations from descriptions and adds them to a structured document. Image generation depends on the configured AI service; the results page labels sample images when simulation is used. Automatic generation of complete infographics is in development." },
-        "templates": { "question": "Can I use the designs above?", "answer": "These designs illustrate visual styles. Open the sample editor to try editing content and previewing suggestions. Demo data is saved in your browser, separately from real projects." },
-        "mobile": { "question": "Can I start on my phone?", "answer": "You can enter an idea, sign in, and open the image workspace on your phone. For layouts with many elements, a larger screen makes detailed editing easier." }
+        "start": {
+          "question": "What happens when I enter an idea?",
+          "answer": "You will be asked to sign in if needed. Then select Start creating an image to open a new project and bring your description to the image workspace. An image request is sent only when you confirm it there."
+        },
+        "ai": {
+          "question": "Does InfoCraft create images or whole infographics?",
+          "answer": "The current flow creates illustrations from descriptions and adds them to a structured document. Image generation depends on the configured AI service; the results page labels sample images when simulation is used. Automatic generation of complete infographics is in development."
+        },
+        "templates": {
+          "question": "Can I use the designs above?",
+          "answer": "These designs illustrate visual styles. Open the sample editor to try editing content and previewing suggestions. Demo data is saved in your browser, separately from real projects."
+        },
+        "mobile": {
+          "question": "Can I start on my phone?",
+          "answer": "You can enter an idea, sign in, and open the image workspace on your phone. For layouts with many elements, a larger screen makes detailed editing easier."
+        }
       },
       "cta": {
         "title": "The next idea is yours.",
@@ -312,21 +519,36 @@
       "navigation": "Workspace navigation",
       "navigationDescription": "Your projects, inspiration, and account preferences.",
       "openNavigation": "Open navigation menu",
-      "nav": { "projects": "Projects", "templates": "Templates", "demo": "Sample editor", "settings": "Settings" },
+      "nav": {
+        "projects": "Projects",
+        "templates": "Templates",
+        "demo": "Sample editor",
+        "settings": "Settings"
+      },
       "sidebarTitle": "A new idea every day",
       "sidebarDescription": "Create images and refine every element of your story.",
       "search": "Search loaded projects",
       "searchPlaceholder": "Search projects…",
       "openAccount": "Open account and settings",
       "account": {
-        "title": "Account & settings", "description": "Your signed-in account and display preferences.",
-        "language": "Language", "theme": "Appearance", "logout": "Log out", "loggingOut": "Logging out…"
+        "title": "Account & settings",
+        "description": "Your signed-in account and display preferences.",
+        "language": "Language",
+        "theme": "Appearance",
+        "logout": "Log out",
+        "loggingOut": "Logging out…"
       },
       "exploreTemplates": "Explore templates",
       "filterLabel": "Filter projects",
-      "filters": { "all": "All", "recent": "Last 7 days" },
+      "filters": {
+        "all": "All",
+        "recent": "Last 7 days"
+      },
       "sortLabel": "Sort projects",
-      "sort": { "updated": "Recently updated", "name": "Name A–Z" },
+      "sort": {
+        "updated": "Recently updated",
+        "name": "Name A–Z"
+      },
       "results": "{shown} results · {loaded} projects loaded",
       "searchScope": "Search, filters, and sorting cover loaded projects. Load more to expand your results.",
       "noMatches": "No matching projects yet",
@@ -374,47 +596,232 @@
     "noProjects": "You don't have any projects yet.",
     "noProjectsDesc": "Start creating your first infographic today!"
   },
-  "directions": {
-    "eyebrow": "NEXT STEP",
-    "title": "Choose a presentation",
-    "intro": "Choose a structure grounded in your article. Each suggestion includes a reason and its supporting points.",
-    "count": "{count, plural, one {# suggestion} other {# suggestions}}",
-    "choose": "One presentation for your outline",
-    "recommended": "Recommended",
-    "alternative": "Alternative",
-    "support": "View {count} supporting points",
-    "otherFormats": "Other formats",
-    "save": "Save presentation",
-    "saved": "Presentation saved",
+  "generation": {
+    "draftSaveFailed": "Could not save your prompt draft. Retry before leaving this artifact.",
+    "entry": "Create an illustration",
+    "backProjects": "Projects",
+    "backEditor": "Back to editor",
+    "loading": "Opening your workspace…",
+    "retry": "Try again",
+    "promptLabel": "What would you like to create?",
+    "promptPlaceholder": "Describe your subject, the key ideas, and what you want your audience to see…",
+    "enhance": "Refine with AI",
+    "undoEnhance": "Undo refinement",
+    "target": "Add illustration to",
+    "newFrame": "A new image frame",
+    "targetUnavailable": "Selected frame is unavailable",
+    "locked": "Content locked",
+    "generate": "Generate illustration",
+    "generateAgain": "Generate again",
+    "submitting": "Starting generation…",
+    "retryRequest": "Retry same request",
+    "unconfirmed": "This request has not been confirmed. Retry to check its outcome without creating a duplicate.",
+    "login": "Log in again",
+    "loadFailed": "Cannot open this project. Check your connection and try again.",
+    "sessionExpired": "Your session has expired. Log in again to continue.",
+    "notFound": "This project is unavailable or you do not have access.",
+    "documentChanged": "The document has changed. Open the editor and check the latest version before trying again.",
+    "submitFailed": "Cannot confirm the generation request. Try the same request again.",
+    "enhanceFailed": "Cannot refine your description right now. Your text has been kept.",
+    "enhanceUnavailable": "AI refinement is not available right now. You can use your own description.",
+    "applyFailed": "Cannot apply this illustration. Your document has been kept.",
+    "pollFailed": "Checking the generation status was interrupted.",
+    "pollTimedOut": "Generation is taking longer than expected. Check its status again.",
+    "checkStatus": "Check status",
+    "waitingHelp": "Your illustration is being prepared. You can stay on this page while it finishes.",
+    "providerOutcomeUnknownTitle": "Outcome uncertain",
+    "providerOutcomeUnknownHelp": "The server restarted while processing. Please refresh to check or create a new request.",
+    "providerOutcomeUnknown": "Generation outcome could not be determined after server restart.",
+    "statuses": {
+      "queued": "Your illustration is in the queue",
+      "running": "Creating your illustration…",
+      "succeeded": "Your illustration is ready",
+      "failed": "Generation failed. You can try again.",
+      "cancelled": "Generation was cancelled. You can try again."
+    },
+    "mockNotice": "This is a sample image from the simulation provider, not a live AI result.",
+    "readyToast": "Your illustration is ready to review.",
+    "generationFailed": "The illustration could not be generated.",
+    "enhancedToast": "Your description has been refined.",
+    "appliedToast": "The illustration has been applied and saved.",
+    "resultHelp": "Review the result before applying it. Your document changes only when you confirm.",
+    "resultAlt": "Generated illustration",
+    "imageLoadFailed": "Cannot load this illustration. Try again.",
+    "loadingImage": "Loading illustration…",
+    "download": "Download",
+    "downloadStarted": "Your download has started.",
+    "apply": "Apply to document",
+    "applied": "Applied",
+    "applying": "Applying…",
+    "confirmTitle": "Apply this illustration?",
+    "confirmDescription": "This replaces the image in the selected frame and saves a new document version.",
+    "confirmApply": "Apply and save",
+    "cancel": "Cancel",
+    "reselectTarget": "Select the original image frame in Options to apply this result.",
+    "openEditor": "Open editor",
+    "studio": {
+      "workspace": "Workspace",
+      "navigation": "Workspace navigation",
+      "createImage": "Create an image",
+      "editor": "Editor",
+      "sidebarTitle": "A few words. A new perspective.",
+      "sidebarHelp": "Give your ideas a visual starting point, then make them part of your story.",
+      "untitled": "New illustration",
+      "eyebrow": "YOUR CREATIVE SPACE",
+      "title": "What will you imagine today?",
+      "description": "Describe your idea. Create an illustration. Make it part of your story.",
+      "promptHeading": "Start with your words",
+      "promptDescription": "A clear description is the beginning of a great image.",
+      "promptHelp": "Include the subject, mood, colors, or style you have in mind. Your description guides the image.",
+      "inspiration": "Need a little inspiration?",
+      "examples": {
+        "nature": "A greener city",
+        "education": "Learning together",
+        "technology": "Future of work"
+      },
+      "examplePrompts": {
+        "nature": "A peaceful, greener city with tree-lined streets, bicycles, and rooftop gardens. Soft natural colors, warm morning light, clean flat illustration.",
+        "education": "A diverse group of students learning together around a table, sharing ideas and books. Friendly hand-drawn illustration with warm colors and a welcoming atmosphere.",
+        "technology": "An inspiring illustration of people collaborating with technology in a bright, modern workspace. Clean geometric shapes, blue and green accents, optimistic mood."
+      },
+      "destinationHelp": "Choose where to add the result. You will review and confirm before the image is applied.",
+      "oneImage": "One illustration per request",
+      "creating": "Creating your illustration…",
+      "result": "Your illustration",
+      "status": {
+        "empty": "Not generated",
+        "creating": "Creating",
+        "ready": "Ready to review",
+        "interrupted": "Check status"
+      },
+      "emptyTitle": "Your next idea starts here",
+      "emptyHelp": "Describe what you have in mind on the left. Your generated illustration will appear here.",
+      "interruptedTitle": "Let's check on your illustration",
+      "previewLabel": "A SPACE FOR YOUR IMAGINATION",
+      "poweredBy": "CREATED WITH INFOCRAFT",
+      "bottomNote": "A little detail in your description can make all the difference."
+    }
+  },
+  "artifacts": {
+    "analysis": "Article analysis",
+    "workspace": "Project workspace",
+    "listTitle": "Artifacts",
+    "backProjects": "Back to projects",
+    "openSidebar": "Open artifact list",
+    "contentTabs": "Artifact tools",
+    "generate": "Generate",
+    "edit": "Edit",
+    "create": "Create artifact",
+    "createTitle": "Create artifact",
+    "renameTitle": "Rename artifact",
+    "renameNamed": "Rename {name}",
+    "deleteNamed": "Delete {name}",
+    "nameLabel": "Artifact name",
+    "nameHelp": "Enter a name of up to 120 characters.",
+    "save": "Save",
     "saving": "Saving…",
-    "selectionPending": "Your new choice is waiting to be saved.",
-    "selectionRequired": "Choose a presentation to continue outlining.",
-    "empty": "Your analysis is ready. Explore suitable presentations before choosing one.",
-    "suggest": "View suggestions",
-    "pending": "The suggestion request is unconfirmed. Retrying will continue the pending request.",
-    "retry": "Retry suggestions",
-    "confirmTitle": "Change presentation?",
-    "confirmDescription": "The new presentation will clear the current outline and approval from your progress. Previously saved snapshots remain available.",
-    "confirm": "Change and save",
-    "cancel": "Keep saved choice",
-    "currentChoice": "Saved choice · {format}",
-    "format": {
-      "list": "List",
-      "process": "Process",
-      "timeline": "Timeline",
-      "comparison": "Comparison",
-      "statistics": "Statistics"
-    },
-    "style": {
-      "minimal": "Minimal",
-      "friendly": "Friendly",
-      "editorial": "Editorial"
-    },
-    "palette": {
-      "green": "Green",
-      "blue": "Blue",
-      "warm": "Warm",
-      "grayscale": "Grayscale"
+    "saveFailed": "Could not save. Please try again.",
+    "cancel": "Cancel",
+    "loading": "Loading workspace…",
+    "loadFailed": "Could not load workspace data.",
+    "retry": "Retry",
+    "emptyTitle": "No artifacts yet",
+    "emptyHelp": "Create your first artifact to get started.",
+    "notFound": "Artifact unavailable",
+    "notFoundHelp": "Select another artifact or create a new one.",
+    "deleteTitle": "Delete artifact?",
+    "deleteDescription": "Delete “{name}”? This cannot be undone.",
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "deleteFailed": "Could not delete. Please try again.",
+    "discardTitle": "Discard unsaved changes?",
+    "discardDescription": "Continuing may discard your unsaved changes.",
+    "discard": "Discard and continue",
+    "stay": "Stay here",
+    "leaving": "Continuing…",
+    "waitForSave": "Please wait for the current operation to finish."
+  },
+  "mock": {
+    "failed": "Cannot start the mock API. Check mockServiceWorker.js and reload the page.",
+    "preparing": "Preparing the demo environment…",
+    "banner": "Development mode: Authentication uses mock data; no real accounts are created."
+  },
+  "metadata": {
+    "title": "InfoCraft VI — Tell stories with infographics",
+    "description": "Turn Vietnamese content into structured infographics. Explore templates and try editing with InfoCraft VI.",
+    "login": "Log in | InfoCraft VI",
+    "register": "Sign up | InfoCraft VI"
+  },
+  "editor": {
+    "title": "InfoCraft · Document editor",
+    "back": "Back to projects",
+    "demo": "Editor demo — sample data is stored in your browser. It does not use a real account or database.",
+    "sessionReady": "Your session is ready. Try saving again.",
+    "authPending": "Authentication is unavailable. Your draft is kept on this page.",
+    "sessionInvalid": "Your session is invalid. Log in in another tab and check again.",
+    "sessionNetwork": "Cannot check your session. Your draft has been kept.",
+    "restoreSession": "Restore session",
+    "relogin": "Log in again in another tab to keep your open draft.",
+    "checkSession": "Check session",
+    "leaveTitle": "Leave editor",
+    "leaveNotice": "Leaving this page will discard unsaved changes.",
+    "stay": "Keep editing",
+    "leave": "Discard changes and leave",
+    "saveDocument": "Save document",
+    "reload": "Load latest version",
+    "discardTitle": "Confirm discarding draft",
+    "discardNotice": "Loading the latest version will discard unsaved changes on this page.",
+    "keepDraft": "Keep draft",
+    "discardReload": "Discard draft and reload",
+    "saving": "Saving…",
+    "save": "Save",
+    "canvas": "Document canvas",
+    "canvasNotice": "Preview canvas: view the layout and edit text. The full canvas is under development.",
+    "selectLayer": "Select layer",
+    "text": "Text content",
+    "empty": "This document has no layers. Start with a template or sample document to edit a title.",
+    "preview": "Infographic preview",
+    "placeholder": "Image placeholder",
+    "chat": "Edit title with chat",
+    "mock": "Mock suggestions, no live AI. Enter: Đổi tiêu đề thành: your new title",
+    "saveFirst": "Save your current changes before creating or applying a suggestion.",
+    "selectText": "Select a text layer to get started.",
+    "instruction": "Editing instruction",
+    "instructionLimit": "Your instruction can have at most 2000 characters.",
+    "proposing": "Creating suggestion…",
+    "propose": "Create suggestion",
+    "previewChanges": "Preview changes",
+    "before": "Before",
+    "after": "After",
+    "stale": "This suggestion needs to be checked against the current document. Load the latest version or create a new suggestion after handling your draft.",
+    "apply": "Confirm and apply",
+    "cancel": "Cancel suggestion",
+    "loading": "Loading document…",
+    "savingChanges": "Saving changes…",
+    "dirty": "Unsaved · based on version {revision}",
+    "saved": "Saved · version {revision}",
+    "serverRevision": "The server is on version {revision}. Copy any content you want to keep before loading it.",
+    "locked": " · content locked",
+    "source": "Source: {provider} · revision {revision}",
+    "tabs": {
+      "label": "Editor panels",
+      "text": "AI text",
+      "image": "Illustrations",
+      "history": "History & Export",
+      "media": "Illustration & Images"
+    }
+  },
+  "capability": {
+    "current": "Current image mode: {mode}",
+    "loading": "Checking image mode...",
+    "loadFailed": "Could not check the image mode.",
+    "retry": "Retry",
+    "unavailableLock": "Image generation is currently unavailable. New requests are disabled; existing results are kept.",
+    "mode": {
+      "mock": "mock",
+      "real": "real",
+      "unavailable": "unavailable",
+      "unknown": "not confirmed by server"
     }
   },
   "planning": {
@@ -491,97 +898,47 @@
       "generic": "The operation could not finish. Check the workspace and try again."
     }
   },
-  "generation": {
-    "draftSaveFailed": "Could not save your prompt draft. Retry before leaving this artifact.",
-    "entry": "Create an illustration",
-    "backProjects": "Projects", "backEditor": "Back to editor", "loading": "Opening your workspace…", "retry": "Try again",
-    "promptLabel": "What would you like to create?", "promptPlaceholder": "Describe your subject, the key ideas, and what you want your audience to see…",
-    "enhance": "Refine with AI", "undoEnhance": "Undo refinement", "target": "Add illustration to", "newFrame": "A new image frame", "targetUnavailable": "Selected frame is unavailable", "locked": "Content locked",
-    "generate": "Generate illustration", "generateAgain": "Generate again", "submitting": "Starting generation…", "retryRequest": "Retry same request",
-    "unconfirmed": "This request has not been confirmed. Retry to check its outcome without creating a duplicate.",
-    "login": "Log in again", "loadFailed": "Cannot open this project. Check your connection and try again.", "sessionExpired": "Your session has expired. Log in again to continue.", "notFound": "This project is unavailable or you do not have access.", "documentChanged": "The document has changed. Open the editor and check the latest version before trying again.",
-    "submitFailed": "Cannot confirm the generation request. Try the same request again.", "enhanceFailed": "Cannot refine your description right now. Your text has been kept.", "enhanceUnavailable": "AI refinement is not available right now. You can use your own description.", "applyFailed": "Cannot apply this illustration. Your document has been kept.", "pollFailed": "Checking the generation status was interrupted.", "pollTimedOut": "Generation is taking longer than expected. Check its status again.",
-    "checkStatus": "Check status", "waitingHelp": "Your illustration is being prepared. You can stay on this page while it finishes.",
-    "statuses": { "queued": "Your illustration is in the queue", "running": "Creating your illustration…", "succeeded": "Your illustration is ready", "failed": "Generation failed. You can try again.", "cancelled": "Generation was cancelled. You can try again." },
-    "mockNotice": "This is a sample image from the simulation provider, not a live AI result.", "readyToast": "Your illustration is ready to review.", "generationFailed": "The illustration could not be generated.", "enhancedToast": "Your description has been refined.", "appliedToast": "The illustration has been applied and saved.",
-    "resultHelp": "Review the result before applying it. Your document changes only when you confirm.", "resultAlt": "Generated illustration", "imageLoadFailed": "Cannot load this illustration. Try again.", "loadingImage": "Loading illustration…", "download": "Download", "downloadStarted": "Your download has started.", "apply": "Apply to document", "applied": "Applied", "applying": "Applying…", "confirmTitle": "Apply this illustration?", "confirmDescription": "This replaces the image in the selected frame and saves a new document version.", "confirmApply": "Apply and save", "cancel": "Cancel", "reselectTarget": "Select the original image frame in Options to apply this result.", "openEditor": "Open editor",
-    "studio": {
-      "workspace": "Workspace", "navigation": "Workspace navigation", "createImage": "Create an image", "editor": "Editor",
-      "sidebarTitle": "A few words. A new perspective.", "sidebarHelp": "Give your ideas a visual starting point, then make them part of your story.", "untitled": "New illustration",
-      "eyebrow": "YOUR CREATIVE SPACE", "title": "What will you imagine today?", "description": "Describe your idea. Create an illustration. Make it part of your story.",
-      "promptHeading": "Start with your words", "promptDescription": "A clear description is the beginning of a great image.", "promptHelp": "Include the subject, mood, colors, or style you have in mind. Your description guides the image.",
-      "inspiration": "Need a little inspiration?", "examples": { "nature": "A greener city", "education": "Learning together", "technology": "Future of work" },
-      "examplePrompts": { "nature": "A peaceful, greener city with tree-lined streets, bicycles, and rooftop gardens. Soft natural colors, warm morning light, clean flat illustration.", "education": "A diverse group of students learning together around a table, sharing ideas and books. Friendly hand-drawn illustration with warm colors and a welcoming atmosphere.", "technology": "An inspiring illustration of people collaborating with technology in a bright, modern workspace. Clean geometric shapes, blue and green accents, optimistic mood." },
-      "destinationHelp": "Choose where to add the result. You will review and confirm before the image is applied.", "oneImage": "One illustration per request", "creating": "Creating your illustration…",
-      "result": "Your illustration", "status": { "empty": "Not generated", "creating": "Creating", "ready": "Ready to review", "interrupted": "Check status" },
-      "emptyTitle": "Your next idea starts here", "emptyHelp": "Describe what you have in mind on the left. Your generated illustration will appear here.", "interruptedTitle": "Let's check on your illustration", "previewLabel": "A SPACE FOR YOUR IMAGINATION", "poweredBy": "CREATED WITH INFOCRAFT", "bottomNote": "A little detail in your description can make all the difference."
-    }
-  },
-  "artifacts": {
-    "analysis": "Article analysis",
-    "workspace": "Project workspace", "listTitle": "Artifacts", "backProjects": "Back to projects", "openSidebar": "Open artifact list", "contentTabs": "Artifact tools", "generate": "Generate", "edit": "Edit", "create": "Create artifact", "createTitle": "Create artifact", "renameTitle": "Rename artifact", "renameNamed": "Rename {name}", "deleteNamed": "Delete {name}", "nameLabel": "Artifact name", "nameHelp": "Enter a name of up to 120 characters.", "save": "Save", "saving": "Saving…", "saveFailed": "Could not save. Please try again.", "cancel": "Cancel", "loading": "Loading workspace…", "loadFailed": "Could not load workspace data.", "retry": "Retry", "emptyTitle": "No artifacts yet", "emptyHelp": "Create your first artifact to get started.", "notFound": "Artifact unavailable", "notFoundHelp": "Select another artifact or create a new one.", "deleteTitle": "Delete artifact?", "deleteDescription": "Delete “{name}”? This cannot be undone.", "delete": "Delete", "deleting": "Deleting…", "deleteFailed": "Could not delete. Please try again.", "discardTitle": "Discard unsaved changes?", "discardDescription": "Continuing may discard your unsaved changes.", "discard": "Discard and continue", "stay": "Stay here", "leaving": "Continuing…", "waitForSave": "Please wait for the current operation to finish."
-  },
-  "mock": {
-    "failed": "Cannot start the mock API. Check mockServiceWorker.js and reload the page.",
-    "preparing": "Preparing the demo environment…",
-    "banner": "Development mode: Authentication uses mock data; no real accounts are created."
-  },
-  "metadata": {
-    "title": "InfoCraft VI — Tell stories with infographics",
-    "description": "Turn Vietnamese content into structured infographics. Explore templates and try editing with InfoCraft VI.",
-    "login": "Log in | InfoCraft VI",
-    "register": "Sign up | InfoCraft VI"
-  },
-  "editor": {
-    "title": "InfoCraft · Document editor",
-    "back": "Back to projects",
-    "demo": "Editor demo — sample data is stored in your browser. It does not use a real account or database.",
-    "sessionReady": "Your session is ready. Try saving again.",
-    "authPending": "Authentication is unavailable. Your draft is kept on this page.",
-    "sessionInvalid": "Your session is invalid. Log in in another tab and check again.",
-    "sessionNetwork": "Cannot check your session. Your draft has been kept.",
-    "restoreSession": "Restore session",
-    "relogin": "Log in again in another tab to keep your open draft.",
-    "checkSession": "Check session",
-    "leaveTitle": "Leave editor",
-    "leaveNotice": "Leaving this page will discard unsaved changes.",
-    "stay": "Keep editing",
-    "leave": "Discard changes and leave",
-    "saveDocument": "Save document",
-    "reload": "Load latest version",
-    "discardTitle": "Confirm discarding draft",
-    "discardNotice": "Loading the latest version will discard unsaved changes on this page.",
-    "keepDraft": "Keep draft",
-    "discardReload": "Discard draft and reload",
+  "directions": {
+    "eyebrow": "NEXT STEP",
+    "title": "Choose a presentation",
+    "intro": "Choose a structure grounded in your article. Each suggestion includes a reason and its supporting points.",
+    "count": "{count, plural, one {# suggestion} other {# suggestions}}",
+    "choose": "One presentation for your outline",
+    "recommended": "Recommended",
+    "alternative": "Alternative",
+    "support": "View {count} supporting points",
+    "otherFormats": "Other formats",
+    "save": "Save presentation",
+    "saved": "Presentation saved",
     "saving": "Saving…",
-    "save": "Save",
-    "canvas": "Document canvas",
-    "canvasNotice": "Preview canvas: view the layout and edit text. The full canvas is under development.",
-    "selectLayer": "Select layer",
-    "text": "Text content",
-    "empty": "This document has no layers. Start with a template or sample document to edit a title.",
-    "preview": "Infographic preview",
-    "placeholder": "Image placeholder",
-    "chat": "Edit title with chat",
-    "mock": "Mock suggestions, no live AI. Enter: Đổi tiêu đề thành: your new title",
-    "saveFirst": "Save your current changes before creating or applying a suggestion.",
-    "selectText": "Select a text layer to get started.",
-    "instruction": "Editing instruction",
-    "instructionLimit": "Your instruction can have at most 2000 characters.",
-    "proposing": "Creating suggestion…",
-    "propose": "Create suggestion",
-    "previewChanges": "Preview changes",
-    "before": "Before",
-    "after": "After",
-    "stale": "This suggestion needs to be checked against the current document. Load the latest version or create a new suggestion after handling your draft.",
-    "apply": "Confirm and apply",
-    "cancel": "Cancel suggestion",
-    "loading": "Loading document…",
-    "savingChanges": "Saving changes…",
-    "dirty": "Unsaved · based on version {revision}",
-    "saved": "Saved · version {revision}",
-    "serverRevision": "The server is on version {revision}. Copy any content you want to keep before loading it.",
-    "locked": " · content locked",
-    "source": "Source: {provider} · revision {revision}"
+    "selectionPending": "Your new choice is waiting to be saved.",
+    "selectionRequired": "Choose a presentation to continue outlining.",
+    "empty": "Your analysis is ready. Explore suitable presentations before choosing one.",
+    "suggest": "View suggestions",
+    "pending": "The suggestion request is unconfirmed. Retrying will continue the pending request.",
+    "retry": "Retry suggestions",
+    "confirmTitle": "Change presentation?",
+    "confirmDescription": "The new presentation will clear the current outline and approval from your progress. Previously saved snapshots remain available.",
+    "confirm": "Change and save",
+    "cancel": "Keep saved choice",
+    "currentChoice": "Saved choice · {format}",
+    "format": {
+      "list": "List",
+      "process": "Process",
+      "timeline": "Timeline",
+      "comparison": "Comparison",
+      "statistics": "Statistics"
+    },
+    "style": {
+      "minimal": "Minimal",
+      "friendly": "Friendly",
+      "editorial": "Editorial"
+    },
+    "palette": {
+      "green": "Green",
+      "blue": "Blue",
+      "warm": "Warm",
+      "grayscale": "Grayscale"
+    }
   }
 }
