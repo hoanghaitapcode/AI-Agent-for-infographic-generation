@@ -89,7 +89,7 @@ Assert-That ($initial.articlePlanning.enabled -and $initial.articlePlanning.text
 Assert-That ($initial.workspace.version -eq 0 -and $null -eq $initial.workspace.analysisId) 'A new workspace must start empty.'
 
 # Use a JSON escape so this script also runs in Windows PowerShell 5.1 without a BOM.
-$sourceText = ConvertFrom-Json '"\ud83d\udccc Ca\u0301c h\u1ed9 ph\u00e2n lo\u1ea1i r\u00e1c.\r\nN\u0103m 2025, c\u00f3 120 h\u1ed9 tham gia. Ph\u01b0\u1eddng m\u1edf ba \u0111i\u1ec3m thu gom."'
+$sourceText = ConvertFrom-Json '"\ud83d\udccc Ca\u0301c h\u1ed9 ph\u00e2n lo\u1ea1i r\u00e1c.\r\nN\u0103m 2025, c\u00f3 120 h\u1ed9 tham gia. Ph\u01b0\u1eddng m\u1edf 3 \u0111i\u1ec3m thu gom."'
 $source = (Invoke-Api Post "$planning/sources" @{
     title = 'SCRUM-45 Unicode'; text = $sourceText; parentSourceId = $null; idempotencyKey = (New-Key)
 }).source
@@ -163,14 +163,57 @@ $stale = $enqueue.Clone()
 $stale.idempotencyKey = New-Key
 Assert-HttpError 409 { Invoke-Api Post "$planning/analysis-jobs" $stale }
 
+$suggest = @{
+    analysisId = $snapshot.id; briefId = $brief.id
+    baseWorkspaceVersion = $bound.version; idempotencyKey = (New-Key)
+}
+$directions = (Invoke-Api Post "$planning/direction-sets" $suggest).directionSet
+Assert-That ($directions.catalogVersion -eq 's4-r1') 'Unexpected direction catalog.'
+Assert-That ((@($directions.options | ForEach-Object { $_.format }) -join ',') -eq 'statistics,list') 'Expected grounded statistics followed by list fallback.'
+foreach ($option in $directions.options) {
+    Assert-That ($option.style -eq 'minimal' -and $option.palette -eq 'green') 'Brief defaults were not applied to the direction.'
+    Assert-That (@($option.supportingUnitIds).Count -gt 0 -and $option.reason.Length -gt 0) 'A direction is missing its reason or supporting units.'
+    foreach ($unitId in $option.supportingUnitIds) {
+        Assert-That (@($snapshot.units | Where-Object { $_.id -eq $unitId }).Count -eq 1) 'A direction references a missing analysis unit.'
+    }
+}
+$beforeDirectionBind = (Invoke-Api Get "$planning/workspace").workspace
+Assert-That ($beforeDirectionBind.version -eq $bound.version -and $null -eq $beforeDirectionBind.directionId) 'Suggestion creation selected a direction implicitly.'
+$pick = $bindResult.Clone()
+$pick.baseWorkspaceVersion = $bound.version
+$pick.directionSetId = $directions.id
+$pick.directionId = $directions.options[0].id
+$pick.idempotencyKey = New-Key
+$selected = (Invoke-Api Put "$planning/workspace" $pick).workspace
+Assert-That ($selected.directionSetId -eq $directions.id -and $selected.directionId -eq $pick.directionId) 'Direction selection was not saved.'
+$directionReplay = (Invoke-Api Post "$planning/direction-sets" $suggest).directionSet
+Assert-That ($directionReplay.id -eq $directions.id) 'Suggestion replay after selection did not return the same snapshot.'
+$readDirection = (Invoke-Api Get "$planning/direction-sets/$($directions.id)").directionSet
+Assert-That ($readDirection.catalogVersion -eq $directions.catalogVersion -and $readDirection.options[0].id -eq $directions.options[0].id) 'Direction reload changed the stored catalog or options.'
+$invalidPick = $pick.Clone()
+$invalidPick.baseWorkspaceVersion = $selected.version
+$invalidPick.directionId = 'not-an-option'
+$invalidPick.idempotencyKey = New-Key
+Assert-HttpError 422 { Invoke-Api Put "$planning/workspace" $invalidPick }
+$halfPair = $pick.Clone()
+$halfPair.baseWorkspaceVersion = $selected.version
+$halfPair.directionSetId = $null
+$halfPair.idempotencyKey = New-Key
+Assert-HttpError 422 { Invoke-Api Put "$planning/workspace" $halfPair }
+$afterInvalid = (Invoke-Api Get "$planning/workspace").workspace
+Assert-That ($afterInvalid.version -eq $selected.version -and $afterInvalid.directionId -eq $pick.directionId) 'Rejected selection changed the workspace.'
+$jobsAfterDirections = Invoke-Api Get "$planning/jobs?kind=analysis"
+Assert-That (@($jobsAfterDirections.items).Count -eq 1) 'Direction suggestion unexpectedly created another analysis job.'
+
 Register-TestUser $otherOwner "analysis-other-$runId@example.test" $password
 Assert-HttpError 404 { Invoke-Api Get "$planning/workspace" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/jobs?kind=analysis" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/jobs/$($job.id)" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/analyses/$($snapshot.id)" $null $otherOwner }
+Assert-HttpError 404 { Invoke-Api Get "$planning/direction-sets/$($directions.id)" $null $otherOwner }
 $after = (Invoke-Api Get $artifactPath).artifact
 Assert-That ($after.revision -eq $artifact.revision) 'Analysis changed the document revision.'
 
-Write-Host '[PASS] Analysis, evidence, explicit bind, replay, workspace conflict and owner isolation.'
+Write-Host '[PASS] Analysis, grounded directions, explicit selections, replay, invalid choices and owner isolation.'
 Write-Host "Open $($WebBaseUrl.AbsoluteUri.TrimEnd('/'))${artifactPath}?mode=analysis"
 Write-Host "Test login: $email / $password"

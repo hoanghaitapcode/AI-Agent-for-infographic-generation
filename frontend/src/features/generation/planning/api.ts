@@ -39,6 +39,27 @@ export type Analysis = Snapshot & {
     outputTokens: number | null;
   };
 };
+export type Direction = {
+  id: string;
+  format: "list" | "process" | "timeline" | "comparison" | "statistics";
+  style: "minimal" | "friendly" | "editorial";
+  palette: "green" | "blue" | "warm" | "grayscale";
+  reason: string;
+  supportingUnitIds: string[];
+};
+export type DirectionSet = Snapshot & {
+  analysisId: string;
+  briefId: string;
+  catalogVersion: "s4-r1";
+  options: Direction[];
+  unavailable: { format: Direction["format"]; reason: string }[];
+};
+export type DirectionRequest = {
+  analysisId: string;
+  briefId: string;
+  baseWorkspaceVersion: number;
+  idempotencyKey: string;
+};
 export type Workspace = Scope & {
   version: number;
   sourceId: string | null;
@@ -46,6 +67,8 @@ export type Workspace = Scope & {
   analysisId: string | null;
   directionSetId: string | null;
   directionId: string | null;
+  outlineId: string | null;
+  approvedOutlineId: string | null;
 };
 export type Job = Snapshot & {
   kind: "analysis";
@@ -92,5 +115,7 @@ export function planningApi({ projectId, artifactId }: Scope) {
     },
     job: (id: string) => request<{ job: Job }>(`/jobs/${encodeURIComponent(id)}`),
     analysis: (id: string) => request<{ analysis: Analysis }>(`/analyses/${encodeURIComponent(id)}`),
+    createDirections: (body: DirectionRequest) => request<{ directionSet: DirectionSet }>("/direction-sets", "POST", body),
+    directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
   };
 }

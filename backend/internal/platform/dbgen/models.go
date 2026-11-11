@@ -72,6 +72,15 @@ type PlanningBrief struct {
 	Snapshot   []byte      `json:"snapshot"`
 }
 
+type PlanningDirectionSet struct {
+	ID         pgtype.UUID `json:"id"`
+	ProjectID  pgtype.UUID `json:"project_id"`
+	ArtifactID pgtype.UUID `json:"artifact_id"`
+	AnalysisID pgtype.UUID `json:"analysis_id"`
+	BriefID    pgtype.UUID `json:"brief_id"`
+	Snapshot   []byte      `json:"snapshot"`
+}
+
 type PlanningJob struct {
 	ID                   pgtype.UUID        `json:"id"`
 	OwnerID              pgtype.UUID        `json:"owner_id"`

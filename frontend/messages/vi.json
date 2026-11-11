@@ -374,6 +374,49 @@
     "noProjects": "Bạn chưa có dự án nào.",
     "noProjectsDesc": "Bắt đầu tạo infographic đầu tiên của bạn ngay hôm nay!"
   },
+  "directions": {
+    "eyebrow": "BƯỚC TIẾP THEO",
+    "title": "Chọn cách trình bày",
+    "intro": "Chọn cấu trúc phù hợp với bài viết. Mỗi gợi ý đều kèm lý do và các ý làm căn cứ.",
+    "count": "{count, plural, other {# gợi ý}}",
+    "choose": "Một cách trình bày cho dàn ý của bạn",
+    "recommended": "Đề xuất",
+    "alternative": "Lựa chọn khác",
+    "support": "Xem {count} ý làm căn cứ",
+    "otherFormats": "Các định dạng khác",
+    "save": "Lưu hướng trình bày",
+    "saved": "Đã lưu hướng trình bày",
+    "saving": "Đang lưu…",
+    "selectionPending": "Lựa chọn mới đang chờ lưu.",
+    "selectionRequired": "Chọn một hướng để tiếp tục lập dàn ý.",
+    "empty": "Bản phân tích đã sẵn sàng. Xem các cách trình bày phù hợp trước khi chọn.",
+    "suggest": "Xem gợi ý",
+    "pending": "Yêu cầu lấy gợi ý đang chờ xác nhận. Thử lại sẽ tiếp tục chính yêu cầu đang chờ.",
+    "retry": "Thử lấy gợi ý lại",
+    "confirmTitle": "Đổi hướng trình bày?",
+    "confirmDescription": "Hướng mới sẽ gỡ dàn ý và bản duyệt khỏi tiến độ hiện tại. Bạn có thể đọc lại các bản đã lưu.",
+    "confirm": "Đổi và lưu",
+    "cancel": "Giữ hướng đã lưu",
+    "currentChoice": "Hướng đã lưu · {format}",
+    "format": {
+      "list": "Danh sách",
+      "process": "Quy trình",
+      "timeline": "Dòng thời gian",
+      "comparison": "So sánh",
+      "statistics": "Thống kê"
+    },
+    "style": {
+      "minimal": "Tối giản",
+      "friendly": "Thân thiện",
+      "editorial": "Biên tập"
+    },
+    "palette": {
+      "green": "Xanh lá",
+      "blue": "Xanh dương",
+      "warm": "Ấm áp",
+      "grayscale": "Đơn sắc"
+    }
+  },
   "planning": {
     "eyebrow": "Nội dung infographic",
     "title": "Phân tích bài viết",
@@ -432,6 +475,7 @@
     "retrySave": "Thử lưu lại",
     "reload": "Tải bản đã lưu",
     "errors": {
+      "pending_expired": "Yêu cầu cũ đã quá 7 ngày. Tải bản đã lưu để đối chiếu trước khi lấy gợi ý mới.",
       "workspace_conflict": "Bản làm việc đã thay đổi. Tải bản đã lưu để đối chiếu với nội dung bạn đang chỉnh.",
       "unconfirmed": "Chưa xác nhận được kết quả của yêu cầu. Kiểm tra trạng thái hoặc thử lại thao tác đang chờ.",
       "unauthenticated": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.",

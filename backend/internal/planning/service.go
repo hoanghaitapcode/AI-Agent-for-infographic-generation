@@ -238,6 +238,9 @@ func (s *Service) saveWorkspace(ctx context.Context, sc scope, key pgtype.UUID, 
 }
 
 func validateWorkspaceRefs(ctx context.Context, q *dbgen.Queries, sc scope, current dbgen.PlanningWorkspace, input *workspaceInput) error {
+	if input.DirectionSetID.Valid != input.DirectionID.Valid {
+		return errReferences
+	}
 	if input.SourceID.Valid {
 		if _, err := q.GetPlanningSource(ctx, dbgen.GetPlanningSourceParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.SourceID}); err != nil {
 			return referenceError(err)
@@ -273,11 +276,7 @@ func validateWorkspaceRefs(ctx context.Context, q *dbgen.Queries, sc scope, curr
 		}
 		input.DirectionSetID, input.DirectionID = pgtype.UUID{}, pgtype.Text{}
 	}
-	if (input.DirectionSetID.Valid && input.DirectionSetID != current.DirectionSetID) ||
-		(input.DirectionID.Valid && input.DirectionID != current.DirectionID) {
-		return errReferences
-	}
-	return nil
+	return validateDirectionRefs(ctx, q, sc, input)
 }
 
 type analysisJobInput struct {

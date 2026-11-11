@@ -41,6 +41,7 @@ type Querier interface {
 	GetPlanningAnalysis(ctx context.Context, arg GetPlanningAnalysisParams) ([]byte, error)
 	GetPlanningAnalysisOrigin(ctx context.Context, arg GetPlanningAnalysisOriginParams) (GetPlanningAnalysisOriginRow, error)
 	GetPlanningBrief(ctx context.Context, arg GetPlanningBriefParams) ([]byte, error)
+	GetPlanningDirectionSet(ctx context.Context, arg GetPlanningDirectionSetParams) ([]byte, error)
 	GetPlanningJob(ctx context.Context, arg GetPlanningJobParams) (PlanningJob, error)
 	GetPlanningJobByKey(ctx context.Context, arg GetPlanningJobByKeyParams) (PlanningJob, error)
 	GetPlanningMutation(ctx context.Context, arg GetPlanningMutationParams) (GetPlanningMutationRow, error)
@@ -53,6 +54,7 @@ type Querier interface {
 	HeartbeatPlanningJob(ctx context.Context, arg HeartbeatPlanningJobParams) (int64, error)
 	InsertPlanningAnalysis(ctx context.Context, arg InsertPlanningAnalysisParams) error
 	InsertPlanningBrief(ctx context.Context, arg InsertPlanningBriefParams) error
+	InsertPlanningDirectionSet(ctx context.Context, arg InsertPlanningDirectionSetParams) error
 	InsertPlanningJob(ctx context.Context, arg InsertPlanningJobParams) (PlanningJob, error)
 	InsertPlanningMutation(ctx context.Context, arg InsertPlanningMutationParams) error
 	InsertPlanningSource(ctx context.Context, arg InsertPlanningSourceParams) error

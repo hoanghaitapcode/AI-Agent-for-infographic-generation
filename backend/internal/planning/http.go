@@ -35,6 +35,8 @@ func (s *Service) Routes(r chi.Router) {
 		r.Get("/jobs", s.scoped(s.listJobsHandler))
 		r.Get("/jobs/{resourceId}", s.scoped(s.jobHandler))
 		r.Get("/analyses/{resourceId}", s.scoped(s.snapshotHandler("analysis")))
+		r.Post("/direction-sets", s.scoped(s.createDirectionSetHandler))
+		r.Get("/direction-sets/{resourceId}", s.scoped(s.snapshotHandler("directionSet")))
 	})
 }
 
@@ -310,6 +312,8 @@ func (s *Service) snapshotHandler(kind string) func(http.ResponseWriter, *http.R
 			data, err = s.queries.GetPlanningBrief(ctx, dbgen.GetPlanningBriefParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
 		case "analysis":
 			data, err = s.queries.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
+		case "directionSet":
+			data, err = s.queries.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
 		}
 		respondValue(w, r, http.StatusOK, kind, json.RawMessage(data), err)
 	}

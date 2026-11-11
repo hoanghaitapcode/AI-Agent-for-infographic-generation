@@ -3,12 +3,13 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, type ReactNode } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { APP_THEME_CLASS } from "@/lib/constants/ui";
 
-export function Modal({ open, onOpenChange, title, description, children, busy = false }: {
+export function Modal({ open, onOpenChange, title, description, children, busy = false, returnFocusRef }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; children: ReactNode; busy?: boolean;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const t = useTranslations("common");
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -18,7 +19,7 @@ export function Modal({ open, onOpenChange, title, description, children, busy =
       <Dialog.Content onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
         onCloseAutoFocus={event => {
           event.preventDefault();
-          const previous = returnFocus.current;
+          const previous = returnFocusRef?.current ?? returnFocus.current;
           const target = previous?.getClientRects().length ? previous : previous?.closest("details")?.querySelector("summary");
           if (target instanceof HTMLElement && target.isConnected) target.focus();
         }}

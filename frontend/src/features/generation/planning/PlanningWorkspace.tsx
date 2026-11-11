@@ -5,7 +5,9 @@ import { useTranslations } from "next-intl";
 import { BookOpen, FileText, ScanText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { NavigationState } from "@/types/navigation";
-import type { Analysis, Brief, BriefContent, Evidence, Source } from "./api";
+import type { Analysis, Brief, BriefContent, Source } from "./api";
+import { DirectionsPanel } from "./DirectionsPanel";
+import { EvidenceExcerpt } from "./EvidenceExcerpt";
 import { usePlanning } from "./usePlanning";
 import styles from "./planning.module.css";
 
@@ -14,20 +16,8 @@ const details = ["standard", "concise"] as const;
 const knownErrors = [
   "workspace_conflict", "unconfirmed", "unauthenticated", "planning_unavailable", "text_provider_unavailable",
   "provider_unavailable", "provider_outcome_unknown", "context_limit_exceeded", "invalid_model_output",
-  "planning_limit_reached", "request_in_progress", "not_found",
+  "planning_limit_reached", "request_in_progress", "not_found", "pending_expired",
 ] as const;
-
-function Excerpt({ evidence, source, points }: { evidence: Evidence; source: Source; points: string[] }) {
-  const t = useTranslations("planning");
-  const { start, end, quote } = evidence;
-  if (evidence.sourceId !== source.id || start < 0 || end <= start || end > points.length ||
-    points.slice(start, end).join("") !== quote) return <p>{t("invalidEvidence")}</p>;
-  return <blockquote className={styles.excerpt}>
-    {start > 70 && "…"}{points.slice(Math.max(0, start - 70), start).join("")}
-    <mark>{quote}</mark>
-    {points.slice(end, end + 70).join("")}{end + 70 < points.length && "…"}
-  </blockquote>;
-}
 
 function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysis; source: Source; brief: Brief; active: boolean }) {
   const t = useTranslations("planning");
@@ -47,10 +37,10 @@ function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysi
         <p>{unit.text}</p>
         <details className={styles.disclosure}>
           <summary>{t("viewEvidence")}</summary>
-          {unit.evidence.map((evidence, index) => <Excerpt key={index} evidence={evidence} source={source} points={points} />)}
+          {unit.evidence.map((evidence, index) => <EvidenceExcerpt key={index} evidence={evidence} source={source} points={points} />)}
           {unit.facts.length > 0 && <ul className={styles.facts}>{unit.facts.map(fact => <li key={fact.id}>
             <strong>{t("keepFact")} <span>{fact.literal}</span></strong>
-            <Excerpt evidence={fact.evidence} source={source} points={points} />
+            <EvidenceExcerpt evidence={fact.evidence} source={source} points={points} />
           </li>)}</ul>}
         </details>
         {unit.facts.length > 0 && <p className={styles.factSummary}>
@@ -77,7 +67,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   const t = useTranslations("planning");
   const p = usePlanning(projectId, artifactId);
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
-  const dirty = sourceDirty || briefDirty;
+  const dirty = sourceDirty || briefDirty || p.directionDirty;
   useEffect(() => {
     onNavigationStateChange({ dirty, busy });
     return () => onNavigationStateChange({ dirty: false, busy: false });
@@ -90,9 +80,9 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   const audience = drafts.brief.audience.trim();
   const validBrief = audience.length > 0 && Array.from(audience).length <= 300 &&
     notes.length <= 10 && notes.every(note => Array.from(note).length <= 300);
-  const formDisabled = busy || Boolean(pendingSave) || !loaded?.enabled;
+  const formDisabled = busy || Boolean(pendingSave) || p.directionsPending || !loaded?.enabled;
   const result = candidate?.analysis ?? loaded?.active;
-  const canAnalyze = loaded?.enabled && loaded.source && loaded.brief && !dirty && !busy && !pendingSave && !waiting && !pollInterrupted && !pendingAttempt;
+  const canAnalyze = loaded?.enabled && loaded.source && loaded.brief && !dirty && !busy && !pendingSave && !p.directionsPending && !waiting && !pollInterrupted && !pendingAttempt;
   const failure = error ?? job?.error?.code;
   const code = knownErrors.find(item => item === failure);
 
@@ -115,16 +105,14 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
     {loading ? <p role="status" className={styles.card}>{t("loading")}</p> : <>
       {failure && <div className={styles.alert} role="alert">
         <p>{t(code ? `errors.${code}` : "errors.generic")}</p>
-        {(failure === "workspace_conflict" || !loaded) && <Button type="button" variant="outline" size="sm" onClick={p.reload}>{t("reload")}</Button>}
+        {(failure === "workspace_conflict" || failure === "pending_expired" || !loaded) && <Button type="button" variant="outline" size="sm" onClick={p.reload}>{t("reload")}</Button>}
       </div>}
       {loaded && <>
         {!loaded.enabled && <p className={styles.card} role="status">{t("disabled")}</p>}
         {pendingSave && !busy && error !== "workspace_conflict" && <div className={styles.alert}>
           <p>{t("pendingSave")}</p>
-          <Button variant="outline" size="sm" onClick={() => {
-            if (pendingSave.request) void p.save(pendingSave.request.kind);
-            else void p.useResult();
-          }} disabled={!pendingSave.request && !candidate}>{t("retrySave")}</Button>
+          <Button variant="outline" size="sm" onClick={() => void p.retrySave()}
+            disabled={!pendingSave.request && !candidate && !pendingSave.bind?.directionSetId}>{t("retrySave")}</Button>
           <Button variant="ghost" size="sm" onClick={p.reload}>{t("reload")}</Button>
         </div>}
         {(loaded.enabled || loaded.source || loaded.brief) && <div className={styles.inputs}>
@@ -193,8 +181,19 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
           {result && loaded.source && loaded.brief && result.sourceId === loaded.source.id && result.briefId === loaded.brief.id &&
             <AnalysisResult key={result.id} analysis={result} source={loaded.source} brief={loaded.brief} active={result.id === loaded.active?.id} />}
           {candidate && <Button className={styles.useButton} disabled={busy || dirty || Boolean(pendingSave) || error === "workspace_conflict"}
-            onClick={() => void p.useResult()}>{t("useResult")}</Button>}
+            onClick={() => void p.bindAnalysis()}>{t("useResult")}</Button>}
         </section>
+        {!candidate && loaded.active && loaded.source && <DirectionsPanel key={loaded.active.id}
+          analysis={loaded.active} source={loaded.source} directionSet={loaded.directions}
+          selectedId={p.selectedDirectionId} savedId={loaded.workspace.directionId}
+          savedDirection={loaded.savedDirection}
+          disabled={!loaded.enabled || sourceDirty || briefDirty || Boolean(pendingSave) || Boolean(pendingAttempt) ||
+            waiting || pollInterrupted || error === "workspace_conflict" || error === "pending_expired"}
+          pending={p.directionsPending} busy={busy}
+          hasOutline={Boolean(loaded.workspace.outlineId || loaded.workspace.approvedOutlineId)}
+          saved={Boolean(loaded.directions && loaded.workspace.directionSetId === loaded.directions.id &&
+            loaded.workspace.directionId === p.selectedDirectionId)}
+          onRequest={() => void p.requestDirections()} onSelect={p.selectDirection} onSave={p.saveDirection} />}
       </>}
     </>}
   </div>;

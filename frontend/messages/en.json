@@ -374,6 +374,49 @@
     "noProjects": "You don't have any projects yet.",
     "noProjectsDesc": "Start creating your first infographic today!"
   },
+  "directions": {
+    "eyebrow": "NEXT STEP",
+    "title": "Choose a presentation",
+    "intro": "Choose a structure grounded in your article. Each suggestion includes a reason and its supporting points.",
+    "count": "{count, plural, one {# suggestion} other {# suggestions}}",
+    "choose": "One presentation for your outline",
+    "recommended": "Recommended",
+    "alternative": "Alternative",
+    "support": "View {count} supporting points",
+    "otherFormats": "Other formats",
+    "save": "Save presentation",
+    "saved": "Presentation saved",
+    "saving": "Saving…",
+    "selectionPending": "Your new choice is waiting to be saved.",
+    "selectionRequired": "Choose a presentation to continue outlining.",
+    "empty": "Your analysis is ready. Explore suitable presentations before choosing one.",
+    "suggest": "View suggestions",
+    "pending": "The suggestion request is unconfirmed. Retrying will continue the pending request.",
+    "retry": "Retry suggestions",
+    "confirmTitle": "Change presentation?",
+    "confirmDescription": "The new presentation will clear the current outline and approval from your progress. Previously saved snapshots remain available.",
+    "confirm": "Change and save",
+    "cancel": "Keep saved choice",
+    "currentChoice": "Saved choice · {format}",
+    "format": {
+      "list": "List",
+      "process": "Process",
+      "timeline": "Timeline",
+      "comparison": "Comparison",
+      "statistics": "Statistics"
+    },
+    "style": {
+      "minimal": "Minimal",
+      "friendly": "Friendly",
+      "editorial": "Editorial"
+    },
+    "palette": {
+      "green": "Green",
+      "blue": "Blue",
+      "warm": "Warm",
+      "grayscale": "Grayscale"
+    }
+  },
   "planning": {
     "eyebrow": "Infographic content",
     "title": "Article analysis",
@@ -432,6 +475,7 @@
     "retrySave": "Retry save",
     "reload": "Load saved version",
     "errors": {
+      "pending_expired": "The pending request is over seven days old. Load the saved version before requesting new suggestions.",
       "workspace_conflict": "The workspace changed. Load the saved version to compare it with your edits.",
       "unconfirmed": "The request outcome is unconfirmed. Check the status or retry the pending operation.",
       "unauthenticated": "Your session has expired. Sign in again to continue.",

@@ -3,7 +3,7 @@ import { getMe } from "@/features/auth/api";
 import { analysisLogoutMarker, observeSessionChanges } from "@/features/auth/session-change";
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
-import { planningApi, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Job, type Source, type Workspace, type WorkspaceRequest } from "./api";
+import { planningApi, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Source, type Workspace, type WorkspaceRequest } from "./api";
 
 export const defaultBrief: BriefContent = {
   goal: "summarize", audience: "Người đọc phổ thông", detail: "standard",
@@ -15,13 +15,21 @@ type BriefDraft = Omit<BriefContent, "mustKeepNotes"> & { notes: string };
 type Drafts = { source: SourceDraft; brief: BriefDraft };
 type Loaded = {
   workspace: Workspace; enabled: boolean; source: Source | null;
-  brief: Brief | null; active: Analysis | null; userId: string;
+  brief: Brief | null; active: Analysis | null; directions: DirectionSet | null;
+  savedDirection: Direction | null; userId: string;
 };
 type Save =
   | { kind: "source"; body: SourceDraft & { parentSourceId: string | null; idempotencyKey: string } }
   | { kind: "brief"; body: { content: BriefContent; idempotencyKey: string } };
-type PendingSave = { baseVersion: number; request?: Save; bind?: WorkspaceRequest };
-type Backup = { drafts?: Partial<Drafts>; attempt?: AnalysisRequest; save?: PendingSave; logoutMarker?: string | null };
+type PendingSave = { baseVersion: number; createdAt?: number; request?: Save; bind?: WorkspaceRequest };
+type DirectionDraft = {
+  analysisId: string; briefId: string; createdAt: number;
+  request?: DirectionRequest; setId?: string; selectedId: string | null;
+};
+type Backup = {
+  drafts?: Partial<Drafts>; attempt?: AnalysisRequest; save?: PendingSave;
+  directions?: DirectionDraft; logoutMarker?: string | null;
+};
 type Candidate = { analysis: Analysis; baseWorkspaceVersion: number };
 
 function briefDraft(brief: BriefContent): BriefDraft {
@@ -63,6 +71,19 @@ function bindCommitted(workspace: Workspace, request: WorkspaceRequest) {
     workspace.directionSetId === request.directionSetId && workspace.directionId === request.directionId;
 }
 
+function mutationExpired(createdAt: number | undefined) {
+  return createdAt !== undefined && Date.now() - createdAt > 7 * 24 * 60 * 60 * 1000;
+}
+
+function validDirections(set: DirectionSet, workspace: Workspace, analysis: Analysis | null) {
+  return set.projectId === workspace.projectId && set.artifactId === workspace.artifactId &&
+    set.analysisId === workspace.analysisId && set.briefId === workspace.briefId && set.catalogVersion === "s4-r1" &&
+    Array.isArray(set.options) && set.options.length > 0 && set.options.length <= 3 &&
+    set.options.every(option => option.supportingUnitIds.length > 0 &&
+      option.supportingUnitIds.every(id => analysis?.units.some(unit => unit.id === id))) &&
+    Array.isArray(set.unavailable);
+}
+
 function storageKey(userId: string, projectId: string, artifactId: string) {
   return `infocraft:analysis:${userId}:${projectId}:${artifactId}`;
 }
@@ -77,7 +98,7 @@ function readBackup(key: string): Backup {
 function saveBackup(key: string, patch: Partial<Backup>) {
   try {
     const backup = { ...readBackup(key), ...patch, logoutMarker: analysisLogoutMarker() };
-    if (backup.drafts || backup.attempt || backup.save) sessionStorage.setItem(key, JSON.stringify(backup));
+    if (backup.drafts || backup.attempt || backup.save || backup.directions) sessionStorage.setItem(key, JSON.stringify(backup));
     else sessionStorage.removeItem(key);
   } catch { /* The current tab still keeps its live form and job state. */ }
 }
@@ -99,6 +120,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [pendingAttempt, setPendingAttempt] = useState<AnalysisRequest | null>(null);
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
+  const [directionDraft, setDirectionDraft] = useState<DirectionDraft | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pollInterrupted, setPollInterrupted] = useState(false);
@@ -116,7 +138,9 @@ export function usePlanning(projectId: string, artifactId: string) {
     const invalidate = () => { if (current()) ++scopeEpoch.current; };
     const stopObserving = observeSessionChanges(loggedOut => {
       const previous = state.current;
-      if (loggedOut && previous) saveBackup(storageKey(previous.userId, projectId, artifactId), { drafts: undefined, attempt: undefined, save: undefined });
+      if (loggedOut && previous) saveBackup(storageKey(previous.userId, projectId, artifactId), {
+        drafts: undefined, attempt: undefined, save: undefined, directions: undefined,
+      });
       ++scopeEpoch.current;
       state.current = null;
       writing.current = false;
@@ -127,6 +151,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       setWaiting(false);
       setPendingAttempt(null);
       setPendingSave(null);
+      setDirectionDraft(null);
       setBusy(false);
       setError(null);
       setPollInterrupted(false);
@@ -141,18 +166,33 @@ export function usePlanning(projectId: string, artifactId: string) {
         const { workspace } = response;
         if (workspace.projectId !== projectId || workspace.artifactId !== artifactId) throw new Error("scope");
         const enabled = response.articlePlanning?.enabled === true && response.articlePlanning.schemaVersion === 1;
+        const key = storageKey(owner, projectId, artifactId);
+        const backup = readBackup(key);
+        const restoredDirection = backup.directions?.analysisId === workspace.analysisId &&
+          backup.directions?.briefId === workspace.briefId ? backup.directions : null;
+        const directionSetId = restoredDirection?.setId ?? workspace.directionSetId;
         const [sourceResponse, briefResponse, activeResponse] = await Promise.all([
           workspace.sourceId ? api.source(workspace.sourceId) : null,
           workspace.briefId ? api.brief(workspace.briefId) : null,
           workspace.analysisId ? api.analysis(workspace.analysisId) : null,
         ]);
         if (!current()) return;
+        const [directionResponse, savedDirectionResponse] = await Promise.all([
+          directionSetId ? api.directions(directionSetId) : null,
+          workspace.directionSetId && workspace.directionSetId !== directionSetId ? api.directions(workspace.directionSetId) : null,
+        ]);
+        if (!current()) return;
+        if ((directionResponse && !validDirections(directionResponse.directionSet, workspace, activeResponse?.analysis ?? null)) ||
+          (savedDirectionResponse && !validDirections(savedDirectionResponse.directionSet, workspace, activeResponse?.analysis ?? null))) {
+          throw new Error("directions");
+        }
         const value: Loaded = {
           workspace, enabled, userId: owner, source: sourceResponse?.source ?? null,
           brief: briefResponse?.brief ?? null, active: activeResponse?.analysis ?? null,
+          directions: directionResponse?.directionSet ?? null,
+          savedDirection: (savedDirectionResponse ?? directionResponse)?.directionSet.options.find(option =>
+            workspace.directionId === option.id && Boolean(workspace.directionSetId)) ?? null,
         };
-        const key = storageKey(owner, projectId, artifactId);
-        const backup = readBackup(key);
         const saved = savedDrafts(value.source, value.brief);
         const recoveredDrafts = { ...saved, ...backup.drafts };
         let savedOperation = backup.save ?? null;
@@ -161,6 +201,8 @@ export function usePlanning(projectId: string, artifactId: string) {
           if (field) Object.assign(recoveredDrafts, { [field]: saved[field] });
           savedOperation = null;
           saveBackup(key, { drafts: changedDrafts(recoveredDrafts, saved), save: undefined, attempt: undefined });
+        } else if (mutationExpired(savedOperation?.createdAt) || (restoredDirection?.request && mutationExpired(restoredDirection.createdAt))) {
+          setError("pending_expired");
         } else if (savedOperation && workspace.version !== savedOperation.baseVersion) {
           setError("workspace_conflict");
         }
@@ -169,6 +211,14 @@ export function usePlanning(projectId: string, artifactId: string) {
         setLoaded(value);
         setDrafts(recoveredDrafts);
         setPendingSave(savedOperation);
+        if (restoredDirection && workspace.directionSetId === restoredDirection.setId &&
+          workspace.directionId === restoredDirection.selectedId) {
+          setDirectionDraft(null);
+          saveBackup(key, { directions: undefined });
+        } else {
+          setDirectionDraft(restoredDirection);
+          if (!restoredDirection) saveBackup(key, { directions: undefined });
+        }
         setPendingAttempt(attempt);
         if (workspace.sourceId && workspace.briefId) {
           try {
@@ -209,7 +259,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     const expiresAt = Date.now() + 180_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
-    const current = () => !stopped && scopeEpoch.current === epoch && state.current === context;
+    const current = () => !stopped && scopeEpoch.current === epoch && state.current?.workspace === context.workspace;
 
     async function check() {
       if (!current() || !context) return;
@@ -281,7 +331,8 @@ export function usePlanning(projectId: string, artifactId: string) {
       const request: Save = kind === "source"
         ? { kind, body: { ...drafts.source, parentSourceId: context.source?.id ?? null, idempotencyKey: crypto.randomUUID() } }
         : { kind, body: { content: content!, idempotencyKey: crypto.randomUUID() } };
-      let operation = pendingSave ?? { request, baseVersion: context.workspace.version };
+      let operation = pendingSave ?? { request, baseVersion: context.workspace.version, createdAt: Date.now() };
+      if (mutationExpired(operation.createdAt)) { setError("pending_expired"); return; }
       if (operation.baseVersion !== context.workspace.version) { setError("workspace_conflict"); return; }
       const keep = (value: PendingSave) => {
         operation = value;
@@ -312,7 +363,10 @@ export function usePlanning(projectId: string, artifactId: string) {
         workspace.briefId && brief?.id !== workspace.briefId ? api.brief(workspace.briefId) : null,
       ]);
       if (!current()) return;
-      const next = { ...context, workspace, source: sourceResult?.source ?? source, brief: briefResult?.brief ?? brief, active: null };
+      const next = {
+        ...context, workspace, source: sourceResult?.source ?? source,
+        brief: briefResult?.brief ?? brief, active: null, directions: null, savedDirection: null,
+      };
       const reset = savedDrafts(next.source, next.brief);
       const nextDrafts = operation.request?.kind === "source"
         ? { ...drafts, source: reset.source }
@@ -321,12 +375,13 @@ export function usePlanning(projectId: string, artifactId: string) {
       setLoaded(next);
       setDrafts(nextDrafts);
       setPendingSave(null);
+      setDirectionDraft(null);
       setPendingAttempt(null);
       setCandidate(null);
       setJob(null);
       setWaiting(false);
       setPollInterrupted(false);
-      saveBackup(key, { drafts: changedDrafts(nextDrafts, reset), attempt: undefined, save: undefined });
+      saveBackup(key, { drafts: changedDrafts(nextDrafts, reset), attempt: undefined, save: undefined, directions: undefined });
     });
   }
 
@@ -366,34 +421,130 @@ export function usePlanning(projectId: string, artifactId: string) {
     });
   }
 
-  function useResult() {
+  function bindAnalysis() {
     return mutate(async (context, current) => {
       if (!candidate || context.workspace.version !== candidate.baseWorkspaceVersion ||
         context.workspace.sourceId !== candidate.analysis.sourceId || context.workspace.briefId !== candidate.analysis.briefId) return;
       const key = storageKey(context.userId, projectId, artifactId);
       const operation = pendingSave ?? {
-        baseVersion: context.workspace.version,
+        baseVersion: context.workspace.version, createdAt: Date.now(),
         bind: bindBody(context.workspace, { analysisId: candidate.analysis.id }),
       };
+      if (mutationExpired(operation.createdAt)) { setError("pending_expired"); return; }
       if (!operation.bind) return;
       setPendingSave(operation);
       saveBackup(key, { save: operation });
       const { workspace } = await api.bind(operation.bind);
       if (!current()) return;
-      const next = { ...context, workspace, active: candidate.analysis };
+      const next = { ...context, workspace, active: candidate.analysis, directions: null, savedDirection: null };
       state.current = next;
       setLoaded(next);
       setCandidate(null);
       setJob(null);
       setPendingSave(null);
-      saveBackup(key, { attempt: undefined, save: undefined });
+      setDirectionDraft(null);
+      saveBackup(key, { attempt: undefined, save: undefined, directions: undefined });
     });
+  }
+
+  function requestDirections() {
+    return mutate(async (context, current) => {
+      const { workspace, active } = context;
+      if (!context.enabled || !active || active.id !== workspace.analysisId || !workspace.briefId || pendingSave) return;
+      const draft = directionDraft ?? {
+        analysisId: active.id, briefId: workspace.briefId, createdAt: Date.now(), selectedId: null,
+        request: {
+          analysisId: active.id, briefId: workspace.briefId,
+          baseWorkspaceVersion: workspace.version, idempotencyKey: crypto.randomUUID(),
+        },
+      };
+      if (draft.analysisId !== workspace.analysisId || draft.briefId !== workspace.briefId || !draft.request) return;
+      if (mutationExpired(draft.createdAt)) { setError("pending_expired"); return; }
+      const key = storageKey(context.userId, projectId, artifactId);
+      setDirectionDraft(draft);
+      saveBackup(key, { directions: draft });
+      try {
+        const { directionSet } = await api.createDirections(draft.request);
+        if (!current()) return;
+        if (!validDirections(directionSet, workspace, active)) throw new Error("directions");
+        const nextDraft = { ...draft, request: undefined, setId: directionSet.id };
+        const next = { ...context, directions: directionSet };
+        state.current = next;
+        setLoaded(next);
+        setDirectionDraft(nextDraft);
+        saveBackup(key, { directions: nextDraft });
+      } catch (issue) {
+        if (current() && issue instanceof APIError && issue.status < 500 &&
+          issue.status !== 429 && issue.code !== "request_in_progress") {
+          setDirectionDraft(null);
+          saveBackup(key, { directions: undefined });
+        }
+        throw issue;
+      }
+    });
+  }
+
+  function selectDirection(selectedId: string | null) {
+    const context = state.current;
+    if (!context?.active || !context.directions || writing.current || pendingSave) return;
+    if (selectedId !== null && !context.directions.options.some(option => option.id === selectedId)) return;
+    const next: DirectionDraft = {
+      analysisId: context.active.id, briefId: context.active.briefId,
+      setId: context.directions.id, createdAt: Date.now(), selectedId,
+    };
+    setDirectionDraft(next);
+    saveBackup(storageKey(context.userId, projectId, artifactId), { directions: next });
+  }
+
+  async function saveDirection() {
+    let succeeded = false;
+    await mutate(async (context, current) => {
+      const { workspace, directions } = context;
+      const selected = directionDraft ? directionDraft.selectedId : workspace.directionId;
+      if (!context.enabled || !directions || !selected || !directions.options.some(option => option.id === selected) ||
+        !validDirections(directions, workspace, context.active)) return;
+      if (workspace.directionSetId === directions.id && workspace.directionId === selected && !pendingSave) {
+        succeeded = true;
+        return;
+      }
+      const operation = pendingSave ?? {
+        baseVersion: workspace.version, createdAt: Date.now(),
+        bind: bindBody(workspace, { analysisId: workspace.analysisId, directionSetId: directions.id, directionId: selected }),
+      };
+      if (mutationExpired(operation.createdAt)) { setError("pending_expired"); return; }
+      if (!operation.bind || operation.bind.directionSetId !== directions.id ||
+        operation.bind.directionId !== selected || operation.baseVersion !== workspace.version) {
+        setError("workspace_conflict");
+        return;
+      }
+      const key = storageKey(context.userId, projectId, artifactId);
+      setPendingSave(operation);
+      saveBackup(key, { save: operation });
+      const { workspace: saved } = await api.bind(operation.bind);
+      if (!current()) return;
+      const next = { ...context, workspace: saved, savedDirection: directions.options.find(option => option.id === saved.directionId) ?? null };
+      state.current = next;
+      setLoaded(next);
+      setDirectionDraft(null);
+      setPendingSave(null);
+      saveBackup(key, { save: undefined, directions: undefined });
+      succeeded = true;
+    });
+    return succeeded;
+  }
+
+  function retrySave() {
+    if (pendingSave?.request) return save(pendingSave.request.kind);
+    if (pendingSave?.bind?.directionSetId) return saveDirection();
+    return bindAnalysis();
   }
 
   function reload() {
     const current = state.current;
     if (current) saveBackup(storageKey(current.userId, projectId, artifactId), {
       drafts: changedDrafts(drafts, savedDrafts(current.source, current.brief)), save: undefined, attempt: undefined,
+      directions: directionDraft?.request && mutationExpired(directionDraft.createdAt)
+        ? undefined : directionDraft ?? undefined,
     });
     setError(null);
     setJob(null);
@@ -415,10 +566,14 @@ export function usePlanning(projectId: string, artifactId: string) {
   }
 
   const changes = changedDrafts(drafts, savedDrafts(loaded?.source ?? null, loaded?.brief ?? null));
+  const selectedDirectionId = directionDraft ? directionDraft.selectedId : loaded?.workspace.directionId ?? null;
+  const directionDirty = Boolean(loaded && selectedDirectionId && (loaded.directions?.id !== loaded.workspace.directionSetId ||
+    selectedDirectionId !== loaded.workspace.directionId));
   return {
     loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
+    selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
-    updateDrafts, save, start, useResult, reload, checkStatus,
+    updateDrafts, save, start, bindAnalysis, reload, checkStatus, requestDirections, selectDirection, saveDirection, retrySave,
   };
 }
