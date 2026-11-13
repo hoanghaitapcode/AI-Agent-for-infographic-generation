@@ -18,5 +18,9 @@
   ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
   ["planning", "TestIntegrationPlanningRecoversExpiredLeases"],
   ["planning", "TestIntegrationDirectionsLifecycleAndOwnership"],
-  ["planning", "TestIntegrationDirectionsRejectStaleLineage"]
+  ["planning", "TestIntegrationDirectionsRejectStaleLineage"],
+  ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
+  ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
+  ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
+  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]
 ]

@@ -63,7 +63,23 @@ func (s *Service) commit(ctx context.Context, owner, project pgtype.UUID, baseRe
 		return nil, err
 	}
 	defer tx.Rollback(context.Background())
+	spec, err := s.CommitTx(ctx, tx, owner, project, baseRevision, build)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return spec, nil
+}
+
+// CommitTx is the document write path for callers that must commit a document
+// revision atomically with their own records. It applies the same locking,
+// validation, lock rules and version history as every other document write;
+// the caller owns the transaction and commits it.
+func (s *Service) CommitTx(ctx context.Context, tx pgx.Tx, owner, project pgtype.UUID, baseRevision int32, build func(Spec) (Spec, error)) (json.RawMessage, error) {
 	q := s.queries.WithTx(tx)
+	var err error
 	// All document writers take locks in this order, including future restores.
 	if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{ID: project, OwnerID: owner}); err != nil {
 		return nil, err
@@ -163,9 +179,6 @@ func (s *Service) commit(ctx context.Context, owner, project pgtype.UUID, baseRe
 		return nil, err
 	}
 	if err := q.TouchProject(ctx, project); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return saved.Spec, nil

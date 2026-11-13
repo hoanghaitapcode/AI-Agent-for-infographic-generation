@@ -38,6 +38,45 @@ type DocumentVersion struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type GenerationBatch struct {
+	ID                   pgtype.UUID        `json:"id"`
+	OwnerID              pgtype.UUID        `json:"owner_id"`
+	ProjectID            pgtype.UUID        `json:"project_id"`
+	ArtifactID           pgtype.UUID        `json:"artifact_id"`
+	ApprovedOutlineID    pgtype.UUID        `json:"approved_outline_id"`
+	ContentHash          string             `json:"content_hash"`
+	BaseWorkspaceVersion int64              `json:"base_workspace_version"`
+	CompilerVersion      string             `json:"compiler_version"`
+	ProviderMode         string             `json:"provider_mode"`
+	Status               string             `json:"status"`
+	IdempotencyKey       pgtype.UUID        `json:"idempotency_key"`
+	RequestHash          []byte             `json:"request_hash"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type GenerationBatchPage struct {
+	BatchID             pgtype.UUID        `json:"batch_id"`
+	PageIndex           int32              `json:"page_index"`
+	PageID              string             `json:"page_id"`
+	Title               string             `json:"title"`
+	OutputArtifactID    pgtype.UUID        `json:"output_artifact_id"`
+	TargetID            string             `json:"target_id"`
+	BaseRevision        int32              `json:"base_revision"`
+	Prompt              string             `json:"prompt"`
+	PromptHash          string             `json:"prompt_hash"`
+	Attempt             int32              `json:"attempt"`
+	ImageIdempotencyKey pgtype.Text        `json:"image_idempotency_key"`
+	ImageJobID          pgtype.UUID        `json:"image_job_id"`
+	AssetID             pgtype.UUID        `json:"asset_id"`
+	State               string             `json:"state"`
+	Error               []byte             `json:"error"`
+	Application         string             `json:"application"`
+	AppliedRevision     pgtype.Int4        `json:"applied_revision"`
+	ApplyIdempotencyKey pgtype.UUID        `json:"apply_idempotency_key"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Job struct {
 	ID                 pgtype.UUID        `json:"id"`
 	ProjectID          pgtype.UUID        `json:"project_id"`

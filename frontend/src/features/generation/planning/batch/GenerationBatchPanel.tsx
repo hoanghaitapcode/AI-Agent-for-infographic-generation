@@ -1,0 +1,187 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { Check, CirclePause, CirclePlay, ImagePlus, RefreshCw, RotateCcw, Save, Square } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/common/Modal";
+import { artifactRoute } from "@/features/artifacts/types";
+import { assetUrl, type BatchCapability, type BatchPage, type GenerationBatch } from "./api";
+import { useGenerationBatch } from "./useGenerationBatch";
+import styles from "./batch.module.css";
+
+const knownErrors = [
+  "unconfirmed", "unauthenticated", "generation_unavailable", "outline_not_approved", "approval_stale", "workspace_conflict",
+  "inconsistent_references", "invalid_outline", "prompt_budget_exceeded", "batch_active", "batch_closed", "invalid_batch_state",
+  "unknown_outcome_pending", "attempt_limit_reached", "page_not_ready", "revision_conflict", "target_locked", "target_unavailable", "not_found",
+] as const;
+const pageErrors = ["provider_outcome_unknown", "provider_unavailable", "provider_timeout", "target_unavailable", "target_changed", "attempt_limit_reached"] as const;
+
+const closed = (batch: GenerationBatch) => batch.status === "completed" || batch.status === "abandoned";
+
+type Dialog = { kind: "start" } | { kind: "abandon" } | { kind: "apply"; page: BatchPage } | null;
+
+export function GenerationBatchPanel({ projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, disabled, onArtifactsChanged, onBusyChange }: {
+  projectId: string;
+  artifactId: string;
+  userId: string;
+  capability: BatchCapability;
+  approvedOutlineId: string | null;
+  workspaceVersion: number;
+  /** The planning forms have unsaved or pending changes. */
+  disabled: boolean;
+  onArtifactsChanged?: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const t = useTranslations("batch");
+  const b = useGenerationBatch({ projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, onArtifactsChanged });
+  const { batch, approved, busy, error, pendingStart } = b;
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
+
+  if (b.loading || (!batch && !approvedOutlineId && !pendingStart)) return null;
+
+  function open(next: Dialog, event: { currentTarget: HTMLElement }) {
+    opener.current = event.currentTarget;
+    b.clearError();
+    setDialog(next);
+  }
+  async function confirm(action: () => Promise<boolean>) {
+    // A failed request keeps the dialog open with its error and the same input.
+    if (await action()) setDialog(null);
+  }
+
+  const active = batch !== null && !closed(batch);
+  const done = batch?.pages.filter(page => page.state === "succeeded").length ?? 0;
+  const unknown = batch?.pages.some(page => page.state === "unknown") ?? false;
+  const pageCount = approved?.pages.length ?? 0;
+  const mode = active && batch ? batch.providerMode : capability.providerMode;
+  const code = knownErrors.find(item => item === error);
+  const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
+  const canStart = capability.enabled && !active && !disabled && !busy && (approved !== null || pendingStart !== null);
+  const stale = batch !== null && batch.approvedOutlineId !== approvedOutlineId;
+
+  return <section className={styles.section} aria-labelledby="batch-heading">
+    <header className={styles.header}>
+      <div>
+        <p className={styles.eyebrow}>{t("eyebrow")}</p>
+        <h3 id="batch-heading">{t("title")}</h3>
+        <p>{t("intro")}</p>
+      </div>
+      {capability.providerMode !== "unavailable" && <span className={styles.tag}>{t(`mode.${mode === "real" ? "real" : "mock"}`)}</span>}
+    </header>
+
+    {message && dialog === null && <div className={styles.alert} role="alert">
+      <p>{message}</p>
+      {batch && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.refresh()}>{t("checkStatus")}</Button>}
+    </div>}
+
+    {batch && <>
+      <div className={styles.summary}>
+        <div>
+          <p role="status" aria-live="polite" className={styles.progress}>{t("progress", { done, total: batch.pages.length })}</p>
+          <p className={styles.state} data-status={batch.status}>{t(`status.${batch.status}`)}</p>
+          {stale && <p className={styles.note}>{t("staleOutline")}</p>}
+          {unknown && active && <p className={styles.note}>{t("unknownHelp")}</p>}
+          {b.pollInterrupted && <p className={styles.note}>{t("pollInterrupted")}</p>}
+        </div>
+        <div className={styles.actions}>
+          {batch.status === "running" && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("pause")}>
+            <CirclePause aria-hidden="true" />{t("pause")}</Button>}
+          {active && batch.status !== "running" && !unknown && batch.pages.some(page => page.state === "pending") &&
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("resume")}>
+              <CirclePlay aria-hidden="true" />{t("resume")}</Button>}
+          {(active || b.pollInterrupted) && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.refresh()}>
+            <RefreshCw aria-hidden="true" />{t("checkStatus")}</Button>}
+          {active && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={event => open({ kind: "abandon" }, event)}>
+            <Square aria-hidden="true" />{t("abandon")}</Button>}
+        </div>
+      </div>
+
+      <ol className={styles.pages}>
+        {batch.pages.map(page => {
+          const failure = pageErrors.find(item => item === page.error?.code);
+          return <li key={page.pageId} className={styles.page} data-state={page.state}>
+            <div className={styles.preview}>
+              {page.assetId
+                // Only the authorized asset route is rendered, never a provider URL.
+                // eslint-disable-next-line @next/next/no-img-element -- private, authenticated asset
+                ? <img src={assetUrl(page.assetId)} alt={t("previewAlt", { title: page.title })} loading="lazy" />
+                : <ImagePlus size={26} strokeWidth={1.5} aria-hidden="true" />}
+            </div>
+            <div className={styles.body}>
+              <p className={styles.pageNumber}>{t("pageNumber", { number: page.index + 1 })}</p>
+              <h4>{page.title}</h4>
+              <p className={styles.pageState}>
+                {t(`page.${page.state}`)}
+                {page.attempt > 1 && <span> · {t("attempt", { attempt: page.attempt, max: page.maxAttempts })}</span>}
+              </p>
+              {page.error && <p className={styles.pageError}>{t(failure ? `pageErrors.${failure}` : "pageErrors.generic")}</p>}
+              <div className={styles.actions}>
+                <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
+                {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
+                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("retry_page", page.pageId)}>
+                    <RotateCcw aria-hidden="true" />{t("retry")}</Button>}
+                {page.state === "succeeded" && (page.application === "applied"
+                  ? <span className={styles.saved}><Check size={16} aria-hidden="true" />{t("saved")}</span>
+                  : <Button type="button" size="sm" disabled={busy} onClick={event => open({ kind: "apply", page }, event)}>
+                    <Save aria-hidden="true" />{t("apply")}</Button>)}
+              </div>
+            </div>
+          </li>;
+        })}
+      </ol>
+    </>}
+
+    {!active && <footer className={styles.footer}>
+      <p className={styles.note}>
+        {!capability.enabled ? t("unavailable")
+          : pendingStart ? t("pendingStart")
+            : approved ? t("ready", { count: pageCount })
+              : t("needsApproval")}
+      </p>
+      {pendingStart
+        ? <Button type="button" disabled={!canStart} onClick={() => void b.start()}>{t("retryStart")}</Button>
+        : <Button type="button" disabled={!canStart} onClick={event => open({ kind: "start" }, event)}>
+          <ImagePlus aria-hidden="true" />{t(batch ? "startAgain" : "start", { count: pageCount })}</Button>}
+    </footer>}
+
+    <Modal open={dialog?.kind === "start"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
+      title={t("startTitle", { count: pageCount })} description={t("startDescription", { count: pageCount })}>
+      <ul className={styles.facts}>
+        <li>{t(`startMode.${capability.providerMode === "real" ? "real" : "mock"}`)}</li>
+        <li>{t("startOutput")}</li>
+        <li>{t("startSource")}</li>
+      </ul>
+      {message && <p className={styles.dialogError} role="alert">{message}</p>}
+      <div className={styles.dialogActions}>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>{t("cancel")}</Button>
+        <Button type="button" disabled={busy || !canStart} onClick={() => void confirm(b.start)}>{t(busy ? "starting" : "startConfirm", { count: pageCount })}</Button>
+      </div>
+    </Modal>
+
+    <Modal open={dialog?.kind === "abandon"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
+      title={t("abandonTitle")} description={t("abandonDescription")}>
+      {message && <p className={styles.dialogError} role="alert">{message}</p>}
+      <div className={styles.dialogActions}>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>{t("keepRunning")}</Button>
+        <Button type="button" disabled={busy} onClick={() => void confirm(() => b.control("abandon"))}>{t(busy ? "ending" : "abandonConfirm")}</Button>
+      </div>
+    </Modal>
+
+    <Modal open={dialog?.kind === "apply"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
+      title={t("applyTitle")} description={t("applyDescription", { title: dialog?.kind === "apply" ? dialog.page.title : "" })}>
+      {message && <p className={styles.dialogError} role="alert">{message}</p>}
+      <div className={styles.dialogActions}>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>{t("cancel")}</Button>
+        <Button type="button" disabled={busy} onClick={() => { if (dialog?.kind === "apply") void confirm(() => b.apply(dialog.page.pageId)); }}>
+          {t(busy ? "saving" : message ? "applyRetry" : "applyConfirm")}</Button>
+      </div>
+    </Modal>
+  </section>;
+}

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { BookOpen, FileText, ScanText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { NavigationState } from "@/types/navigation";
 import type { Analysis, Brief, BriefContent, Source } from "./api";
+import { GenerationBatchPanel } from "./batch/GenerationBatchPanel";
 import { DirectionsPanel } from "./DirectionsPanel";
 import { EvidenceExcerpt } from "./EvidenceExcerpt";
 import { usePlanning } from "./usePlanning";
@@ -59,19 +60,22 @@ function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysi
   </div>;
 }
 
-export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChange }: {
+export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChange, onArtifactsChanged }: {
   projectId: string;
   artifactId: string;
   onNavigationStateChange: (state: NavigationState) => void;
+  /** Generating from an outline adds artifacts and saves images into them. */
+  onArtifactsChanged?: () => void;
 }) {
   const t = useTranslations("planning");
   const p = usePlanning(projectId, artifactId);
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
   const dirty = sourceDirty || briefDirty || p.directionDirty;
+  const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => {
-    onNavigationStateChange({ dirty, busy });
+    onNavigationStateChange({ dirty, busy: busy || batchBusy });
     return () => onNavigationStateChange({ dirty: false, busy: false });
-  }, [busy, dirty, onNavigationStateChange]);
+  }, [batchBusy, busy, dirty, onNavigationStateChange]);
 
   const points = Array.from(drafts.source.text).length;
   const titlePoints = Array.from(drafts.source.title).length;
@@ -194,6 +198,11 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
           saved={Boolean(loaded.directions && loaded.workspace.directionSetId === loaded.directions.id &&
             loaded.workspace.directionId === p.selectedDirectionId)}
           onRequest={() => void p.requestDirections()} onSelect={p.selectDirection} onSave={p.saveDirection} />}
+        {loaded.batch && <GenerationBatchPanel key={`${loaded.userId}:${loaded.workspace.approvedOutlineId ?? ""}`}
+          projectId={projectId} artifactId={artifactId} userId={loaded.userId} capability={loaded.batch}
+          approvedOutlineId={loaded.workspace.approvedOutlineId} workspaceVersion={loaded.workspace.version}
+          disabled={dirty || busy || Boolean(pendingSave) || Boolean(candidate) || error === "workspace_conflict"}
+          onArtifactsChanged={onArtifactsChanged} onBusyChange={setBatchBusy} />}
       </>}
     </>}
   </div>;

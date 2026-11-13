@@ -250,7 +250,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
           : selected ? mode === "edit"
             ? <ConnectedEditor key={`${projectId}:${selected.id}:edit`} projectId={projectId} artifactId={selected.id} embedded onNavigationStateChange={reportNavigationState} />
             : mode === "analysis"
-              ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} />
+              ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} onArtifactsChanged={reloadArtifacts} />
               : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt} onArtifactChanged={reloadArtifacts} onNavigationStateChange={reportNavigationState} />
             : !loadFailed && <section className={styles.empty}><FileImage size={40} /><h2>{t(artifactId ? "notFound" : "emptyTitle")}</h2><p>{t(artifactId ? "notFoundHelp" : "emptyHelp")}</p><Button disabled={locked} onClick={() => guard(() => openName({ kind: "create" }))}><Plus />{t("create")}</Button></section>}
       </main>

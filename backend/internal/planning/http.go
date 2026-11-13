@@ -37,6 +37,7 @@ func (s *Service) Routes(r chi.Router) {
 		r.Get("/analyses/{resourceId}", s.scoped(s.snapshotHandler("analysis")))
 		r.Post("/direction-sets", s.scoped(s.createDirectionSetHandler))
 		r.Get("/direction-sets/{resourceId}", s.scoped(s.snapshotHandler("directionSet")))
+		s.batchRoutes(r)
 	})
 }
 
@@ -163,7 +164,7 @@ func (s *Service) workspaceHandler(w http.ResponseWriter, r *http.Request, sc sc
 		respondProblem(w, r, err)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"workspace": value, "articlePlanning": s.capability()})
+	httpapi.JSON(w, http.StatusOK, map[string]any{"workspace": value, "articlePlanning": s.capability(), "generationBatch": s.batchCapability()})
 }
 
 var localDirectionID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)

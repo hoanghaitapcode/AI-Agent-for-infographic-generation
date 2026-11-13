@@ -1,0 +1,299 @@
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/i18n/testing";
+import type { BatchCapability, BatchPage, GenerationBatch } from "./api";
+import { GenerationBatchPanel } from "./GenerationBatchPanel";
+
+const projectId = "11111111-1111-4111-8111-111111111111";
+const artifactId = "22222222-2222-4222-8222-222222222222";
+const userId = "99999999-9999-4999-8999-999999999999";
+const outlineId = "77777777-7777-4777-8777-777777777777";
+const batchId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const outputs = ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"];
+const assets = ["cccccccc-cccc-4ccc-8ccc-ccccccccccc1", "cccccccc-cccc-4ccc-8ccc-ccccccccccc2"];
+const planning = `/api/v1/projects/${projectId}/artifacts/${artifactId}/planning`;
+const mock: BatchCapability = { enabled: true, providerMode: "mock", maxPages: 5, compilerVersion: "s4-r1" };
+const outline = { id: outlineId, status: "approved", contentHash: "hash-1", pages: [{ id: "page-1", title: "Phân loại rác" }, { id: "page-2", title: "Điểm thu gom" }] };
+
+function page(index: number, values: Partial<BatchPage> = {}): BatchPage {
+  return {
+    pageId: `page-${index + 1}`, index, title: outline.pages[index].title, outputArtifactId: outputs[index], targetId: "page-image",
+    baseRevision: 2, prompt: "prompt", promptHash: "0".repeat(64), attempt: 0, maxAttempts: 3, idempotencyKey: null,
+    imageJobId: null, assetId: null, state: "pending", error: null, application: "none", appliedRevision: null, ...values,
+  };
+}
+function batchOf(status: GenerationBatch["status"], pages: BatchPage[], values: Partial<GenerationBatch> = {}): GenerationBatch {
+  return {
+    id: batchId, projectId, artifactId, approvedOutlineId: outlineId, contentHash: "hash-1", baseWorkspaceVersion: 6,
+    compilerVersion: "s4-r1", providerMode: "mock", status, idempotencyKey: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    createdAt: "2026-11-13T00:00:00Z", updatedAt: "2026-11-13T00:00:00Z", pages, ...values,
+  };
+}
+const ready = (index: number, values: Partial<BatchPage> = {}) => page(index, { state: "succeeded", attempt: 1, assetId: assets[index], ...values });
+const failure = (code: string, retryable = true) => ({ code, message: "failed", retryable });
+const problem = (status: number, code: string) => Response.json({ error: { code, message: code } }, { status });
+
+type Call = { method: string; path: string; body: Record<string, unknown> | undefined };
+type Server = { batch: GenerationBatch | null; calls: Call[]; handle?: (call: Call) => Response | Promise<Response> | undefined };
+
+async function setup(server: Partial<Server> & { capability?: BatchCapability; approvedOutlineId?: string | null; disabled?: boolean } = {}) {
+  const state: Server = { batch: server.batch ?? null, calls: [], handle: server.handle };
+  const changed = vi.fn();
+  vi.stubGlobal("fetch", async (url: RequestInfo | URL, options?: RequestInit) => {
+    const call: Call = {
+      method: options?.method ?? "GET", path: String(url).replace(/^https?:\/\/[^/]+/, ""),
+      body: typeof options?.body === "string" ? JSON.parse(options.body) : undefined,
+    };
+    state.calls.push(call);
+    const custom = await state.handle?.(call);
+    if (custom) return custom;
+    if (call.path === `${planning}/generation-batches?limit=1`) return Response.json({ items: state.batch ? [state.batch] : [] });
+    if (call.path === `${planning}/outlines/${outlineId}`) return Response.json({ outline });
+    if (call.path === `${planning}/generation-batches/${batchId}`) return Response.json({ batch: state.batch });
+    return problem(404, "not_found");
+  });
+  await act(async () => {
+    render(<GenerationBatchPanel projectId={projectId} artifactId={artifactId} userId={userId}
+      capability={server.capability ?? mock} approvedOutlineId={server.approvedOutlineId === undefined ? outlineId : server.approvedOutlineId}
+      workspaceVersion={6} disabled={server.disabled ?? false} onArtifactsChanged={changed} />);
+  });
+  return { state, changed, posts: () => state.calls.filter(call => call.method === "POST") };
+}
+const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const click = async (name: string | RegExp, scope: { getByRole: typeof screen.getByRole } = screen) => {
+  fireEvent.click(scope.getByRole("button", { name }));
+  await flush();
+};
+
+beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("S4-07-T01: starting needs an explicit confirmation that states artifacts, provider mode and output", async () => {
+  const view = await setup({
+    handle: call => {
+      if (call.method !== "POST") return undefined;
+      view.state.batch = batchOf("running", [page(0), page(1)]);
+      return Response.json({ batch: view.state.batch }, { status: 202 });
+    },
+  });
+  expect(screen.getByText("Dàn ý đã duyệt gồm 2 trang.")).toBeTruthy();
+  await click("Tạo 2 ảnh");
+  const dialog = within(screen.getByRole("dialog", { name: "Tạo 2 ảnh từ dàn ý đã duyệt?" }));
+  expect(dialog.getByText(/tạo 2 artifact mới/)).toBeTruthy();
+  expect(dialog.getByText(/Chế độ mô phỏng: ảnh là ảnh mẫu/)).toBeTruthy();
+  expect(dialog.getByText(/ảnh raster/)).toBeTruthy();
+  expect(dialog.getByText("Artifact chứa dàn ý được giữ nguyên.")).toBeTruthy();
+  expect(view.posts()).toHaveLength(0);
+  await click("Hủy", dialog);
+  expect(view.posts()).toHaveLength(0);
+
+  await click("Tạo 2 ảnh");
+  await click("Tạo 2 ảnh", within(screen.getByRole("dialog")));
+  expect(view.posts()).toHaveLength(1);
+  expect(view.posts()[0]).toMatchObject({
+    path: `${planning}/generation-batches`,
+    body: { approvedOutlineId: outlineId, contentHash: "hash-1", baseWorkspaceVersion: 6 },
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Đã tạo 0/2 ảnh")).toBeTruthy();
+  expect(view.changed).toHaveBeenCalledTimes(1);
+  // The batch is only read while it runs; nothing is submitted again.
+  view.state.batch = batchOf("completed", [ready(0), ready(1)]);
+  await flush(2_000);
+  expect(screen.getByText("Đã tạo 2/2 ảnh")).toBeTruthy();
+  expect(screen.getAllByRole("img").map(image => image.getAttribute("src"))).toEqual(assets.map(id => `/api/v1/assets/${id}`));
+  await flush(10_000);
+  expect(view.posts()).toHaveLength(1);
+  expect(view.state.calls.filter(call => call.path === `${planning}/generation-batches/${batchId}`)).toHaveLength(1);
+});
+
+it("S4-07-T04: a lost start response is retried with the identical request, also after a reload", async () => {
+  let lose = true;
+  const view = await setup({
+    handle: call => {
+      if (call.method !== "POST") return undefined;
+      if (lose) return Promise.reject(new TypeError("network"));
+      view.state.batch = batchOf("running", [page(0), page(1)]);
+      return Response.json({ batch: view.state.batch }, { status: 202 });
+    },
+  });
+  await click("Tạo 2 ảnh");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Tạo 2 ảnh" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Tạo 2 ảnh|Đang gửi/ }));
+  await flush();
+  expect(view.posts()).toHaveLength(1);
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
+
+  cleanup();
+  const reloaded = await setup({ handle: view.state.handle });
+  expect(screen.getByText(/Thử lại sẽ gửi đúng yêu cầu đó/)).toBeTruthy();
+  lose = false;
+  await click("Thử lại yêu cầu tạo ảnh");
+  expect(reloaded.posts()).toHaveLength(1);
+  expect(reloaded.posts()[0].body).toEqual(view.posts()[0].body);
+  expect(screen.getByText("Đã tạo 0/2 ảnh")).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("S4-07-T07: only the failed page offers a retry and the control names that page", async () => {
+  const failed = batchOf("needs_attention", [ready(0), page(1, { state: "failed", attempt: 1, error: failure("provider_timeout") })]);
+  const view = await setup({
+    batch: failed,
+    handle: call => {
+      if (call.method !== "POST") return undefined;
+      view.state.batch = batchOf("running", [ready(0), page(1, { attempt: 1 })]);
+      return Response.json({ batch: view.state.batch });
+    },
+  });
+  expect(screen.getByText("Đã tạo 1/2 ảnh")).toBeTruthy();
+  expect(screen.getByText("Cần bạn xử lý")).toBeTruthy();
+  expect(screen.getByText("Nhà cung cấp không phản hồi kịp. Bạn có thể thử lại.")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Thử lại trang này" })).toHaveLength(1);
+  await click("Thử lại trang này");
+  expect(view.posts()).toHaveLength(1);
+  expect(view.posts()[0]).toMatchObject({ path: `${planning}/generation-batches/${batchId}/controls`, body: { action: "retry_page", pageId: "page-2" } });
+  expect(screen.getByText("Đang tạo")).toBeTruthy();
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+});
+
+it("S4-07-T08: an unknown outcome offers no retry or resume, and ending the run warns about charges", async () => {
+  const unknown = batchOf("needs_attention", [page(0, { state: "unknown", attempt: 1, error: failure("provider_outcome_unknown", false) }), page(1)], { providerMode: "real" });
+  const view = await setup({
+    batch: unknown, capability: { ...mock, providerMode: "real" },
+    handle: call => {
+      if (call.method !== "POST") return undefined;
+      view.state.batch = batchOf("abandoned", [unknown.pages[0], page(1, { state: "cancelled" })], { providerMode: "real" });
+      return Response.json({ batch: view.state.batch });
+    },
+  });
+  expect(screen.getByText("Nhà cung cấp thật")).toBeTruthy();
+  expect(screen.getByText(/không được tự tạo lại/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Thử lại trang này" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Tiếp tục" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Tạo 2 ảnh|Tạo lại/ })).toBeNull();
+  await click("Kiểm tra trạng thái");
+  await flush(10_000);
+  expect(view.posts()).toHaveLength(0);
+
+  await click("Kết thúc lần tạo này");
+  const dialog = within(screen.getByRole("dialog", { name: "Kết thúc lần tạo này?" }));
+  expect(dialog.getByText(/vẫn có thể hoàn tất và phát sinh phí/)).toBeTruthy();
+  expect(view.posts()).toHaveLength(0);
+  await click("Kết thúc", dialog);
+  expect(view.posts()).toHaveLength(1);
+  expect(view.posts()[0].body).toMatchObject({ action: "abandon", pageId: null });
+  expect(screen.getByText("Đã kết thúc")).toBeTruthy();
+  expect(screen.getByText("Đã hủy trước khi tạo")).toBeTruthy();
+  // Starting again is a separate confirmed action.
+  await click("Tạo lại từ dàn ý đã duyệt");
+  expect(within(screen.getByRole("dialog")).getByText(/Nhà cung cấp thật: mỗi ảnh có thể phát sinh phí/)).toBeTruthy();
+  expect(view.posts()).toHaveLength(1);
+});
+
+it("S4-07-T09: an image is saved once, only after confirmation, with the current revision", async () => {
+  const finished = batchOf("completed", [ready(0), ready(1)]);
+  let release: (response: Response) => void = () => {};
+  const view = await setup({
+    batch: finished,
+    handle: call => {
+      if (call.path === `/api/v1/projects/${projectId}/artifacts/${outputs[0]}`) return Response.json({ artifact: { id: outputs[0], revision: 4 }, document: {} });
+      if (call.method !== "POST") return undefined;
+      return new Promise<Response>(resolve => { release = resolve; });
+    },
+  });
+  await click("Lưu ảnh vào artifact", within(screen.getAllByRole("listitem")[0]));
+  expect(screen.getByRole("dialog", { name: "Lưu ảnh vào artifact?" }).textContent).toContain("Phân loại rác");
+  expect(view.posts()).toHaveLength(0);
+  const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Lưu ảnh" });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await flush();
+  expect(view.posts()).toHaveLength(1);
+  expect(view.posts()[0]).toMatchObject({ path: `${planning}/generation-batches/${batchId}/pages/page-1/apply`, body: { baseRevision: 4 } });
+  expect(view.changed).not.toHaveBeenCalled();
+  view.state.batch = batchOf("completed", [ready(0, { application: "applied", appliedRevision: 5 }), ready(1)]);
+  await act(async () => { release(Response.json({ batch: view.state.batch, document: {} })); });
+  await flush();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Đã lưu vào artifact")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Lưu ảnh vào artifact" })).toHaveLength(1);
+  expect(view.changed).toHaveBeenCalledTimes(1);
+});
+
+it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, and a retry reuses the request key", async () => {
+  const finished = batchOf("completed", [ready(0)]);
+  const answers: (() => Response | Promise<Response>)[] = [
+    () => problem(409, "revision_conflict"),
+    () => Promise.reject(new TypeError("network")),
+    () => Response.json({ batch: batchOf("completed", [ready(0, { application: "applied", appliedRevision: 6 })]), document: {} }),
+  ];
+  const view = await setup({
+    batch: finished,
+    handle: call => {
+      if (call.path === `/api/v1/projects/${projectId}/artifacts/${outputs[0]}`) return Response.json({ artifact: { id: outputs[0], revision: 5 }, document: {} });
+      return call.method === "POST" ? answers.shift()!() : undefined;
+    },
+  });
+  await click("Lưu ảnh vào artifact");
+  await click("Lưu ảnh", within(screen.getByRole("dialog")));
+  let dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("alert").textContent).toContain("Ảnh vẫn được giữ");
+  expect(screen.getAllByRole("img", { hidden: true })).toHaveLength(1);
+  await click("Thử lưu lại", dialog);
+  dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
+  await click("Thử lưu lại", dialog);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Đã lưu vào artifact")).toBeTruthy();
+  const keys = view.posts().map(call => call.body?.idempotencyKey);
+  expect(keys).toHaveLength(3);
+  // The conflict was a definite answer; the unconfirmed attempt is repeated with its own key.
+  expect(keys[1]).not.toBe(keys[0]);
+  expect(keys[2]).toBe(keys[1]);
+});
+
+it("S4-07-T10: a deleted output artifact is reported without any write", async () => {
+  const view = await setup({ batch: batchOf("completed", [ready(0)]) });
+  await click("Lưu ảnh vào artifact");
+  await click("Lưu ảnh", within(screen.getByRole("dialog")));
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("hệ thống không tự tạo lại artifact");
+  expect(view.posts()).toHaveLength(0);
+});
+
+it("S4-07-T11: a response that arrives after the panel is gone changes nothing", async () => {
+  let release: (response: Response) => void = () => {};
+  const view = await setup({
+    batch: batchOf("running", [page(0, { state: "generating", attempt: 1 })]),
+    handle: call => call.method === "POST" ? new Promise<Response>(resolve => { release = resolve; }) : undefined,
+  });
+  await click("Tạm dừng");
+  cleanup();
+  await act(async () => { release(Response.json({ batch: batchOf("paused", [page(0)]) })); });
+  await flush(10_000);
+  expect(view.posts()).toHaveLength(1);
+  expect(view.state.calls.filter(call => call.method === "GET" && call.path.endsWith(batchId))).toHaveLength(0);
+  expect(screen.queryByText("Đã tạm dừng")).toBeNull();
+});
+
+it("S4-07-T12: unavailable generation cannot be started and a batch of an earlier outline is labelled", async () => {
+  const view = await setup({ capability: { ...mock, enabled: false, providerMode: "unavailable" } });
+  expect(screen.getByText("Tính năng tạo ảnh từ dàn ý hiện chưa khả dụng.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Tạo 2 ảnh" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText("Chế độ mô phỏng")).toBeNull();
+  expect(view.posts()).toHaveLength(0);
+
+  cleanup();
+  await setup({ approvedOutlineId: null });
+  expect(screen.queryByRole("heading", { name: "Tạo ảnh từ dàn ý đã duyệt" })).toBeNull();
+
+  cleanup();
+  await setup({ approvedOutlineId: null, batch: batchOf("completed", [ready(0)]) });
+  expect(screen.getByText(/dùng một bản dàn ý cũ/)).toBeTruthy();
+  expect(screen.getByText("Hãy duyệt dàn ý trước khi tạo ảnh.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Tạo lại từ dàn ý đã duyệt" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("link", { name: "Mở artifact" }).getAttribute("href")).toBe(`/projects/${projectId}/artifacts/${outputs[0]}`);
+
+  cleanup();
+  await setup({ disabled: true });
+  expect((screen.getByRole("button", { name: "Tạo 2 ảnh" }) as HTMLButtonElement).disabled).toBe(true);
+});

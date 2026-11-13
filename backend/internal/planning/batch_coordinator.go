@@ -1,0 +1,242 @@
+package planning
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/platform/dbgen"
+)
+
+const batchPoll = time.Second
+
+func (s *Service) wakeBatches() {
+	select {
+	case s.batchWake <- struct{}{}:
+	default:
+	}
+}
+
+// RunBatchCoordinator advances batches until ctx ends. All progress is derived
+// from committed rows, so a restarted process continues where the last one
+// stopped. Batches keep being tracked while new admissions are disabled.
+func (s *Service) RunBatchCoordinator(ctx context.Context) {
+	if s.pool == nil || s.imageJobs == nil {
+		return
+	}
+	ticker := time.NewTicker(batchPoll)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		s.advanceBatches(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-s.batchWake:
+		}
+	}
+}
+
+func (s *Service) advanceBatches(ctx context.Context) {
+	rows, err := s.queries.ListGenerationBatchWork(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "generation batch scan failed")
+		}
+		return
+	}
+	for _, row := range rows {
+		sc := scope{owner: row.OwnerID, project: row.ProjectID, artifact: row.ArtifactID}
+		if err := s.advanceBatch(ctx, sc, row.ID); err != nil && ctx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) {
+			// Errors can quote user copy, so only the batch is identified.
+			slog.WarnContext(ctx, "generation batch step failed", "batchId", row.ID.String())
+		}
+	}
+}
+
+// advanceBatch performs steps until the batch has to wait for an image job or
+// for the user. Steps are compare-and-set on committed state, so concurrent
+// coordinators cannot dispatch a page twice.
+func (s *Service) advanceBatch(ctx context.Context, sc scope, id pgtype.UUID) error {
+	s.batchMu.Lock()
+	defer s.batchMu.Unlock()
+	// Five pages need at most a reserve, a submit and a result step each.
+	for range 4 * batchMaxPages {
+		again, err := s.stepBatch(ctx, sc, id)
+		if err != nil || !again {
+			return err
+		}
+	}
+	return nil
+}
+
+// batchStep runs one short transaction on the locked batch. change returns the
+// new status; the transaction is rolled back when it reports no change.
+func (s *Service) batchStep(ctx context.Context, sc scope, id pgtype.UUID, change func(pgx.Tx, dbgen.GenerationBatch, []dbgen.GenerationBatchPage) (string, bool, error)) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	q := s.queries.WithTx(tx)
+	// A deleted project or source artifact also removes its batches.
+	if err := lockScope(ctx, q, sc); err != nil {
+		return err
+	}
+	row, pages, err := lockBatch(ctx, q, sc, id)
+	if err != nil {
+		return err
+	}
+	status, changed, err := change(tx, row, pages)
+	if err != nil || !changed {
+		return err
+	}
+	if _, err := saveBatch(ctx, q, row, pages, settleBatch(status, pages)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+type batchAction struct {
+	page   dbgen.GenerationBatchPage
+	submit bool
+}
+
+func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool, error) {
+	var action *batchAction
+	progressed := false
+	err := s.batchStep(ctx, sc, id, func(tx pgx.Tx, row dbgen.GenerationBatch, pages []dbgen.GenerationBatchPage) (string, bool, error) {
+		// An image request in flight is always followed to its result, whatever
+		// the batch status, so pausing or ending a run never loses a result.
+		for _, page := range pages {
+			if pageInFlight(page.State) {
+				action = &batchAction{page: page, submit: page.State == pageDispatching}
+				return row.Status, false, nil
+			}
+		}
+		if batchActive(row.Status) {
+			for _, page := range pages {
+				if page.State == pageUnknown && page.ImageJobID.Valid {
+					action = &batchAction{page: page}
+					return row.Status, false, nil
+				}
+			}
+		}
+		if row.Status != batchRunning {
+			return row.Status, false, nil
+		}
+		for i := range pages {
+			page := &pages[i]
+			if page.State != pagePending {
+				continue
+			}
+			progressed = true
+			if page.Attempt >= batchMaxAttempts {
+				return failPage(row.Status, page, pageFailed, pageError("attempt_limit_reached", "This page has used all of its attempts.", false)), true, nil
+			}
+			frame, _, err := readFrame(ctx, tx, sc.project, page.OutputArtifactID, page.TargetID, false)
+			if errors.Is(err, errTargetGone) || (err == nil && frame.locked) {
+				return failPage(row.Status, page, pageFailed, pageError("target_unavailable", "The output artifact or its image frame is no longer available.", false)), true, nil
+			}
+			if err != nil {
+				return row.Status, false, err
+			}
+			// The request key is committed before the image module is called.
+			// A crash after this point repeats the call with the same key.
+			page.Attempt++
+			page.State, page.Error, page.ImageJobID, page.BaseRevision = pageDispatching, nil, pgtype.UUID{}, frame.revision
+			page.ImageIdempotencyKey = pgtype.Text{String: fmt.Sprintf("batch:%s:%s:%d", row.ID.String(), page.PageID, page.Attempt), Valid: true}
+			return row.Status, true, nil
+		}
+		// Nothing left to dispatch: settle a running batch.
+		progressed = settleBatch(row.Status, pages) != row.Status
+		return row.Status, progressed, nil
+	})
+	if err != nil || action == nil {
+		return progressed, err
+	}
+	if action.submit {
+		return true, s.submitPage(ctx, sc, id, action.page)
+	}
+	return s.followPage(ctx, sc, id, action.page)
+}
+
+// submitPage reserves the image job outside any transaction. The image module
+// replays the stored job for a repeated key, so a lost response is harmless.
+func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage) error {
+	job, submitErr := s.imageJobs.GenerateImage(ctx, sc.owner.String(), sc.project.String(), page.TargetID,
+		int64(page.BaseRevision), page.Prompt, page.ImageIdempotencyKey.String, page.OutputArtifactID.String())
+	var failure []byte
+	switch {
+	case submitErr == nil:
+	case errors.Is(submitErr, images.ErrProviderUnavailable):
+		failure = pageError("provider_unavailable", "Image generation is temporarily unavailable.", true)
+	case errors.Is(submitErr, images.ErrProjectNotFound):
+		failure = pageError("target_unavailable", "The output artifact or its image frame is no longer available.", false)
+	case errors.Is(submitErr, images.ErrDocumentChanged):
+		failure = pageError("target_changed", "The output artifact changed before generation started.", true)
+	case errors.Is(submitErr, images.ErrIdempotencyConflict):
+		failure = pageError("idempotency_conflict", "The image request key was already used for another request.", false)
+	default:
+		// Transient: the page stays in dispatching and the same key is used again.
+		return submitErr
+	}
+	return s.batchStep(ctx, sc, id, func(_ pgx.Tx, row dbgen.GenerationBatch, pages []dbgen.GenerationBatchPage) (string, bool, error) {
+		for i := range pages {
+			current := &pages[i]
+			if current.PageID != page.PageID || current.State != pageDispatching || current.ImageIdempotencyKey != page.ImageIdempotencyKey {
+				continue
+			}
+			if failure != nil {
+				return failPage(row.Status, current, pageFailed, failure), true, nil
+			}
+			if err := current.ImageJobID.Scan(job.ID); err != nil {
+				return row.Status, false, err
+			}
+			current.State = pageGenerating
+			return row.Status, true, nil
+		}
+		return row.Status, false, nil
+	})
+}
+
+// followPage copies a finished image job into the page. It reports whether the
+// batch can take another step.
+func (s *Service) followPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage) (bool, error) {
+	job, _, err := s.imageJobs.GetJobStatus(ctx, sc.owner.String(), page.ImageJobID.String())
+	var state string
+	var asset pgtype.UUID
+	var failure []byte
+	switch {
+	case errors.Is(err, images.ErrJobNotFound):
+		// Image jobs are deleted with their artifact.
+		state, failure = pageFailed, pageError("target_unavailable", "The output artifact or its image frame is no longer available.", false)
+	case err != nil:
+		return false, err
+	default:
+		state, asset, failure = imageOutcome(job)
+	}
+	// Still running, or an unknown outcome that has not become definite.
+	if state == "" || state == page.State {
+		return false, nil
+	}
+	return true, s.batchStep(ctx, sc, id, func(_ pgx.Tx, row dbgen.GenerationBatch, pages []dbgen.GenerationBatchPage) (string, bool, error) {
+		for i := range pages {
+			current := &pages[i]
+			if current.PageID != page.PageID || current.State != page.State || current.ImageJobID != page.ImageJobID {
+				continue
+			}
+			if state == pageSucceeded {
+				current.State, current.AssetID, current.Error = pageSucceeded, asset, nil
+				return row.Status, true, nil
+			}
+			return failPage(row.Status, current, state, failure), true, nil
+		}
+		return row.Status, false, nil
+	})
+}
