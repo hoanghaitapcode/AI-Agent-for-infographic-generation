@@ -51,17 +51,25 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
     setValues(current => ({ ...current, [field]: value }));
     setErrors(current => ({ ...current, [field]: undefined, ...(field === "password" ? { confirmPassword: undefined } : {}) }));
   };
-  const focusError = (fields: AuthErrors) => {
+  // Fields are disabled while a request is pending and a disabled field cannot
+  // take focus, so the first invalid field is focused only after the render
+  // that shows the errors with the fields enabled again.
+  const focusRequest = useRef<AuthErrors | null>(null);
+  useEffect(() => {
+    const fields = focusRequest.current;
+    if (pending || !fields) return;
+    focusRequest.current = null;
     const first = Object.keys(fields)[0];
     const input = first && form.current?.elements.namedItem(first);
     if (input instanceof HTMLElement) input.focus();
-  };
+  }, [pending, errors]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting.current) return;
     const fields = validateAuth(values, mode);
+    if (Object.keys(fields).length) focusRequest.current = fields;
     setErrors(fields);
-    if (Object.keys(fields).length) { requestAnimationFrame(() => focusError(fields)); return; }
+    if (Object.keys(fields).length) return;
     submitting.current = true;
     if (sessionCheck.current) sessionCheck.current.active = false;
     const controller = new AbortController();
@@ -80,9 +88,9 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
       const failure = controller.signal.reason === "timeout"
         ? { message: "auth.errors.timeout" }
         : authFailure(cause);
+      if (failure.fields) focusRequest.current = failure.fields;
       setErrors(failure.fields ?? {});
       if (failure.message) notify({ id: "auth", kind: "error", message: failure.message });
-      if (failure.fields) requestAnimationFrame(() => { if (mounted.current) focusError(failure.fields!); });
     } finally {
       window.clearTimeout(timeout);
       if (mounted.current) setPending(false);
