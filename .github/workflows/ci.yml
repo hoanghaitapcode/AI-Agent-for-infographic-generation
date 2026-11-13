@@ -31,7 +31,7 @@ jobs:
       - name: Go tests/vet and sqlc generate/vet/drift
         run: node scripts/verification/fast.mjs backend
       - name: Inventory and configured/missing DB policy regressions
-        run: node --test scripts/verification/inventory.test.mjs scripts/verification/database-policy.test.mjs
+        run: node --test scripts/verification/inventory.test.mjs scripts/verification/database-policy.test.mjs scripts/verification/s4-acceptance.test.mjs
       - name: Lane summary
         if: always()
         run: node scripts/verification/report-summary.mjs backend-fast

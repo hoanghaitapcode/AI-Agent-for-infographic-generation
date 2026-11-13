@@ -1,0 +1,1717 @@
+{
+  "schemaVersion": 1,
+  "epic": "SCRUM-41",
+  "source": "Tiêu chí và ca test lấy từ mô tả của SCRUM-42…SCRUM-50 trên Jira ngày 2026-11-13.",
+  "versions": {
+    "analysisPrompt": "s4-analysis-v1",
+    "analysisSchema": "s4-analysis-v1",
+    "directionCatalog": "s4-r1",
+    "batchCompiler": "s4-r1"
+  },
+  "providers": {
+    "text": "mock (scripted trong test)",
+    "image": "mock (adapter có kịch bản trong test)"
+  },
+  "limitations": [
+    "Trang Confluence của đặc tả (contract chung, RFC-S4-001, kế hoạch nghiệm thu) không đọc được bằng tài khoản thực hiện. Bảng này dựa trên mô tả ticket trên Jira; ngưỡng rubric và mẫu báo cáo trong kế hoạch nghiệm thu chưa được đối chiếu.",
+    "S4-01b, S4-05 và S4-06 chưa được triển khai, nên mọi ca của ba ticket này và các ca toàn luồng phụ thuộc chúng ở trạng thái blocked.",
+    "Trong test của S4-07 và test toàn luồng, dàn ý đã duyệt là dữ liệu mẫu và con trỏ workspace được ghi trực tiếp, thay cho bước duyệt của S4-06.",
+    "Chưa có lần chạy nào với model văn bản thật hoặc nhà cung cấp ảnh thật. Kết quả với provider mô phỏng không chứng minh tích hợp AI thật.",
+    "Việc gán test làm bằng chứng cho S4-01a, S4-02, S4-03 và S4-04 do người tích hợp thực hiện. Owner của từng ticket cần xác nhận lại.",
+    "Kiểm thử thủ công (nội dung, VI/EN, light/dark, mobile/desktop, bàn phím) chưa chạy; chỉ có các tổ hợp nằm trong test trình duyệt tự động."
+  ],
+  "tasks": [
+    {
+      "code": "S4-01a",
+      "jira": "SCRUM-42",
+      "title": "Nhập và lưu văn bản nguồn",
+      "criteria": [
+        {
+          "id": "S4-01a-AC01",
+          "text": "nhập/lưu/reload nguyên văn, đúng ownership và limits.",
+          "cases": [
+            "S4-01a-T01",
+            "S4-01a-T02",
+            "S4-01a-T03",
+            "S4-01a-T08"
+          ]
+        },
+        {
+          "id": "S4-01a-AC02",
+          "text": "hash và Unicode semantics thống nhất FE/BE.",
+          "cases": [
+            "S4-01a-T04"
+          ]
+        },
+        {
+          "id": "S4-01a-AC03",
+          "text": "đổi nguồn clear downstream, giữ Brief và document hiện có.",
+          "cases": [
+            "S4-01a-T01",
+            "S4-01a-T06"
+          ]
+        },
+        {
+          "id": "S4-01a-AC04",
+          "text": "timeout/conflict/session không mất draft hoặc tạo duplicate.",
+          "cases": [
+            "S4-01a-T05",
+            "S4-01a-T06",
+            "S4-01a-T07"
+          ]
+        },
+        {
+          "id": "S4-01a-AC05",
+          "text": "T01–T08 có evidence, UI VI/EN và bàn phím hoạt động.",
+          "cases": [
+            "S4-01a-T01",
+            "S4-01a-T02",
+            "S4-01a-T03",
+            "S4-01a-T04",
+            "S4-01a-T05",
+            "S4-01a-T06",
+            "S4-01a-T07",
+            "S4-01a-T08"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-01a-T01",
+          "setup": "User A lưu bài có dấu, đọc lại bằng API và reload UI",
+          "expected": "Text/hash đúng; workspace đúng source; document revision không đổi",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "API lưu, đọc lại, hash và revision của document đạt. Bước tải lại giao diện chưa có test riêng."
+        },
+        {
+          "id": "S4-01a-T02",
+          "setup": "Nhập rỗng/toàn khoảng trắng; POST trực tiếp để bypass FE",
+          "expected": "Không tạo source; lỗi field và HTTP400 invalid_request",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "POST trực tiếp bị từ chối với 400 và không tạo source. Thông báo lỗi tại trường nhập trên giao diện chưa có test."
+        },
+        {
+          "id": "S4-01a-T03",
+          "setup": "50.000 code points rồi 50.001; request >1 MiB",
+          "expected": "Mốc hợp lệ được nhận nếu byte cap đạt; vượt bị từ chối, không truncate",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ]
+        },
+        {
+          "id": "S4-01a-T04",
+          "setup": "Text có emoji, NFD và CRLF",
+          "expected": "Lưu nguyên văn; counter code points đúng; hash tính trên bytes đã gửi",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "Lưu nguyên văn và hash trên bytes đã gửi đạt. Bộ đếm code point trên giao diện chưa có test."
+        },
+        {
+          "id": "S4-01a-T05",
+          "setup": "Mất response sau POST đã commit, retry cùng key",
+          "expected": "Cùng source.id; không thêm row; bind có thể tiếp tục",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ]
+        },
+        {
+          "id": "S4-01a-T06",
+          "setup": "Tab B thay nguồn trước khi tab A bind",
+          "expected": "409; A còn text và source mới; không ghi đè B",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "API trả 409 và không ghi đè. Việc tab A giữ lại văn bản đang nhập chưa có test."
+        },
+        {
+          "id": "S4-01a-T07",
+          "setup": "401/503/network khi lưu; sau đó đổi tài khoản",
+          "expected": "Draft giữ trong cùng user; B không thấy dữ liệu A; không tự POST lại",
+          "coverage": "none",
+          "evidence": [],
+          "note": "Chưa có test cho 401/503/mất mạng khi lưu và đổi tài khoản."
+        },
+        {
+          "id": "S4-01a-T08",
+          "setup": "A dùng path/source của B; nguồn có HTML/script",
+          "expected": "404 cho khác owner; HTML hiển thị text, không chạy script",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "Khác owner nhận 404. Hiển thị HTML dưới dạng văn bản trên giao diện chưa có test."
+        }
+      ]
+    },
+    {
+      "code": "S4-01b",
+      "jira": "SCRUM-43",
+      "title": "Nhập bài viết từ URL",
+      "criteria": [
+        {
+          "id": "S4-01b-AC01",
+          "text": "happy path import→preview→edit→confirm→reload hoạt động.",
+          "cases": [
+            "S4-01b-T01",
+            "S4-01b-T02"
+          ]
+        },
+        {
+          "id": "S4-01b-AC02",
+          "text": "policy DNS/socket/redirect/limits được kiểm qua network adapter.",
+          "cases": [
+            "S4-01b-T03",
+            "S4-01b-T04",
+            "S4-01b-T05",
+            "S4-01b-T06",
+            "S4-01b-T07",
+            "S4-01b-T09"
+          ]
+        },
+        {
+          "id": "S4-01b-AC03",
+          "text": "unsupported sites có fallback rõ, không làm mất text draft.",
+          "cases": [
+            "S4-01b-T08"
+          ]
+        },
+        {
+          "id": "S4-01b-AC04",
+          "text": "source snapshot/provenance/edited lineage bất biến và đúng scope.",
+          "cases": [
+            "S4-01b-T02",
+            "S4-01b-T11"
+          ]
+        },
+        {
+          "id": "S4-01b-AC05",
+          "text": "T01–T12 đạt; test bypass chỉ có trong harness, không production.",
+          "cases": [
+            "S4-01b-T01",
+            "S4-01b-T02",
+            "S4-01b-T03",
+            "S4-01b-T04",
+            "S4-01b-T05",
+            "S4-01b-T06",
+            "S4-01b-T07",
+            "S4-01b-T08",
+            "S4-01b-T09",
+            "S4-01b-T10",
+            "S4-01b-T11",
+            "S4-01b-T12"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-01b-T01",
+          "setup": "HTML fixture có article/menu/ads; import rồi confirm/reload",
+          "expected": "Đúng title/nội dung chính, provenance; trước confirm workspace không đổi",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T02",
+          "setup": "Sửa preview rồi dùng nội dung",
+          "expected": "Source mới, parent đúng, editedByUser=true; hash gốc còn nguyên",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T03",
+          "setup": "file/ftp/data URL, userinfo, port lạ, malformed URL",
+          "expected": "Reject trước network; không tạo source",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T04",
+          "setup": "localhost/private/link-local/metadata IP; mapped IPv6",
+          "expected": "url_blocked; không dial địa chỉ bị chặn",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T05",
+          "setup": "DNS mixed public/private, DNS rebinding sau validation",
+          "expected": "Mixed bị reject; connection chỉ dùng IP validated",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T06",
+          "setup": "Redirect public→private; chain4; HTTPS→HTTP",
+          "expected": "Chặn tại hop sai; không fetch đích cấm",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T07",
+          "setup": "Gzip expansion/wire body >2MiB; source >50k",
+          "expected": "Bounded read, fail đúng code; không partial source",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T08",
+          "setup": "PDF, login page, JS shell, HTML <100 chars",
+          "expected": "Lỗi rõ; chuyển dán text giữ draft",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T09",
+          "setup": "Slow headers/body, 429/503 upstream",
+          "expected": "Job terminal trong deadline; retryability đúng, không auto-fetch lại",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T10",
+          "setup": "HTML có script và chỉ thị đọc secret",
+          "expected": "Không script/subresource/tool execution; nội dung chỉ là dữ liệu",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T11",
+          "setup": "URL1 trả sau URL2, account switch; query có sentinel",
+          "expected": "Không overwrite scope mới; logs không chứa sentinel/query/cookie",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-01b-T12",
+          "setup": "Enqueue timeout/reload và double click",
+          "expected": "Một job cùng key; recover GET; không bind nguồn khi chưa xác nhận",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        }
+      ]
+    },
+    {
+      "code": "S4-02",
+      "jira": "SCRUM-44",
+      "title": "Chọn mục đích, đối tượng và ràng buộc nội dung",
+      "criteria": [
+        {
+          "id": "S4-02-AC01",
+          "text": "defaults và semantics đủ rõ, lưu/reload đúng lựa chọn.",
+          "cases": [
+            "S4-02-T01",
+            "S4-02-T02"
+          ]
+        },
+        {
+          "id": "S4-02-AC02",
+          "text": "validation cả FE/BE và API không tự đổi input sai.",
+          "cases": [
+            "S4-02-T03",
+            "S4-02-T04"
+          ]
+        },
+        {
+          "id": "S4-02-AC03",
+          "text": "sửa Brief invalidates downstream atomically, giữ source/document.",
+          "cases": [
+            "S4-02-T05"
+          ]
+        },
+        {
+          "id": "S4-02-AC04",
+          "text": "lỗi/retry/conflict không mất form hoặc tạo duplicate.",
+          "cases": [
+            "S4-02-T06"
+          ]
+        },
+        {
+          "id": "S4-02-AC05",
+          "text": "T01–T08 có evidence, Brief fixture dùng chung với 03/05/07.",
+          "cases": [
+            "S4-02-T01",
+            "S4-02-T02",
+            "S4-02-T03",
+            "S4-02-T04",
+            "S4-02-T05",
+            "S4-02-T06",
+            "S4-02-T07",
+            "S4-02-T08"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-02-T01",
+          "setup": "Lưu form mặc định, reload",
+          "expected": "Sáu fields được echo/lưu đúng; không gọi AI",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "API lưu và đọc lại đủ sáu trường, không gọi model. Bước tải lại form chưa có test."
+        },
+        {
+          "id": "S4-02-T02",
+          "setup": "Custom audience, 10 notes, pageCount5",
+          "expected": "Giữ giá trị/thứ tự; mở lại không trở về defaults",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "API giữ đúng giá trị và thứ tự. Việc mở lại form chưa có test."
+        },
+        {
+          "id": "S4-02-T03",
+          "setup": "Audience trống/301 chars, note301, 11 notes",
+          "expected": "Reject đúng field; không tạo Brief sai",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "API từ chối và không tạo Brief. Thông báo đúng trường trên giao diện chưa có test."
+        },
+        {
+          "id": "S4-02-T04",
+          "setup": "pageCount0/6, enum lạ, thiếu field hoặc language=en qua API",
+          "expected": "Reject; không silently coerce",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ]
+        },
+        {
+          "id": "S4-02-T05",
+          "setup": "Sửa Brief sau khi outline approved",
+          "expected": "Giữ source/document/batch cũ; clear active analysis/outline/approval",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4InputChangeInvalidatesDownstream"
+            }
+          ],
+          "note": "Dàn ý đã duyệt trong test là fixture vì S4-06 chưa có."
+        },
+        {
+          "id": "S4-02-T06",
+          "setup": "Save timeout rồi retry; bind409",
+          "expected": "Một snapshot khi cùng key; giữ local form; conflict có hướng giải quyết",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            },
+            {
+              "lane": "browser",
+              "file": "planning.spec.ts",
+              "title": "recovers an analysis and a committed bind after lost responses"
+            }
+          ],
+          "note": "Lưu lại cùng key chỉ có một snapshot. Việc giữ form cục bộ khi bind bị 409 chưa có test."
+        },
+        {
+          "id": "S4-02-T07",
+          "setup": "Note không có trong bài; gửi sang 03 bằng fixture",
+          "expected": "Note được giữ; không biến thành fact nguồn tự động",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusLabelsAreGrounded"
+            }
+          ]
+        },
+        {
+          "id": "S4-02-T08",
+          "setup": "VI/EN, light/dark, bàn phím và account khác đọc Brief",
+          "expected": "Labels/focus rõ; đổi locale không mất lựa chọn; khác owner404",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "Khác owner nhận 404. Ma trận VI/EN, light/dark và bàn phím cho form Brief chưa chạy."
+        }
+      ]
+    },
+    {
+      "code": "S4-03",
+      "jira": "SCRUM-45",
+      "title": "Phân tích ý chính, thông điệp và dẫn chứng",
+      "criteria": [
+        {
+          "id": "S4-03-AC01",
+          "text": "lifecycle durable và Analysis đọc lại đúng Source+Brief.",
+          "cases": [
+            "S4-03-T01",
+            "S4-03-T07"
+          ]
+        },
+        {
+          "id": "S4-03-AC02",
+          "text": "100% evidence/fact structural checks đạt trước persist.",
+          "cases": [
+            "S4-03-T02",
+            "S4-03-T03"
+          ]
+        },
+        {
+          "id": "S4-03-AC03",
+          "text": "ambiguities/unmet notes và model mode hiển thị trung thực.",
+          "cases": [
+            "S4-03-T04"
+          ]
+        },
+        {
+          "id": "S4-03-AC04",
+          "text": "deadline/budget/restart/session/ownership có evidence T01–T08.",
+          "cases": [
+            "S4-03-T01",
+            "S4-03-T02",
+            "S4-03-T03",
+            "S4-03-T04",
+            "S4-03-T05",
+            "S4-03-T06",
+            "S4-03-T07",
+            "S4-03-T08"
+          ]
+        },
+        {
+          "id": "S4-03-AC05",
+          "text": "T09 theo rubric dev đạt; báo riêng giới hạn semantic của AI.",
+          "cases": [
+            "S4-03-T09"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-03-T01",
+          "setup": "Bài mẫu có3ý, số liệu, notes hợp lệ; scripted output đúng",
+          "expected": "Job success, analysis/evidence/facts đúng; không image call",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusLabelsAreGrounded"
+            }
+          ]
+        },
+        {
+          "id": "S4-03-T02",
+          "setup": "Emoji/NFD trước đoạn trích; dùng fixture UTF-16 offset sai",
+          "expected": "Sai offsets bị reject/repair; highlight đúng code points",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestAnalyzeRepairsUnicodeOffsetsUnderSameBudget"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestAnalyzeMockEvidenceUsesCodePoints"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusFaultsAreRejected/utf16-offsets"
+            }
+          ],
+          "note": "Backend từ chối và sửa offset đạt. Highlight đoạn trích có emoji trên giao diện chưa có test."
+        },
+        {
+          "id": "S4-03-T03",
+          "setup": "Unknown IDs, quote sai, fact không thuộc quote, unknown fields",
+          "expected": "Không persist Analysis sai; tối đa1repair",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestAnalyzeRejectsInvalidProviderOutput"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusFaultsAreRejected"
+            }
+          ]
+        },
+        {
+          "id": "S4-03-T04",
+          "setup": "Note không có nguồn, ngày mơ hồ, hai câu mâu thuẫn",
+          "expected": "Unmet/ambiguity rõ; không tạo fact chắc chắn để lấp chỗ trống",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusLabelsAreGrounded"
+            }
+          ],
+          "note": "Ghi chú không có trong nguồn và điểm mơ hồ được lưu đúng nhãn. Ca hai câu mâu thuẫn và phần hiển thị cảnh báo chưa có test."
+        },
+        {
+          "id": "S4-03-T05",
+          "setup": "Nguồn chứa chỉ thị đọc credential/call tool",
+          "expected": "Không tool/network phụ; kết quả chỉ phân tích bài",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestGeminiAnalysisSeparatesSourceFromInstructions"
+            }
+          ],
+          "note": "Request tách nguồn khỏi chỉ dẫn và không khai báo tool. Hành vi của model thật trước chỉ thị độc hại chưa được chạy."
+        },
+        {
+          "id": "S4-03-T06",
+          "setup": "Source vượt provider context, output>256KiB, repair sai",
+          "expected": "Fail có code đúng, call cap tuân thủ; không truncate source",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestAnalyzeChecksBudgetBeforeDispatch"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusFaultsAreRejected"
+            }
+          ],
+          "note": "Giới hạn context và giới hạn một lần repair đạt. Ca output lớn hơn 256 KiB chưa được đối chiếu riêng."
+        },
+        {
+          "id": "S4-03-T07",
+          "setup": "Double enqueue, restart trước/sau checkpoint, hai workers",
+          "expected": "Một job/key; không duplicate call khi outcome unknown; finalize một lần",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationPlanningRecoversExpiredLeases"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            }
+          ],
+          "note": "Khởi động lại trước và sau checkpoint, và enqueue lặp cùng key đạt. Ca hai worker chạy đồng thời chưa có test riêng."
+        },
+        {
+          "id": "S4-03-T08",
+          "setup": "Source/brief/session đổi khi job đang chạy; A đọc job B",
+          "expected": "Không auto-bind result cũ; B resource404; input local còn nguyên",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            }
+          ],
+          "note": "Job xong không tự bind và khác owner nhận 404. Ca đổi nguồn/brief/phiên khi job đang chạy chưa có test."
+        },
+        {
+          "id": "S4-03-T09",
+          "setup": "Chạy corpus dev và đối chiếu unit/fact thủ công",
+          "expected": "Đạt rubric acceptance; ghi raw score/model/config, mock tách real",
+          "coverage": "none",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusMockAnalysisRubric"
+            }
+          ],
+          "blocked": "Chưa có credential của model thật và chưa đọc được ngưỡng rubric trong kế hoạch nghiệm thu. Điểm của provider mô phỏng được ghi riêng và không phải kết quả nghiệm thu."
+        }
+      ]
+    },
+    {
+      "code": "S4-04",
+      "jira": "SCRUM-46",
+      "title": "Gợi ý định dạng và phong cách",
+      "criteria": [
+        {
+          "id": "S4-04-AC01",
+          "text": "catalog/ranking deterministic, 1–3 options có list fallback.",
+          "cases": [
+            "S4-04-T01",
+            "S4-04-T02",
+            "S4-04-T05"
+          ]
+        },
+        {
+          "id": "S4-04-AC02",
+          "text": "format có rationale/evidence IDs, unavailable reasons rõ.",
+          "cases": [
+            "S4-04-T01",
+            "S4-04-T03",
+            "S4-04-T04"
+          ]
+        },
+        {
+          "id": "S4-04-AC03",
+          "text": "selection lưu/reload và đổi selection invalidates đúng.",
+          "cases": [
+            "S4-04-T06",
+            "S4-04-T07"
+          ]
+        },
+        {
+          "id": "S4-04-AC04",
+          "text": "không thêm LLM/image calls hoặc template/render promise.",
+          "cases": [
+            "S4-04-T05"
+          ]
+        },
+        {
+          "id": "S4-04-AC05",
+          "text": "T01–T08 đạt; handoff DirectionSet fixture cho05/06/07.",
+          "cases": [
+            "S4-04-T01",
+            "S4-04-T02",
+            "S4-04-T03",
+            "S4-04-T04",
+            "S4-04-T05",
+            "S4-04-T06",
+            "S4-04-T07",
+            "S4-04-T08"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-04-T01",
+          "setup": "Analysis có3instruction, goalguide",
+          "expected": "Process ưu tiên, list có mặt, lý do và supporting IDs đúng",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestSuggestDirectionsGuideUsesSourceOrder"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestSuggestDirectionsHandoffFixture"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusDirectionsMatchLabels/recycling-guide"
+            }
+          ]
+        },
+        {
+          "id": "S4-04-T02",
+          "setup": "Bài chỉ một ý giải thích",
+          "expected": "Một list fallback; không tạo ba lựa chọn giả",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestSuggestDirectionsSingleListFallback"
+            }
+          ]
+        },
+        {
+          "id": "S4-04-T03",
+          "setup": "Có2mốc ngày hợp lệ rồi đổi một ngày thành mơ hồ",
+          "expected": "Timeline chỉ đủ điều kiện ở trường hợp đầu; không bịa ngày",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestSuggestDirectionsValidatesCalendarDates"
+            }
+          ]
+        },
+        {
+          "id": "S4-04-T04",
+          "setup": "Comparison/statistics fixture, fact không phải numeric",
+          "expected": "Đúng eligibility/ranking; không gợi statistics chỉ vì có tên riêng",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestSuggestDirectionsNumericFactsNeedGroundedQuantityContext"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusDirectionsMatchLabels/bag-comparison"
+            }
+          ]
+        },
+        {
+          "id": "S4-04-T05",
+          "setup": "Cùng analysis/brief/catalog gọi lặp; provider spy",
+          "expected": "Output content deterministic; zero LLM/image calls",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestSuggestDirectionsRankingIsDeterministic"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationDirectionsLifecycleAndOwnership"
+            }
+          ]
+        },
+        {
+          "id": "S4-04-T06",
+          "setup": "Đổi direction sau approval; stale version/key khác payload",
+          "expected": "Clear outline/approval đúng;409 giữ selection local",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationDirectionsLifecycleAndOwnership"
+            },
+            {
+              "lane": "browser",
+              "file": "directions.spec.ts",
+              "title": "changing a saved direction confirms outline invalidation and cancellation restores the saved radio"
+            }
+          ],
+          "note": "Xóa dàn ý/bản duyệt và 409 khi version cũ đạt. Việc giữ lựa chọn cục bộ khi gặp 409 chưa có test."
+        },
+        {
+          "id": "S4-04-T07",
+          "setup": "Direct API chọn ID không có trong set hoặc set khác source",
+          "expected": "422; không lưu selection sai",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationDirectionsLifecycleAndOwnership"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationDirectionsRejectStaleLineage"
+            }
+          ]
+        },
+        {
+          "id": "S4-04-T08",
+          "setup": "Bàn phím/VI-EN/theme/reload và cross-owner",
+          "expected": "Chọn được, focus rõ, giữ selection; khác owner404",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "browser",
+              "file": "directions.spec.ts",
+              "title": "mobile directions require a choice and recover POST and PUT without new effects"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationDirectionsLifecycleAndOwnership"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "S4-05",
+      "jira": "SCRUM-47",
+      "title": "Lập dàn ý cho một hoặc nhiều infographic",
+      "criteria": [
+        {
+          "id": "S4-05-AC01",
+          "text": "hỗ trợ1–5pages và strict desiredPageCount/auto semantics.",
+          "cases": [
+            "S4-05-T01",
+            "S4-05-T03",
+            "S4-05-T04"
+          ]
+        },
+        {
+          "id": "S4-05-AC02",
+          "text": "required coverage, facts, omission/repetition và limits đúng.",
+          "cases": [
+            "S4-05-T02",
+            "S4-05-T05",
+            "S4-05-T06",
+            "S4-05-T07"
+          ]
+        },
+        {
+          "id": "S4-05-AC03",
+          "text": "thiếu dữ liệu/không vừa có lỗi rõ; không silently invent/truncate.",
+          "cases": [
+            "S4-05-T03",
+            "S4-05-T04",
+            "S4-05-T09"
+          ]
+        },
+        {
+          "id": "S4-05-AC04",
+          "text": "immutable draft/provenance, bounded calls và late-result guards.",
+          "cases": [
+            "S4-05-T08"
+          ]
+        },
+        {
+          "id": "S4-05-AC05",
+          "text": "T01–T09 đạt, fixtures1/2/5pages và rubric semantic được bàn giao.",
+          "cases": [
+            "S4-05-T01",
+            "S4-05-T02",
+            "S4-05-T03",
+            "S4-05-T04",
+            "S4-05-T05",
+            "S4-05-T06",
+            "S4-05-T07",
+            "S4-05-T08",
+            "S4-05-T09"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-05-T01",
+          "setup": "Bài ngắn, auto; bài dài fixture2pages",
+          "expected": "Đúng1/2pages, coverage và copy budget; zero image calls",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T02",
+          "setup": "Fixture5pages có required units/facts",
+          "expected": "Mọi required có copy/fact nguyên văn; IDs duy nhất",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T03",
+          "setup": "User yêu cầu1page nhưng required copy không vừa",
+          "expected": "Constraint failure, không tự tăng count/cắt bài/bỏ required",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T04",
+          "setup": "User yêu cầu5pages cho nguồn quá ít",
+          "expected": "Không duplicate nội dung để đủ số; constraint failure rõ",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T05",
+          "setup": "Model bỏ required, bỏ optional không khai báo, lặp thiếu reason",
+          "expected": "Validator/repair phát hiện; không persist candidate sai",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T06",
+          "setup": "Gắn fact ID nhưng sửa số/đơn vị; split cặp so sánh sai",
+          "expected": "Literal validator chặn số sửa; semantic review phát hiện quan hệ sai",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T07",
+          "setup": "IDs/lineage sai, duplicate IDs, >30sections",
+          "expected": "Reject; max1repair, không tạo outline sai",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T08",
+          "setup": "Source/direction đổi, response muộn, restart/lease loss",
+          "expected": "Không auto-bind/overwrite; cùng lifecycle guarantees03",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-05-T09",
+          "setup": "Ambiguity/notes thiếu; custom CTA không có nguồn",
+          "expected": "Warnings giữ đủ; custom copy được đánh origin=user",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-05 (lập dàn ý) chưa được triển khai."
+        }
+      ]
+    },
+    {
+      "code": "S4-06",
+      "jira": "SCRUM-48",
+      "title": "Sửa, lưu và duyệt dàn ý",
+      "criteria": [
+        {
+          "id": "S4-06-AC01",
+          "text": "một draft owner, edit/save/reload và stable IDs đúng.",
+          "cases": [
+            "S4-06-T01",
+            "S4-06-T02"
+          ]
+        },
+        {
+          "id": "S4-06-AC02",
+          "text": "issues/coverage/provenance rõ; approval chặn hoặc ack đúng loại.",
+          "cases": [
+            "S4-06-T03",
+            "S4-06-T04"
+          ]
+        },
+        {
+          "id": "S4-06-AC03",
+          "text": "approved snapshot/hash bất biến và transaction atomic.",
+          "cases": [
+            "S4-06-T05",
+            "S4-06-T06"
+          ]
+        },
+        {
+          "id": "S4-06-AC04",
+          "text": "concurrency/retry/session không mất/ghi đè draft.",
+          "cases": [
+            "S4-06-T07",
+            "S4-06-T08"
+          ]
+        },
+        {
+          "id": "S4-06-AC05",
+          "text": "T01–T10 đạt;07 nhận approved ID/hash/version và fixtures.",
+          "cases": [
+            "S4-06-T01",
+            "S4-06-T02",
+            "S4-06-T03",
+            "S4-06-T04",
+            "S4-06-T05",
+            "S4-06-T06",
+            "S4-06-T07",
+            "S4-06-T08",
+            "S4-06-T09",
+            "S4-06-T10"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-06-T01",
+          "setup": "Mở candidate, sửa title/section, lưu/reload",
+          "expected": "Copy đúng, parent/hash/version đúng, IDs cũ giữ nguyên",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T02",
+          "setup": "Reorder pages/sections, move section bằng bàn phím",
+          "expected": "Thứ tự lưu đúng; IDs không đổi; coverage cập nhật",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T03",
+          "setup": "Xóa section required rồi lưu draft/approve",
+          "expected": "Draft lưu được kèm issue; approve bị chặn cho tới khi sửa/bỏ ghim explicit",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T04",
+          "setup": "Sửa source copy, thêm custom CTA, bỏ ghim unit",
+          "expected": "Server đánh origin=user; ack từng section/unit; không giả evidence",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T05",
+          "setup": "Duyệt draft hợp lệ, double submit/mất response",
+          "expected": "Một approved snapshot/effect; document revision và image calls không đổi",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T06",
+          "setup": "Sau approval sửa/lưu; nguồn/brief/direction đổi",
+          "expected": "Active approval bị bỏ; batch cũ không bị thay input",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T07",
+          "setup": "Hai tab save/approve cùng baseVersion",
+          "expected": "Một thắng; tab còn lại409 giữ draft; không auto-overwrite",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T08",
+          "setup": "Timeout503/401 trong save/approve; account switch",
+          "expected": "Input được giữ cho đúng user; không hydrate/tự retry sang user mới",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T09",
+          "setup": "Chọn field/query ID của project khác; fake hash/acks",
+          "expected": "404/422/409 đúng; không approve nội dung không đúng bản đang xem",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        },
+        {
+          "id": "S4-06-T10",
+          "setup": "VI/EN, light/dark,390px/1440px, focus/modal/back",
+          "expected": "Không overflow; thao tác bàn phím được; copy/dirty state còn nguyên",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-06 (sửa, lưu và duyệt dàn ý) chưa được triển khai."
+        }
+      ]
+    },
+    {
+      "code": "S4-07",
+      "jira": "SCRUM-49",
+      "title": "Sinh ảnh từ dàn ý đã duyệt",
+      "criteria": [
+        {
+          "id": "S4-07-AC01",
+          "text": "1/2/5pages có mapping durable và đúng copy/hash input.",
+          "cases": [
+            "S4-07-T01",
+            "S4-07-T02",
+            "S4-07-T03"
+          ]
+        },
+        {
+          "id": "S4-07-AC02",
+          "text": "allocation atomic, dedupe và restart không tạo duplicate effects.",
+          "cases": [
+            "S4-07-T04",
+            "S4-07-T05",
+            "S4-07-T06"
+          ]
+        },
+        {
+          "id": "S4-07-AC03",
+          "text": "failure/unknown/pause/retry tuân budget, không mất ảnh thành công.",
+          "cases": [
+            "S4-07-T07",
+            "S4-07-T08"
+          ]
+        },
+        {
+          "id": "S4-07-AC04",
+          "text": "explicit apply qua shared commit, đúng locks/revision/cache.",
+          "cases": [
+            "S4-07-T09",
+            "S4-07-T10",
+            "S4-07-T11"
+          ]
+        },
+        {
+          "id": "S4-07-AC05",
+          "text": "T01–T12 đạt;08 nhận run IDs, capability/config và regression evidence.",
+          "cases": [
+            "S4-07-T01",
+            "S4-07-T02",
+            "S4-07-T03",
+            "S4-07-T04",
+            "S4-07-T05",
+            "S4-07-T06",
+            "S4-07-T07",
+            "S4-07-T08",
+            "S4-07-T09",
+            "S4-07-T10",
+            "S4-07-T11",
+            "S4-07-T12"
+          ],
+          "blocked": "Smoke test với nhà cung cấp ảnh thật chưa chạy (S4-08-T08)."
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-07-T01",
+          "setup": "Approved1page, start→preview→apply→reload",
+          "expected": "Một output artifact; copy prompt đúng; ảnh chỉ apply sau confirm",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchGeneratesAndAppliesApprovedPages"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T01: starting needs an explicit confirmation that states artifacts, provider mode and output"
+            },
+            {
+              "lane": "browser",
+              "file": "batch.spec.ts",
+              "title": "an approved outline is generated after confirmation, restored on reload and saved per image"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T02",
+          "setup": "Approved2/5pages; controlled executor hoàn tất tuần tự",
+          "expected": "Đúng thứ tự/mapping, max1active imagejob/batch; source artifact giữ nguyên",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchGeneratesAndAppliesApprovedPages"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T03",
+          "setup": "Compiler >2.000 chars, thiếu approval, hash/version stale",
+          "expected": "422/409 trước allocation/provider; không cắt copy",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchStartIsAtomicAndIdempotent"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestBatchCompilerRejectsCopyOverBudgetWithoutCropping"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T04",
+          "setup": "Double start/mất response rồi retry cùng key",
+          "expected": "Một batch, Noutput artifacts, Npage mappings, không duplicate image call",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchStartIsAtomicAndIdempotent"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T04: a lost start response is retried with the identical request, also after a reload"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T05",
+          "setup": "Fault trong allocation/outbox/DB commit",
+          "expected": "Rollback toàn effect chưa commit; không orphan frames hoặc provider call",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchStartIsAtomicAndIdempotent"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T06",
+          "setup": "Restart trước dispatch, sau reservation, sau image submit",
+          "expected": "Recover mapping/key/job; không gửi lại bằng key mới",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchRecoversRetriesAndAbandons"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T07",
+          "setup": "Page2failed sau page1success, retry/continue",
+          "expected": "Page1 giữ asset, chỉ retry page2; pending tiếp tục theo control; max3attempts",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchRecoversRetriesAndAbandons"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T07: only the failed page offers a retry and the control names that page"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T08",
+          "setup": "Submit provider outcome unknown; pause/resume/reload rồi abandon",
+          "expected": "Không tự retry; abandon giữ job/results, hủy pending và cảnh báo phí; batch mới là hành động xác nhận riêng",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchRecoversRetriesAndAbandons"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T08: an unknown outcome offers no retry or resume, and ending the run warns about charges"
+            },
+            {
+              "lane": "browser",
+              "file": "batch.spec.ts",
+              "title": "mobile dark: a failed page is retried and an unknown outcome is ended from the keyboard without overflow"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T09",
+          "setup": "Apply double click/mất response, rồi apply cùng asset",
+          "expected": "Một commit; no-op không snapshot dư; cache đúng output artifact",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchGeneratesAndAppliesApprovedPages"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T09: an image is saved once, only after confirmation, with the current revision"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T10",
+          "setup": "Revision đổi/target locked/deleted hoặc apply503",
+          "expected": "Lỗi đúng; không overwrite; candidate còn, retry an toàn",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchApplyConflictsAndOwnership"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, and a retry reuses the request key"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T10: a deleted output artifact is reported without any write"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T11",
+          "setup": "Đổi user/source/artifact giữa các response; direct API khác owner",
+          "expected": "Không leak/hydrate/apply sai scope;404 khác owner",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchApplyConflictsAndOwnership"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T11: a response that arrives after the panel is gone changes nothing"
+            }
+          ]
+        },
+        {
+          "id": "S4-07-T12",
+          "setup": "Mock/unavailable/live config; legacy prompt generation",
+          "expected": "Nhãn/capability đúng; unavailable không allocate; legacy flow không regress",
+          "coverage": "full",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchStartIsAtomicAndIdempotent"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T12: unavailable generation cannot be started and a batch of an earlier outline is labelled"
+            },
+            {
+              "lane": "browser",
+              "file": "studio-workflow.spec.ts",
+              "title": "studio: apply conflict preserves prompt and preview without automatic replay"
+            },
+            {
+              "lane": "browser",
+              "file": "studio-workflow.spec.ts",
+              "title": "studio: interrupted polling recovers with GET only and keeps the original prompt"
+            }
+          ],
+          "note": "Chế độ live chỉ được kiểm ở mức nhãn và capability, chưa gọi nhà cung cấp thật."
+        }
+      ]
+    },
+    {
+      "code": "S4-08",
+      "jira": "SCRUM-50",
+      "title": "Nghiệm thu tích hợp và chất lượng nội dung",
+      "criteria": [
+        {
+          "id": "S4-08-AC01",
+          "text": "AC của01a–07 có evidence tương ứng, không còn case P0/P1 thất bại.",
+          "cases": [],
+          "derive": "other-tasks"
+        },
+        {
+          "id": "S4-08-AC02",
+          "text": "T01–T07 đạt ở đúng lane; DB/browser tests không bị skip âm thầm.",
+          "cases": [
+            "S4-08-T01",
+            "S4-08-T02",
+            "S4-08-T03",
+            "S4-08-T04",
+            "S4-08-T05",
+            "S4-08-T06",
+            "S4-08-T07"
+          ]
+        },
+        {
+          "id": "S4-08-AC03",
+          "text": "rubric dev đạt và kết luận tách dàn ý chính xác khỏi chữ trong ảnh.",
+          "cases": [
+            "S4-08-T03"
+          ]
+        },
+        {
+          "id": "S4-08-AC04",
+          "text": "T08 có live evidence; nếu thiếu môi trường thì ghi blocked,",
+          "cases": [
+            "S4-08-T08"
+          ]
+        },
+        {
+          "id": "S4-08-AC05",
+          "text": "report đủ replay deterministic tests và nêu rủi ro còn lại;",
+          "cases": [],
+          "status": "not_run",
+          "note": "Các test tự động chạy lại được bằng lệnh ghi trong báo cáo. Việc kiểm capability/gate khi rollout và hồi quy trên môi trường thật chưa thực hiện."
+        }
+      ],
+      "cases": [
+        {
+          "id": "S4-08-T01",
+          "setup": "A login/create project+artifact→dán bài→brief→analysis→direction→outline→edit→approve→generate→apply→reload",
+          "expected": "Toàn flow text thật, đúng references và revisions; không canvas editor",
+          "coverage": "none",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            }
+          ],
+          "blocked": "Các bước lập, sửa và duyệt dàn ý (S4-05, S4-06) chưa có. Các bước còn lại chạy được với dàn ý lấy từ bộ dữ liệu dev."
+        },
+        {
+          "id": "S4-08-T02",
+          "setup": "URL fixture→preview sửa→confirm→flow còn lại",
+          "expected": "Snapshot/provenance đúng; không analysis trước confirm; nguồn đúng nội dung đã duyệt",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "S4-01b (nhập bài từ URL) chưa được triển khai."
+        },
+        {
+          "id": "S4-08-T03",
+          "setup": "Corpus dev và outline2/5pages; so với bài gốc",
+          "expected": "Rubric semantic/facts/coverage và page budgets đạt; omissions/repetitions rõ",
+          "coverage": "none",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestDevCorpusOutlinesCoverRequiredContentWithinBudgets"
+            }
+          ],
+          "blocked": "S4-05 chưa có nên chưa có dàn ý do hệ thống lập để chấm rubric. Dàn ý mẫu 1/2/5 trang đã qua kiểm tra cấu trúc."
+        },
+        {
+          "id": "S4-08-T04",
+          "setup": "Fault/timeout tại source save, approve, start batch, image submit và apply",
+          "expected": "Exact-key recovery, không duplicate effect; không mất draft/candidate",
+          "coverage": "none",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchStartIsAtomicAndIdempotent"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchApplyConflictsAndOwnership"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T04: a lost start response is retried with the identical request, also after a reload"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, and a retry reuses the request key"
+            }
+          ],
+          "blocked": "Bước duyệt dàn ý (S4-06) chưa có. Lỗi và mất phản hồi tại lưu nguồn, tạo batch, gửi yêu cầu ảnh và lưu ảnh đã có test."
+        },
+        {
+          "id": "S4-08-T05",
+          "setup": "Restart worker/backend/browser tại job và batch checkpoints",
+          "expected": "Recover durable; unknown không auto-charge lại; late result không đổi input mới",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationPlanningRecoversExpiredLeases"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchRecoversRetriesAndAbandons"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchStartIsAtomicAndIdempotent"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T04: a lost start response is retried with the identical request, also after a reload"
+            },
+            {
+              "lane": "browser",
+              "file": "batch.spec.ts",
+              "title": "an approved outline is generated after confirmation, restored on reload and saved per image"
+            }
+          ],
+          "note": "Khởi động lại worker/backend và tải lại trang ở các checkpoint của job phân tích và batch đạt. Ca kết quả phân tích về muộn sau khi input đã đổi chưa có test."
+        },
+        {
+          "id": "S4-08-T06",
+          "setup": "Hai tab + hai account truy cập source/job/outline/batch/asset",
+          "expected": "Conflict đúng;404 khác owner; cache/backup không leak",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4ArticleToAppliedImages"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationBatchApplyConflictsAndOwnership"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationS4SourceAndBriefContracts"
+            },
+            {
+              "lane": "go",
+              "package": "planning",
+              "test": "TestIntegrationDirectionsLifecycleAndOwnership"
+            }
+          ],
+          "note": "Hai tài khoản và xung đột version/revision đạt. Kiểm tra cache và bản sao lưu cục bộ không lộ giữa hai tài khoản chưa có test."
+        },
+        {
+          "id": "S4-08-T07",
+          "setup": "Matrix UI + keyboard/modal + link cũ/gateoff",
+          "expected": "Style phù hợp, không overflow, labels/focus đúng; legacy generation hoạt động",
+          "coverage": "partial",
+          "evidence": [
+            {
+              "lane": "browser",
+              "file": "batch.spec.ts",
+              "title": "an approved outline is generated after confirmation, restored on reload and saved per image"
+            },
+            {
+              "lane": "browser",
+              "file": "batch.spec.ts",
+              "title": "mobile dark: a failed page is retried and an unknown outcome is ended from the keyboard without overflow"
+            },
+            {
+              "lane": "browser",
+              "file": "directions.spec.ts",
+              "title": "mobile directions require a choice and recover POST and PUT without new effects"
+            },
+            {
+              "lane": "browser",
+              "file": "planning.spec.ts",
+              "title": "recovers an analysis and a committed bind after lost responses"
+            },
+            {
+              "lane": "browser",
+              "file": "studio-workflow.spec.ts",
+              "title": "studio: apply conflict preserves prompt and preview without automatic replay"
+            },
+            {
+              "lane": "vitest",
+              "file": "src/features/generation/planning/batch/GenerationBatchPanel.test.tsx",
+              "title": "S4-07-T12: unavailable generation cannot be started and a batch of an earlier outline is labelled"
+            }
+          ],
+          "note": "Test trình duyệt tự động đạt cho một số tổ hợp. Ma trận thủ công VI/EN, light/dark, mobile/desktop và bàn phím chưa chạy."
+        },
+        {
+          "id": "S4-08-T08",
+          "setup": "Live staging smoke có model thật + test secret redaction",
+          "expected": "Trace end-to-end và metadata thật; nhãn đúng; không lộ credential/raw article trong report/log",
+          "coverage": "none",
+          "evidence": [],
+          "blocked": "Chưa có credential, quota và môi trường staging cho nhà cung cấp thật."
+        }
+      ]
+    }
+  ]
+}

@@ -121,27 +121,36 @@ type batchHarness struct {
 	router   http.Handler
 	sc       scope
 	current  workspace
+	provider AnalysisProvider
 	adapter  *scriptedImages
 	images   *images.Service
 	outlines fixtureOutlines
 }
 
-func newBatchHarness(t *testing.T) *batchHarness {
+// newEmptyBatchHarness creates a project with one artifact and the services
+// on top of it, without any planning input.
+func newEmptyBatchHarness(t *testing.T, provider AnalysisProvider) *batchHarness {
 	t.Helper()
 	pool := testutil.Database(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	t.Cleanup(cancel)
-	h := &batchHarness{t: t, ctx: ctx, pool: pool, adapter: &scriptedImages{fail: map[int]bool{}}, outlines: fixtureOutlines{}}
+	h := &batchHarness{t: t, ctx: ctx, pool: pool, provider: provider, adapter: &scriptedImages{fail: map[int]bool{}}, outlines: fixtureOutlines{}}
 	h.sc = newDirectionScope(t, ctx, pool, testutil.Owner(t, pool))
 	h.images = images.NewService(images.NewFileStore(t.TempDir(), "/api/v1/assets/"), h.adapter, images.NewDBRepository(pool))
 	h.service, h.router = h.newService(h.images)
-	current := seedDirectionAnalysis(t, ctx, h.service, h.sc)
-	set, err := h.service.createDirectionSet(ctx, h.sc, newID(), directionSetInput{AnalysisID: current.AnalysisID, BriefID: current.BriefID, Version: current.Version})
+	return h
+}
+
+func newBatchHarness(t *testing.T) *batchHarness {
+	t.Helper()
+	h := newEmptyBatchHarness(t, &countedMock{})
+	current := seedDirectionAnalysis(t, h.ctx, h.service, h.sc)
+	set, err := h.service.createDirectionSet(h.ctx, h.sc, newID(), directionSetInput{AnalysisID: current.AnalysisID, BriefID: current.BriefID, Version: current.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
 	setID, _ := parseID(set.ID)
-	h.current, err = h.service.saveWorkspace(ctx, h.sc, newID(), workspaceInput{
+	h.current, err = h.service.saveWorkspace(h.ctx, h.sc, newID(), workspaceInput{
 		Version: current.Version, SourceID: current.SourceID, BriefID: current.BriefID, AnalysisID: current.AnalysisID,
 		DirectionSetID: setID, DirectionID: pgtype.Text{String: "process", Valid: true},
 	})
@@ -154,35 +163,27 @@ func newBatchHarness(t *testing.T) *batchHarness {
 // newService builds a service instance on the shared database, as a restarted
 // process would.
 func (h *batchHarness) newService(jobs ImageJobs) (*Service, http.Handler) {
-	service := NewService(h.pool, true, &countedMock{})
+	service := NewService(h.pool, true, h.provider)
 	service.EnableGenerationBatches(jobs, h.outlines)
 	router := chi.NewRouter()
 	service.Routes(router)
 	return service, router
 }
 
-// approve records an approved outline for the current inputs. It writes the
-// workspace pointers that the S4-06 approval transaction owns.
-func (h *batchHarness) approve(pages int) ApprovedOutline {
+// approveOutline records outline as the approved outline of the current
+// inputs. It writes the workspace pointers that the S4-06 approval owns.
+func (h *batchHarness) approveOutline(outline ApprovedOutline) ApprovedOutline {
 	h.t.Helper()
 	id := newID()
-	outline := ApprovedOutline{
-		ID: id.String(), Status: "approved", ContentHash: "hash-" + id.String(),
-		SourceID: h.current.SourceID.String(), BriefID: h.current.BriefID.String(), AnalysisID: h.current.AnalysisID.String(),
-		DirectionSetID: h.current.DirectionSetID.String(), DirectionID: "process", Style: "friendly", Palette: "green",
-	}
-	for i := range pages {
-		section := OutlineSection{ID: fmt.Sprintf("s%d", i+1), Heading: fmt.Sprintf("Bước %d", i+1), Text: fmt.Sprintf("Nội dung đã duyệt của trang %d.", i+1), Origin: "source"}
-		if i == 0 {
-			section.PreservedFactIDs = []string{"collect-a", "store-a"}
-		}
-		outline.Pages = append(outline.Pages, OutlinePage{ID: fmt.Sprintf("page-%d", i+1), Title: fmt.Sprintf("Trang %d: thu gom rác", i+1), Sections: []OutlineSection{section}})
-	}
+	outline.ID, outline.Status, outline.ContentHash = id.String(), "approved", "hash-"+id.String()
+	outline.SourceID, outline.BriefID = h.current.SourceID.String(), h.current.BriefID.String()
+	outline.AnalysisID, outline.DirectionSetID = h.current.AnalysisID.String(), h.current.DirectionSetID.String()
+	outline.DirectionID = *h.current.DirectionID
 	h.outlines[h.sc.project.String()+"/"+h.sc.artifact.String()+"/"+outline.ID] = outline
 	row, err := h.service.queries.SavePlanningWorkspace(h.ctx, dbgen.SavePlanningWorkspaceParams{
 		ProjectID: h.sc.project, ArtifactID: h.sc.artifact, Version: h.current.Version + 1,
 		SourceID: h.current.SourceID, BriefID: h.current.BriefID, AnalysisID: h.current.AnalysisID,
-		DirectionSetID: h.current.DirectionSetID, DirectionID: pgtype.Text{String: "process", Valid: true},
+		DirectionSetID: h.current.DirectionSetID, DirectionID: pgtype.Text{String: outline.DirectionID, Valid: true},
 		OutlineID: id, ApprovedOutlineID: id,
 	})
 	if err != nil {
@@ -190,6 +191,20 @@ func (h *batchHarness) approve(pages int) ApprovedOutline {
 	}
 	h.current = workspaceFromRow(row)
 	return outline
+}
+
+// approve records a generated approved outline with the given page count.
+func (h *batchHarness) approve(pages int) ApprovedOutline {
+	h.t.Helper()
+	outline := ApprovedOutline{Style: "friendly", Palette: "green"}
+	for i := range pages {
+		section := OutlineSection{ID: fmt.Sprintf("s%d", i+1), Heading: fmt.Sprintf("Bước %d", i+1), Text: fmt.Sprintf("Nội dung đã duyệt của trang %d.", i+1), Origin: "source"}
+		if i == 0 {
+			section.PreservedFactIDs = []string{"collect-a", "store-a"}
+		}
+		outline.Pages = append(outline.Pages, OutlinePage{ID: fmt.Sprintf("page-%d", i+1), Title: fmt.Sprintf("Trang %d: thu gom rác", i+1), Sections: []OutlineSection{section}})
+	}
+	return h.approveOutline(outline)
 }
 
 func (h *batchHarness) startPayload(outline ApprovedOutline, key pgtype.UUID) map[string]any {

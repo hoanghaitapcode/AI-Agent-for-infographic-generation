@@ -22,5 +22,8 @@
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
-  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]
+  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
+  ["planning", "TestIntegrationS4ArticleToAppliedImages"],
+  ["planning", "TestIntegrationS4SourceAndBriefContracts"],
+  ["planning", "TestIntegrationS4InputChangeInvalidatesDownstream"]
 ]

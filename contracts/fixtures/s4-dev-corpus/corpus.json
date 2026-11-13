@@ -1,0 +1,657 @@
+{
+  "schemaVersion": 1,
+  "license": "Written for this project; free to use in tests.",
+  "articles": [
+    {
+      "id": "recycling-guide",
+      "title": "Hướng dẫn phân loại rác tại nhà",
+      "text": "Phân loại rác tại nguồn giúp giảm lượng rác phải chôn lấp.\nBước 1. Tách rác hữu cơ như thức ăn thừa và vỏ trái cây vào thùng màu xanh.\nBước 2. Rửa sạch và để khô chai nhựa, lon kim loại trước khi cho vào túi tái chế.\nBước 3. Mang túi tái chế tới điểm thu gom của phường vào sáng thứ Bảy.\nMỗi hộ gia đình thải trung bình 2,5 kg rác mỗi ngày, trong đó 60% là rác hữu cơ.",
+      "brief": {
+        "goal": "guide",
+        "audience": "Hộ gia đình trong phường",
+        "detail": "standard",
+        "contentLanguage": "vi",
+        "desiredPageCount": "auto",
+        "mustKeepNotes": [
+          "sáng thứ Bảy"
+        ]
+      },
+      "expected": {
+        "topic": "Phân loại rác tại nhà",
+        "mainMessage": "Ba bước phân loại rác tại nhà giúp giảm rác chôn lấp.",
+        "units": [
+          {
+            "id": "why",
+            "kind": "explanation",
+            "priority": "optional",
+            "text": "Phân loại rác tại nguồn giúp giảm lượng rác phải chôn lấp.",
+            "quote": "Phân loại rác tại nguồn giúp giảm lượng rác phải chôn lấp.",
+            "facts": []
+          },
+          {
+            "id": "sort-organic",
+            "kind": "instruction",
+            "priority": "required",
+            "text": "Bước 1. Tách rác hữu cơ như thức ăn thừa và vỏ trái cây vào thùng màu xanh.",
+            "quote": "Bước 1. Tách rác hữu cơ như thức ăn thừa và vỏ trái cây vào thùng màu xanh.",
+            "facts": []
+          },
+          {
+            "id": "clean-recyclables",
+            "kind": "instruction",
+            "priority": "required",
+            "text": "Bước 2. Rửa sạch và để khô chai nhựa, lon kim loại trước khi cho vào túi tái chế.",
+            "quote": "Bước 2. Rửa sạch và để khô chai nhựa, lon kim loại trước khi cho vào túi tái chế.",
+            "facts": []
+          },
+          {
+            "id": "dropoff",
+            "kind": "instruction",
+            "priority": "required",
+            "text": "Bước 3. Mang túi tái chế tới điểm thu gom của phường vào sáng thứ Bảy.",
+            "quote": "Bước 3. Mang túi tái chế tới điểm thu gom của phường vào sáng thứ Bảy.",
+            "facts": []
+          },
+          {
+            "id": "volume",
+            "kind": "fact",
+            "priority": "required",
+            "text": "Mỗi hộ gia đình thải trung bình 2,5 kg rác mỗi ngày, trong đó 60% là rác hữu cơ.",
+            "quote": "Mỗi hộ gia đình thải trung bình 2,5 kg rác mỗi ngày, trong đó 60% là rác hữu cơ.",
+            "facts": [
+              {
+                "id": "volume-f1",
+                "literal": "2,5 kg"
+              },
+              {
+                "id": "volume-f2",
+                "literal": "60%"
+              }
+            ]
+          }
+        ],
+        "ambiguities": [],
+        "unmetMustKeepNotes": [],
+        "directions": {
+          "options": [
+            "process",
+            "list",
+            "statistics"
+          ],
+          "unavailable": [
+            "timeline",
+            "comparison"
+          ],
+          "style": "friendly"
+        }
+      },
+      "outlines": [
+        {
+          "id": "recycling-guide-1",
+          "directionId": "process",
+          "style": "friendly",
+          "palette": "green",
+          "pages": [
+            {
+              "id": "page-1",
+              "title": "Ba bước phân loại rác tại nhà",
+              "sections": [
+                {
+                  "id": "s1",
+                  "heading": "Bước 1",
+                  "text": "Tách rác hữu cơ như thức ăn thừa và vỏ trái cây vào thùng màu xanh.",
+                  "unitIds": [
+                    "sort-organic"
+                  ],
+                  "preservedFactIds": [],
+                  "origin": "source"
+                },
+                {
+                  "id": "s2",
+                  "heading": "Bước 2",
+                  "text": "Rửa sạch và để khô chai nhựa, lon kim loại trước khi cho vào túi tái chế.",
+                  "unitIds": [
+                    "clean-recyclables"
+                  ],
+                  "preservedFactIds": [],
+                  "origin": "source"
+                },
+                {
+                  "id": "s3",
+                  "heading": "Bước 3",
+                  "text": "Mang túi tái chế tới điểm thu gom của phường vào sáng thứ Bảy.",
+                  "unitIds": [
+                    "dropoff"
+                  ],
+                  "preservedFactIds": [],
+                  "origin": "source"
+                },
+                {
+                  "id": "s4",
+                  "heading": "Vì sao cần làm",
+                  "text": "Mỗi hộ thải trung bình 2,5 kg rác mỗi ngày, trong đó 60% là rác hữu cơ.",
+                  "unitIds": [
+                    "volume"
+                  ],
+                  "preservedFactIds": [
+                    "volume-f1",
+                    "volume-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            }
+          ],
+          "omittedUnitIds": [
+            "why"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "collection-report",
+      "title": "Sáu tháng thu gom rác tái chế ở phường Tân Phú",
+      "text": "Ngày 15/01/2025, phường Tân Phú khởi động chương trình thu gom rác tái chế tại 3 điểm cố định.\nNgày 30/06/2025, chương trình mở rộng lên 8 điểm thu gom sau khi có thêm kinh phí.\nTrong sáu tháng đầu năm, người dân đã mang tới 12.400 kg nhựa và 3.150 kg giấy.\nTỷ lệ hộ tham gia tăng từ 18% lên 42% sau đợt mở rộng.\nBan điều hành cho biết chi phí vận hành mỗi điểm khoảng 4 triệu đồng mỗi tháng.\nPhường dự kiến đánh giá lại chương trình vào cuối năm.",
+      "brief": {
+        "goal": "summarize",
+        "audience": "Cán bộ phường",
+        "detail": "concise",
+        "contentLanguage": "vi",
+        "desiredPageCount": 2,
+        "mustKeepNotes": [
+          "42%",
+          "Giải thưởng thành phố"
+        ]
+      },
+      "expected": {
+        "topic": "Chương trình thu gom rác tái chế",
+        "mainMessage": "Sau sáu tháng, chương trình thu gom mở rộng điểm và tăng tỷ lệ hộ tham gia.",
+        "units": [
+          {
+            "id": "launch",
+            "kind": "event",
+            "priority": "required",
+            "text": "Ngày 15/01/2025, phường Tân Phú khởi động chương trình thu gom rác tái chế tại 3 điểm cố định.",
+            "quote": "Ngày 15/01/2025, phường Tân Phú khởi động chương trình thu gom rác tái chế tại 3 điểm cố định.",
+            "facts": [
+              {
+                "id": "launch-f1",
+                "literal": "15/01/2025"
+              },
+              {
+                "id": "launch-f2",
+                "literal": "3 điểm"
+              }
+            ]
+          },
+          {
+            "id": "expansion",
+            "kind": "event",
+            "priority": "required",
+            "text": "Ngày 30/06/2025, chương trình mở rộng lên 8 điểm thu gom sau khi có thêm kinh phí.",
+            "quote": "Ngày 30/06/2025, chương trình mở rộng lên 8 điểm thu gom sau khi có thêm kinh phí.",
+            "facts": [
+              {
+                "id": "expansion-f1",
+                "literal": "30/06/2025"
+              },
+              {
+                "id": "expansion-f2",
+                "literal": "8 điểm"
+              }
+            ]
+          },
+          {
+            "id": "volume",
+            "kind": "fact",
+            "priority": "required",
+            "text": "Trong sáu tháng đầu năm, người dân đã mang tới 12.400 kg nhựa và 3.150 kg giấy.",
+            "quote": "Trong sáu tháng đầu năm, người dân đã mang tới 12.400 kg nhựa và 3.150 kg giấy.",
+            "facts": [
+              {
+                "id": "volume-f1",
+                "literal": "12.400 kg"
+              },
+              {
+                "id": "volume-f2",
+                "literal": "3.150 kg"
+              }
+            ]
+          },
+          {
+            "id": "participation",
+            "kind": "fact",
+            "priority": "required",
+            "text": "Tỷ lệ hộ tham gia tăng từ 18% lên 42% sau đợt mở rộng.",
+            "quote": "Tỷ lệ hộ tham gia tăng từ 18% lên 42% sau đợt mở rộng.",
+            "facts": [
+              {
+                "id": "participation-f1",
+                "literal": "18%"
+              },
+              {
+                "id": "participation-f2",
+                "literal": "42%"
+              }
+            ]
+          },
+          {
+            "id": "cost",
+            "kind": "fact",
+            "priority": "optional",
+            "text": "Ban điều hành cho biết chi phí vận hành mỗi điểm khoảng 4 triệu đồng mỗi tháng.",
+            "quote": "Ban điều hành cho biết chi phí vận hành mỗi điểm khoảng 4 triệu đồng mỗi tháng.",
+            "facts": [
+              {
+                "id": "cost-f1",
+                "literal": "4 triệu đồng"
+              }
+            ]
+          },
+          {
+            "id": "review",
+            "kind": "explanation",
+            "priority": "optional",
+            "text": "Phường dự kiến đánh giá lại chương trình vào cuối năm.",
+            "quote": "Phường dự kiến đánh giá lại chương trình vào cuối năm.",
+            "facts": []
+          }
+        ],
+        "ambiguities": [
+          {
+            "id": "review-date",
+            "message": "Bài chỉ nói “cuối năm”, không nêu ngày đánh giá cụ thể.",
+            "unitIds": [
+              "review"
+            ]
+          }
+        ],
+        "unmetMustKeepNotes": [
+          1
+        ],
+        "directions": {
+          "options": [
+            "timeline",
+            "statistics",
+            "list"
+          ],
+          "unavailable": [
+            "process",
+            "comparison"
+          ],
+          "style": "minimal"
+        }
+      },
+      "outlines": [
+        {
+          "id": "collection-report-2",
+          "directionId": "timeline",
+          "style": "minimal",
+          "palette": "green",
+          "pages": [
+            {
+              "id": "page-1",
+              "title": "Hai mốc của chương trình",
+              "sections": [
+                {
+                  "id": "s1",
+                  "heading": "15/01/2025",
+                  "text": "Phường Tân Phú khởi động thu gom rác tái chế tại 3 điểm cố định.",
+                  "unitIds": [
+                    "launch"
+                  ],
+                  "preservedFactIds": [
+                    "launch-f1",
+                    "launch-f2"
+                  ],
+                  "origin": "source"
+                },
+                {
+                  "id": "s2",
+                  "heading": "30/06/2025",
+                  "text": "Chương trình mở rộng lên 8 điểm thu gom sau khi có thêm kinh phí.",
+                  "unitIds": [
+                    "expansion"
+                  ],
+                  "preservedFactIds": [
+                    "expansion-f1",
+                    "expansion-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            },
+            {
+              "id": "page-2",
+              "title": "Kết quả sáu tháng đầu năm",
+              "sections": [
+                {
+                  "id": "s3",
+                  "heading": "Lượng thu gom",
+                  "text": "Người dân đã mang tới 12.400 kg nhựa và 3.150 kg giấy.",
+                  "unitIds": [
+                    "volume"
+                  ],
+                  "preservedFactIds": [
+                    "volume-f1",
+                    "volume-f2"
+                  ],
+                  "origin": "source"
+                },
+                {
+                  "id": "s4",
+                  "heading": "Hộ tham gia",
+                  "text": "Tỷ lệ hộ tham gia tăng từ 18% lên 42% sau đợt mở rộng.",
+                  "unitIds": [
+                    "participation"
+                  ],
+                  "preservedFactIds": [
+                    "participation-f1",
+                    "participation-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            }
+          ],
+          "omittedUnitIds": [
+            "cost",
+            "review"
+          ]
+        },
+        {
+          "id": "collection-report-5",
+          "directionId": "timeline",
+          "style": "minimal",
+          "palette": "green",
+          "pages": [
+            {
+              "id": "page-1",
+              "title": "Khởi động chương trình",
+              "sections": [
+                {
+                  "id": "s1",
+                  "heading": "15/01/2025",
+                  "text": "Phường Tân Phú khởi động thu gom rác tái chế tại 3 điểm cố định.",
+                  "unitIds": [
+                    "launch"
+                  ],
+                  "preservedFactIds": [
+                    "launch-f1",
+                    "launch-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            },
+            {
+              "id": "page-2",
+              "title": "Mở rộng điểm thu gom",
+              "sections": [
+                {
+                  "id": "s2",
+                  "heading": "30/06/2025",
+                  "text": "Chương trình mở rộng lên 8 điểm thu gom sau khi có thêm kinh phí.",
+                  "unitIds": [
+                    "expansion"
+                  ],
+                  "preservedFactIds": [
+                    "expansion-f1",
+                    "expansion-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            },
+            {
+              "id": "page-3",
+              "title": "Lượng rác tái chế thu được",
+              "sections": [
+                {
+                  "id": "s3",
+                  "heading": "Sáu tháng đầu năm",
+                  "text": "Người dân đã mang tới 12.400 kg nhựa và 3.150 kg giấy.",
+                  "unitIds": [
+                    "volume"
+                  ],
+                  "preservedFactIds": [
+                    "volume-f1",
+                    "volume-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            },
+            {
+              "id": "page-4",
+              "title": "Tỷ lệ hộ tham gia",
+              "sections": [
+                {
+                  "id": "s4",
+                  "heading": "Sau đợt mở rộng",
+                  "text": "Tỷ lệ hộ tham gia tăng từ 18% lên 42%.",
+                  "unitIds": [
+                    "participation"
+                  ],
+                  "preservedFactIds": [
+                    "participation-f1",
+                    "participation-f2"
+                  ],
+                  "origin": "source"
+                }
+              ]
+            },
+            {
+              "id": "page-5",
+              "title": "Chi phí và bước tiếp theo",
+              "sections": [
+                {
+                  "id": "s5",
+                  "heading": "Chi phí vận hành",
+                  "text": "Mỗi điểm tốn khoảng 4 triệu đồng mỗi tháng.",
+                  "unitIds": [
+                    "cost"
+                  ],
+                  "preservedFactIds": [
+                    "cost-f1"
+                  ],
+                  "origin": "source"
+                },
+                {
+                  "id": "s6",
+                  "heading": "Đánh giá",
+                  "text": "Phường dự kiến đánh giá lại chương trình vào cuối năm.",
+                  "unitIds": [
+                    "review"
+                  ],
+                  "preservedFactIds": [],
+                  "origin": "source"
+                }
+              ]
+            }
+          ],
+          "omittedUnitIds": []
+        }
+      ]
+    },
+    {
+      "id": "bag-comparison",
+      "title": "Túi vải hay túi ni lông?",
+      "text": "Túi vải có thể dùng lại khoảng 500 lần, trong khi túi ni lông thường chỉ dùng một lần rồi bỏ.\nSo với túi giấy, túi vải bền hơn nhưng cần giặt thường xuyên.\nHãy mang theo túi vải mỗi khi đi chợ 🛒 để giảm rác nhựa.\nMột số nghiên cứu cho rằng túi vải chỉ có lợi khi được dùng đủ lâu.",
+      "brief": {
+        "goal": "communicate",
+        "audience": "Người đi chợ",
+        "detail": "standard",
+        "contentLanguage": "vi",
+        "desiredPageCount": 1,
+        "mustKeepNotes": []
+      },
+      "expected": {
+        "topic": "So sánh túi vải và túi ni lông",
+        "mainMessage": "Túi vải dùng lại được nhiều lần nên giúp giảm rác nhựa.",
+        "units": [
+          {
+            "id": "reuse",
+            "kind": "comparison",
+            "priority": "required",
+            "text": "Túi vải có thể dùng lại khoảng 500 lần, trong khi túi ni lông thường chỉ dùng một lần rồi bỏ.",
+            "quote": "Túi vải có thể dùng lại khoảng 500 lần, trong khi túi ni lông thường chỉ dùng một lần rồi bỏ.",
+            "facts": [
+              {
+                "id": "reuse-f1",
+                "literal": "500 lần"
+              }
+            ]
+          },
+          {
+            "id": "durability",
+            "kind": "comparison",
+            "priority": "required",
+            "text": "So với túi giấy, túi vải bền hơn nhưng cần giặt thường xuyên.",
+            "quote": "So với túi giấy, túi vải bền hơn nhưng cần giặt thường xuyên.",
+            "facts": []
+          },
+          {
+            "id": "call",
+            "kind": "instruction",
+            "priority": "optional",
+            "text": "Hãy mang theo túi vải mỗi khi đi chợ 🛒 để giảm rác nhựa.",
+            "quote": "Hãy mang theo túi vải mỗi khi đi chợ 🛒 để giảm rác nhựa.",
+            "facts": []
+          },
+          {
+            "id": "caveat",
+            "kind": "explanation",
+            "priority": "optional",
+            "text": "Một số nghiên cứu cho rằng túi vải chỉ có lợi khi được dùng đủ lâu.",
+            "quote": "Một số nghiên cứu cho rằng túi vải chỉ có lợi khi được dùng đủ lâu.",
+            "facts": []
+          }
+        ],
+        "ambiguities": [
+          {
+            "id": "long-enough",
+            "message": "Bài không nêu “đủ lâu” là bao nhiêu lần sử dụng.",
+            "unitIds": [
+              "caveat"
+            ]
+          }
+        ],
+        "unmetMustKeepNotes": [],
+        "directions": {
+          "options": [
+            "comparison",
+            "list"
+          ],
+          "unavailable": [
+            "process",
+            "timeline",
+            "statistics"
+          ],
+          "style": "editorial"
+        }
+      },
+      "outlines": [
+        {
+          "id": "bag-comparison-1",
+          "directionId": "comparison",
+          "style": "editorial",
+          "palette": "green",
+          "pages": [
+            {
+              "id": "page-1",
+              "title": "Túi vải và túi ni lông",
+              "sections": [
+                {
+                  "id": "s1",
+                  "heading": "Số lần dùng",
+                  "text": "Túi vải dùng lại khoảng 500 lần, túi ni lông thường chỉ dùng một lần rồi bỏ.",
+                  "unitIds": [
+                    "reuse"
+                  ],
+                  "preservedFactIds": [
+                    "reuse-f1"
+                  ],
+                  "origin": "source"
+                },
+                {
+                  "id": "s2",
+                  "heading": "Độ bền",
+                  "text": "So với túi giấy, túi vải bền hơn nhưng cần giặt thường xuyên.",
+                  "unitIds": [
+                    "durability"
+                  ],
+                  "preservedFactIds": [],
+                  "origin": "source"
+                },
+                {
+                  "id": "s3",
+                  "heading": "Lời nhắn",
+                  "text": "Mang theo túi vải mỗi khi đi chợ.",
+                  "unitIds": [],
+                  "preservedFactIds": [],
+                  "origin": "user"
+                }
+              ]
+            }
+          ],
+          "omittedUnitIds": [
+            "call",
+            "caveat"
+          ]
+        }
+      ]
+    }
+  ],
+  "faults": [
+    {
+      "id": "utf16-offsets",
+      "article": "bag-comparison",
+      "description": "Offsets counted in UTF-16 units after an emoji.",
+      "unit": "caveat",
+      "shift": 1
+    },
+    {
+      "id": "changed-number",
+      "article": "recycling-guide",
+      "description": "A fact literal with a changed number.",
+      "find": "\"literal\":\"60%\"",
+      "replace": "\"literal\":\"65%\""
+    },
+    {
+      "id": "invented-quote",
+      "article": "recycling-guide",
+      "description": "A quote that is not in the source.",
+      "find": "\"quote\":\"Bước 3. Mang túi",
+      "replace": "\"quote\":\"Bước 3. Đốt túi"
+    },
+    {
+      "id": "unknown-ambiguity-unit",
+      "article": "collection-report",
+      "description": "An ambiguity that references a missing unit.",
+      "find": "\"unitIds\":[\"review\"]",
+      "replace": "\"unitIds\":[\"missing\"]"
+    },
+    {
+      "id": "duplicate-unit-id",
+      "article": "collection-report",
+      "description": "Two units with the same ID.",
+      "find": "\"id\":\"expansion\"",
+      "replace": "\"id\":\"launch\""
+    },
+    {
+      "id": "unknown-field",
+      "article": "bag-comparison",
+      "description": "A field outside the output contract.",
+      "find": "\"topic\":",
+      "replace": "\"subject\":"
+    },
+    {
+      "id": "note-out-of-range",
+      "article": "collection-report",
+      "description": "An unmet-note index that the brief does not have.",
+      "find": "\"unmetMustKeepNotes\":[1]",
+      "replace": "\"unmetMustKeepNotes\":[7]"
+    }
+  ]
+}
