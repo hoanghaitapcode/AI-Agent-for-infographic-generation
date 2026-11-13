@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
+import type { BatchCapability } from "./batch/api";
 
 type Scope = { projectId: string; artifactId: string };
 type Snapshot = Scope & { id: string; createdAt: string };
@@ -100,7 +101,11 @@ export function planningApi({ projectId, artifactId }: Scope) {
     }
   }
   return {
-    workspace: () => request<{ workspace: Workspace; articlePlanning?: { enabled: boolean; schemaVersion: number } }>("/workspace"),
+    workspace: () => request<{
+      workspace: Workspace;
+      articlePlanning?: { enabled: boolean; schemaVersion: number };
+      generationBatch?: BatchCapability;
+    }>("/workspace"),
     bind: (body: WorkspaceRequest) => request<{ workspace: Workspace }>("/workspace", "PUT", body),
     source: (id: string) => request<{ source: Source }>(`/sources/${encodeURIComponent(id)}`),
     createSource: (body: { title: string; text: string; parentSourceId: string | null; idempotencyKey: string }) =>

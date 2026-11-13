@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -60,19 +61,18 @@ func run() error {
 	}
 	planningService := planning.NewService(dbPool, flagEnabled("ENABLE_ARTICLE_PLANNING"), planningProvider())
 	workerCtx, stopWorkers := context.WithCancel(ctx)
-	workersDone := make(chan struct{})
-	go func() {
-		defer close(workersDone)
-		planningService.RunWorkers(workerCtx)
-	}()
+	var background sync.WaitGroup
+	background.Go(func() { planningService.RunWorkers(workerCtx) })
 	defer func() {
 		stopWorkers()
-		<-workersDone
+		background.Wait()
 	}()
 	authService := auth.NewService(dbPool)
 	router, worker := httpserver.NewRouterWithWorker(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
 		TextProvider: provider, PlanningService: planningService,
 	})
+	// The router connects batches to the image workflow, so the coordinator starts after it.
+	background.Go(func() { planningService.RunBatchCoordinator(workerCtx) })
 	if worker != nil {
 		go func() {
 			slog.Info("Starting background durable job worker")

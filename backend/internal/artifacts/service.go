@@ -139,6 +139,29 @@ func (s *Service) lock(ctx context.Context, owner, project pgtype.UUID) (pgx.Tx,
 }
 
 func (s *Service) Create(ctx context.Context, owner, project pgtype.UUID, input Input) (Result, error) {
+	// Invalid input is reported before the project lookup, as it always has been.
+	if _, err := validate(input); err != nil {
+		return Result{}, err
+	}
+	tx, err := s.lock(ctx, owner, project)
+	if err != nil {
+		return Result{}, err
+	}
+	defer tx.Rollback(context.Background())
+	result, err := CreateTx(ctx, tx, project, input)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Result{}, err
+	}
+	return result, nil
+}
+
+// CreateTx inserts an artifact and its first version inside the caller's
+// transaction, so several artifacts can be allocated atomically with other
+// records. The caller must already hold the owning project's row lock.
+func CreateTx(ctx context.Context, tx pgx.Tx, project pgtype.UUID, input Input) (Result, error) {
 	input, err := validate(input)
 	if err != nil {
 		return Result{}, err
@@ -150,11 +173,6 @@ func (s *Service) Create(ctx context.Context, owner, project pgtype.UUID, input 
 	if input.Prompt != nil {
 		prompt = *input.Prompt
 	}
-	tx, err := s.lock(ctx, owner, project)
-	if err != nil {
-		return Result{}, err
-	}
-	defer tx.Rollback(context.Background())
 	id := pgtype.UUID{Valid: true}
 	if _, err := rand.Read(id.Bytes[:]); err != nil {
 		return Result{}, err
@@ -173,9 +191,6 @@ func (s *Service) Create(ctx context.Context, owner, project pgtype.UUID, input 
 		return Result{}, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO public.document_versions (document_id,revision,spec) VALUES ($1,1,$2)`, id, spec); err != nil {
-		return Result{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return Result{}, err
 	}
 	return result, nil

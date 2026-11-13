@@ -31,6 +31,7 @@ type Querier interface {
 	FailPlanningJob(ctx context.Context, arg FailPlanningJobParams) (int64, error)
 	FinalizeJobFailure(ctx context.Context, arg FinalizeJobFailureParams) (Job, error)
 	FinalizeJobSuccess(ctx context.Context, arg FinalizeJobSuccessParams) (Job, error)
+	GetActiveGenerationBatch(ctx context.Context, projectID pgtype.UUID) (GetActiveGenerationBatchRow, error)
 	GetAssetByID(ctx context.Context, id pgtype.UUID) (Asset, error)
 	GetAssetByIDAndOwner(ctx context.Context, arg GetAssetByIDAndOwnerParams) (Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, arg GetAssetByProjectAndHashParams) (Asset, error)
@@ -38,6 +39,8 @@ type Querier interface {
 	GetDocumentByProjectAndOwner(ctx context.Context, arg GetDocumentByProjectAndOwnerParams) (GetDocumentByProjectAndOwnerRow, error)
 	GetDocumentIDByProject(ctx context.Context, projectID pgtype.UUID) (pgtype.UUID, error)
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)
+	GetGenerationBatch(ctx context.Context, arg GetGenerationBatchParams) (GenerationBatch, error)
+	GetGenerationBatchByKey(ctx context.Context, arg GetGenerationBatchByKeyParams) (GenerationBatch, error)
 	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
 	GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwnerParams) (Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
@@ -56,6 +59,8 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	HeartbeatPlanningJob(ctx context.Context, arg HeartbeatPlanningJobParams) (int64, error)
+	InsertGenerationBatch(ctx context.Context, arg InsertGenerationBatchParams) (GenerationBatch, error)
+	InsertGenerationBatchPage(ctx context.Context, arg InsertGenerationBatchPageParams) error
 	InsertPlanningAnalysis(ctx context.Context, arg InsertPlanningAnalysisParams) error
 	InsertPlanningBrief(ctx context.Context, arg InsertPlanningBriefParams) error
 	InsertPlanningDirectionSet(ctx context.Context, arg InsertPlanningDirectionSetParams) error
@@ -63,10 +68,16 @@ type Querier interface {
 	InsertPlanningMutation(ctx context.Context, arg InsertPlanningMutationParams) error
 	InsertPlanningSource(ctx context.Context, arg InsertPlanningSourceParams) error
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
+	ListGenerationBatchPages(ctx context.Context, batchID pgtype.UUID) ([]GenerationBatchPage, error)
+	// Batches the coordinator must look at: a running batch, any batch with an
+	// image request in flight, and active batches waiting on an unknown outcome.
+	ListGenerationBatchWork(ctx context.Context) ([]ListGenerationBatchWorkRow, error)
+	ListGenerationBatches(ctx context.Context, arg ListGenerationBatchesParams) ([]GenerationBatch, error)
 	ListPlanningJobs(ctx context.Context, arg ListPlanningJobsParams) ([]PlanningJob, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	LockDocumentByID(ctx context.Context, arg LockDocumentByIDParams) (LockDocumentByIDRow, error)
 	LockDocumentByProject(ctx context.Context, projectID pgtype.UUID) (LockDocumentByProjectRow, error)
+	LockGenerationBatch(ctx context.Context, arg LockGenerationBatchParams) (GenerationBatch, error)
 	LockPlanningAdmission(ctx context.Context, ownerID pgtype.UUID) error
 	LockPlanningArtifact(ctx context.Context, arg LockPlanningArtifactParams) (pgtype.UUID, error)
 	LockProjectByID(ctx context.Context, id pgtype.UUID) (Project, error)
@@ -75,7 +86,9 @@ type Querier interface {
 	ReconcileExpiredDispatchingJobs(ctx context.Context) ([]ReconcileExpiredDispatchingJobsRow, error)
 	ReconcileLegacyOrphanedJobs(ctx context.Context) ([]ReconcileLegacyOrphanedJobsRow, error)
 	RenewJobLease(ctx context.Context, arg RenewJobLeaseParams) (RenewJobLeaseRow, error)
+	SaveGenerationBatchPage(ctx context.Context, arg SaveGenerationBatchPageParams) error
 	SavePlanningWorkspace(ctx context.Context, arg SavePlanningWorkspaceParams) (PlanningWorkspace, error)
+	SetGenerationBatchStatus(ctx context.Context, arg SetGenerationBatchStatusParams) (GenerationBatch, error)
 	StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error)
 	SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error

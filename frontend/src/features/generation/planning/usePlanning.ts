@@ -3,6 +3,7 @@ import { getMe } from "@/features/auth/api";
 import { analysisLogoutMarker, observeSessionChanges } from "@/features/auth/session-change";
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
+import type { BatchCapability } from "./batch/api";
 import { planningApi, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Source, type Workspace, type WorkspaceRequest } from "./api";
 
 export const defaultBrief: BriefContent = {
@@ -17,6 +18,8 @@ type Loaded = {
   workspace: Workspace; enabled: boolean; source: Source | null;
   brief: Brief | null; active: Analysis | null; directions: DirectionSet | null;
   savedDirection: Direction | null; userId: string;
+  // Absent when the backend has no generation batches (S4-07).
+  batch: BatchCapability | null;
 };
 type Save =
   | { kind: "source"; body: SourceDraft & { parentSourceId: string | null; idempotencyKey: string } }
@@ -192,7 +195,7 @@ export function usePlanning(projectId: string, artifactId: string) {
           throw new Error("directions");
         }
         const value: Loaded = {
-          workspace, enabled, userId: owner, source: sourceResponse?.source ?? null,
+          workspace, enabled, userId: owner, batch: response.generationBatch ?? null, source: sourceResponse?.source ?? null,
           brief: briefResponse?.brief ?? null, active: activeResponse?.analysis ?? null,
           directions: directionResponse?.directionSet ?? null,
           savedDirection: (savedDirectionResponse ?? directionResponse)?.directionSet.options.find(option =>

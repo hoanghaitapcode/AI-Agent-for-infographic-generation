@@ -158,6 +158,10 @@ type Adapters struct {
 	StagingStore    images.StagingStore
 	ImageExecutor   images.Executor
 	JobWorker       *images.JobWorker
+
+	// ApprovedOutlines is the S4-06 handoff for generation batches. While it is
+	// nil, batch routes report the feature as unavailable.
+	ApprovedOutlines planning.ApprovedOutlineSource
 }
 
 // authenticate is TV1's verified-account middleware. With nil, feature routes
@@ -338,6 +342,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		versionRepo := versions.NewRepository(pool)
 		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
 		if adapters.PlanningService != nil {
+			adapters.PlanningService.EnableGenerationBatches(imageService, adapters.ApprovedOutlines)
 			adapters.PlanningService.Routes(r)
 		}
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)

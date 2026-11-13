@@ -1,0 +1,190 @@
+import { expect, test, type Page } from "../fixtures";
+
+const projectId = "11111111-1111-4111-8111-111111111111";
+const artifactId = "22222222-2222-4222-8222-222222222222";
+const sourceId = "33333333-3333-4333-8333-333333333333";
+const briefId = "44444444-4444-4444-8444-444444444444";
+const analysisId = "55555555-5555-4555-8555-555555555555";
+const setId = "66666666-6666-4666-8666-666666666666";
+const outlineId = "77777777-7777-4777-8777-777777777777";
+const batchId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const outputs = ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"];
+const assets = ["cccccccc-cccc-4ccc-8ccc-ccccccccccc1", "cccccccc-cccc-4ccc-8ccc-ccccccccccc2"];
+const createdAt = "2026-11-13T00:00:00Z";
+const routePath = `/projects/${projectId}/artifacts/${artifactId}?mode=analysis`;
+const projectPath = `/api/v1/projects/${projectId}`;
+const planningPath = `${projectPath}/artifacts/${artifactId}/planning`;
+const text = "Sort waste at home.";
+// A 1×1 PNG served by the authorized asset route.
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+
+type PageState = Record<string, unknown> & { pageId: string; state: string };
+type Batch = Record<string, unknown> & { status: string; pages: PageState[] };
+
+function batchPage(index: number, values: Record<string, unknown> = {}): PageState {
+  return {
+    pageId: `page-${index + 1}`, index, title: ["Sort waste at home", "Bring waste to the collection point with a very long descriptive title"][index],
+    outputArtifactId: outputs[index], targetId: "page-image", baseRevision: 2, prompt: "prompt", promptHash: "0".repeat(64),
+    attempt: 0, maxAttempts: 3, idempotencyKey: null, imageJobId: null, assetId: null, state: "pending", error: null,
+    application: "none", appliedRevision: null, ...values,
+  };
+}
+function batchOf(status: string, pages: PageState[], providerMode = "mock"): Batch {
+  return {
+    id: batchId, projectId, artifactId, approvedOutlineId: outlineId, contentHash: "hash-1", baseWorkspaceVersion: 6,
+    compilerVersion: "s4-r1", providerMode, status, idempotencyKey: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", createdAt, updatedAt: createdAt, pages,
+  };
+}
+const ready = (index: number, values: Record<string, unknown> = {}) => batchPage(index, { state: "succeeded", attempt: 1, assetId: assets[index], ...values });
+
+async function batchFixture(page: Page, initial: Batch | null, providerMode = "mock") {
+  const scope = { projectId, artifactId, createdAt };
+  const state = { batch: initial, posts: [] as { path: string; body: Record<string, unknown> }[], unhandled: [] as string[], revision: 2 };
+  const workspace = {
+    projectId, artifactId, version: 6, sourceId, briefId, analysisId, directionSetId: setId, directionId: "list",
+    outlineId, approvedOutlineId: outlineId,
+  };
+  const evidence = { sourceId, start: 0, end: text.length, quote: text };
+  const json: Record<string, unknown> = {
+    "/workspace": { workspace, articlePlanning: { enabled: true, schemaVersion: 1 }, generationBatch: { enabled: true, providerMode, maxPages: 5, compilerVersion: "s4-r1" } },
+    [`/sources/${sourceId}`]: { source: { ...scope, id: sourceId, title: "Recycling", text } },
+    [`/briefs/${briefId}`]: { brief: { ...scope, id: briefId, goal: "guide", audience: "General readers", detail: "standard", contentLanguage: "vi", desiredPageCount: "auto", mustKeepNotes: [] } },
+    [`/analyses/${analysisId}`]: { analysis: {
+      ...scope, id: analysisId, sourceId, briefId, topic: "Recycling", mainMessage: "Recycle at home", ambiguities: [], unmetMustKeepNotes: [],
+      units: [{ id: "u0", kind: "instruction", text, priority: "required", evidence: [evidence], facts: [] }],
+      provider: { mode: "mock", model: "scripted", promptVersion: "test", calls: 1, inputTokens: null, outputTokens: null },
+    } },
+    "/jobs": { items: [] },
+    [`/direction-sets/${setId}`]: { directionSet: {
+      ...scope, id: setId, analysisId, briefId, catalogVersion: "s4-r1", unavailable: [],
+      options: [{ id: "list", format: "list", style: "friendly", palette: "green", reason: "One point reads as a list.", supportingUnitIds: ["u0"] }],
+    } },
+    [`/outlines/${outlineId}`]: { outline: { id: outlineId, status: "approved", contentHash: "hash-1", pages: [{ id: "page-1", title: "Sort" }, { id: "page-2", title: "Bring" }] }, issues: [] },
+  };
+  await page.route("**/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
+    if (path === projectPath) return route.fulfill({ json: { project: { id: projectId, name: "Recycling", createdAt, updatedAt: createdAt } } });
+    if (path === `${projectPath}/artifacts`) return route.fulfill({ json: { items: [{ id: artifactId, projectId, name: "Article", prompt: "", revision: 1, updatedAt: createdAt }] } });
+    if (path === `${projectPath}/artifacts/${outputs[0]}` && method === "GET") return route.fulfill({ json: { artifact: { id: outputs[0], revision: state.revision }, document: {} } });
+    if (assets.some(id => path === `/api/v1/assets/${id}`)) return route.fulfill({ contentType: "image/png", body: pixel });
+    const suffix = path.startsWith(planningPath) ? path.slice(planningPath.length) : "";
+    if (method === "GET" && suffix in json) return route.fulfill({ json: json[suffix] });
+    if (method === "GET" && suffix === "/generation-batches") return route.fulfill({ json: { items: state.batch ? [state.batch] : [] } });
+    if (method === "GET" && suffix === `/generation-batches/${batchId}`) return route.fulfill({ json: { batch: state.batch } });
+    if (method === "POST" && suffix.startsWith("/generation-batches")) {
+      const body = request.postDataJSON();
+      state.posts.push({ path: suffix, body });
+      if (suffix === "/generation-batches") {
+        expect(body).toMatchObject({ approvedOutlineId: outlineId, contentHash: "hash-1", baseWorkspaceVersion: 6 });
+        state.batch = batchOf("running", [batchPage(0, { state: "generating", attempt: 1 }), batchPage(1)], providerMode);
+        return route.fulfill({ status: 202, json: { batch: state.batch } });
+      }
+      if (suffix === `/generation-batches/${batchId}/pages/page-1/apply`) {
+        expect(body).toMatchObject({ baseRevision: state.revision });
+        state.revision++;
+        state.batch = { ...state.batch!, pages: state.batch!.pages.map(item => item.pageId === "page-1" ? { ...item, application: "applied", appliedRevision: state.revision } : item) };
+        return route.fulfill({ json: { batch: state.batch, document: {} } });
+      }
+      if (suffix === `/generation-batches/${batchId}/controls` && body.action === "retry_page") {
+        state.batch = { ...state.batch!, status: "running", pages: state.batch!.pages.map(item => item.pageId === body.pageId ? { ...item, state: "pending", error: null } : item) };
+        return route.fulfill({ json: { batch: state.batch } });
+      }
+      if (suffix === `/generation-batches/${batchId}/controls` && body.action === "abandon") {
+        state.batch = { ...state.batch!, status: "abandoned", pages: state.batch!.pages.map(item => item.state === "pending" ? { ...item, state: "cancelled" } : item) };
+        return route.fulfill({ json: { batch: state.batch } });
+      }
+    }
+    state.unhandled.push(`${method} ${path}`);
+    return route.abort("failed");
+  });
+  return state;
+}
+
+test("an approved outline is generated after confirmation, restored on reload and saved per image", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await batchFixture(page, null);
+  await page.goto(routePath);
+  const panel = page.locator('section[aria-labelledby="batch-heading"]');
+  await expect(panel.getByText("The approved outline has 2 pages.")).toBeVisible();
+  await expect(panel.getByText("Mock mode", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Generate 2 images" }).click();
+  const sheet = page.getByRole("dialog", { name: "Generate 2 images from the approved outline?" });
+  await expect(sheet.getByText("2 new artifacts will be created in this project, each holding one image.")).toBeVisible();
+  await expect(sheet.getByText("Mock mode: images are samples and nothing is charged.")).toBeVisible();
+  await expect(sheet.getByText(/Each page is one raster image/)).toBeVisible();
+  expect(state.posts).toHaveLength(0);
+  await sheet.getByRole("button", { name: "Generate 2 images" }).click();
+  await expect(panel.getByText("0 of 2 images generated")).toBeVisible();
+  await expect(panel.getByText("Generating image", { exact: true })).toBeVisible();
+  expect(state.posts).toHaveLength(1);
+
+  // The server finishes the run; the page only reads the batch.
+  state.batch = batchOf("completed", [ready(0), ready(1)]);
+  await expect(panel.getByText("2 of 2 images generated")).toBeVisible();
+  await expect(panel.getByRole("img")).toHaveCount(2);
+  await page.reload();
+  await expect(panel.getByText("2 of 2 images generated")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Open artifact" }).first()).toHaveAttribute("href", `/projects/${projectId}/artifacts/${outputs[0]}`);
+  expect(state.posts).toHaveLength(1);
+
+  await panel.getByRole("button", { name: "Save image to artifact" }).first().click();
+  const confirm = page.getByRole("dialog", { name: "Save image to artifact?" });
+  await expect(confirm).toContainText("Sort waste at home");
+  expect(state.posts).toHaveLength(1);
+  await confirm.getByRole("button", { name: "Save image" }).click();
+  await expect(panel.getByText("Saved to artifact")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Save image to artifact" })).toHaveCount(1);
+  expect(state.posts.map(post => post.path)).toEqual(["/generation-batches", `/generation-batches/${batchId}/pages/page-1/apply`]);
+  expect(state.unhandled).toEqual([]);
+});
+
+test("mobile dark: a failed page is retried and an unknown outcome is ended from the keyboard without overflow", async ({ page, context, baseURL }) => {
+  await context.addCookies([
+    { name: "infocraft_locale", value: "vi", url: baseURL! },
+    { name: "infocraft_theme", value: "dark", url: baseURL! },
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const failed = batchPage(1, { state: "failed", attempt: 1, error: { code: "provider_timeout", message: "failed", retryable: true } });
+  const state = await batchFixture(page, batchOf("needs_attention", [ready(0), failed], "real"), "real");
+  await page.goto(routePath);
+  const panel = page.locator('section[aria-labelledby="batch-heading"]');
+  await expect(panel.getByText("Đã tạo 1/2 ảnh")).toBeVisible();
+  await expect(panel.getByText("Nhà cung cấp thật", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Nhà cung cấp không phản hồi kịp. Bạn có thể thử lại.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const retry = panel.getByRole("button", { name: "Thử lại trang này" });
+  await expect(retry).toHaveCount(1);
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("Đang tạo", { exact: true })).toBeVisible();
+  expect(state.posts.at(-1)).toMatchObject({ body: { action: "retry_page", pageId: "page-2" } });
+
+  // The provider outcome of the retried page becomes unknown.
+  const unknown = batchPage(1, { state: "unknown", attempt: 2, error: { code: "provider_outcome_unknown", message: "unknown", retryable: false } });
+  state.batch = batchOf("needs_attention", [ready(0), unknown], "real");
+  await expect(panel.getByText("Chưa rõ kết quả")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Thử lại trang này" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Tiếp tục" })).toHaveCount(0);
+  const posts = state.posts.length;
+
+  const end = panel.getByRole("button", { name: "Kết thúc lần tạo này" });
+  await end.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Kết thúc lần tạo này?" });
+  await expect(dialog).toContainText("vẫn có thể hoàn tất và phát sinh phí");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(end).toBeFocused();
+  expect(state.posts).toHaveLength(posts);
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "Kết thúc", exact: true }).click();
+  await expect(panel.getByText("Đã kết thúc", { exact: true })).toBeVisible();
+  expect(state.posts.at(-1)).toMatchObject({ body: { action: "abandon", pageId: null } });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(state.unhandled).toEqual([]);
+});

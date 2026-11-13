@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -20,10 +22,18 @@ type Service struct {
 	queries  *dbgen.Queries
 	enabled  bool
 	provider AnalysisProvider
+
+	// Generation batches (S4-07); see EnableGenerationBatches.
+	imageJobs  ImageJobs
+	outlines   ApprovedOutlineSource
+	documents  *editing.Service
+	batchWake  chan struct{}
+	batchMu    sync.Mutex
+	batchFault func(stage string) error // test seam for allocation faults
 }
 
 func NewService(pool *pgxpool.Pool, enabled bool, provider AnalysisProvider) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), enabled: enabled, provider: provider}
+	return &Service{pool: pool, queries: dbgen.New(pool), enabled: enabled, provider: provider, batchWake: make(chan struct{}, 1)}
 }
 
 func (s *Service) capability() capability {
