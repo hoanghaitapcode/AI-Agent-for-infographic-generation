@@ -86,6 +86,14 @@ func seedWorkspaceForOutline(t *testing.T, ctx context.Context, service *Service
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Represent the already accepted S4-03 result without calling any provider.
+	job, err := service.enqueueAnalysis(ctx, sc, newID(), analysisJobInput{SourceID: sourceID, BriefID: briefID, Version: ws.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.pool.Exec(ctx, `UPDATE planning_jobs SET status='succeeded', result_type='analysis', result_id=$2 WHERE id=$1`, job.ID, analysisID); err != nil {
+		t.Fatal(err)
+	}
 	ws, err = service.saveWorkspace(ctx, sc, newID(), workspaceInput{
 		SourceID: sourceID, BriefID: briefID, AnalysisID: analysisID, Version: ws.Version,
 	})

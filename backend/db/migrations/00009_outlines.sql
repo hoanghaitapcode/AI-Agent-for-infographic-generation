@@ -15,14 +15,6 @@ CREATE TABLE public.planning_outlines (
     FOREIGN KEY (project_id, artifact_id, direction_set_id) REFERENCES public.planning_direction_sets(project_id, artifact_id, id)
 );
 
-ALTER TABLE public.planning_workspaces
-    ADD CONSTRAINT planning_workspace_outline_fk
-        FOREIGN KEY (project_id, artifact_id, outline_id)
-        REFERENCES public.planning_outlines(project_id, artifact_id, id),
-    ADD CONSTRAINT planning_workspace_approved_outline_fk
-        FOREIGN KEY (project_id, artifact_id, approved_outline_id)
-        REFERENCES public.planning_outlines(project_id, artifact_id, id);
-
 ALTER TABLE public.planning_jobs
     ADD COLUMN analysis_id UUID,
     ADD COLUMN direction_set_id UUID,
@@ -49,9 +41,5 @@ ALTER TABLE public.planning_jobs
     DROP COLUMN IF EXISTS direction_id,
     DROP COLUMN IF EXISTS direction_set_id,
     DROP COLUMN IF EXISTS analysis_id;
-
-ALTER TABLE public.planning_workspaces
-    DROP CONSTRAINT IF EXISTS planning_workspace_approved_outline_fk,
-    DROP CONSTRAINT IF EXISTS planning_workspace_outline_fk;
 
 DROP TABLE public.planning_outlines;
