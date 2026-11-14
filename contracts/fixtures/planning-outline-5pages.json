@@ -1,0 +1,94 @@
+{
+  "outline": {
+    "id": "77777777-7777-4777-8777-777777777775",
+    "projectId": "11111111-1111-4111-8111-111111111111",
+    "artifactId": "22222222-2222-4222-8222-222222222222",
+    "createdAt": "2026-11-14T00:00:00Z",
+    "status": "draft",
+    "contentHash": "5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80112345678",
+    "sourceId": "33333333-3333-4333-8333-333333333333",
+    "briefId": "44444444-4444-4444-8444-444444444444",
+    "analysisId": "55555555-5555-4555-8555-555555555555",
+    "directionSetId": "66666666-6666-4666-8666-666666666666",
+    "directionId": "process",
+    "style": "friendly",
+    "palette": "green",
+    "pages": [
+      {
+        "id": "page-1",
+        "title": "Trang 1: Chuẩn bị dụng cụ",
+        "sections": [
+          {
+            "id": "s1",
+            "heading": "Bước 1: Chuẩn bị thùng và túi phân loại",
+            "text": "Chuẩn bị 10 túi phân loại tiêu chuẩn cho các nhóm rác khác nhau.",
+            "unitIds": ["sort-prep"],
+            "preservedFactIds": ["f1"],
+            "origin": "source"
+          }
+        ]
+      },
+      {
+        "id": "page-2",
+        "title": "Trang 2: Phân loại tại gia đình",
+        "sections": [
+          {
+            "id": "s2",
+            "heading": "Bước 2: Phân tách rác hàng ngày",
+            "text": "Thu gom 20 kg rác tái chế phát sinh trong sinh hoạt gia đình.",
+            "unitIds": ["sort-daily"],
+            "preservedFactIds": ["f2"],
+            "origin": "source"
+          }
+        ]
+      },
+      {
+        "id": "page-3",
+        "title": "Trang 3: Vận chuyển an toàn",
+        "sections": [
+          {
+            "id": "s3",
+            "heading": "Bước 3: Chuyển tới điểm tập kết",
+            "text": "Vận chuyển rác tới 3 điểm tập kết quy định trên địa bàn phường.",
+            "unitIds": ["transport"],
+            "preservedFactIds": ["f3"],
+            "origin": "source"
+          }
+        ]
+      },
+      {
+        "id": "page-4",
+        "title": "Trang 4: Cân đo và ghi nhận",
+        "sections": [
+          {
+            "id": "s4",
+            "heading": "Bước 4: Cân đo lượng rác tái chế",
+            "text": "Kiểm tra và cân đo bằng 4 thiết bị chuẩn tại trạm thu hồi.",
+            "unitIds": ["measure"],
+            "preservedFactIds": ["f4"],
+            "origin": "source"
+          }
+        ]
+      },
+      {
+        "id": "page-5",
+        "title": "Trang 5: Tuyên dương cộng đồng",
+        "sections": [
+          {
+            "id": "s5",
+            "heading": "Bước 5: Khen thưởng các hộ tích cực",
+            "text": "Ghi nhận 50 hộ gia đình xuất sắc tham gia phong trào bảo vệ môi trường.",
+            "unitIds": ["reward"],
+            "preservedFactIds": ["f5"],
+            "origin": "source"
+          }
+        ]
+      }
+    ],
+    "requiredUnitIds": ["sort-prep", "sort-daily", "transport", "measure", "reward"],
+    "omittedUnits": [],
+    "repetitions": [],
+    "acknowledgments": []
+  },
+  "issues": []
+}

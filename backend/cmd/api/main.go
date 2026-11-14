@@ -60,6 +60,9 @@ func run() error {
 		provider = textprovider.LiteralMock{}
 	}
 	planningService := planning.NewService(dbPool, flagEnabled("ENABLE_ARTICLE_PLANNING"), planningProvider())
+	if op := outlineProvider(); op != nil {
+		planningService.SetOutlineProvider(op)
+	}
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { planningService.RunWorkers(workerCtx) })
@@ -121,6 +124,25 @@ func planningProvider() planning.AnalysisProvider {
 			return provider
 		}
 		slog.Warn("Planning Gemini provider configuration is invalid")
+	}
+	return nil
+}
+
+func outlineProvider() planning.OutlineProvider {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFOCRAFT_PLANNING_TEXT_PROVIDER"))) {
+	case "mock":
+		if flagEnabled("DEV_MODE") {
+			return planning.MockOutlineProvider{}
+		}
+		slog.Warn("Planning mock requires DEV_MODE")
+	case "real":
+		provider, err := planning.NewGeminiOutlineProvider(
+			os.Getenv("INFOCRAFT_PLANNING_GEMINI_API_KEY"), os.Getenv("INFOCRAFT_PLANNING_GEMINI_MODEL"), 0,
+		)
+		if err == nil {
+			return provider
+		}
+		slog.Warn("Planning Gemini outline provider configuration is invalid")
 	}
 	return nil
 }

@@ -71,13 +71,69 @@ export type Workspace = Scope & {
   outlineId: string | null;
   approvedOutlineId: string | null;
 };
+export type OutlineSection = {
+  id: string;
+  heading: string;
+  text: string;
+  unitIds: string[];
+  preservedFactIds: string[];
+  origin: "source" | "user";
+};
+
+export type OutlinePage = {
+  id: string;
+  title: string;
+  sections: OutlineSection[];
+};
+
+export type Outline = Snapshot & {
+  status: "draft" | "approved";
+  contentHash: string;
+  sourceId: string;
+  briefId: string;
+  analysisId: string;
+  directionSetId: string;
+  directionId: string;
+  style: string;
+  palette: string;
+  pages: OutlinePage[];
+  requiredUnitIds: string[];
+  omittedUnits: { unitId: string; reason: string }[];
+  repetitions: { unitId: string; reason: string }[];
+  acknowledgments: string[];
+};
+
+export type OutlineIssue = {
+  code: string;
+  message: string;
+  severity: "warning" | "error";
+  pageId?: string;
+  sectionId?: string;
+  unitId?: string;
+};
+
+export type OutlineJobRequest = {
+  analysisId: string;
+  briefId: string;
+  directionSetId: string;
+  directionId: string;
+  baseWorkspaceVersion: number;
+  idempotencyKey: string;
+};
+
 export type Job = Snapshot & {
-  kind: "analysis";
+  kind: "analysis" | "outline";
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   idempotencyKey: string;
   baseWorkspaceVersion: number;
-  inputRefs: { sourceId: string; briefId: string };
-  result: { resourceType: "analysis"; id: string } | null;
+  inputRefs: {
+    sourceId?: string;
+    briefId?: string;
+    analysisId?: string;
+    directionSetId?: string;
+    directionId?: string;
+  };
+  result: { resourceType: "analysis" | "outline"; id: string } | null;
   error: { code: string; retryable: boolean } | null;
   providerMode: "real" | "mock";
 };
@@ -122,5 +178,7 @@ export function planningApi({ projectId, artifactId }: Scope) {
     analysis: (id: string) => request<{ analysis: Analysis }>(`/analyses/${encodeURIComponent(id)}`),
     createDirections: (body: DirectionRequest) => request<{ directionSet: DirectionSet }>("/direction-sets", "POST", body),
     directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
+    enqueueOutline: (body: OutlineJobRequest) => request<{ job: Job }>("/outline-jobs", "POST", body),
+    outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] }>(`/outlines/${encodeURIComponent(id)}`),
   };
 }

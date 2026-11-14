@@ -205,15 +205,43 @@ Assert-That ($afterInvalid.version -eq $selected.version -and $afterInvalid.dire
 $jobsAfterDirections = Invoke-Api Get "$planning/jobs?kind=analysis"
 Assert-That (@($jobsAfterDirections.items).Count -eq 1) 'Direction suggestion unexpectedly created another analysis job.'
 
+# S4-05 Outline Job Smoke Test
+$enqueueOutline = @{
+    analysisId = $snapshot.id
+    briefId = $brief.id
+    directionSetId = $directions.id
+    directionId = $pick.directionId
+    baseWorkspaceVersion = $selected.version
+    idempotencyKey = (New-Key)
+}
+$outlineJob = (Invoke-Api Post "$planning/outline-jobs" $enqueueOutline).job
+Assert-That ($outlineJob.kind -eq 'outline' -and $outlineJob.providerMode -eq 'mock') 'Unexpected outline job kind or provider mode.'
+$outlineDeadline = [DateTime]::UtcNow.AddSeconds(45)
+while ($outlineJob.status -in @('queued', 'running') -and [DateTime]::UtcNow -lt $outlineDeadline) {
+    Start-Sleep -Milliseconds 500
+    $outlineJob = (Invoke-Api Get "$planning/jobs/$($outlineJob.id)").job
+}
+Assert-That ($outlineJob.status -eq 'succeeded' -and $outlineJob.result.resourceType -eq 'outline') "Outline job did not succeed: $($outlineJob.status) $($outlineJob.error.code)"
+$outlineLookup = Invoke-Api Get "$planning/jobs?kind=outline&idempotencyKey=$($enqueueOutline.idempotencyKey)"
+Assert-That (@($outlineLookup.items).Count -eq 1 -and $outlineLookup.items[0].id -eq $outlineJob.id) 'Outline job lookup by key did not recover the same job.'
+$outlineData = Invoke-Api Get "$planning/outlines/$($outlineJob.result.id)"
+$outlineSnapshot = $outlineData.outline
+Assert-That ($outlineSnapshot.status -eq 'draft' -and $outlineSnapshot.analysisId -eq $snapshot.id) 'Outline candidate status or lineage is incorrect.'
+Assert-That (@($outlineSnapshot.pages).Count -ge 1 -and @($outlineSnapshot.pages).Count -le 5) 'Outline page count out of bounds.'
+$unboundOutline = (Invoke-Api Get "$planning/workspace").workspace
+Assert-That ($null -eq $unboundOutline.outlineId -and $null -eq $unboundOutline.approvedOutlineId) 'Worker auto-bound outline without user approval.'
+
 Register-TestUser $otherOwner "analysis-other-$runId@example.test" $password
 Assert-HttpError 404 { Invoke-Api Get "$planning/workspace" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/jobs?kind=analysis" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/jobs/$($job.id)" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/analyses/$($snapshot.id)" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/direction-sets/$($directions.id)" $null $otherOwner }
+Assert-HttpError 404 { Invoke-Api Get "$planning/outlines/$($outlineJob.result.id)" $null $otherOwner }
+Assert-HttpError 404 { Invoke-Api Get "$planning/jobs/$($outlineJob.id)" $null $otherOwner }
 $after = (Invoke-Api Get $artifactPath).artifact
 Assert-That ($after.revision -eq $artifact.revision) 'Analysis changed the document revision.'
 
-Write-Host '[PASS] Analysis, grounded directions, explicit selections, replay, invalid choices and owner isolation.'
+Write-Host '[PASS] Analysis, grounded directions, candidate outline, replay, isolation and zero canvas mutation.'
 Write-Host "Open $($WebBaseUrl.AbsoluteUri.TrimEnd('/'))${artifactPath}?mode=analysis"
 Write-Host "Test login: $email / $password"

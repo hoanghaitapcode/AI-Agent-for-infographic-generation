@@ -60,6 +60,20 @@ INSERT INTO planning_jobs (id, owner_id, project_id, artifact_id, kind, idempote
 VALUES ($1, $2, $3, $4, 'analysis', $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
+-- name: InsertPlanningOutlineJob :one
+INSERT INTO planning_jobs (
+    id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash,
+    base_workspace_version, analysis_id, brief_id, direction_set_id, direction_id, provider_mode
+) VALUES ($1, $2, $3, $4, 'outline', $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING *;
+
+-- name: GetPlanningOutline :one
+SELECT snapshot FROM planning_outlines WHERE project_id = $1 AND artifact_id = $2 AND id = $3;
+
+-- name: InsertPlanningOutline :exec
+INSERT INTO planning_outlines (id, project_id, artifact_id, analysis_id, brief_id, direction_set_id, direction_id, snapshot)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+
 -- name: GetPlanningJobByKey :one
 SELECT * FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND kind = $4 AND idempotency_key = $5;
@@ -70,6 +84,10 @@ SELECT * FROM planning_jobs WHERE owner_id = $1 AND project_id = $2 AND artifact
 -- name: GetPlanningAnalysisOrigin :one
 SELECT source_id, brief_id, base_workspace_version FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND result_id = $4 AND result_type = 'analysis';
+
+-- name: GetPlanningOutlineOrigin :one
+SELECT analysis_id, brief_id, direction_set_id, direction_id, base_workspace_version FROM planning_jobs
+WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND result_id = $4 AND result_type = 'outline';
 
 -- name: ListPlanningJobs :many
 SELECT * FROM planning_jobs
@@ -83,6 +101,17 @@ LIMIT sqlc.arg(page_size);
 WITH candidate AS (
     SELECT id FROM planning_jobs
     WHERE kind = 'analysis' AND (status = 'queued' OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
+    ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE planning_jobs j SET status = 'running', lease_token = $1,
+    lease_expires_at = clock_timestamp() + interval '30 seconds',
+    run_started_at = COALESCE(j.run_started_at, clock_timestamp()), updated_at = clock_timestamp()
+FROM candidate WHERE j.id = candidate.id RETURNING j.*;
+
+-- name: ClaimPlanningJob :one
+WITH candidate AS (
+    SELECT id FROM planning_jobs
+    WHERE kind IN ('analysis', 'outline') AND (status = 'queued' OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
     ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE planning_jobs j SET status = 'running', lease_token = $1,
@@ -104,8 +133,18 @@ UPDATE planning_jobs SET checkpoint = sqlc.arg(checkpoint), updated_at = clock_t
 WHERE id = sqlc.arg(id) AND status = 'running' AND lease_token = sqlc.arg(lease_token) AND lease_expires_at > clock_timestamp()
     AND checkpoint IS NULL;
 
+-- name: CheckpointPlanningOutline :execrows
+UPDATE planning_jobs SET checkpoint = sqlc.arg(checkpoint), updated_at = clock_timestamp()
+WHERE id = sqlc.arg(id) AND status = 'running' AND lease_token = sqlc.arg(lease_token) AND lease_expires_at > clock_timestamp()
+    AND checkpoint IS NULL;
+
 -- name: SucceedPlanningAnalysis :execrows
 UPDATE planning_jobs SET status = 'succeeded', result_type = 'analysis', result_id = $3,
+    checkpoint = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
+WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > clock_timestamp() AND checkpoint IS NOT NULL;
+
+-- name: SucceedPlanningOutline :execrows
+UPDATE planning_jobs SET status = 'succeeded', result_type = 'outline', result_id = $3,
     checkpoint = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
 WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > clock_timestamp() AND checkpoint IS NOT NULL;
 

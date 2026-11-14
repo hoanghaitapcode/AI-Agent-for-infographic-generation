@@ -13,9 +13,11 @@ import (
 type Querier interface {
 	CheckPlanningArtifact(ctx context.Context, arg CheckPlanningArtifactParams) (pgtype.UUID, error)
 	CheckpointPlanningAnalysis(ctx context.Context, arg CheckpointPlanningAnalysisParams) (int64, error)
+	CheckpointPlanningOutline(ctx context.Context, arg CheckpointPlanningOutlineParams) (int64, error)
 	ClaimJobDispatch(ctx context.Context, arg ClaimJobDispatchParams) (Job, error)
 	ClaimJobForWorker(ctx context.Context, arg ClaimJobForWorkerParams) (Job, error)
 	ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
+	ClaimPlanningJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
 	CountActivePlanningJobs(ctx context.Context, ownerID pgtype.UUID) (int64, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
@@ -52,6 +54,8 @@ type Querier interface {
 	GetPlanningJob(ctx context.Context, arg GetPlanningJobParams) (PlanningJob, error)
 	GetPlanningJobByKey(ctx context.Context, arg GetPlanningJobByKeyParams) (PlanningJob, error)
 	GetPlanningMutation(ctx context.Context, arg GetPlanningMutationParams) (GetPlanningMutationRow, error)
+	GetPlanningOutline(ctx context.Context, arg GetPlanningOutlineParams) ([]byte, error)
+	GetPlanningOutlineOrigin(ctx context.Context, arg GetPlanningOutlineOriginParams) (GetPlanningOutlineOriginRow, error)
 	GetPlanningSource(ctx context.Context, arg GetPlanningSourceParams) ([]byte, error)
 	GetPlanningWorkspace(ctx context.Context, arg GetPlanningWorkspaceParams) (PlanningWorkspace, error)
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
@@ -66,6 +70,8 @@ type Querier interface {
 	InsertPlanningDirectionSet(ctx context.Context, arg InsertPlanningDirectionSetParams) error
 	InsertPlanningJob(ctx context.Context, arg InsertPlanningJobParams) (PlanningJob, error)
 	InsertPlanningMutation(ctx context.Context, arg InsertPlanningMutationParams) error
+	InsertPlanningOutline(ctx context.Context, arg InsertPlanningOutlineParams) error
+	InsertPlanningOutlineJob(ctx context.Context, arg InsertPlanningOutlineJobParams) (PlanningJob, error)
 	InsertPlanningSource(ctx context.Context, arg InsertPlanningSourceParams) error
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListGenerationBatchPages(ctx context.Context, batchID pgtype.UUID) ([]GenerationBatchPage, error)
@@ -91,6 +97,7 @@ type Querier interface {
 	SetGenerationBatchStatus(ctx context.Context, arg SetGenerationBatchStatusParams) (GenerationBatch, error)
 	StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error)
 	SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error)
+	SucceedPlanningOutline(ctx context.Context, arg SucceedPlanningOutlineParams) (int64, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	TransitionJobToDispatching(ctx context.Context, arg TransitionJobToDispatchingParams) (Job, error)
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
