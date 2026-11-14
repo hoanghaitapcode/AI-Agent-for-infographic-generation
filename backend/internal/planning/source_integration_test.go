@@ -79,7 +79,8 @@ func TestIntegrationS4SourceContracts(t *testing.T) {
 	// S4-01a-T03: 50,000 code points fit the byte cap, 50,001 and requests over
 	// 1 MiB are rejected with nothing truncated.
 	atLimit := strings.Repeat("ạ", 50_000)
-	if saved := saveSource(atLimit, newID()); saved.Text != atLimit || len(saved.Text) != 100_000 {
+	// "ạ" is three UTF-8 bytes: the byte cap must still admit the full limit.
+	if saved := saveSource(atLimit, newID()); saved.Text != atLimit || len(saved.Text) != 150_000 {
 		t.Fatal("a source at the limit was changed")
 	}
 	assertPlanningError(t, h.request(h.sc, http.MethodPost, "/sources", sourcePayload(atLimit+"ạ", newID())), http.StatusRequestEntityTooLarge, "source_too_large")
