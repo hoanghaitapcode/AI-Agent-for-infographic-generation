@@ -121,27 +121,36 @@ type batchHarness struct {
 	router   http.Handler
 	sc       scope
 	current  workspace
+	provider AnalysisProvider
 	adapter  *scriptedImages
 	images   *images.Service
 	outlines fixtureOutlines
 }
 
-func newBatchHarness(t *testing.T) *batchHarness {
+// newEmptyBatchHarness creates a project with one artifact and the services
+// on top of it, without any planning input.
+func newEmptyBatchHarness(t *testing.T, provider AnalysisProvider) *batchHarness {
 	t.Helper()
 	pool := testutil.Database(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	t.Cleanup(cancel)
-	h := &batchHarness{t: t, ctx: ctx, pool: pool, adapter: &scriptedImages{fail: map[int]bool{}}, outlines: fixtureOutlines{}}
+	h := &batchHarness{t: t, ctx: ctx, pool: pool, provider: provider, adapter: &scriptedImages{fail: map[int]bool{}}, outlines: fixtureOutlines{}}
 	h.sc = newDirectionScope(t, ctx, pool, testutil.Owner(t, pool))
 	h.images = images.NewService(images.NewFileStore(t.TempDir(), "/api/v1/assets/"), h.adapter, images.NewDBRepository(pool))
 	h.service, h.router = h.newService(h.images)
-	current := seedDirectionAnalysis(t, ctx, h.service, h.sc)
-	set, err := h.service.createDirectionSet(ctx, h.sc, newID(), directionSetInput{AnalysisID: current.AnalysisID, BriefID: current.BriefID, Version: current.Version})
+	return h
+}
+
+func newBatchHarness(t *testing.T) *batchHarness {
+	t.Helper()
+	h := newEmptyBatchHarness(t, &countedMock{})
+	current := seedDirectionAnalysis(t, h.ctx, h.service, h.sc)
+	set, err := h.service.createDirectionSet(h.ctx, h.sc, newID(), directionSetInput{AnalysisID: current.AnalysisID, BriefID: current.BriefID, Version: current.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
 	setID, _ := parseID(set.ID)
-	h.current, err = h.service.saveWorkspace(ctx, h.sc, newID(), workspaceInput{
+	h.current, err = h.service.saveWorkspace(h.ctx, h.sc, newID(), workspaceInput{
 		Version: current.Version, SourceID: current.SourceID, BriefID: current.BriefID, AnalysisID: current.AnalysisID,
 		DirectionSetID: setID, DirectionID: pgtype.Text{String: "process", Valid: true},
 	})
@@ -154,7 +163,11 @@ func newBatchHarness(t *testing.T) *batchHarness {
 // newService builds a service instance on the shared database, as a restarted
 // process would.
 func (h *batchHarness) newService(jobs ImageJobs) (*Service, http.Handler) {
-	service := NewService(h.pool, true, &countedMock{})
+	provider := h.provider
+	if provider == nil {
+		provider = &countedMock{}
+	}
+	service := NewService(h.pool, true, provider)
 	service.EnableGenerationBatches(jobs, h.outlines)
 	router := chi.NewRouter()
 	service.Routes(router)
