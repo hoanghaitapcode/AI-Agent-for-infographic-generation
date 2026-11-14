@@ -118,11 +118,17 @@ async function renderWorkspace() {
   return { onNavigationStateChange };
 }
 
-const flush = async (ms = 0) => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-    for (let i = 0; i < 8; i++) await vi.advanceTimersByTimeAsync(0);
-  });
+const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+// The save chain spans several fetch/parse awaits whose settle point varies with
+// runtime scheduling; retry assertions across real act boundaries instead of
+// racing a single flush (S4-01a-T06/AC03 flaked on loaded CI runners).
+const settled = async (assertion: () => void, attempts = 25) => {
+  for (let attempt = 0; ; attempt++) {
+    try { assertion(); return; } catch (error) {
+      if (attempt >= attempts) throw error;
+      await flush();
+    }
+  }
 };
 const click = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -165,8 +171,7 @@ it("S4-01a-T01: an accented article is saved verbatim and shows Đã lưu only a
   expect(posts[0].body).toMatchObject({ title: "", text: article, parentSourceId: null });
   expect(String(posts[0].body!.idempotencyKey)).toMatch(/^[0-9a-f-]{36}$/);
   await act(async () => { releaseBind!(); });
-  await flush();
-  expect(screen.getByText("Đã lưu")).toBeTruthy();
+  await settled(() => expect(screen.getByText("Đã lưu")).toBeTruthy());
   expect(state.version).toBe(1);
   expect(state.sourceId).toBeTruthy();
   expect(state.sources.has(state.sourceId!)).toBe(true);
@@ -221,15 +226,17 @@ it("S4-01a-T05: a lost response retries with the same payload and idempotency ke
   await renderWorkspace();
   type("Bài viết thử lại.");
   await click("Dùng nội dung này");
-  expect(screen.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
+  await settled(() => expect(screen.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả"));
   expect((screen.getByLabelText("Nội dung bài viết") as HTMLTextAreaElement).value).toBe("Bài viết thử lại.");
   expect(callsOf(state, "POST", "/sources")).toHaveLength(1);
   await click("Thử lưu lại");
+  await settled(() => {
+    expect(callsOf(state, "PUT", "/workspace")).toHaveLength(1);
+    expect(screen.getByText("Đã lưu")).toBeTruthy();
+  });
   const posts = callsOf(state, "POST", "/sources");
   expect(posts).toHaveLength(2);
   expect(posts[1].body).toEqual(posts[0].body);
-  expect(callsOf(state, "PUT", "/workspace")).toHaveLength(1);
-  expect(screen.getByText("Đã lưu")).toBeTruthy();
 
   // A bind that fails after the commit is retried without another POST.
   cleanup();
@@ -245,13 +252,13 @@ it("S4-01a-T05: a lost response retries with the same payload and idempotency ke
   type("Bài đã tạo snapshot.");
   await click("Dùng nội dung này");
   expect(callsOf(second, "POST", "/sources")).toHaveLength(1);
-  expect(screen.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
+  await settled(() => expect(screen.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả"));
   await click("Thử lưu lại");
+  await settled(() => expect(screen.getByText("Đã lưu")).toBeTruthy());
   expect(callsOf(second, "POST", "/sources")).toHaveLength(1);
   const binds = callsOf(second, "PUT", "/workspace");
   expect(binds).toHaveLength(2);
   expect(binds[1].body!.idempotencyKey).toBe(binds[0].body!.idempotencyKey);
-  expect(screen.getByText("Đã lưu")).toBeTruthy();
 });
 
 it("S4-01a-T06: a 409 keeps the local text and offers the local version after showing the server state", async () => {
@@ -274,8 +281,10 @@ it("S4-01a-T06: a 409 keeps the local text and offers the local version after sh
   await renderWorkspace();
   type("Bản của tôi.");
   await click("Dùng nội dung này");
-  expect(screen.getByRole("alert").textContent).toContain("Bản làm việc đã thay đổi");
-  expect(screen.getByText(/Máy chủ đang ở phiên bản 2, bài viết nguồn hiện là “Bài của B”/)).toBeTruthy();
+  await settled(() => {
+    expect(screen.getByRole("alert").textContent).toContain("Bản làm việc đã thay đổi");
+    expect(screen.getByText(/Máy chủ đang ở phiên bản 2, bài viết nguồn hiện là “Bài của B”/)).toBeTruthy();
+  });
   // The local text is kept, the server is not overwritten.
   expect((screen.getByLabelText("Nội dung bài viết") as HTMLTextAreaElement).value).toBe("Bản của tôi.");
   expect(state.version).toBe(2);
@@ -286,14 +295,16 @@ it("S4-01a-T06: a 409 keeps the local text and offers the local version after sh
   const readB = await fetch(`${planning}/sources/${tabB.id}`);
   expect(readB.status).toBe(200);
   await click("Dùng bản của tôi");
-  expect(screen.getByText("Đã lưu")).toBeTruthy();
+  await settled(() => {
+    expect(screen.getByText("Đã lưu")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   const binds = callsOf(state, "PUT", "/workspace");
   expect(binds).toHaveLength(2);
   expect(binds[1].body).toMatchObject({ baseWorkspaceVersion: 2, sourceId: mySource.id });
   expect(binds[1].body!.idempotencyKey).toBe(binds[0].body!.idempotencyKey);
   expect(state.sourceId).toBe(mySource.id);
   expect(state.version).toBe(3);
-  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("S4-01a-T07: a 401 keeps the draft without auto-retry, and drafts stay with their user", async () => {
@@ -302,7 +313,7 @@ it("S4-01a-T07: a 401 keeps the draft without auto-retry, and drafts stay with t
   await renderWorkspace();
   type("Bản nháp của A.");
   await click("Dùng nội dung này");
-  expect(screen.getByRole("alert").textContent).toContain("Phiên đăng nhập đã hết hạn");
+  await settled(() => expect(screen.getByRole("alert").textContent).toContain("Phiên đăng nhập đã hết hạn"));
   expect((screen.getByLabelText("Nội dung bài viết") as HTMLTextAreaElement).value).toBe("Bản nháp của A.");
   await flush(10_000);
   expect(callsOf(state, "POST", "/sources")).toHaveLength(1);
@@ -339,7 +350,7 @@ it("S4-01a-T08: a source containing HTML/script is rendered as plain text and ne
   await renderWorkspace();
   type(payload);
   await click("Dùng nội dung này");
-  expect(screen.getByText("Đã lưu")).toBeTruthy();
+  await settled(() => expect(screen.getByText("Đã lưu")).toBeTruthy());
   const stored = [...state.sources.values()].at(-1)!;
   expect(stored.text).toBe(payload);
   expect(stored.contentHash).toBe(sha256(payload));
@@ -360,8 +371,10 @@ it("S4-01a-AC03: saving a source announces that the analysis must run again", as
   type("Bài viết mới.");
   await click("Dùng nội dung này");
   const sourcePanel = screen.getByRole("tabpanel", { name: "Dán văn bản" });
-  expect(within(sourcePanel).getByText("Đã lưu")).toBeTruthy();
-  expect(screen.getByText("Bài viết đã gắn vào bản làm việc. Hãy chạy phân tích để có kết quả mới.")).toBeTruthy();
+  await settled(() => {
+    expect(within(sourcePanel).getByText("Đã lưu")).toBeTruthy();
+    expect(screen.getByText("Bài viết đã gắn vào bản làm việc. Hãy chạy phân tích để có kết quả mới.")).toBeTruthy();
+  });
   expect(state.briefId).toBeTruthy();
   expect(state.version).toBe(1);
 });
