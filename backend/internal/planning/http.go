@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/httpapi"
@@ -61,14 +63,37 @@ func (s *Service) scoped(next func(http.ResponseWriter, *http.Request, scope)) h
 
 func respondProblem(w http.ResponseWriter, r *http.Request, err error) {
 	var issue *requestError
+	errClass := ""
 	switch {
 	case errors.As(err, &issue):
 	case errors.Is(err, pgx.ErrNoRows):
 		issue = problem(http.StatusNotFound, "not_found", "Resource not found.", false)
 	default:
-		// SQL diagnostics can include rejected field values. Keep logs scoped to the request ID and error class.
-		slog.ErrorContext(r.Context(), "planning request failed", "requestId", middleware.GetReqID(r.Context()))
+		// SQL diagnostics can include rejected field values. Keep logs scoped to the
+		// request ID, the matched route template and the error class (SQLSTATE or
+		// Go type name) — never raw SQL, user input or query strings.
+		errClass = errorClass(err)
 		issue = problem(http.StatusInternalServerError, "internal_error", "Unable to complete the planning request.", false)
+	}
+	// RoutePattern is chi's matched template (no query string, no raw URL).
+	route := chi.RouteContext(r.Context()).RoutePattern()
+	if route == "" {
+		route = "unmatched"
+	}
+	attrs := []any{
+		"requestId", middleware.GetReqID(r.Context()),
+		"method", r.Method,
+		"route", route,
+		"status", issue.status,
+		"code", issue.Code,
+	}
+	if issue.status >= 500 {
+		if errClass != "" {
+			attrs = append(attrs, "errClass", errClass)
+		}
+		slog.ErrorContext(r.Context(), "planning request failed", attrs...)
+	} else {
+		slog.WarnContext(r.Context(), "planning request rejected", attrs...)
 	}
 	if issue.Code == "planning_limit_reached" {
 		w.Header().Set("Retry-After", "2")
@@ -78,6 +103,17 @@ func respondProblem(w http.ResponseWriter, r *http.Request, err error) {
 		RequestID string         `json:"requestId"`
 		Details   map[string]any `json:"details,omitempty"`
 	}{issue.JobError, middleware.GetReqID(r.Context()), issue.details}})
+}
+
+// errorClass reduces an error to a log-safe class: the SQLSTATE for a database
+// error, otherwise the Go type name. Messages may embed user-supplied values
+// and are never logged.
+func errorClass(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return "sqlstate:" + pgErr.Code
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 func invalidRequest(message string) *requestError {

@@ -48,7 +48,7 @@ func (s *Service) capability() capability {
 	if s.provider != nil {
 		mode = s.provider.Mode()
 	}
-	return capability{Enabled: s.enabled && s.pool != nil, SchemaVersion: 1, SourceKinds: []string{"text"}, MaxPages: 5, TextProviderMode: mode}
+	return capability{Enabled: s.enabled && s.pool != nil, SchemaVersion: 1, SourceKinds: []string{"text", "url"}, MaxPages: 5, TextProviderMode: mode}
 }
 
 type requestError struct {

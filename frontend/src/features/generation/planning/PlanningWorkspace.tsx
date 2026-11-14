@@ -173,7 +173,10 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
         <Button type="button" variant="ghost" size="sm" onClick={p.useServerSource}>{t("draftUseServer")}</Button>
       </div>}
       {loaded && <>
-        {!loaded.enabled && <p className={styles.card} role="status">{t("disabled")}</p>}
+        {!loaded.enabled && <div className={styles.card} role="status">
+          <p>{t("disabled")}</p>
+          <p className={styles.hint}>{t("disabledHint")}</p>
+        </div>}
         {pendingSave && !busy && error !== "workspace_conflict" && <div className={styles.alert}>
           <p>{t("pendingSave")}</p>
           <Button variant="outline" size="sm" onClick={() => void p.retrySave()}

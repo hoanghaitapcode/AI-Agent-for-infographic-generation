@@ -220,6 +220,8 @@ func (s *Service) finalizeAnalysis(ctx context.Context, row dbgen.PlanningJob) e
 }
 
 func (s *Service) failJob(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool) error {
+	slog.WarnContext(ctx, "planning job failed",
+		"jobId", row.ID.String(), "kind", row.Kind, "code", code, "retryable", retryable)
 	message := "The analysis could not be completed."
 	switch code {
 	case "provider_outcome_unknown":

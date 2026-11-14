@@ -59,7 +59,10 @@ func run() error {
 	if cfg.TextProvider == "mock" {
 		provider = textprovider.LiteralMock{}
 	}
-	planningService := planning.NewService(dbPool, flagEnabled("ENABLE_ARTICLE_PLANNING"), planningProvider())
+	planningEnabled := flagEnabled("ENABLE_ARTICLE_PLANNING")
+	analysisProvider := planningProvider()
+	logPlanningCapability(planningEnabled, analysisProvider, cfg.ImageProviderMode, dbPool != nil)
+	planningService := planning.NewService(dbPool, planningEnabled, analysisProvider)
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { planningService.RunWorkers(workerCtx) })
@@ -123,6 +126,33 @@ func planningProvider() planning.AnalysisProvider {
 		slog.Warn("Planning Gemini provider configuration is invalid")
 	}
 	return nil
+}
+
+// logPlanningCapability makes the article-planning capability state visible at
+// boot: a disabled flag or a missing analysis provider otherwise surfaces only
+// as a hidden UI tab and a silently dead form.
+func logPlanningCapability(enabled bool, analysisProvider planning.AnalysisProvider, imageProviderMode string, dbConnected bool) {
+	providerMode := "none"
+	if analysisProvider != nil {
+		providerMode = analysisProvider.Mode()
+	}
+	effective := enabled && dbConnected
+	slog.Info("planning capability",
+		"planning_enabled", effective,
+		"text_provider_mode", providerMode,
+		"image_provider_mode", imageProviderMode,
+	)
+	if !enabled {
+		slog.Warn("Article planning is disabled; the analysis tab will be hidden and saves will be rejected",
+			"hint", "set ENABLE_ARTICLE_PLANNING=true in backend/.env and restart the API")
+	} else if !dbConnected {
+		slog.Warn("Article planning is enabled but no database is connected; the capability stays off",
+			"hint", "check DATABASE_URL / ALLOW_DB_FALLBACK in backend/.env and restart the API")
+	}
+	if analysisProvider == nil {
+		slog.Warn("Planning analysis text provider is unavailable; analysis jobs will be rejected",
+			"hint", "set INFOCRAFT_PLANNING_TEXT_PROVIDER=real and INFOCRAFT_PLANNING_GEMINI_API_KEY in backend/.env and restart the API")
+	}
 }
 
 func flagEnabled(name string) bool {

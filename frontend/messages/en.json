@@ -831,6 +831,7 @@
     "providerNotice": "In AI mode, the article and content brief are sent to the text model for analysis.",
     "loading": "Opening the workspace…",
     "disabled": "Article analysis is currently unavailable. You can still read saved data.",
+    "disabledHint": "Article planning is disabled on the backend. Set ENABLE_ARTICLE_PLANNING=true in backend/.env and restart the API to enable it.",
     "source": "Source article",
     "sourceTitle": "Title (optional)",
     "sourceText": "Article text",

@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -211,6 +213,11 @@ func mapTransportError(ctx context.Context, err error) error {
 // content type, wire and decompressed byte caps, then charset decoding.
 func (f *publicHTTPFetcher) readPage(resp *http.Response, target *url.URL) (FetchedPage, error) {
 	defer resp.Body.Close()
+	// Log-safe: host only (never path/query) plus the status class.
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		slog.Warn("url fetch rejected",
+			"host", target.Host, "statusClass", fmt.Sprintf("%dxx", resp.StatusCode/100), "status", resp.StatusCode)
+	}
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode <= 299:
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:

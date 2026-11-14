@@ -7,12 +7,24 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/platform/dbgen"
 )
+
+// urlHost reduces a submitted address to its host for logs. S4-01b forbids
+// logging full URLs: query strings may carry secrets.
+func urlHost(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return parsed.Host
+}
 
 type urlImportInput struct {
 	URL     string
@@ -83,6 +95,7 @@ func (s *Service) enqueueUrlImport(ctx context.Context, sc scope, key pgtype.UUI
 	if err := tx.Commit(ctx); err != nil {
 		return job{}, err
 	}
+	slog.InfoContext(ctx, "url import job enqueued", "jobId", row.ID.String(), "host", urlHost(input.URL))
 	return jobFromRow(row)
 }
 
@@ -150,11 +163,15 @@ func (s *Service) processUrlImport(ctx context.Context, row dbgen.PlanningJob) e
 // failFetchedURL maps pipeline errors onto the job error envelope. Messages
 // are fixed strings: no URL, no response body, no internal headers.
 func (s *Service) failFetchedURL(ctx context.Context, row dbgen.PlanningJob, err error) error {
+	code, retryable := "upstream_unavailable", true
 	var problem *urlProblem
 	if errors.As(err, &problem) {
-		return s.failJob(ctx, row, problem.Code, problem.Retryable)
+		code, retryable = problem.Code, problem.Retryable
 	}
-	return s.failJob(ctx, row, "upstream_unavailable", true)
+	// Host only — never the full URL (query strings may carry secrets).
+	slog.WarnContext(ctx, "url import job failed",
+		"jobId", row.ID.String(), "code", code, "retryable", retryable, "host", urlHost(row.SubmittedUrl.String))
+	return s.failJob(ctx, row, code, retryable)
 }
 
 // finalizeUrlImport stores the checkpointed source and marks the job done in
@@ -188,5 +205,9 @@ func (s *Service) finalizeUrlImport(ctx context.Context, row dbgen.PlanningJob) 
 	if err := leaseWrite(rows, err); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "url import job succeeded", "jobId", row.ID.String(), "host", urlHost(row.SubmittedUrl.String))
+	return nil
 }

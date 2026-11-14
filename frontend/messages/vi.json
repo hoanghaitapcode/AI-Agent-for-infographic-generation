@@ -831,6 +831,7 @@
     "providerNotice": "Ở chế độ AI, bài viết và yêu cầu nội dung được gửi tới mô hình văn bản để phân tích.",
     "loading": "Đang mở bản làm việc…",
     "disabled": "Tính năng phân tích hiện chưa mở. Bạn vẫn có thể xem dữ liệu đã lưu.",
+    "disabledHint": "Tính năng lập kế hoạch bài viết đang tắt ở backend. Hãy đặt ENABLE_ARTICLE_PLANNING=true trong backend/.env rồi khởi động lại API để bật.",
     "source": "Bài viết nguồn",
     "sourceTitle": "Tiêu đề (không bắt buộc)",
     "sourceText": "Nội dung bài viết",
