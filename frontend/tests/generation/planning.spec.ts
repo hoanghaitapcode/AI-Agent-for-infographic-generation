@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "../fixtures";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
@@ -17,7 +18,10 @@ async function setupPlanning(page: Page) {
   const project = { id: projectId, name: "Recycling", createdAt, updatedAt: createdAt };
   const artifact = { id: artifactId, projectId, name: "Article", prompt: "", revision: 1, updatedAt: createdAt };
   const scope = { projectId, artifactId, createdAt };
-  const source = { ...scope, id: sourceId, title: "", text: sourceText };
+  const source = {
+    ...scope, id: sourceId, title: "", text: sourceText, kind: "text", parentSourceId: null, provenance: null,
+    contentHash: createHash("sha256").update(sourceText, "utf8").digest("hex"),
+  };
   const brief = {
     ...scope, id: briefId, goal: "summarize", audience: "Người đọc phổ thông", detail: "standard",
     contentLanguage: "vi", desiredPageCount: "auto", mustKeepNotes: ["Năm thống kê"],
@@ -106,7 +110,7 @@ test("recovers an analysis and a committed bind after lost responses", async ({ 
   const { puts, enqueues, unhandled } = await setupPlanning(page);
   await page.goto(`${routePath}?mode=analysis`);
   await page.getByLabel("Article text").fill(sourceText);
-  await page.getByRole("button", { name: "Save article" }).click();
+  await page.getByRole("button", { name: "Use this content" }).click();
   await page.getByLabel("Points to retain").fill("Năm thống kê");
   await page.getByRole("button", { name: "Save content brief" }).click();
   await page.getByRole("button", { name: "Analyze content" }).click();

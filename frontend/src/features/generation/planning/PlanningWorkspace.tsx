@@ -72,6 +72,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
   const dirty = sourceDirty || briefDirty || p.directionDirty;
   const [batchBusy, setBatchBusy] = useState(false);
+  const [sourceAttempted, setSourceAttempted] = useState(false);
   useEffect(() => {
     onNavigationStateChange({ dirty, busy: busy || batchBusy });
     return () => onNavigationStateChange({ dirty: false, busy: false });
@@ -79,6 +80,11 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
 
   const points = Array.from(drafts.source.text).length;
   const titlePoints = Array.from(drafts.source.title).length;
+  // Field errors update per field; the server re-validates every limit anyway.
+  const textError = points > 50_000 ? "sourceTooLong"
+    : drafts.source.text.trim().length === 0 && (sourceAttempted || drafts.source.text.length > 0) ? "sourceRequired"
+      : null;
+  const titleError = titlePoints > 200 ? "titleLimit" : null;
   const validSource = drafts.source.text.trim().length > 0 && points <= 50_000 && titlePoints <= 200;
   const notes = drafts.brief.notes.split(/\r?\n/).map(note => note.trim()).filter(Boolean);
   const audience = drafts.brief.audience.trim();
@@ -87,6 +93,10 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   const formDisabled = busy || Boolean(pendingSave) || p.directionsPending || !loaded?.enabled;
   const result = candidate?.analysis ?? loaded?.active;
   const canAnalyze = loaded?.enabled && loaded.source && loaded.brief && !dirty && !busy && !pendingSave && !p.directionsPending && !waiting && !pollInterrupted && !pendingAttempt;
+  // The workspace cleared the analysis with the last source change (or never
+  // ran one): tell the user an analysis run is still needed.
+  const analysisNeeded = Boolean(loaded?.source && loaded?.brief && !loaded.workspace.analysisId &&
+    !job && !waiting && !candidate && !pendingAttempt);
   const failure = error ?? job?.error?.code;
   const code = knownErrors.find(item => item === failure);
 
@@ -109,7 +119,20 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
     {loading ? <p role="status" className={styles.card}>{t("loading")}</p> : <>
       {failure && <div className={styles.alert} role="alert">
         <p>{t(code ? `errors.${code}` : "errors.generic")}</p>
+        {failure === "workspace_conflict" && p.conflict && <p className={styles.hint}>
+          {t("conflictServer", {
+            version: p.conflict.workspace.version,
+            title: p.conflict.source?.title || p.conflict.source?.text.slice(0, 60) || t("source"),
+          })}
+        </p>}
         {(failure === "workspace_conflict" || failure === "pending_expired" || !loaded) && <Button type="button" variant="outline" size="sm" onClick={p.reload}>{t("reload")}</Button>}
+        {failure === "workspace_conflict" && pendingSave?.request && <Button type="button" variant="outline" size="sm"
+          disabled={busy} onClick={() => void p.adoptLocalVersion()}>{t("conflictKeepLocal")}</Button>}
+      </div>}
+      {p.sourceRecovery && loaded && <div className={styles.alert} role="status">
+        <p>{t("draftNotice")}</p>
+        <Button type="button" variant="outline" size="sm" onClick={p.keepLocalDraft}>{t("draftKeep")}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={p.useServerSource}>{t("draftUseServer")}</Button>
       </div>}
       {loaded && <>
         {!loaded.enabled && <p className={styles.card} role="status">{t("disabled")}</p>}
@@ -120,17 +143,33 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
           <Button variant="ghost" size="sm" onClick={p.reload}>{t("reload")}</Button>
         </div>}
         {(loaded.enabled || loaded.source || loaded.brief) && <div className={styles.inputs}>
-          <form className={styles.card} aria-labelledby="planning-source" onSubmit={event => { event.preventDefault(); if (validSource && !formDisabled) void p.save("source"); }}>
+          <form className={styles.card} aria-labelledby="planning-source" onSubmit={event => {
+            event.preventDefault();
+            setSourceAttempted(true);
+            if (validSource && !formDisabled) void p.save("source");
+          }}>
             <div className={styles.cardHeading}><FileText size={18} aria-hidden="true" /><h3 id="planning-source">{t("source")}</h3></div>
-            <label>{t("sourceTitle")}<input value={drafts.source.title} disabled={formDisabled}
-              onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, title: event.target.value } })} /></label>
-            <label>{t("sourceText")}<textarea rows={7} value={drafts.source.text} disabled={formDisabled} aria-describedby="planning-source-limit"
-              onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, text: event.target.value } })} /></label>
+            <label htmlFor="planning-source-title">{t("sourceTitle")}
+              <input id="planning-source-title" value={drafts.source.title} disabled={formDisabled}
+                aria-invalid={titleError ? true : undefined}
+                aria-describedby={titleError ? "planning-source-title-error" : undefined}
+                onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, title: event.target.value } })} />
+            </label>
+            {titleError && <p id="planning-source-title-error" role="alert" className={styles.fieldError}>{t(titleError)}</p>}
+            <label htmlFor="planning-source-text">{t("sourceText")}
+              <textarea id="planning-source-text" rows={7} value={drafts.source.text} disabled={formDisabled}
+                aria-invalid={textError ? true : undefined}
+                aria-describedby={[textError ? "planning-source-text-error" : "", "planning-source-limit"].filter(Boolean).join(" ")}
+                onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, text: event.target.value } })} />
+            </label>
             <p id="planning-source-limit" className={styles.hint}>{t("sourceLimit", { count: points })}</p>
-            {titlePoints > 200 && <p role="alert" className={styles.hint}>{t("titleLimit")}</p>}
+            {textError && <p id="planning-source-text-error" role="alert" className={styles.fieldError}>{t(textError)}</p>}
+            {analysisNeeded && <p role="status" className={styles.hint}>{t("sourceChanged")}</p>}
             <div className={styles.actions}>
               <Button type="submit" variant="outline" disabled={formDisabled || !validSource || !sourceDirty}>{t("saveSource")}</Button>
-              {loaded.source && <span className={styles.hint}>{t(sourceDirty ? "unsaved" : "saved")}</span>}
+              <span className={styles.hint} role="status">
+                {busy && p.savingKind === "source" ? t("saving") : sourceDirty ? t("unsaved") : loaded.source ? t("saved") : ""}
+              </span>
             </div>
           </form>
           <form className={styles.card} aria-labelledby="planning-brief" onSubmit={event => { event.preventDefault(); if (validBrief && !formDisabled) submitBrief(); }}>

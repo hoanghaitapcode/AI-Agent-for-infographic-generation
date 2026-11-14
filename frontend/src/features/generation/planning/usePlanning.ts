@@ -4,7 +4,7 @@ import { analysisLogoutMarker, observeSessionChanges } from "@/features/auth/ses
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
 import type { BatchCapability } from "./batch/api";
-import { planningApi, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Source, type Workspace, type WorkspaceRequest } from "./api";
+import { planningApi, verifySourceResponse, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Source, type Workspace, type WorkspaceRequest } from "./api";
 
 export const defaultBrief: BriefContent = {
   goal: "summarize", audience: "Người đọc phổ thông", detail: "standard",
@@ -34,6 +34,7 @@ type Backup = {
   directions?: DirectionDraft; logoutMarker?: string | null;
 };
 type Candidate = { analysis: Analysis; baseWorkspaceVersion: number };
+type Conflict = { workspace: Workspace; source: Source | null };
 
 function briefDraft(brief: BriefContent): BriefDraft {
   return {
@@ -129,6 +130,9 @@ export function usePlanning(projectId: string, artifactId: string) {
   const [pendingAttempt, setPendingAttempt] = useState<AnalysisRequest | null>(null);
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
   const [directionDraft, setDirectionDraft] = useState<DirectionDraft | null>(null);
+  const [sourceRecovery, setSourceRecovery] = useState<SourceDraft | null>(null);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [savingKind, setSavingKind] = useState<Save["kind"] | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pollInterrupted, setPollInterrupted] = useState(false);
@@ -160,6 +164,9 @@ export function usePlanning(projectId: string, artifactId: string) {
       setPendingAttempt(null);
       setPendingSave(null);
       setDirectionDraft(null);
+      setSourceRecovery(null);
+      setConflict(null);
+      setSavingKind(null);
       setBusy(false);
       setError(null);
       setPollInterrupted(false);
@@ -204,6 +211,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         const saved = savedDrafts(value.source, value.brief);
         const recoveredDrafts = { ...saved, ...backup.drafts };
         let savedOperation = backup.save ?? null;
+        let detectedConflict = false;
         if (savedOperation?.bind && bindCommitted(workspace, savedOperation.bind)) {
           const field = savedOperation.request?.kind;
           if (field) Object.assign(recoveredDrafts, { [field]: saved[field] });
@@ -213,12 +221,19 @@ export function usePlanning(projectId: string, artifactId: string) {
           setError("pending_expired");
         } else if (savedOperation && workspace.version !== savedOperation.baseVersion) {
           setError("workspace_conflict");
+          detectedConflict = true;
         }
+        // A local draft that differs from the stored source is offered as a
+        // choice; the server source is never replaced silently.
+        const recovery = value.source && (recoveredDrafts.source.title !== saved.source.title ||
+          recoveredDrafts.source.text !== saved.source.text) ? recoveredDrafts.source : null;
         const attempt = backup.attempt && sameAttempt(backup.attempt, workspace) ? backup.attempt : null;
         state.current = value;
         setLoaded(value);
         setDrafts(recoveredDrafts);
         setPendingSave(savedOperation);
+        setSourceRecovery(recovery);
+        setConflict(detectedConflict ? { workspace, source: value.source } : null);
         if (restoredDirection && workspace.directionSetId === restoredDirection.setId &&
           workspace.directionId === restoredDirection.selectedId) {
           setDirectionDraft(null);
@@ -332,65 +347,179 @@ export function usePlanning(projectId: string, artifactId: string) {
     };
   }
 
+  // A 409 must show what the server has before the user may adopt the local
+  // version; never overwrite silently.
+  async function refreshConflict(current: () => boolean, fallback: Loaded) {
+    try {
+      const response = await api.workspace();
+      if (!current()) return;
+      const serverSource = response.workspace.sourceId ? (await api.source(response.workspace.sourceId)).source : null;
+      if (!current()) return;
+      setConflict({ workspace: response.workspace, source: serverSource });
+    } catch {
+      if (current()) setConflict({ workspace: fallback.workspace, source: fallback.source });
+    }
+  }
+
+  // Bookkeeping shared by a successful bind of the source/brief operation.
+  async function applyBound(context: Loaded, current: () => boolean, workspace: Workspace,
+    operation: PendingSave, source: Source | null, brief: Brief | null) {
+    const [sourceResult, briefResult] = await Promise.all([
+      workspace.sourceId && source?.id !== workspace.sourceId ? api.source(workspace.sourceId) : null,
+      workspace.briefId && brief?.id !== workspace.briefId ? api.brief(workspace.briefId) : null,
+    ]);
+    if (!current()) return;
+    const next = {
+      ...context, workspace, source: sourceResult?.source ?? source,
+      brief: briefResult?.brief ?? brief, active: null, directions: null, savedDirection: null,
+    };
+    const reset = savedDrafts(next.source, next.brief);
+    const nextDrafts = operation.request?.kind === "source"
+      ? { ...drafts, source: reset.source }
+      : { ...drafts, brief: reset.brief };
+    state.current = next;
+    setLoaded(next);
+    setDrafts(nextDrafts);
+    setPendingSave(null);
+    setDirectionDraft(null);
+    setPendingAttempt(null);
+    setCandidate(null);
+    setJob(null);
+    setWaiting(false);
+    setPollInterrupted(false);
+    setSourceRecovery(null);
+    setConflict(null);
+    saveBackup(storageKey(context.userId, projectId, artifactId), {
+      drafts: changedDrafts(nextDrafts, reset), attempt: undefined, save: undefined, directions: undefined,
+    });
+  }
+
+  async function finishBind(context: Loaded, current: () => boolean, operation: PendingSave,
+    source: Source | null, brief: Brief | null) {
+    if (!operation.bind) return;
+    const { workspace } = await api.bind(operation.bind);
+    if (!current()) return;
+    await applyBound(context, current, workspace, operation, source, brief);
+  }
+
   function save(kind: Save["kind"], content?: BriefContent) {
     return mutate(async (context, current) => {
       if (!context.enabled) return;
-      const key = storageKey(context.userId, projectId, artifactId);
-      const request: Save = kind === "source"
-        ? { kind, body: { ...drafts.source, parentSourceId: context.source?.id ?? null, idempotencyKey: crypto.randomUUID() } }
-        : { kind, body: { content: content!, idempotencyKey: crypto.randomUUID() } };
-      let operation = pendingSave ?? { request, baseVersion: context.workspace.version, createdAt: Date.now() };
+      setSavingKind(kind);
+      try {
+        const key = storageKey(context.userId, projectId, artifactId);
+        const request: Save = kind === "source"
+          ? { kind, body: { ...drafts.source, parentSourceId: context.source?.id ?? null, idempotencyKey: crypto.randomUUID() } }
+          : { kind, body: { content: content!, idempotencyKey: crypto.randomUUID() } };
+        let operation = pendingSave ?? { request, baseVersion: context.workspace.version, createdAt: Date.now() };
+        if (mutationExpired(operation.createdAt)) { setError("pending_expired"); return; }
+        if (operation.baseVersion !== context.workspace.version) {
+          setError("workspace_conflict");
+          await refreshConflict(current, context);
+          return;
+        }
+        const keep = (value: PendingSave) => {
+          operation = value;
+          setPendingSave(value);
+          saveBackup(key, { save: value });
+        };
+        keep(operation);
+        let source = context.source;
+        let brief = context.brief;
+        if (!operation.bind) {
+          if (operation.request?.kind === "source") {
+            const result = await api.createSource(operation.request.body);
+            if (!current()) return;
+            await verifySourceResponse(result.source, { projectId, artifactId });
+            source = result.source;
+            keep({ ...operation, bind: bindBody(context.workspace, { sourceId: source.id }) });
+          } else if (operation.request?.kind === "brief") {
+            const result = await api.createBrief(operation.request.body);
+            if (!current()) return;
+            brief = result.brief;
+            keep({ ...operation, bind: bindBody(context.workspace, { briefId: brief.id }) });
+          }
+        }
+        if (!operation.bind) return;
+        try {
+          await finishBind(context, current, operation, source, brief);
+        } catch (issue) {
+          if (issue instanceof APIError && issue.code === "workspace_conflict") await refreshConflict(current, context);
+          throw issue;
+        }
+      } finally {
+        setSavingKind(null);
+      }
+    });
+  }
+
+  // After a 409 the created snapshot stays readable and the local draft stays
+  // in the form; this binds it once the user explicitly chooses the local
+  // version against the refreshed server state.
+  function adoptLocalVersion() {
+    return mutate(async (context, current) => {
+      const operation = pendingSave;
+      if (!context.enabled || !operation?.request) return;
       if (mutationExpired(operation.createdAt)) { setError("pending_expired"); return; }
-      if (operation.baseVersion !== context.workspace.version) { setError("workspace_conflict"); return; }
-      const keep = (value: PendingSave) => {
-        operation = value;
-        setPendingSave(value);
-        saveBackup(key, { save: value });
-      };
-      keep(operation);
+      const key = storageKey(context.userId, projectId, artifactId);
+      const response = await api.workspace();
+      if (!current()) return;
+      const fresh = response.workspace;
+      if (fresh.projectId !== projectId || fresh.artifactId !== artifactId) throw new Error("scope");
+      const kind = operation.request.kind;
+      const refs = kind === "source"
+        ? { sourceId: operation.bind?.sourceId ?? null }
+        : { briefId: operation.bind?.briefId ?? null };
+      const alreadyBound = Boolean(refs.sourceId && fresh.sourceId === refs.sourceId) ||
+        Boolean(refs.briefId && fresh.briefId === refs.briefId);
       let source = context.source;
       let brief = context.brief;
-      if (!operation.bind) {
-        if (operation.request?.kind === "source") {
-          const result = await api.createSource(operation.request.body);
-          if (!current()) return;
-          source = result.source;
-          keep({ ...operation, bind: bindBody(context.workspace, { sourceId: source.id }) });
-        } else if (operation.request?.kind === "brief") {
-          const result = await api.createBrief(operation.request.body);
-          if (!current()) return;
-          brief = result.brief;
-          keep({ ...operation, bind: bindBody(context.workspace, { briefId: brief.id }) });
+      let nextOp: PendingSave = { ...operation, baseVersion: fresh.version };
+      if (!alreadyBound) {
+        if (!nextOp.bind) {
+          if (kind === "source") {
+            const result = await api.createSource(operation.request.body);
+            if (!current()) return;
+            await verifySourceResponse(result.source, { projectId, artifactId });
+            source = result.source;
+          } else {
+            const result = await api.createBrief(operation.request.body);
+            if (!current()) return;
+            brief = result.brief;
+          }
+          nextOp = { ...nextOp, bind: bindBody(fresh, kind === "source" ? { sourceId: source!.id } : { briefId: brief!.id }) };
+        } else {
+          // Same operation: keep its idempotency key, refresh only the base
+          // version and the references that belong to the server.
+          nextOp = { ...nextOp, bind: { ...bindBody(fresh, refs as Partial<WorkspaceRequest>), idempotencyKey: nextOp.bind.idempotencyKey } };
         }
+        setPendingSave(nextOp);
+        saveBackup(key, { save: nextOp });
+        try {
+          await finishBind(context, current, nextOp, source, brief);
+        } catch (issue) {
+          if (issue instanceof APIError && issue.code === "workspace_conflict") await refreshConflict(current, context);
+          throw issue;
+        }
+        return;
       }
-      if (!operation.bind) return;
-      const { workspace } = await api.bind(operation.bind);
-      if (!current()) return;
-      const [sourceResult, briefResult] = await Promise.all([
-        workspace.sourceId && source?.id !== workspace.sourceId ? api.source(workspace.sourceId) : null,
-        workspace.briefId && brief?.id !== workspace.briefId ? api.brief(workspace.briefId) : null,
-      ]);
-      if (!current()) return;
-      const next = {
-        ...context, workspace, source: sourceResult?.source ?? source,
-        brief: briefResult?.brief ?? brief, active: null, directions: null, savedDirection: null,
-      };
-      const reset = savedDrafts(next.source, next.brief);
-      const nextDrafts = operation.request?.kind === "source"
-        ? { ...drafts, source: reset.source }
-        : { ...drafts, brief: reset.brief };
-      state.current = next;
-      setLoaded(next);
-      setDrafts(nextDrafts);
-      setPendingSave(null);
-      setDirectionDraft(null);
-      setPendingAttempt(null);
-      setCandidate(null);
-      setJob(null);
-      setWaiting(false);
-      setPollInterrupted(false);
-      saveBackup(key, { drafts: changedDrafts(nextDrafts, reset), attempt: undefined, save: undefined, directions: undefined });
+      // A lost response already committed this bind; only the local state was behind.
+      await applyBound(context, current, fresh, nextOp, source, brief);
     });
+  }
+
+  function keepLocalDraft() {
+    setSourceRecovery(null);
+  }
+
+  function useServerSource() {
+    const context = state.current;
+    if (!context) return;
+    const saved = savedDrafts(context.source, context.brief);
+    const nextDrafts = { ...drafts, source: saved.source };
+    setDrafts(nextDrafts);
+    setSourceRecovery(null);
+    saveBackup(storageKey(context.userId, projectId, artifactId), { drafts: changedDrafts(nextDrafts, saved) });
   }
 
   function start(checkOnly = false) {
@@ -559,6 +688,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     setCandidate(null);
     setPendingSave(null);
     setPendingAttempt(null);
+    setConflict(null);
     setPollInterrupted(false);
     setLoading(true);
     setReloadVersion(value => value + 1);
@@ -578,9 +708,11 @@ export function usePlanning(projectId: string, artifactId: string) {
     selectedDirectionId !== loaded.workspace.directionId));
   return {
     loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
+    sourceRecovery, conflict, savingKind,
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
     updateDrafts, save, start, bindAnalysis, reload, checkStatus, requestDirections, selectDirection, saveDirection, retrySave,
+    keepLocalDraft, useServerSource, adoptLocalVersion,
   };
 }

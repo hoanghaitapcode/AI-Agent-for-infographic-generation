@@ -5,7 +5,15 @@ import type { BatchCapability } from "./batch/api";
 type Scope = { projectId: string; artifactId: string };
 type Snapshot = Scope & { id: string; createdAt: string };
 
-export type Source = Snapshot & { title: string; text: string };
+export type Source = Snapshot & {
+  kind: string;
+  title: string;
+  text: string;
+  /** SHA-256 of the exact UTF-8 bytes of `text`, computed by the server. */
+  contentHash: string;
+  parentSourceId: string | null;
+  provenance: Record<string, unknown> | null;
+};
 export type BriefContent = {
   goal: "summarize" | "communicate" | "guide";
   audience: string;
@@ -84,6 +92,22 @@ export type Job = Snapshot & {
 export type AnalysisRequest = Job["inputRefs"] & { baseWorkspaceVersion: number; idempotencyKey: string };
 export type WorkspaceRequest = Pick<Workspace, "sourceId" | "briefId" | "analysisId" | "directionSetId" | "directionId"> &
   { baseWorkspaceVersion: number; idempotencyKey: string };
+
+/**
+ * Guards a createSource response before it is bound: same scope, expected
+ * shape, and — when Web Crypto is available — the server hash recomputed over
+ * the exact UTF-8 bytes of the returned text (AC02, shared with the backend).
+ */
+export async function verifySourceResponse(source: Source, scope: Scope): Promise<void> {
+  if (source.projectId !== scope.projectId || source.artifactId !== scope.artifactId) throw new Error("scope");
+  if (typeof source.id !== "string" || typeof source.createdAt !== "string" ||
+    typeof source.title !== "string" || typeof source.text !== "string" ||
+    typeof source.contentHash !== "string" || !/^[0-9a-f]{64}$/.test(source.contentHash)) throw new Error("shape");
+  if (!globalThis.crypto?.subtle) return;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source.text));
+  const hash = Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hash !== source.contentHash) throw new Error("hash");
+}
 
 export function planningApi({ projectId, artifactId }: Scope) {
   const prefix = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}/planning`;
