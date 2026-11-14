@@ -118,7 +118,12 @@ async function renderWorkspace() {
   return { onNavigationStateChange };
 }
 
-const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const flush = async (ms = 0) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 8; i++) await vi.advanceTimersByTimeAsync(0);
+  });
+};
 const click = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
   await flush();

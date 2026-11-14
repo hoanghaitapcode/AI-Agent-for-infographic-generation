@@ -25,5 +25,7 @@
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
   ["planning", "TestIntegrationURLImportConfirmFlow"],
   ["planning", "TestIntegrationURLImportFailures"],
-  ["planning", "TestIntegrationURLImportRejectsInvalidAddresses"]
+  ["planning", "TestIntegrationURLImportRejectsInvalidAddresses"],
+  ["planning", "TestIntegrationS4SourceContracts"],
+  ["planning", "TestIntegrationS4SourceChangeInvalidatesDownstream"]
 ]

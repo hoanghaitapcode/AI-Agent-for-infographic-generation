@@ -26,6 +26,8 @@ const dbCases = [
   ["planning", "TestIntegrationURLImportConfirmFlow"],
   ["planning", "TestIntegrationURLImportFailures"],
   ["planning", "TestIntegrationURLImportRejectsInvalidAddresses"],
+  ["planning", "TestIntegrationS4SourceContracts"],
+  ["planning", "TestIntegrationS4SourceChangeInvalidatesDownstream"],
 ];
 const healthy = () => dbCases.flatMap(([pkg, name]) => [event(name, "run", `infocraft.local/api/internal/${pkg}`), event(name, "pass", `infocraft.local/api/internal/${pkg}`)]);
 function inventory(events, args = []) {
@@ -55,7 +57,7 @@ test("R14-T06: the old prefix-selected test cannot stand in for all required DB 
   assert.equal(result.status, 1);
   assert.equal(result.report?.status, "fail");
   assert.equal(result.report.required.pass, 1);
-  assert.equal(result.report.required.not_run, 26);
+  assert.equal(result.report.required.not_run, 28);
   assert.ok(result.report.tests.some(value => value.test === "TestArtifactAPIIntegration" && value.status === "not_run"));
 });
 
@@ -79,7 +81,7 @@ test("healthy required inventory passes while the optional Go browser skip remai
   const result = inventory([...healthy(), event("TestEditorBrowserIntegration", "run"), event("TestEditorBrowserIntegration", "skip")]);
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "pass");
-  assert.deepEqual(result.report.required, { executed: 27, pass: 27, fail: 0, skip: 0, not_run: 0 });
+  assert.deepEqual(result.report.required, { executed: 29, pass: 29, fail: 0, skip: 0, not_run: 0 });
   assert.equal(result.report.all.skip, 1);
   assert.equal(result.report.optional[0].status, "skip");
 });
@@ -89,7 +91,7 @@ test("R14-T05: absent DB explicitly reports not_run, never a DB pass", () => {
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
   assert.equal(result.report.reason, "TEST_DATABASE_URL_absent");
-  assert.equal(result.report.required.not_run, 27);
+  assert.equal(result.report.required.not_run, 29);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.commit, "fixture-commit");
 });
@@ -118,7 +120,7 @@ test("absent-DB mode accepts explicit DB skips from a fast-lane transcript, not 
   const result = inventory([...skipped, event("TestUnit", "run"), event("TestUnit", "pass")], ["--database", "absent"]);
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
-  assert.equal(result.report.required.skip, 27);
+  assert.equal(result.report.required.skip, 29);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.all.pass, 1);
 });
