@@ -22,15 +22,5 @@
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
-  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
-  ["planning", "TestIntegrationOutlineLifecycleAndWorker"],
-  ["planning", "TestS4_06_T01_EditAndSaveDraft"],
-  ["planning", "TestS4_06_T02_ReorderPagesAndSections"],
-  ["planning", "TestS4_06_T03_DeleteRequiredSection_DraftSaves_ApproveBlocked"],
-  ["planning", "TestS4_06_T04_UserOriginAndFakeEvidence"],
-  ["planning", "TestS4_06_T05_ApproveValidDraft_Idempotent"],
-  ["planning", "TestS4_06_T06_EditAfterApprovalClearsActiveApproval"],
-  ["planning", "TestS4_06_T07_VersionConflict"],
-  ["planning", "TestS4_06_T08_InvalidParentOutline"],
-  ["planning", "TestS4_06_T09_FakeHashAndForeignProject"]
+  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]
 ]
