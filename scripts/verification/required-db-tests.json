@@ -1,26 +1,110 @@
 [
-  ["auth", "TestAuthPostgreSQLFlow"],
-  ["auth", "TestR06_T08_PostgreSQLIntegration"],
-  ["projects", "TestProjectAPIIntegration"],
-  ["projects", "TestProjectCreationRollbackIntegration"],
-  ["artifacts", "TestArtifactAPIIntegration"],
-  ["artifacts", "TestCreateRollbackIntegration"],
-  ["artifacts", "TestMigrationIntegration"],
-  ["editing", "TestDocumentSaveIntegration"],
-  ["editing", "TestArtifactDocumentIsolationIntegration"],
-  ["editing", "TestEditOperationsIntegration"],
-  ["editing", "TestEditProposalsIntegration"],
-  ["images", "TestArtifactGenerationDatabaseIntegration"],
-  ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],
-  ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
-  ["images", "TestR04_PostgreSQL_Integration"],
-  ["versions", "TestVersionAPIIntegration"],
-  ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
-  ["planning", "TestIntegrationPlanningRecoversExpiredLeases"],
-  ["planning", "TestIntegrationDirectionsLifecycleAndOwnership"],
-  ["planning", "TestIntegrationDirectionsRejectStaleLineage"],
-  ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
-  ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
-  ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
-  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]
+  [
+    "auth",
+    "TestAuthPostgreSQLFlow"
+  ],
+  [
+    "auth",
+    "TestR06_T08_PostgreSQLIntegration"
+  ],
+  [
+    "projects",
+    "TestProjectAPIIntegration"
+  ],
+  [
+    "projects",
+    "TestProjectCreationRollbackIntegration"
+  ],
+  [
+    "artifacts",
+    "TestArtifactAPIIntegration"
+  ],
+  [
+    "artifacts",
+    "TestCreateRollbackIntegration"
+  ],
+  [
+    "artifacts",
+    "TestMigrationIntegration"
+  ],
+  [
+    "editing",
+    "TestDocumentSaveIntegration"
+  ],
+  [
+    "editing",
+    "TestArtifactDocumentIsolationIntegration"
+  ],
+  [
+    "editing",
+    "TestEditOperationsIntegration"
+  ],
+  [
+    "editing",
+    "TestEditProposalsIntegration"
+  ],
+  [
+    "images",
+    "TestArtifactGenerationDatabaseIntegration"
+  ],
+  [
+    "images",
+    "TestR02_T08_PostgreSQLTwoModuleInstances"
+  ],
+  [
+    "images",
+    "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"
+  ],
+  [
+    "images",
+    "TestR04_PostgreSQL_Integration"
+  ],
+  [
+    "versions",
+    "TestVersionAPIIntegration"
+  ],
+  [
+    "integration",
+    "TestIntegrationWeek2CrossTrackAcceptance"
+  ],
+  [
+    "planning",
+    "TestIntegrationPlanningRecoversExpiredLeases"
+  ],
+  [
+    "planning",
+    "TestIntegrationDirectionsLifecycleAndOwnership"
+  ],
+  [
+    "planning",
+    "TestIntegrationDirectionsRejectStaleLineage"
+  ],
+  [
+    "planning",
+    "TestIntegrationBatchGeneratesAndAppliesApprovedPages"
+  ],
+  [
+    "planning",
+    "TestIntegrationBatchStartIsAtomicAndIdempotent"
+  ],
+  [
+    "planning",
+    "TestIntegrationBatchRecoversRetriesAndAbandons"
+  ],
+  [
+    "planning",
+    "TestIntegrationBatchApplyConflictsAndOwnership"
+  ],
+  [
+    "planning",
+    "TestIntegrationURLImportConfirmFlow"
+  ],
+  [
+    "planning",
+    "TestIntegrationURLImportFailures"
+  ],
+  [
+    "planning",
+    "TestIntegrationURLImportRejectsInvalidAddresses"
+  ]
 ]
