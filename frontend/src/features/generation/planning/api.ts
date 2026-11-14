@@ -80,16 +80,19 @@ export type Workspace = Scope & {
   approvedOutlineId: string | null;
 };
 export type Job = Snapshot & {
-  kind: "analysis";
+  kind: "analysis" | "url_import";
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   idempotencyKey: string;
   baseWorkspaceVersion: number;
+  /** Present for url_import jobs; data only — never logged by the client. */
+  submittedUrl?: string;
   inputRefs: { sourceId: string; briefId: string };
-  result: { resourceType: "analysis"; id: string } | null;
+  result: { resourceType: "analysis" | "source"; id: string } | null;
   error: { code: string; retryable: boolean } | null;
-  providerMode: "real" | "mock";
+  providerMode: "real" | "mock" | "none";
 };
 export type AnalysisRequest = Job["inputRefs"] & { baseWorkspaceVersion: number; idempotencyKey: string };
+export type UrlImportRequest = { url: string; baseWorkspaceVersion: number; idempotencyKey: string };
 export type WorkspaceRequest = Pick<Workspace, "sourceId" | "briefId" | "analysisId" | "directionSetId" | "directionId"> &
   { baseWorkspaceVersion: number; idempotencyKey: string };
 
@@ -137,8 +140,9 @@ export function planningApi({ projectId, artifactId }: Scope) {
     brief: (id: string) => request<{ brief: Brief }>(`/briefs/${encodeURIComponent(id)}`),
     createBrief: (body: { content: BriefContent; idempotencyKey: string }) => request<{ brief: Brief }>("/briefs", "POST", body),
     enqueue: (body: AnalysisRequest) => request<{ job: Job }>("/analysis-jobs", "POST", body),
-    jobs: (idempotencyKey?: string) => {
-      const query = new URLSearchParams({ kind: "analysis", limit: idempotencyKey ? "1" : "20" });
+    urlImport: (body: UrlImportRequest) => request<{ job: Job }>("/url-import-jobs", "POST", body),
+    jobs: (kind: Job["kind"] = "analysis", idempotencyKey?: string) => {
+      const query = new URLSearchParams({ kind, limit: idempotencyKey ? "1" : "20" });
       if (idempotencyKey) query.set("idempotencyKey", idempotencyKey);
       return request<{ items: Job[] }>(`/jobs?${query}`);
     },

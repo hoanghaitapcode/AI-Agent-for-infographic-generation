@@ -354,8 +354,8 @@ it("S4-01a-AC03: saving a source announces that the analysis must run again", as
   expect(screen.queryByText("Bài viết đã gắn vào bản làm việc. Hãy chạy phân tích để có kết quả mới.")).toBeNull();
   type("Bài viết mới.");
   await click("Dùng nội dung này");
-  const sourceForm = screen.getByRole("form", { name: "Bài viết nguồn" });
-  expect(within(sourceForm).getByText("Đã lưu")).toBeTruthy();
+  const sourcePanel = screen.getByRole("tabpanel", { name: "Dán văn bản" });
+  expect(within(sourcePanel).getByText("Đã lưu")).toBeTruthy();
   expect(screen.getByText("Bài viết đã gắn vào bản làm việc. Hãy chạy phân tích để có kết quả mới.")).toBeTruthy();
   expect(state.briefId).toBeTruthy();
   expect(state.version).toBe(1);

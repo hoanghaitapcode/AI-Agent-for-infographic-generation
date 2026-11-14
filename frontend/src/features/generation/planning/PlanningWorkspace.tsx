@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { BookOpen, FileText, ScanText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,9 +70,10 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   const t = useTranslations("planning");
   const p = usePlanning(projectId, artifactId);
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
-  const dirty = sourceDirty || briefDirty || p.directionDirty;
+  const dirty = sourceDirty || briefDirty || p.directionDirty || p.urlDirty;
   const [batchBusy, setBatchBusy] = useState(false);
   const [sourceAttempted, setSourceAttempted] = useState(false);
+  const [sourceMethod, setSourceMethod] = useState<"text" | "url">("text");
   useEffect(() => {
     onNavigationStateChange({ dirty, busy: busy || batchBusy });
     return () => onNavigationStateChange({ dirty: false, busy: false });
@@ -99,6 +100,39 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
     !job && !waiting && !candidate && !pendingAttempt);
   const failure = error ?? job?.error?.code;
   const code = knownErrors.find(item => item === failure);
+  // S4-01b URL panel derivations.
+  const urlValid = p.validImportDraft(p.urlDraft.trim());
+  const urlJobActive = p.urlJob?.status === "queued" || p.urlJob?.status === "running";
+  const urlErrorCodes = ["url_blocked", "unsupported_content", "article_not_extractable", "source_too_large",
+    "upstream_timeout", "upstream_unavailable", "unconfirmed", "invalid_url", "pending_expired",
+    "unauthenticated"] as const;
+  const urlErrorCode = urlErrorCodes.find(item => item === p.urlError) ?? (p.urlError ? "generic" : null);
+  const urlRetryable = p.urlJob?.status === "failed" && p.urlJob.error?.retryable === true;
+  const urlEdited = Boolean(p.urlPreview && p.urlPreviewDraft &&
+    (p.urlPreviewDraft.title !== p.urlPreview.title || p.urlPreviewDraft.text !== p.urlPreview.text));
+  const urlStatus = p.urlWaiting ? t(p.urlJob?.status === "running" ? "urlFetching" : "urlQueued")
+    : p.urlError ? ""
+      : urlJobActive || (p.urlAttempt && !p.urlJob) ? t("urlStopped") : "";
+  const urlCanResume = !p.urlWaiting && !p.urlError && (urlJobActive || Boolean(p.urlAttempt && !p.urlJob));
+
+  function selectSourceMethod(next: "text" | "url") {
+    setSourceMethod(next);
+  }
+
+  function sourceTabKeys(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const order: ("text" | "url")[] = ["text", "url"];
+    const index = order.indexOf(sourceMethod);
+    let next = -1;
+    if (event.key === "ArrowRight") next = (index + 1) % order.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + order.length) % order.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = order.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      setSourceMethod(order[next]);
+      document.getElementById(`planning-source-${order[next]}-tab`)?.focus();
+    }
+  }
 
   function changeBrief(values: Partial<typeof drafts.brief>) {
     p.updateDrafts({ ...drafts, brief: { ...drafts.brief, ...values } });
@@ -108,6 +142,10 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
     const { goal, detail, desiredPageCount } = drafts.brief;
     const content: BriefContent = { goal, audience, detail, contentLanguage: "vi", desiredPageCount, mustKeepNotes: notes };
     void p.save("brief", content);
+  }
+
+  function changeUrlPreview(values: Partial<NonNullable<typeof p.urlPreviewDraft>>) {
+    if (p.urlPreviewDraft) p.setUrlPreviewDraft({ ...p.urlPreviewDraft, ...values });
   }
 
   return <div className={styles.page}>
@@ -143,35 +181,109 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
           <Button variant="ghost" size="sm" onClick={p.reload}>{t("reload")}</Button>
         </div>}
         {(loaded.enabled || loaded.source || loaded.brief) && <div className={styles.inputs}>
-          <form className={styles.card} aria-labelledby="planning-source" onSubmit={event => {
-            event.preventDefault();
-            setSourceAttempted(true);
-            if (validSource && !formDisabled) void p.save("source");
-          }}>
+          <section className={styles.card} aria-labelledby="planning-source">
             <div className={styles.cardHeading}><FileText size={18} aria-hidden="true" /><h3 id="planning-source">{t("source")}</h3></div>
-            <label htmlFor="planning-source-title">{t("sourceTitle")}
-              <input id="planning-source-title" value={drafts.source.title} disabled={formDisabled}
-                aria-invalid={titleError ? true : undefined}
-                aria-describedby={titleError ? "planning-source-title-error" : undefined}
-                onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, title: event.target.value } })} />
-            </label>
-            {titleError && <p id="planning-source-title-error" role="alert" className={styles.fieldError}>{t(titleError)}</p>}
-            <label htmlFor="planning-source-text">{t("sourceText")}
-              <textarea id="planning-source-text" rows={7} value={drafts.source.text} disabled={formDisabled}
-                aria-invalid={textError ? true : undefined}
-                aria-describedby={[textError ? "planning-source-text-error" : "", "planning-source-limit"].filter(Boolean).join(" ")}
-                onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, text: event.target.value } })} />
-            </label>
-            <p id="planning-source-limit" className={styles.hint}>{t("sourceLimit", { count: points })}</p>
-            {textError && <p id="planning-source-text-error" role="alert" className={styles.fieldError}>{t(textError)}</p>}
-            {analysisNeeded && <p role="status" className={styles.hint}>{t("sourceChanged")}</p>}
-            <div className={styles.actions}>
-              <Button type="submit" variant="outline" disabled={formDisabled || !validSource || !sourceDirty}>{t("saveSource")}</Button>
-              <span className={styles.hint} role="status">
-                {busy && p.savingKind === "source" ? t("saving") : sourceDirty ? t("unsaved") : loaded.source ? t("saved") : ""}
-              </span>
+            <div className={styles.tablist} role="tablist" aria-label={t("source")} onKeyDown={sourceTabKeys}>
+              <button type="button" role="tab" id="planning-source-text-tab" className={styles.tab}
+                aria-selected={sourceMethod === "text"} aria-controls="planning-source-text-panel"
+                tabIndex={sourceMethod === "text" ? 0 : -1} onClick={() => selectSourceMethod("text")}>
+                {t("sourceMethodText")}
+              </button>
+              <button type="button" role="tab" id="planning-source-url-tab" className={styles.tab}
+                aria-selected={sourceMethod === "url"} aria-controls="planning-source-url-panel"
+                tabIndex={sourceMethod === "url" ? 0 : -1} onClick={() => selectSourceMethod("url")}>
+                {t("sourceMethodUrl")}
+              </button>
             </div>
-          </form>
+            {sourceMethod === "text" ? <form id="planning-source-text-panel" role="tabpanel"
+              aria-labelledby="planning-source-text-tab" className={styles.stack} onSubmit={event => {
+                event.preventDefault();
+                setSourceAttempted(true);
+                if (validSource && !formDisabled) void p.save("source");
+              }}>
+              <label htmlFor="planning-source-title">{t("sourceTitle")}
+                <input id="planning-source-title" value={drafts.source.title} disabled={formDisabled}
+                  aria-invalid={titleError ? true : undefined}
+                  aria-describedby={titleError ? "planning-source-title-error" : undefined}
+                  onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, title: event.target.value } })} />
+              </label>
+              {titleError && <p id="planning-source-title-error" role="alert" className={styles.fieldError}>{t(titleError)}</p>}
+              <label htmlFor="planning-source-text">{t("sourceText")}
+                <textarea id="planning-source-text" rows={7} value={drafts.source.text} disabled={formDisabled}
+                  aria-invalid={textError ? true : undefined}
+                  aria-describedby={[textError ? "planning-source-text-error" : "", "planning-source-limit"].filter(Boolean).join(" ")}
+                  onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, text: event.target.value } })} />
+              </label>
+              <p id="planning-source-limit" className={styles.hint}>{t("sourceLimit", { count: points })}</p>
+              {textError && <p id="planning-source-text-error" role="alert" className={styles.fieldError}>{t(textError)}</p>}
+              {analysisNeeded && <p role="status" className={styles.hint}>{t("sourceChanged")}</p>}
+              <div className={styles.actions}>
+                <Button type="submit" variant="outline" disabled={formDisabled || !validSource || !sourceDirty}>{t("saveSource")}</Button>
+                <span className={styles.hint} role="status">
+                  {busy && p.savingKind === "source" ? t("saving") : sourceDirty ? t("unsaved") : loaded.source ? t("saved") : ""}
+                </span>
+              </div>
+            </form> : <div id="planning-source-url-panel" role="tabpanel"
+              aria-labelledby="planning-source-url-tab" className={styles.stack}>
+              <label htmlFor="planning-source-url">{t("urlLabel")}
+                <input id="planning-source-url" value={p.urlDraft} disabled={formDisabled} autoComplete="off"
+                  aria-invalid={Boolean(p.urlDraft) && !urlValid ? true : undefined}
+                  aria-describedby={["planning-source-url-hint", p.urlDraft && !urlValid ? "planning-source-url-error" : ""]
+                    .filter(Boolean).join(" ")}
+                  onChange={event => p.setUrlDraft(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      if (urlValid && !formDisabled) void p.startUrlImport();
+                    }
+                  }} />
+              </label>
+              <p id="planning-source-url-hint" className={styles.hint}>{t("urlHint")}</p>
+              {p.urlDraft && !urlValid && <p id="planning-source-url-error" role="alert" className={styles.fieldError}>
+                {t("urlErrors.invalid_url")}
+              </p>}
+              <div className={styles.actions}>
+                <Button type="button" onClick={() => void p.startUrlImport()} disabled={formDisabled || !urlValid}>
+                  {t("fetchUrl")}
+                </Button>
+                <span className={styles.hint} role="status">{urlStatus}</span>
+                {p.urlWaiting && <Button type="button" variant="ghost" size="sm" onClick={p.stopUrlWaiting}>
+                  {t("urlStopWaiting")}
+                </Button>}
+                {urlCanResume && <Button type="button" variant="outline" size="sm" onClick={() => void p.checkUrlStatus()}>
+                  {t("urlResume")}
+                </Button>}
+              </div>
+              {p.urlError && <div className={styles.alert} role="alert">
+                <p>{t(`urlErrors.${urlErrorCode ?? "generic"}`)}</p>
+                <p className={styles.hint}>{t(urlRetryable ? "urlErrorRetry" : "urlErrorPaste")}</p>
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={p.retryUrlImport}>
+                  {t("urlRetry")}
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => selectSourceMethod("text")}>
+                  {t("urlSwitchPaste")}
+                </Button>
+              </div>}
+              {p.urlPreview && p.urlPreviewDraft && <div className={styles.stack}>
+                <label htmlFor="planning-url-preview-title">{t("urlPreviewTitle")}
+                  <input id="planning-url-preview-title" value={p.urlPreviewDraft.title} disabled={formDisabled}
+                    onChange={event => changeUrlPreview({ title: event.target.value })} />
+                </label>
+                <label htmlFor="planning-url-preview-text">{t("urlPreviewText")}
+                  <textarea id="planning-url-preview-text" rows={10} value={p.urlPreviewDraft.text} disabled={formDisabled}
+                    onChange={event => changeUrlPreview({ text: event.target.value })} />
+                </label>
+                {p.urlPreview.provenance && (p.urlPreview.provenance as { titleTruncated?: boolean }).titleTruncated &&
+                  <p role="status" className={styles.hint}>{t("urlTruncated")}</p>}
+                <p className={styles.hint}>{t("urlPreviewHint")}</p>
+                <div className={styles.actions}>
+                  <Button type="button" disabled={formDisabled || (p.urlBound && !urlEdited)}
+                    onClick={() => void p.confirmUrlSource()}>{t("saveSource")}</Button>
+                  <span className={styles.hint} role="status">{p.urlBound ? t("urlBound") : t("urlUnconfirmed")}</span>
+                </div>
+              </div>}
+            </div>}
+          </section>
           <form className={styles.card} aria-labelledby="planning-brief" onSubmit={event => { event.preventDefault(); if (validBrief && !formDisabled) submitBrief(); }}>
             <div className={styles.cardHeading}><BookOpen size={18} aria-hidden="true" /><h3 id="planning-brief">{t("brief")}</h3></div>
             <div className={styles.fields}>

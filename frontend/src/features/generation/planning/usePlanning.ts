@@ -25,13 +25,16 @@ type Save =
   | { kind: "source"; body: SourceDraft & { parentSourceId: string | null; idempotencyKey: string } }
   | { kind: "brief"; body: { content: BriefContent; idempotencyKey: string } };
 type PendingSave = { baseVersion: number; createdAt?: number; request?: Save; bind?: WorkspaceRequest };
+// S4-01b: one durable url_import attempt. The key is created with the attempt
+// and reused for retries; a new URL or a terminal failure starts a new one.
+type UrlAttempt = { url: string; idempotencyKey: string; baseWorkspaceVersion: number; createdAt: number };
 type DirectionDraft = {
   analysisId: string; briefId: string; createdAt: number;
   request?: DirectionRequest; setId?: string; selectedId: string | null;
 };
 type Backup = {
   drafts?: Partial<Drafts>; attempt?: AnalysisRequest; save?: PendingSave;
-  directions?: DirectionDraft; logoutMarker?: string | null;
+  directions?: DirectionDraft; urlDraft?: string; urlAttempt?: UrlAttempt; logoutMarker?: string | null;
 };
 type Candidate = { analysis: Analysis; baseWorkspaceVersion: number };
 type Conflict = { workspace: Workspace; source: Source | null };
@@ -107,7 +110,8 @@ function readBackup(key: string): Backup {
 function saveBackup(key: string, patch: Partial<Backup>) {
   try {
     const backup = { ...readBackup(key), ...patch, logoutMarker: analysisLogoutMarker() };
-    if (backup.drafts || backup.attempt || backup.save || backup.directions) sessionStorage.setItem(key, JSON.stringify(backup));
+    if (backup.drafts || backup.attempt || backup.save || backup.directions ||
+      backup.urlDraft || backup.urlAttempt) sessionStorage.setItem(key, JSON.stringify(backup));
     else sessionStorage.removeItem(key);
   } catch { /* The current tab still keeps its live form and job state. */ }
 }
@@ -133,6 +137,14 @@ export function usePlanning(projectId: string, artifactId: string) {
   const [sourceRecovery, setSourceRecovery] = useState<SourceDraft | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [savingKind, setSavingKind] = useState<Save["kind"] | null>(null);
+  const [urlDraft, setUrlDraftState] = useState("");
+  const [urlAttempt, setUrlAttempt] = useState<UrlAttempt | null>(null);
+  const [urlJob, setUrlJob] = useState<Job | null>(null);
+  const [urlWaiting, setUrlWaiting] = useState(false);
+  const [urlPreview, setUrlPreview] = useState<Source | null>(null);
+  const [urlPreviewDraft, setUrlPreviewDraft] = useState<SourceDraft | null>(null);
+  const [urlBound, setUrlBound] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pollInterrupted, setPollInterrupted] = useState(false);
@@ -152,6 +164,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       const previous = state.current;
       if (loggedOut && previous) saveBackup(storageKey(previous.userId, projectId, artifactId), {
         drafts: undefined, attempt: undefined, save: undefined, directions: undefined,
+        urlDraft: undefined, urlAttempt: undefined,
       });
       ++scopeEpoch.current;
       state.current = null;
@@ -167,6 +180,14 @@ export function usePlanning(projectId: string, artifactId: string) {
       setSourceRecovery(null);
       setConflict(null);
       setSavingKind(null);
+      setUrlDraftState("");
+      setUrlAttempt(null);
+      setUrlJob(null);
+      setUrlWaiting(false);
+      setUrlPreview(null);
+      setUrlPreviewDraft(null);
+      setUrlBound(false);
+      setUrlError(null);
       setBusy(false);
       setError(null);
       setPollInterrupted(false);
@@ -243,9 +264,50 @@ export function usePlanning(projectId: string, artifactId: string) {
           if (!restoredDirection) saveBackup(key, { directions: undefined });
         }
         setPendingAttempt(attempt);
+        // S4-01b: recover a saved URL import attempt by kind + key. Resume
+        // means GET — never re-create the job.
+        setUrlDraftState(backup.urlDraft ?? "");
+        if (backup.urlAttempt && !mutationExpired(backup.urlAttempt.createdAt)) {
+          try {
+            const { items } = await api.jobs("url_import", backup.urlAttempt.idempotencyKey);
+            if (!current()) return;
+            const recovered = items.find(item => item.kind === "url_import" &&
+              item.projectId === projectId && item.artifactId === artifactId);
+            if (!recovered) {
+              setUrlAttempt(null);
+              saveBackup(key, { urlAttempt: undefined });
+            } else {
+              setUrlAttempt(backup.urlAttempt);
+              setUrlJob(recovered);
+              if (recovered.status === "succeeded" && recovered.result?.resourceType === "source") {
+                const { source: imported } = await api.source(recovered.result.id);
+                if (!current()) return;
+                if (imported.projectId !== projectId || imported.artifactId !== artifactId ||
+                  imported.id !== recovered.result.id) throw new Error("scope");
+                setUrlPreview(imported);
+                setUrlPreviewDraft({ title: imported.title, text: imported.text });
+                setUrlBound(workspace.sourceId === imported.id);
+                setUrlWaiting(false);
+                setUrlError(null);
+              } else if (recovered.status === "failed") {
+                setUrlWaiting(false);
+                setUrlError(recovered.error?.code ?? "unconfirmed");
+              } else {
+                setUrlWaiting(true);
+                setUrlError(null);
+              }
+            }
+          } catch {
+            /* Keep the attempt; the next load resumes it with GET. */
+          }
+        } else if (backup.urlAttempt) {
+          setUrlAttempt(null);
+          saveBackup(key, { urlAttempt: undefined });
+          setUrlError("pending_expired");
+        }
         if (workspace.sourceId && workspace.briefId) {
           try {
-            const { items } = await api.jobs(attempt?.idempotencyKey);
+            const { items } = await api.jobs("analysis", attempt?.idempotencyKey);
             if (!current() || state.current?.workspace !== workspace || writing.current) return;
             const recovered = items.find(item => item.kind === "analysis" && item.projectId === projectId &&
               item.artifactId === artifactId && sameAttempt(fromJob(item), workspace) &&
@@ -316,6 +378,49 @@ export function usePlanning(projectId: string, artifactId: string) {
     return () => { stopped = true; clearTimeout(timer); };
   }, [api, artifactId, jobId, pollVersion, projectId, waiting]);
 
+  // S4-01b: poll the url_import job while the user waits. Stopping only ends
+  // this polling — the server job keeps running and resume is always a GET.
+  const urlJobId = urlJob?.id;
+  useEffect(() => {
+    if (!urlJobId || !urlWaiting) return;
+    const epoch = scopeEpoch.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const current = () => !stopped && scopeEpoch.current === epoch;
+    async function check() {
+      if (!current()) return;
+      try {
+        const { job: snapshot } = await api.job(urlJobId!);
+        if (!current()) return;
+        if (snapshot.kind !== "url_import" || snapshot.projectId !== projectId ||
+          snapshot.artifactId !== artifactId || snapshot.id !== urlJobId) throw new Error("scope");
+        setUrlJob(snapshot);
+        if (snapshot.status === "succeeded" && snapshot.result?.resourceType === "source") {
+          const { source: imported } = await api.source(snapshot.result.id);
+          if (!current()) return;
+          if (imported.projectId !== projectId || imported.artifactId !== artifactId ||
+            imported.id !== snapshot.result.id) throw new Error("scope");
+          setUrlPreview(imported);
+          setUrlPreviewDraft({ title: imported.title, text: imported.text });
+          setUrlBound(state.current?.workspace.sourceId === imported.id);
+          setUrlWaiting(false);
+          setUrlError(null);
+          return;
+        }
+        if (snapshot.status === "failed" || snapshot.status === "cancelled") {
+          setUrlWaiting(false);
+          setUrlError(snapshot.error?.code ?? "unconfirmed");
+          return;
+        }
+        timer = setTimeout(() => void check(), 1500);
+      } catch (issue) {
+        if (current()) { setUrlWaiting(false); setUrlError(errorCode(issue)); }
+      }
+    }
+    timer = setTimeout(() => void check(), 1500);
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, [api, artifactId, projectId, urlJobId, urlWaiting]);
+
   function updateDrafts(next: Drafts) {
     setDrafts(next);
     const current = state.current;
@@ -361,22 +466,27 @@ export function usePlanning(projectId: string, artifactId: string) {
     }
   }
 
-  // Bookkeeping shared by a successful bind of the source/brief operation.
+  // Bookkeeping shared by a successful bind of the source/brief/URL
+  // operation. Bind-only operations (URL confirmation) leave both text drafts
+  // untouched; only the explicitly saved field is reset to its server value.
   async function applyBound(context: Loaded, current: () => boolean, workspace: Workspace,
-    operation: PendingSave, source: Source | null, brief: Brief | null) {
+    operation: PendingSave, source: Source | null, brief: Brief | null): Promise<boolean> {
     const [sourceResult, briefResult] = await Promise.all([
       workspace.sourceId && source?.id !== workspace.sourceId ? api.source(workspace.sourceId) : null,
       workspace.briefId && brief?.id !== workspace.briefId ? api.brief(workspace.briefId) : null,
     ]);
-    if (!current()) return;
+    if (!current()) return false;
     const next = {
       ...context, workspace, source: sourceResult?.source ?? source,
       brief: briefResult?.brief ?? brief, active: null, directions: null, savedDirection: null,
     };
     const reset = savedDrafts(next.source, next.brief);
-    const nextDrafts = operation.request?.kind === "source"
+    const kind = operation.request?.kind;
+    const nextDrafts = kind === "source"
       ? { ...drafts, source: reset.source }
-      : { ...drafts, brief: reset.brief };
+      : kind === "brief"
+        ? { ...drafts, brief: reset.brief }
+        : drafts;
     state.current = next;
     setLoaded(next);
     setDrafts(nextDrafts);
@@ -392,14 +502,15 @@ export function usePlanning(projectId: string, artifactId: string) {
     saveBackup(storageKey(context.userId, projectId, artifactId), {
       drafts: changedDrafts(nextDrafts, reset), attempt: undefined, save: undefined, directions: undefined,
     });
+    return true;
   }
 
   async function finishBind(context: Loaded, current: () => boolean, operation: PendingSave,
-    source: Source | null, brief: Brief | null) {
-    if (!operation.bind) return;
+    source: Source | null, brief: Brief | null): Promise<boolean> {
+    if (!operation.bind) return false;
     const { workspace } = await api.bind(operation.bind);
-    if (!current()) return;
-    await applyBound(context, current, workspace, operation, source, brief);
+    if (!current()) return false;
+    return applyBound(context, current, workspace, operation, source, brief);
   }
 
   function save(kind: Save["kind"], content?: BriefContent) {
@@ -459,17 +570,22 @@ export function usePlanning(projectId: string, artifactId: string) {
   function adoptLocalVersion() {
     return mutate(async (context, current) => {
       const operation = pendingSave;
-      if (!context.enabled || !operation?.request) return;
+      if (!context.enabled || !operation || (!operation.request && !operation.bind)) return;
+      // Analysis and direction binds keep the reload-only path; only snapshots
+      // (request-driven) and URL confirmations (bind-only) can be adopted.
+      if (!operation.request && operation.bind?.analysisId) return;
       if (mutationExpired(operation.createdAt)) { setError("pending_expired"); return; }
       const key = storageKey(context.userId, projectId, artifactId);
       const response = await api.workspace();
       if (!current()) return;
       const fresh = response.workspace;
       if (fresh.projectId !== projectId || fresh.artifactId !== artifactId) throw new Error("scope");
-      const kind = operation.request.kind;
-      const refs = kind === "source"
+      const kind = operation.request?.kind;
+      const refs: Partial<WorkspaceRequest> = kind === "source"
         ? { sourceId: operation.bind?.sourceId ?? null }
-        : { briefId: operation.bind?.briefId ?? null };
+        : kind === "brief"
+          ? { briefId: operation.bind?.briefId ?? null }
+          : { sourceId: operation.bind?.sourceId ?? null };
       const alreadyBound = Boolean(refs.sourceId && fresh.sourceId === refs.sourceId) ||
         Boolean(refs.briefId && fresh.briefId === refs.briefId);
       let source = context.source;
@@ -477,6 +593,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       let nextOp: PendingSave = { ...operation, baseVersion: fresh.version };
       if (!alreadyBound) {
         if (!nextOp.bind) {
+          if (!operation.request) return;
           if (kind === "source") {
             const result = await api.createSource(operation.request.body);
             if (!current()) return;
@@ -535,7 +652,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       setPendingAttempt(payload);
       saveBackup(key, { attempt: payload });
       setPollInterrupted(false);
-      const found = checkOnly || pendingAttempt ? (await api.jobs(payload.idempotencyKey)).items[0] : undefined;
+      const found = checkOnly || pendingAttempt ? (await api.jobs("analysis", payload.idempotencyKey)).items[0] : undefined;
       if (!current()) return;
       if (checkOnly && !found) { setError("unconfirmed"); return; }
       let next = found;
@@ -679,6 +796,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     const current = state.current;
     if (current) saveBackup(storageKey(current.userId, projectId, artifactId), {
       drafts: changedDrafts(drafts, savedDrafts(current.source, current.brief)), save: undefined, attempt: undefined,
+      urlDraft: urlDraft || undefined,
       directions: directionDraft?.request && mutationExpired(directionDraft.createdAt)
         ? undefined : directionDraft ?? undefined,
     });
@@ -702,6 +820,159 @@ export function usePlanning(projectId: string, artifactId: string) {
     setWaiting(true);
   }
 
+  // S4-01b: the FE mirror of the enqueue syntax rules. The backend re-validates
+  // every rule and owns the network policy; this only disables the button.
+  function validImportDraft(value: string): boolean {
+    if (!value || /[\s\x00-\x1f]/.test(value)) return false;
+    let parsed: URL;
+    try { parsed = new URL(value); } catch { return false; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    // WHATWG normalization already strips default ports; anything left is off-scheme.
+    if (parsed.port !== "" || !parsed.hostname) return false;
+    return true;
+  }
+
+  function setUrlDraft(value: string) {
+    setUrlDraftState(value);
+    const current = state.current;
+    if (current) saveBackup(storageKey(current.userId, projectId, artifactId), { urlDraft: value || undefined });
+  }
+
+  // Reserves (or resumes) one url_import job. The attempt's idempotency key is
+  // created once: timeouts and double clicks replay it; a terminal result or a
+  // different URL starts a fresh attempt with a new key.
+  function startUrlImport() {
+    return mutate(async (context, current) => {
+      if (!context.enabled) return;
+      const value = urlDraft.trim();
+      if (!validImportDraft(value)) { setUrlError("invalid_url"); return; }
+      const key = storageKey(context.userId, projectId, artifactId);
+      const inFlight = urlJob && (urlJob.status === "queued" || urlJob.status === "running");
+      const attempt: UrlAttempt = urlAttempt && urlAttempt.url === value && (inFlight || !urlJob)
+        ? urlAttempt
+        : { url: value, idempotencyKey: crypto.randomUUID(), baseWorkspaceVersion: context.workspace.version, createdAt: Date.now() };
+      const freshAttempt = attempt !== urlAttempt;
+      setUrlAttempt(attempt);
+      saveBackup(key, { urlAttempt: attempt });
+      setUrlError(null);
+      if (freshAttempt) {
+        // The old result stays in job history only; the preview on screen is
+        // replaced solely when the new job succeeds.
+        setUrlJob(null);
+        setUrlWaiting(false);
+      }
+      try {
+        const { job: created } = await api.urlImport({
+          url: attempt.url, baseWorkspaceVersion: attempt.baseWorkspaceVersion,
+          idempotencyKey: attempt.idempotencyKey,
+        });
+        if (!current()) return;
+        if (created.kind !== "url_import" || created.idempotencyKey !== attempt.idempotencyKey ||
+          created.projectId !== projectId || created.artifactId !== artifactId) throw new Error("scope");
+        setUrlJob(created);
+        setUrlWaiting(true);
+        setUrlError(null);
+      } catch (issue) {
+        if (current() && requestRejected(issue) && !(issue instanceof APIError && issue.status === 429)) {
+          // A definite rejection reserved nothing — drop the attempt so the
+          // next click starts with a new key.
+          setUrlAttempt(null);
+          saveBackup(key, { urlAttempt: undefined });
+        }
+        if (current()) {
+          setUrlError(issue instanceof APIError && issue.status === 401 ? "unauthenticated"
+            : issue instanceof APIError && issue.code ? issue.code : "unconfirmed");
+        }
+      }
+    });
+  }
+
+  function stopUrlWaiting() {
+    // Stops the browser's polling only; it never claims the HTTP job stopped.
+    setUrlWaiting(false);
+  }
+
+  function checkUrlStatus() {
+    return mutate(async (_context, current) => {
+      if (urlJob && (urlJob.status === "queued" || urlJob.status === "running")) {
+        setUrlError(null);
+        setUrlWaiting(true);
+        return;
+      }
+      if (urlAttempt && !urlJob) {
+        // An enqueue whose response was lost: recover with GET by key.
+        const { items } = await api.jobs("url_import", urlAttempt.idempotencyKey);
+        if (!current()) return;
+        const found = items.find(item => item.kind === "url_import" &&
+          item.projectId === projectId && item.artifactId === artifactId);
+        if (!found) { setUrlError("unconfirmed"); return; }
+        setUrlJob(found);
+        setUrlError(null);
+        setUrlWaiting(true);
+      }
+    });
+  }
+
+  // Terminal failure: the next fetch is a NEW attempt with a NEW key.
+  function retryUrlImport() {
+    setUrlAttempt(null);
+    setUrlJob(null);
+    setUrlError(null);
+    const current = state.current;
+    if (current) saveBackup(storageKey(current.userId, projectId, artifactId), { urlAttempt: undefined });
+  }
+
+  // User confirmation: bind the fetched snapshot (or an edited child of it).
+  // Nothing binds automatically when the job merely succeeds.
+  function confirmUrlSource() {
+    return mutate(async (context, current) => {
+      if (!context.enabled || !urlPreview || !urlPreviewDraft) return;
+      const key = storageKey(context.userId, projectId, artifactId);
+      const edited = urlPreviewDraft.title !== urlPreview.title || urlPreviewDraft.text !== urlPreview.text;
+      let finalSource = urlPreview;
+      let sourceId = urlPreview.id;
+      if (edited) {
+        const result = await api.createSource({
+          title: urlPreviewDraft.title, text: urlPreviewDraft.text,
+          parentSourceId: urlPreview.id, idempotencyKey: crypto.randomUUID(),
+        });
+        if (!current()) return;
+        await verifySourceResponse(result.source, { projectId, artifactId });
+        finalSource = result.source;
+        sourceId = result.source.id;
+      }
+      const operation: PendingSave = {
+        baseVersion: context.workspace.version, createdAt: Date.now(),
+        bind: bindBody(context.workspace, { sourceId }),
+      };
+      setPendingSave(operation);
+      saveBackup(key, { save: operation });
+      let applied = false;
+      try {
+        applied = await finishBind(context, current, operation, finalSource, context.brief);
+      } catch (issue) {
+        if (issue instanceof APIError && issue.code === "workspace_conflict") await refreshConflict(current, context);
+        throw issue;
+      }
+      if (!applied || !current()) return;
+      setUrlPreview(finalSource);
+      setUrlPreviewDraft({ title: finalSource.title, text: finalSource.text });
+      setUrlBound(true);
+      setUrlAttempt(null);
+      setUrlDraftState("");
+      // The text tab follows the newly bound source unless the user is in the
+      // middle of a paste draft — switching methods must never lose it.
+      const previousSaved = savedDrafts(context.source, context.brief);
+      if (JSON.stringify(drafts.source) === JSON.stringify(previousSaved.source)) {
+        const synced = { ...drafts, source: { title: finalSource.title, text: finalSource.text } };
+        setDrafts(synced);
+        saveBackup(key, { drafts: changedDrafts(synced, savedDrafts(finalSource, context.brief)) });
+      }
+      saveBackup(key, { urlAttempt: undefined, urlDraft: undefined });
+    });
+  }
+
   const changes = changedDrafts(drafts, savedDrafts(loaded?.source ?? null, loaded?.brief ?? null));
   const selectedDirectionId = directionDraft ? directionDraft.selectedId : loaded?.workspace.directionId ?? null;
   const directionDirty = Boolean(loaded && selectedDirectionId && (loaded.directions?.id !== loaded.workspace.directionSetId ||
@@ -709,10 +980,14 @@ export function usePlanning(projectId: string, artifactId: string) {
   return {
     loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
     sourceRecovery, conflict, savingKind,
+    urlDraft, urlAttempt, urlJob, urlWaiting, urlPreview, urlPreviewDraft, urlBound, urlError,
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
+    urlDirty: Boolean(urlDraft.trim()),
     updateDrafts, save, start, bindAnalysis, reload, checkStatus, requestDirections, selectDirection, saveDirection, retrySave,
     keepLocalDraft, useServerSource, adoptLocalVersion,
+    setUrlDraft, validImportDraft, startUrlImport, stopUrlWaiting, checkUrlStatus, retryUrlImport, confirmUrlSource,
+    setUrlPreviewDraft,
   };
 }
