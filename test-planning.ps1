@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [uri]$ApiBaseUrl = 'http://127.0.0.1:18080',
     [uri]$WebBaseUrl = 'http://localhost:3000'
@@ -231,6 +231,51 @@ Assert-That (@($outlineSnapshot.pages).Count -ge 1 -and @($outlineSnapshot.pages
 $unboundOutline = (Invoke-Api Get "$planning/workspace").workspace
 Assert-That ($null -eq $unboundOutline.outlineId -and $null -eq $unboundOutline.approvedOutlineId) 'Worker auto-bound outline without user approval.'
 
+# S4-06 Outline Draft Save & Approval Smoke Test
+$draftContent = @{
+    pages = $outlineSnapshot.pages
+    requiredUnitIds = $outlineSnapshot.requiredUnitIds
+    omittedUnits = $outlineSnapshot.omittedUnits
+    repetitions = $outlineSnapshot.repetitions
+    acknowledgments = $outlineSnapshot.acknowledgments
+}
+$draftContent.pages[0].title = 'Tiêu đề ảnh đã chỉnh sửa qua smoke test'
+$saveDraftReq = @{
+    parentOutlineId = $outlineSnapshot.id
+    content = $draftContent
+    baseWorkspaceVersion = $selected.version
+    idempotencyKey = (New-Key)
+}
+$draftRes = Invoke-Api Post "$planning/outline-drafts" $saveDraftReq
+$savedDraft = $draftRes.outline
+$draftWs = $draftRes.workspace
+Assert-That ($savedDraft.status -eq 'draft' -and $draftWs.version -eq ($selected.version + 1)) 'Draft save failed to increment workspace version or return draft status.'
+Assert-That ($draftWs.outlineId -eq $savedDraft.id -and $null -eq $draftWs.approvedOutlineId) 'Draft save failed to bind outlineId or clear approvedOutlineId.'
+
+# S4-06 Approve Outline
+$approveReq = @{
+    contentHash = $savedDraft.contentHash
+    baseWorkspaceVersion = $draftWs.version
+    acknowledgments = @('custom_content', 'ambiguities', 'unmet_notes')
+    idempotencyKey = (New-Key)
+}
+$appRes = Invoke-Api Post "$planning/outlines/$($savedDraft.id)/approve" $approveReq
+$approvedOutline = $appRes.outline
+$appWs = $appRes.workspace
+Assert-That ($approvedOutline.status -eq 'approved' -and $appWs.approvedOutlineId -eq $savedDraft.id) 'Approval failed to set approved status or bind approvedOutlineId.'
+Assert-That ($appWs.version -eq ($draftWs.version + 1)) 'Approval failed to increment workspace version.'
+
+# S4-06 Editing after approval clears approval
+$postApproveDraftReq = @{
+    parentOutlineId = $savedDraft.id
+    content = $draftContent
+    baseWorkspaceVersion = $appWs.version
+    idempotencyKey = (New-Key)
+}
+$postAppDraftRes = Invoke-Api Post "$planning/outline-drafts" $postApproveDraftReq
+$postAppWs = $postAppDraftRes.workspace
+Assert-That ($null -eq $postAppWs.approvedOutlineId) 'Editing after approval did not clear active approvedOutlineId.'
+
 Register-TestUser $otherOwner "analysis-other-$runId@example.test" $password
 Assert-HttpError 404 { Invoke-Api Get "$planning/workspace" $null $otherOwner }
 Assert-HttpError 404 { Invoke-Api Get "$planning/jobs?kind=analysis" $null $otherOwner }
@@ -242,6 +287,6 @@ Assert-HttpError 404 { Invoke-Api Get "$planning/jobs/$($outlineJob.id)" $null $
 $after = (Invoke-Api Get $artifactPath).artifact
 Assert-That ($after.revision -eq $artifact.revision) 'Analysis changed the document revision.'
 
-Write-Host '[PASS] Analysis, grounded directions, candidate outline, replay, isolation and zero canvas mutation.'
+Write-Host '[PASS] Analysis, grounded directions, outline generation, draft save, approval, replay, isolation and zero canvas mutation.'
 Write-Host "Open $($WebBaseUrl.AbsoluteUri.TrimEnd('/'))${artifactPath}?mode=analysis"
 Write-Host "Test login: $email / $password"

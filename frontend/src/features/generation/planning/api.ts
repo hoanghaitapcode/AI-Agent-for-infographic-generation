@@ -112,6 +112,28 @@ export type OutlineIssue = {
   unitId?: string;
 };
 
+export type OutlineDraftContent = {
+  pages: OutlinePage[];
+  requiredUnitIds?: string[];
+  omittedUnits?: { unitId: string; reason: string }[];
+  repetitions?: { unitId: string; reason: string }[];
+  acknowledgments?: string[];
+};
+
+export type SaveOutlineDraftRequest = {
+  parentOutlineId: string | null;
+  content: OutlineDraftContent;
+  baseWorkspaceVersion: number;
+  idempotencyKey: string;
+};
+
+export type ApproveOutlineRequest = {
+  contentHash: string;
+  baseWorkspaceVersion: number;
+  acknowledgments: string[];
+  idempotencyKey: string;
+};
+
 export type OutlineJobRequest = {
   analysisId: string;
   briefId: string;
@@ -180,5 +202,9 @@ export function planningApi({ projectId, artifactId }: Scope) {
     directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
     enqueueOutline: (body: OutlineJobRequest) => request<{ job: Job }>("/outline-jobs", "POST", body),
     outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] }>(`/outlines/${encodeURIComponent(id)}`),
+    saveOutlineDraft: (body: SaveOutlineDraftRequest) =>
+      request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] }>("/outline-drafts", "POST", body),
+    approveOutline: (id: string, body: ApproveOutlineRequest) =>
+      request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] }>(`/outlines/${encodeURIComponent(id)}/approve`, "POST", body),
   };
 }

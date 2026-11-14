@@ -978,3 +978,25 @@ func (q *Queries) SucceedPlanningOutline(ctx context.Context, arg SucceedPlannin
 	}
 	return result.RowsAffected(), nil
 }
+
+const updatePlanningOutlineSnapshot = `-- name: UpdatePlanningOutlineSnapshot :exec
+UPDATE planning_outlines SET snapshot = $4
+WHERE project_id = $1 AND artifact_id = $2 AND id = $3
+`
+
+type UpdatePlanningOutlineSnapshotParams struct {
+	ProjectID  pgtype.UUID `json:"project_id"`
+	ArtifactID pgtype.UUID `json:"artifact_id"`
+	ID         pgtype.UUID `json:"id"`
+	Snapshot   []byte      `json:"snapshot"`
+}
+
+func (q *Queries) UpdatePlanningOutlineSnapshot(ctx context.Context, arg UpdatePlanningOutlineSnapshotParams) error {
+	_, err := q.db.Exec(ctx, updatePlanningOutlineSnapshot,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.ID,
+		arg.Snapshot,
+	)
+	return err
+}

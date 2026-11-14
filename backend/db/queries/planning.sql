@@ -74,6 +74,10 @@ SELECT snapshot FROM planning_outlines WHERE project_id = $1 AND artifact_id = $
 INSERT INTO planning_outlines (id, project_id, artifact_id, analysis_id, brief_id, direction_set_id, direction_id, snapshot)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
+-- name: UpdatePlanningOutlineSnapshot :exec
+UPDATE planning_outlines SET snapshot = $4
+WHERE project_id = $1 AND artifact_id = $2 AND id = $3;
+
 -- name: GetPlanningJobByKey :one
 SELECT * FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND kind = $4 AND idempotency_key = $5;

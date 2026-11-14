@@ -38,7 +38,9 @@ func (s *Service) Routes(r chi.Router) {
 		r.Post("/direction-sets", s.scoped(s.createDirectionSetHandler))
 		r.Get("/direction-sets/{resourceId}", s.scoped(s.snapshotHandler("directionSet")))
 		r.Post("/outline-jobs", s.scoped(s.enqueueOutlineHandler))
+		r.Post("/outline-drafts", s.scoped(s.saveOutlineDraftHandler))
 		r.Get("/outlines/{resourceId}", s.scoped(s.outlineHandler))
+		r.Post("/outlines/{resourceId}/approve", s.scoped(s.approveOutlineHandler))
 		s.batchRoutes(r)
 	})
 }

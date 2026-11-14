@@ -103,6 +103,7 @@ type Querier interface {
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)
 	UpdateJobAfterSubmit(ctx context.Context, arg UpdateJobAfterSubmitParams) (Job, error)
 	UpdateJobStatus(ctx context.Context, arg UpdateJobStatusParams) (Job, error)
+	UpdatePlanningOutlineSnapshot(ctx context.Context, arg UpdatePlanningOutlineSnapshotParams) error
 	UpdateUserLastLogin(ctx context.Context, id pgtype.UUID) error
 }
 
