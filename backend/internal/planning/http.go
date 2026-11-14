@@ -32,6 +32,7 @@ func (s *Service) Routes(r chi.Router) {
 		r.Post("/briefs", s.scoped(s.createBriefHandler))
 		r.Get("/briefs/{resourceId}", s.scoped(s.snapshotHandler("brief")))
 		r.Post("/analysis-jobs", s.scoped(s.enqueueHandler))
+		r.Post("/url-import-jobs", s.scoped(s.enqueueUrlImportHandler))
 		r.Get("/jobs", s.scoped(s.listJobsHandler))
 		r.Get("/jobs/{resourceId}", s.scoped(s.jobHandler))
 		r.Get("/analyses/{resourceId}", s.scoped(s.snapshotHandler("analysis")))
@@ -289,6 +290,31 @@ func (s *Service) enqueueHandler(w http.ResponseWriter, r *http.Request, sc scop
 		return
 	}
 	value, err := s.enqueueAnalysis(r.Context(), sc, key, input)
+	respondValue(w, r, http.StatusAccepted, "job", value, err)
+}
+
+// enqueueUrlImportHandler reserves a url_import job. The body carries only the
+// address, the displayed workspace version and the idempotency key — no
+// client-supplied headers, proxies or fetch options are ever accepted.
+func (s *Service) enqueueUrlImportHandler(w http.ResponseWriter, r *http.Request, sc scope) {
+	f := readFields(w, r, "url", "baseWorkspaceVersion", "idempotencyKey")
+	var raw string
+	f.read("url", &raw, false)
+	version := f.version()
+	key := f.uuid("idempotencyKey", false)
+	var normalized string
+	if f.err == nil {
+		var err error
+		normalized, err = s.normalizeImportURL(raw)
+		if err != nil {
+			f.err = err
+		}
+	}
+	if f.err != nil {
+		respondProblem(w, r, f.err)
+		return
+	}
+	value, err := s.enqueueUrlImport(r.Context(), sc, key, urlImportInput{URL: normalized, Version: version})
 	respondValue(w, r, http.StatusAccepted, "job", value, err)
 }
 

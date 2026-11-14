@@ -28,6 +28,7 @@ type sourceProvenance struct {
 	ExtractorVersion     string    `json:"extractorVersion"`
 	ExtractedContentHash string    `json:"extractedContentHash"`
 	EditedByUser         bool      `json:"editedByUser"`
+	TitleTruncated       bool      `json:"titleTruncated"`
 }
 
 type source struct {
@@ -76,6 +77,7 @@ type job struct {
 	Status               string       `json:"status"`
 	IdempotencyKey       string       `json:"idempotencyKey"`
 	BaseWorkspaceVersion int64        `json:"baseWorkspaceVersion"`
+	SubmittedURL         string       `json:"submittedUrl,omitempty"`
 	InputRefs            jobInputRefs `json:"inputRefs"`
 	Result               *jobResult   `json:"result"`
 	Error                *JobError    `json:"error"`
@@ -149,6 +151,9 @@ func jobFromRow(row dbgen.PlanningJob) (job, error) {
 		BaseWorkspaceVersion: row.BaseWorkspaceVersion, ProviderMode: row.ProviderMode,
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(),
 		InputRefs: jobInputRefs{SourceID: row.SourceID.String(), BriefID: row.BriefID.String()},
+	}
+	if row.SubmittedUrl.Valid {
+		j.SubmittedURL = row.SubmittedUrl.String
 	}
 	if row.ResultID.Valid {
 		j.Result = &jobResult{ResourceType: row.ResultType.String, ID: row.ResultID.String()}

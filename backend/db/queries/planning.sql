@@ -113,3 +113,25 @@ WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at >
 UPDATE planning_jobs SET status = 'failed', error = $3,
     lease_token = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
 WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > clock_timestamp() AND checkpoint IS NULL;
+
+-- name: InsertPlanningUrlImportJob :one
+INSERT INTO planning_jobs (id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash,
+    base_workspace_version, provider_mode, submitted_url)
+VALUES ($1, $2, $3, $4, 'url_import', $5, $6, $7, 'none', $8)
+RETURNING *;
+
+-- name: ClaimPlanningUrlImportJob :one
+WITH candidate AS (
+    SELECT id FROM planning_jobs
+    WHERE kind = 'url_import' AND (status = 'queued' OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
+    ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE planning_jobs j SET status = 'running', lease_token = $1,
+    lease_expires_at = clock_timestamp() + interval '30 seconds',
+    run_started_at = COALESCE(j.run_started_at, clock_timestamp()), updated_at = clock_timestamp()
+FROM candidate WHERE j.id = candidate.id RETURNING j.*;
+
+-- name: SucceedPlanningUrlImportJob :execrows
+UPDATE planning_jobs SET status = 'succeeded', result_type = 'source', result_id = $3,
+    checkpoint = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
+WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > clock_timestamp() AND checkpoint IS NOT NULL;

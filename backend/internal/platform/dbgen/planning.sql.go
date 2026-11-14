@@ -58,7 +58,7 @@ WITH candidate AS (
 UPDATE planning_jobs j SET status = 'running', lease_token = $1,
     lease_expires_at = clock_timestamp() + interval '30 seconds',
     run_started_at = COALESCE(j.run_started_at, clock_timestamp()), updated_at = clock_timestamp()
-FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at
+FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at, j.submitted_url
 `
 
 func (q *Queries) ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error) {
@@ -87,6 +87,50 @@ func (q *Queries) ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtyp
 		&i.Checkpoint,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SubmittedUrl,
+	)
+	return i, err
+}
+
+const claimPlanningUrlImportJob = `-- name: ClaimPlanningUrlImportJob :one
+WITH candidate AS (
+    SELECT id FROM planning_jobs
+    WHERE kind = 'url_import' AND (status = 'queued' OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
+    ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE planning_jobs j SET status = 'running', lease_token = $1,
+    lease_expires_at = clock_timestamp() + interval '30 seconds',
+    run_started_at = COALESCE(j.run_started_at, clock_timestamp()), updated_at = clock_timestamp()
+FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at, j.submitted_url
+`
+
+func (q *Queries) ClaimPlanningUrlImportJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error) {
+	row := q.db.QueryRow(ctx, claimPlanningUrlImportJob, leaseToken)
+	var i PlanningJob
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.ArtifactID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.BaseWorkspaceVersion,
+		&i.SourceID,
+		&i.BriefID,
+		&i.ResultType,
+		&i.ResultID,
+		&i.Error,
+		&i.ProviderMode,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.RunStartedAt,
+		&i.CallsStarted,
+		&i.Checkpoint,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SubmittedUrl,
 	)
 	return i, err
 }
@@ -187,7 +231,7 @@ func (q *Queries) GetPlanningBrief(ctx context.Context, arg GetPlanningBriefPara
 }
 
 const getPlanningJob = `-- name: GetPlanningJob :one
-SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at FROM planning_jobs WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND id = $4
+SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, submitted_url FROM planning_jobs WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND id = $4
 `
 
 type GetPlanningJobParams struct {
@@ -228,12 +272,13 @@ func (q *Queries) GetPlanningJob(ctx context.Context, arg GetPlanningJobParams) 
 		&i.Checkpoint,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SubmittedUrl,
 	)
 	return i, err
 }
 
 const getPlanningJobByKey = `-- name: GetPlanningJobByKey :one
-SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at FROM planning_jobs
+SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, submitted_url FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND kind = $4 AND idempotency_key = $5
 `
 
@@ -277,6 +322,7 @@ func (q *Queries) GetPlanningJobByKey(ctx context.Context, arg GetPlanningJobByK
 		&i.Checkpoint,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SubmittedUrl,
 	)
 	return i, err
 }
@@ -425,7 +471,7 @@ func (q *Queries) InsertPlanningBrief(ctx context.Context, arg InsertPlanningBri
 const insertPlanningJob = `-- name: InsertPlanningJob :one
 INSERT INTO planning_jobs (id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, provider_mode)
 VALUES ($1, $2, $3, $4, 'analysis', $5, $6, $7, $8, $9, $10)
-RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at
+RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, submitted_url
 `
 
 type InsertPlanningJobParams struct {
@@ -478,6 +524,7 @@ func (q *Queries) InsertPlanningJob(ctx context.Context, arg InsertPlanningJobPa
 		&i.Checkpoint,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SubmittedUrl,
 	)
 	return i, err
 }
@@ -534,8 +581,66 @@ func (q *Queries) InsertPlanningSource(ctx context.Context, arg InsertPlanningSo
 	return err
 }
 
+const insertPlanningUrlImportJob = `-- name: InsertPlanningUrlImportJob :one
+INSERT INTO planning_jobs (id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash,
+    base_workspace_version, provider_mode, submitted_url)
+VALUES ($1, $2, $3, $4, 'url_import', $5, $6, $7, 'none', $8)
+RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, submitted_url
+`
+
+type InsertPlanningUrlImportJobParams struct {
+	ID                   pgtype.UUID `json:"id"`
+	OwnerID              pgtype.UUID `json:"owner_id"`
+	ProjectID            pgtype.UUID `json:"project_id"`
+	ArtifactID           pgtype.UUID `json:"artifact_id"`
+	IdempotencyKey       pgtype.UUID `json:"idempotency_key"`
+	RequestHash          []byte      `json:"request_hash"`
+	BaseWorkspaceVersion int64       `json:"base_workspace_version"`
+	SubmittedUrl         pgtype.Text `json:"submitted_url"`
+}
+
+func (q *Queries) InsertPlanningUrlImportJob(ctx context.Context, arg InsertPlanningUrlImportJobParams) (PlanningJob, error) {
+	row := q.db.QueryRow(ctx, insertPlanningUrlImportJob,
+		arg.ID,
+		arg.OwnerID,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.IdempotencyKey,
+		arg.RequestHash,
+		arg.BaseWorkspaceVersion,
+		arg.SubmittedUrl,
+	)
+	var i PlanningJob
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.ArtifactID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.BaseWorkspaceVersion,
+		&i.SourceID,
+		&i.BriefID,
+		&i.ResultType,
+		&i.ResultID,
+		&i.Error,
+		&i.ProviderMode,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.RunStartedAt,
+		&i.CallsStarted,
+		&i.Checkpoint,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SubmittedUrl,
+	)
+	return i, err
+}
+
 const listPlanningJobs = `-- name: ListPlanningJobs :many
-SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at FROM planning_jobs
+SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, submitted_url FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3
     AND ($4::text IS NULL OR kind = $4)
     AND ($5::uuid IS NULL OR idempotency_key = $5)
@@ -591,6 +696,7 @@ func (q *Queries) ListPlanningJobs(ctx context.Context, arg ListPlanningJobsPara
 			&i.Checkpoint,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SubmittedUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -719,6 +825,26 @@ type SucceedPlanningAnalysisParams struct {
 
 func (q *Queries) SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error) {
 	result, err := q.db.Exec(ctx, succeedPlanningAnalysis, arg.ID, arg.LeaseToken, arg.ResultID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const succeedPlanningUrlImportJob = `-- name: SucceedPlanningUrlImportJob :execrows
+UPDATE planning_jobs SET status = 'succeeded', result_type = 'source', result_id = $3,
+    checkpoint = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
+WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > clock_timestamp() AND checkpoint IS NOT NULL
+`
+
+type SucceedPlanningUrlImportJobParams struct {
+	ID         pgtype.UUID `json:"id"`
+	LeaseToken pgtype.UUID `json:"lease_token"`
+	ResultID   pgtype.UUID `json:"result_id"`
+}
+
+func (q *Queries) SucceedPlanningUrlImportJob(ctx context.Context, arg SucceedPlanningUrlImportJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, succeedPlanningUrlImportJob, arg.ID, arg.LeaseToken, arg.ResultID)
 	if err != nil {
 		return 0, err
 	}

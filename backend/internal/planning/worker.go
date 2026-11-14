@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -37,14 +38,29 @@ func (s *Service) runWorker(ctx context.Context) {
 	ticker := time.NewTicker(workerPoll)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		row, err := s.queries.ClaimPlanningAnalysisJob(ctx, newID())
-		if err == nil {
-			if err = s.processAnalysis(ctx, row); err == nil {
-				continue
+		var err error
+		var jobID pgtype.UUID
+		kind := "analysis"
+		claimed := false
+		if row, claimErr := s.queries.ClaimPlanningAnalysisJob(ctx, newID()); claimErr == nil {
+			jobID, claimed, err = row.ID, true, s.processAnalysis(ctx, row)
+		} else {
+			if claimErr != nil && !errors.Is(claimErr, pgx.ErrNoRows) && !errors.Is(claimErr, errLeaseLost) && ctx.Err() == nil {
+				slog.WarnContext(ctx, "planning worker operation failed", "kind", "analysis")
+			}
+			if row, claimErr := s.queries.ClaimPlanningUrlImportJob(ctx, newID()); claimErr == nil {
+				kind, jobID, claimed, err = "url_import", row.ID, true, s.processUrlImport(ctx, row)
+			} else if claimErr != nil && !errors.Is(claimErr, pgx.ErrNoRows) && !errors.Is(claimErr, errLeaseLost) && ctx.Err() == nil {
+				slog.WarnContext(ctx, "planning worker operation failed", "kind", "url_import")
 			}
 		}
-		if ctx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, errLeaseLost) {
-			slog.WarnContext(ctx, "planning worker operation failed", "jobId", row.ID.String(), "kind", "analysis")
+		if claimed {
+			if err == nil {
+				continue
+			}
+			if ctx.Err() == nil && !errors.Is(err, errLeaseLost) {
+				slog.WarnContext(ctx, "planning worker operation failed", "jobId", jobID.String(), "kind", kind)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -214,6 +230,18 @@ func (s *Service) failJob(ctx context.Context, row dbgen.PlanningJob, code strin
 		message = "The full article does not fit the analysis provider's context."
 	case "invalid_model_output":
 		message = "The analysis returned invalid content or source evidence."
+	case "url_blocked":
+		message = "The address does not point to a publicly readable page."
+	case "unsupported_content":
+		message = "The address does not return a readable HTML article."
+	case "article_not_extractable":
+		message = "No article content could be extracted from the page."
+	case "source_too_large":
+		message = "The page is larger than the source limit."
+	case "upstream_timeout":
+		message = "The site did not respond in time."
+	case "upstream_unavailable":
+		message = "The site could not be reached."
 	}
 	data, err := json.Marshal(JobError{Code: code, Message: message, Retryable: retryable})
 	if err != nil {

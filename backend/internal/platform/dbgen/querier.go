@@ -16,6 +16,7 @@ type Querier interface {
 	ClaimJobDispatch(ctx context.Context, arg ClaimJobDispatchParams) (Job, error)
 	ClaimJobForWorker(ctx context.Context, arg ClaimJobForWorkerParams) (Job, error)
 	ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
+	ClaimPlanningUrlImportJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
 	CountActivePlanningJobs(ctx context.Context, ownerID pgtype.UUID) (int64, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
@@ -67,6 +68,7 @@ type Querier interface {
 	InsertPlanningJob(ctx context.Context, arg InsertPlanningJobParams) (PlanningJob, error)
 	InsertPlanningMutation(ctx context.Context, arg InsertPlanningMutationParams) error
 	InsertPlanningSource(ctx context.Context, arg InsertPlanningSourceParams) error
+	InsertPlanningUrlImportJob(ctx context.Context, arg InsertPlanningUrlImportJobParams) (PlanningJob, error)
 	ListDocumentVersionsByProjectAndOwner(ctx context.Context, arg ListDocumentVersionsByProjectAndOwnerParams) ([]ListDocumentVersionsByProjectAndOwnerRow, error)
 	ListGenerationBatchPages(ctx context.Context, batchID pgtype.UUID) ([]GenerationBatchPage, error)
 	// Batches the coordinator must look at: a running batch, any batch with an
@@ -91,6 +93,7 @@ type Querier interface {
 	SetGenerationBatchStatus(ctx context.Context, arg SetGenerationBatchStatusParams) (GenerationBatch, error)
 	StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error)
 	SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error)
+	SucceedPlanningUrlImportJob(ctx context.Context, arg SucceedPlanningUrlImportJobParams) (int64, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error
 	TransitionJobToDispatching(ctx context.Context, arg TransitionJobToDispatchingParams) (Job, error)
 	UpdateDocumentIfRevision(ctx context.Context, arg UpdateDocumentIfRevisionParams) (UpdateDocumentIfRevisionRow, error)

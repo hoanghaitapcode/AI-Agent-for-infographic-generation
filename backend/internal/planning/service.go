@@ -22,6 +22,10 @@ type Service struct {
 	queries  *dbgen.Queries
 	enabled  bool
 	provider AnalysisProvider
+	// urlFetch is the SSRF-controlled page importer (S4-01b). The production
+	// default is the public-address fetcher; only same-package tests replace
+	// it — no flag or environment variable relaxes the policy.
+	urlFetch ArticleFetcher
 
 	// Generation batches (S4-07); see EnableGenerationBatches.
 	imageJobs  ImageJobs
@@ -33,7 +37,10 @@ type Service struct {
 }
 
 func NewService(pool *pgxpool.Pool, enabled bool, provider AnalysisProvider) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), enabled: enabled, provider: provider, batchWake: make(chan struct{}, 1)}
+	return &Service{
+		pool: pool, queries: dbgen.New(pool), enabled: enabled, provider: provider,
+		urlFetch: newPublicHTTPFetcher(), batchWake: make(chan struct{}, 1),
+	}
 }
 
 func (s *Service) capability() capability {

@@ -151,6 +151,7 @@ type PlanningJob struct {
 	Checkpoint           []byte             `json:"checkpoint"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	SubmittedUrl         pgtype.Text        `json:"submitted_url"`
 }
 
 type PlanningMutation struct {
