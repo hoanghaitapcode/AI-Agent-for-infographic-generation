@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
 import { createDocumentAPI } from "../api/documents";
 import { createEditAPI } from "../api/edits";
-import { createImageAPI } from "@/features/images/api";
+import { createImageAPI, imageAPI } from "@/features/images/api";
 import { createVersionAPI } from "@/features/data-versions/api";
 import type { NavigationState } from "@/types/navigation";
 import { useEditorIdentity } from "@/features/auth/hooks/useEditorIdentity";
@@ -20,7 +20,7 @@ export function ConnectedEditor({ projectId, artifactId, embedded, onNavigationS
   const clients = useMemo(() => {
     if (!artifactId) return undefined;
     const request = createArtifactFetch(projectId, artifactId);
-    return { document: createDocumentAPI(request), edit: createEditAPI(request), image: createImageAPI(request), version: createVersionAPI(request) };
+    return { document: createDocumentAPI(request), edit: createEditAPI(request), image: { ...createImageAPI(request), getCapabilities: imageAPI.getCapabilities }, version: createVersionAPI(request) };
   }, [projectId, artifactId]);
   if (!session.ownerId) return <section className="space-y-3 p-6">
     <p role={session.failed || session.identity.known ? "alert" : "status"}>{t(session.failed ? "projects.checkError" : session.identity.known ? "editor.relogin" : "projects.checking")}</p>
