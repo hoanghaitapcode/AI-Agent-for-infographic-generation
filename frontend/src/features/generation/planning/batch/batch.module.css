@@ -32,7 +32,9 @@
 .pageNumber { color: var(--muted-foreground); font-size: .72rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
 .body h4 { font-size: .98rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .pageState { font-size: .85rem; color: var(--muted-foreground); }
-.pageError { font-size: .85rem; line-height: 1.55; }
+.pageErrorBlock { display: grid; gap: .25rem; }
+.pageError { font-size: .85rem; line-height: 1.55; color: var(--destructive); }
+.pageErrorDetail { font-size: .78rem; line-height: 1.45; color: var(--muted-foreground); word-break: break-word; }
 .link { font-size: .85rem; text-decoration: underline; text-underline-offset: .2rem; }
 .link:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: .15rem; }
 .saved { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; color: var(--muted-foreground); }

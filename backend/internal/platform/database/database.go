@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -33,6 +34,12 @@ func ParseConfig(databaseURL string) (*pgxpool.Config, error) {
 	config.MaxConnIdleTime = maxConnectionIdle
 	config.HealthCheckPeriod = healthCheckPeriod
 	config.ConnConfig.ConnectTimeout = connectTimeout
+	if config.ConnConfig.Port == 6543 || strings.Contains(databaseURL, ":6543") {
+		// Port 6543 is typically PgBouncer in transaction pooling mode (e.g. Supabase pooler).
+		// Disable statement cache to prevent SQLSTATE 26000 / 42P05 prepared statement collisions across connections.
+		config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+		config.ConnConfig.StatementCacheCapacity = 0
+	}
 	return config, nil
 }
 
