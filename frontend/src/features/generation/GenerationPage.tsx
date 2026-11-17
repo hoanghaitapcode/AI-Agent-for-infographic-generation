@@ -14,11 +14,25 @@ import { getPromptErrorTitle, getPromptErrorDescription } from "@/features/image
 import { GeneratedResult } from "./GeneratedResult";
 import styles from "./generation.module.css";
 import type { NavigationState } from "@/types/navigation";
+import type { Project } from "@/features/projects/types";
+import type { Artifact } from "@/features/artifacts/types";
+import type { DocumentSpec } from "@/features/editor/types";
 
 const EXAMPLES = ["nature", "education", "technology"] as const;
 
-type GenerationPageProps = { projectId: string; initialTargetId?: string; artifactId?: string; initialPrompt?: string; embedded?: boolean;
-  onArtifactChanged?: () => void; onNavigationStateChange?: (state: NavigationState) => void };
+type GenerationPageProps = {
+  projectId: string;
+  initialTargetId?: string;
+  artifactId?: string;
+  initialPrompt?: string;
+  embedded?: boolean;
+  initialProject?: Project;
+  initialArtifact?: Artifact;
+  initialDocument?: DocumentSpec;
+  onArtifactChanged?: (id: string, change: { revision: number; prompt: string }) => void;
+  onNavigationStateChange?: (state: NavigationState) => void;
+};
+
 const knownGenerationErrorCodes = [
   "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
   "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
@@ -30,11 +44,11 @@ export function GenerationPage(props: GenerationPageProps) {
   return <GenerationStudio key={`${props.projectId}:${props.artifactId ?? "legacy"}:${props.initialTargetId ?? "new"}`} {...props} />;
 }
 
-function GenerationStudio({ projectId, initialTargetId, artifactId, initialPrompt, embedded, onArtifactChanged, onNavigationStateChange }: GenerationPageProps) {
+function GenerationStudio({ projectId, initialTargetId, artifactId, initialPrompt, initialProject, initialArtifact, initialDocument, embedded, onArtifactChanged, onNavigationStateChange }: GenerationPageProps) {
   const t = useTranslations("generation");
   const s = useTranslations("generation.studio");
   const tc = useTranslations("capability");
-  const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt);
+  const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt, { project: initialProject, artifact: initialArtifact, document: initialDocument });
   const capability = useCapability();
   const { job, attempt, busy, pollError, loading, loadError } = generation;
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
@@ -55,7 +69,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     onNavigationStateChange?.({ dirty: generation.promptDirty, busy: Boolean(busy || generation.savingPrompt) });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
   }, [onNavigationStateChange, generation.promptDirty, generation.savingPrompt, busy]);
-  useEffect(() => { if (!loading) onArtifactChanged?.(); }, [onArtifactChanged, generation.document?.revision, job?.status, loading]);
+  const revision = generation.document?.revision;
+  useEffect(() => {
+    if (!loading && artifactId && revision && !generation.promptDirty) {
+      onArtifactChanged?.(artifactId, { revision, prompt: generation.prompt });
+    }
+  }, [onArtifactChanged, artifactId, revision, generation.prompt, generation.promptDirty, loading]);
   useEffect(() => {
     if (!generation.promptDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };

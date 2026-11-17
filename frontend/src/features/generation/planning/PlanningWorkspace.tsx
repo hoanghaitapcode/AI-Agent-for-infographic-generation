@@ -61,17 +61,22 @@ function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysi
   </div>;
 }
 
-export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChange, onArtifactsChanged }: {
+export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChange, onArtifactsChanged, onAvailabilityChange }: {
   projectId: string;
   artifactId: string;
   onNavigationStateChange: (state: NavigationState) => void;
   /** Generating from an outline adds artifacts and saves images into them. */
   onArtifactsChanged?: () => void;
+  onAvailabilityChange?: (available: boolean) => void;
 }) {
   const t = useTranslations("planning");
   const p = usePlanning(projectId, artifactId);
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
   const dirty = sourceDirty || briefDirty || p.directionDirty || p.outlineDirty;
+  const available = loaded ? loaded.enabled || loaded.workspace.version > 0 : undefined;
+  useEffect(() => {
+    if (available !== undefined) onAvailabilityChange?.(available);
+  }, [available, onAvailabilityChange]);
   const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => {
     onNavigationStateChange({ dirty, busy: busy || batchBusy || p.outlineBusy });
