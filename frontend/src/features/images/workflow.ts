@@ -273,7 +273,7 @@ export class ImageGenerationWorkflow {
    * Submit a generation job (or retry an uncertain frozen attempt).
    * Definitive HTTP rejections clear the attempt; uncertain failures keep it.
    */
-  async start(input: { prompt: string; targetId?: string }): Promise<void> {
+  async start(input: { prompt: string; targetId?: string; size?: string; quality?: string }): Promise<void> {
     if (this.disposed || !this.scope || this.operation) return;
     const scope = this.scope;
 
@@ -301,6 +301,8 @@ export class ImageGenerationWorkflow {
           prompt,
           idempotencyKey: crypto.randomUUID(),
           artifactId: scope.artifactId ?? null,
+          size: input.size,
+          quality: input.quality,
         };
 
     if (!request.targetId) {
@@ -319,6 +321,8 @@ export class ImageGenerationWorkflow {
             baseRevision: request.baseRevision,
             prompt: request.prompt,
             idempotencyKey: request.idempotencyKey,
+            size: request.size,
+            quality: request.quality,
           }, AbortSignal.any([controller.signal, signal])), controller.signal);
       } catch (error) {
         const status = statusOf(error);

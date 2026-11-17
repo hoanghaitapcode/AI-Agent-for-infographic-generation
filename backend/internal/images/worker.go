@@ -159,6 +159,8 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		execRes, execErr := w.executor.Execute(execCtx, GenerateRequest{
 			Prompt:         job.Prompt,
 			IdempotencyKey: job.ProviderRequestKey,
+			Size:           job.Size,
+			Quality:        job.Quality,
 		}, job.ProviderRequestKey)
 
 		if execErr != nil {

@@ -146,11 +146,20 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	}
 	jobID := fmt.Sprintf("gpti2-%s", key)
 
+	size := a.cfg.Size
+	if req.Size != "" {
+		size = req.Size
+	}
+	quality := a.cfg.Quality
+	if req.Quality != "" {
+		quality = req.Quality
+	}
+
 	payload := gpti2Request{
 		Model:      a.cfg.Model,
 		Prompt:     req.Prompt,
-		Size:       a.cfg.Size,
-		Quality:    a.cfg.Quality, // "low" = 50đ/ảnh
+		Size:       size,
+		Quality:    quality,
 		Background: "opaque",
 		N:          1,
 	}

@@ -3,7 +3,9 @@ package provider_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -300,5 +302,46 @@ func TestGPTi2Adapter_PromptLanguageSynchronization(t *testing.T) {
 	}
 	if !strings.Contains(cFilterErr.Message, "bộ lọc an toàn nội dung từ chối") {
 		t.Errorf("expected translated Vietnamese message, got: %s", cFilterErr.Message)
+	}
+}
+
+func TestGPTi2Adapter_CustomSizeAndQuality(t *testing.T) {
+	var capturedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &capturedBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"model":"gpt-image-2","data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}`))
+	}))
+	defer server.Close()
+
+	adapter := provider.NewGPTi2Adapter(provider.Config{
+		BaseURL: server.URL,
+		APIKey:  "sk-test-custom-size-quality",
+		Model:   "gpt-image-2",
+		Size:    "1024x1024",
+		Quality: "low",
+	})
+
+	// Submit with custom size (2560x1440 - 16:9 2K) and quality (medium)
+	res, err := adapter.Execute(context.Background(), images.GenerateRequest{
+		Prompt:         "Infographic về năng lượng mặt trời",
+		IdempotencyKey: "key-custom-dim",
+		Size:           "2560x1440",
+		Quality:        "medium",
+	}, "test-job-key")
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.ImageBytes) == 0 {
+		t.Errorf("expected image bytes, got none")
+	}
+	if capturedBody["size"] != "2560x1440" {
+		t.Errorf("expected size '2560x1440', got: %v", capturedBody["size"])
+	}
+	if capturedBody["quality"] != "medium" {
+		t.Errorf("expected quality 'medium', got: %v", capturedBody["quality"])
 	}
 }

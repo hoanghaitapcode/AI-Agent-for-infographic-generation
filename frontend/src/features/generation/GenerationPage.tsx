@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, ArrowUpRight, Check, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, PanelTop, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
@@ -11,6 +11,15 @@ import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
 import { useCapability } from "@/features/images/useCapability";
 import { getPromptErrorTitle, getPromptErrorDescription } from "@/features/images/language";
+import {
+  ASPECT_RATIOS,
+  RESOLUTION_TIERS,
+  QUALITY_OPTIONS,
+  getImageDimensions,
+  type AspectRatio,
+  type ResolutionTier,
+  type ImageQuality,
+} from "@/features/images/sizes";
 import { GeneratedResult } from "./GeneratedResult";
 import styles from "./generation.module.css";
 import type { NavigationState } from "@/types/navigation";
@@ -58,6 +67,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
   const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
+  const [resolution, setResolution] = useState<ResolutionTier>("1k");
+  const [quality, setQuality] = useState<ImageQuality>("low");
+  const currentSize = getImageDimensions(aspectRatio, resolution);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const resultAsset = !generation.sessionReady ? undefined : job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const hasResult = Boolean(resultAsset);
@@ -110,7 +123,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
             <div className={styles.body}>
               <section className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <div className={styles.panelHeading}><span className={styles.panelIcon}><WandSparkles size={17} /></span><div><h2 id="prompt-heading">{s("promptHeading")}</h2><p>{s("promptDescription")}</p></div></div>
-                <form onSubmit={event => { event.preventDefault(); if (canGenerate) void generation.generate(); }}>
+                <form onSubmit={event => { event.preventDefault(); if (canGenerate) void generation.generate({ size: currentSize, quality }); }}>
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
                     <textarea id="generation-prompt" rows={9} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
@@ -129,6 +142,76 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       {images.map(image => <option key={image.id} value={image.id} disabled={image.locks.content}>{image.altText || image.id}{image.locks.content ? ` · ${t("locked")}` : ""}</option>)}
                     </select>
                     <p id="destination-help" className={styles.fieldHelp}>{s("destinationHelp")}</p>
+                  </div>
+
+                  <div className={styles.optionsSection}>
+                    <div className={styles.optionGroup}>
+                      <div className={styles.optionGroupHeader}>
+                        <label className={styles.optionLabel} htmlFor="generation-aspect-ratio">
+                          {t("aspectRatio")}
+                        </label>
+                        <span className={styles.optionValueBadge}>{aspectRatio}</span>
+                      </div>
+                      <select
+                        id="generation-aspect-ratio"
+                        className={styles.optionSelect}
+                        value={aspectRatio}
+                        disabled={locked}
+                        onChange={e => setAspectRatio(e.target.value as AspectRatio)}
+                      >
+                        {ASPECT_RATIOS.map(r => (
+                          <option key={r.id} value={r.id}>
+                            {r.label} — {r.descriptionVi}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className={styles.optionGroup}>
+                      <div className={styles.optionGroupHeader}>
+                        <span className={styles.optionLabel}>{t("resolution")}</span>
+                        <span className={styles.optionValueBadge}>{currentSize}</span>
+                      </div>
+                      <div className={styles.optionPills}>
+                        {RESOLUTION_TIERS.map(res => {
+                          const dim = getImageDimensions(aspectRatio, res.id);
+                          return (
+                            <button
+                              key={res.id}
+                              type="button"
+                              className={styles.optionPill}
+                              data-selected={resolution === res.id}
+                              disabled={locked}
+                              onClick={() => setResolution(res.id)}
+                            >
+                              <span>{res.label}</span> ({dim})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className={styles.optionGroup}>
+                      <div className={styles.optionGroupHeader}>
+                        <span className={styles.optionLabel}>{t("quality")}</span>
+                        <span className={styles.optionValueBadge}>{quality.toUpperCase()}</span>
+                      </div>
+                      <div className={styles.optionPills}>
+                        {QUALITY_OPTIONS.map(q => (
+                          <button
+                            key={q.id}
+                            type="button"
+                            className={styles.optionPill}
+                            data-selected={quality === q.id}
+                            disabled={locked}
+                            onClick={() => setQuality(q.id)}
+                            title={q.detailVi}
+                          >
+                            <span>{q.labelVi}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
                   {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}

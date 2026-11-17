@@ -86,6 +86,8 @@ type Job struct {
 	StagedResultRef    *string    `json:"stagedResultRef,omitempty"`
 	ErrorCode          *string    `json:"errorCode,omitempty"`
 	Retryable          bool       `json:"retryable,omitempty"`
+	Size               string     `json:"size,omitempty"`
+	Quality            string     `json:"quality,omitempty"`
 }
 
 type CommitOutcome string
@@ -114,6 +116,20 @@ type NormalizedGenerationInput struct {
 	IdempotencyKey string
 	Fingerprint    string
 	DocumentSpec   []byte
+	Size           string
+	Quality        string
+}
+
+type GenerateImageParams struct {
+	OwnerID        string
+	ProjectID      string
+	TargetID       string
+	BaseRevision   int64
+	Prompt         string
+	IdempotencyKey string
+	ArtifactID     string
+	Size           string
+	Quality        string
 }
 
 type ProviderInfo struct {
@@ -408,6 +424,8 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		ProviderMode:       provider.ProviderMode,
 		Status:             "queued",
 		Prompt:             input.Prompt,
+		Size:               input.Size,
+		Quality:            input.Quality,
 		CreatedAt:          time.Now(),
 		UpdatedAt:          time.Now(),
 		RequestFingerprint: input.Fingerprint,
@@ -1225,6 +1243,12 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		"prompt":       input.Prompt,
 		"providerMode": provider.ProviderMode,
 	}
+	if input.Size != "" {
+		payloadMap["size"] = input.Size
+	}
+	if input.Quality != "" {
+		payloadMap["quality"] = input.Quality
+	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
 	provReqKey := "req-" + jobID
@@ -1498,6 +1522,8 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 
 	var promptStr string
+	var sizeStr string
+	var qualityStr string
 	providerMode := row.Provider
 	if providerMode == "gpti2" {
 		providerMode = "real"
@@ -1507,6 +1533,12 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			if p, ok := payload["prompt"].(string); ok {
 				promptStr = p
+			}
+			if s, ok := payload["size"].(string); ok {
+				sizeStr = s
+			}
+			if q, ok := payload["quality"].(string); ok {
+				qualityStr = q
 			}
 			if pm, ok := payload["providerMode"].(string); ok && pm != "" {
 				providerMode = pm
@@ -1569,6 +1601,8 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		ResultAssetID:      resultAssetID,
 		ErrorMessage:       errMsg,
 		Prompt:             promptStr,
+		Size:               sizeStr,
+		Quality:            qualityStr,
 		CreatedAt:          row.CreatedAt.Time,
 		UpdatedAt:          row.UpdatedAt.Time,
 		RequestFingerprint: reqFingerprint,
@@ -1849,17 +1883,35 @@ func (s *Service) providerName() string {
 
 // GenerateImage tạo một job sinh ảnh minh họa theo R03 (Reservation + CAS Claim Dispatch).
 func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID string, targetID string, baseRevision int64, prompt, idempotencyKey string, artifactIDs ...string) (*Job, error) {
+	artifactID := ""
+	if len(artifactIDs) > 0 {
+		artifactID = artifactIDs[0]
+	}
+	return s.GenerateImageAdvanced(ctx, GenerateImageParams{
+		OwnerID:        ownerID,
+		ProjectID:      projectID,
+		TargetID:       targetID,
+		BaseRevision:   baseRevision,
+		Prompt:         prompt,
+		IdempotencyKey: idempotencyKey,
+		ArtifactID:     artifactID,
+	})
+}
+
+// GenerateImageAdvanced tạo job sinh ảnh minh họa có hỗ trợ kích thước (size) và chất lượng (quality).
+func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImageParams) (*Job, error) {
 	if s.ProviderMode() == "unavailable" || s.adapter == nil {
 		return nil, ErrProviderUnavailable
 	}
 
-	if projectID == "" {
+	if params.ProjectID == "" {
 		return nil, errors.New("projectId is required")
 	}
-	if targetID == "" {
+	if params.TargetID == "" {
 		return nil, errors.New("targetId is required")
 	}
 
+	idempotencyKey := params.IdempotencyKey
 	if idempotencyKey != "" {
 		trimmed := strings.TrimSpace(idempotencyKey)
 		if trimmed == "" || len(idempotencyKey) > 200 {
@@ -1870,16 +1922,13 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 		idempotencyKey = newUUID()
 	}
 
-	if ownerID != "" {
-		if !s.repo.VerifyProjectOwner(ctx, projectID, ownerID) {
+	if params.OwnerID != "" {
+		if !s.repo.VerifyProjectOwner(ctx, params.ProjectID, params.OwnerID) {
 			return nil, ErrProjectNotFound
 		}
 	}
 
-	artifactID := ""
-	if len(artifactIDs) > 0 {
-		artifactID = artifactIDs[0]
-	}
+	artifactID := params.ArtifactID
 
 	// 1. Resolve concrete document UUID and verify artifact ownership
 	var docSpec []byte
@@ -1889,37 +1938,37 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
 		}); ok {
 			var err error
-			docSpec, err = resolver.ArtifactDocument(ctx, projectID, ownerID, artifactID)
+			docSpec, err = resolver.ArtifactDocument(ctx, params.ProjectID, params.OwnerID, artifactID)
 			if err != nil {
 				return nil, ErrProjectNotFound
 			}
 		} else {
 			var err error
-			resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, projectID, ownerID, artifactID)
+			resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, params.ProjectID, params.OwnerID, artifactID)
 			if err != nil {
 				return nil, err
 			}
 		}
 	} else {
 		var err error
-		resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, projectID, ownerID, "")
+		resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, params.ProjectID, params.OwnerID, "")
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	// 2. Compute canonical request fingerprint
-	fingerprint := computeRequestFingerprint(projectID, resolvedDocID, targetID, baseRevision, prompt)
+	fingerprint := computeRequestFingerprint(params.ProjectID, resolvedDocID, params.TargetID, params.BaseRevision, params.Prompt)
 
 	// 3. Fast lookup for existing key: replay if same fingerprint, 409 if different
 	// Spec: "Tìm existing key. Nếu có: compare immutable fingerprint rồi replay response;
 	// không đòi revision hiện tại còn bằng base cũ của request đã được nhận trước đó."
-	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, projectID, idempotencyKey); err == nil && existing != nil {
+	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, params.ProjectID, idempotencyKey); err == nil && existing != nil {
 		if matchFingerprint(existing, NormalizedGenerationInput{
 			ArtifactID:   resolvedDocID,
-			TargetID:     targetID,
-			BaseRevision: baseRevision,
-			Prompt:       prompt,
+			TargetID:     params.TargetID,
+			BaseRevision: params.BaseRevision,
+			Prompt:       params.Prompt,
 			Fingerprint:  fingerprint,
 		}) {
 			return existing, nil
@@ -1931,24 +1980,26 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 
 	// 4. Validate document spec if present for NEW request before reserving
 	if len(docSpec) > 0 {
-		if err := validateTargetElementInSpec(docSpec, targetID, baseRevision); err != nil {
+		if err := validateTargetElementInSpec(docSpec, params.TargetID, params.BaseRevision); err != nil {
 			return nil, err
 		}
 	}
 
-	// 4. Reserve Generation in atomic short transaction
+	// 5. Reserve Generation in atomic short transaction
 	scope := GenerationScope{
-		OwnerID:   ownerID,
-		ProjectID: projectID,
+		OwnerID:   params.OwnerID,
+		ProjectID: params.ProjectID,
 	}
 	input := NormalizedGenerationInput{
 		ArtifactID:     resolvedDocID,
-		TargetID:       targetID,
-		BaseRevision:   baseRevision,
-		Prompt:         prompt,
+		TargetID:       params.TargetID,
+		BaseRevision:   params.BaseRevision,
+		Prompt:         params.Prompt,
 		IdempotencyKey: idempotencyKey,
 		Fingerprint:    fingerprint,
 		DocumentSpec:   docSpec,
+		Size:           params.Size,
+		Quality:        params.Quality,
 	}
 	providerInfo := ProviderInfo{
 		ProviderName: s.providerName(),
@@ -1977,7 +2028,7 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 	}
 
 	// Legacy synchronous execution path (kept for backwards-compatibility when worker is not started)
-	// 5. Claim dispatch CAS: reserved -> dispatching
+	// 6. Claim dispatch CAS: reserved -> dispatching
 	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, "reserved")
 	if claimErr != nil {
 		return job, fmt.Errorf("failed to claim job dispatch: %w", claimErr)
@@ -1986,10 +2037,12 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 		return job, nil
 	}
 
-	// 6. Submit to external adapter using derived provider request key
+	// 7. Submit to external adapter using derived provider request key
 	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
 		Prompt:         job.Prompt,
 		IdempotencyKey: job.ProviderRequestKey,
+		Size:           job.Size,
+		Quality:        job.Quality,
 	})
 	if submitErr != nil {
 		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())

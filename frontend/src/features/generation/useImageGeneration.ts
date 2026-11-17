@@ -7,6 +7,7 @@ import { sessionIdentity } from "@/features/auth/session-identity";
 import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
+import type { Artifact } from "@/features/artifacts/types";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
 import { createImageAPI, imageAPI, type JobStatusResponse } from "@/features/images/api";
@@ -50,7 +51,9 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
         (item.jobId !== undefined && (typeof item.jobId !== "string" || !uuid.test(item.jobId)))) return null;
     return { projectId, targetId: item.targetId, prompt: item.prompt, baseRevision: item.baseRevision,
       idempotencyKey: item.idempotencyKey, jobId: item.jobId,
-      providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined };
+      providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined,
+      size: typeof item.size === "string" ? item.size : undefined,
+      quality: typeof item.quality === "string" ? item.quality : undefined };
   } catch { return null; }
 }
 
@@ -63,10 +66,18 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
     idempotencyKey: frozen.idempotencyKey,
     jobId: frozen.jobId,
     providerJobId: frozen.providerJobId,
+    size: frozen.size,
+    quality: frozen.quality,
   };
 }
 
-export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "") {
+export function useImageGeneration(
+  projectId: string,
+  initialTargetId?: string,
+  artifactId?: string,
+  initialPrompt = "",
+  initialData?: { project?: Project; artifact?: Artifact; document?: DocumentSpec }
+) {
   const router = useRouter();
   const notify = useToast();
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
@@ -79,8 +90,8 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     const request = createArtifactFetch(projectId, artifactId);
     return { document: createDocumentAPI(request), image: createImageAPI(request) };
   }, [projectId, artifactId]);
-  const [project, setProject] = useState<Project | null>(null);
-  const [document, setDocument] = useState<DocumentSpec | null>(null);
+  const [project, setProject] = useState<Project | null>(initialData?.project ?? null);
+  const [document, setDocument] = useState<DocumentSpec | null>(initialData?.document ?? null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -397,7 +408,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     }
   }
 
-  async function generate() {
+  async function generate(options?: { size?: string; quality?: string }) {
     if (!prompt.trim() || prompt.length > 2000 || loading || polling || pollError) return;
     await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
@@ -432,7 +443,15 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         signal.throwIfAborted();
         setDocument(spec);
         setTargetId(selected);
-        request = { projectId, targetId: selected, baseRevision: spec.revision, prompt: prompt.trim(), idempotencyKey: crypto.randomUUID() };
+        request = {
+          projectId,
+          targetId: selected,
+          baseRevision: spec.revision,
+          prompt: prompt.trim(),
+          idempotencyKey: crypto.randomUUID(),
+          size: options?.size,
+          quality: options?.quality,
+        };
         setJob(null);
         setAppliedJob(null);
         remember(request);
@@ -446,6 +465,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
+        size: request.size, quality: request.quality,
       });
 
       workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
@@ -453,12 +473,18 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
+        size: request.size, quality: request.quality,
       };
       if (frozen.jobId) {
         workflow.recover(frozen);
         return;
       }
-      await workflow.start({ prompt: request.prompt, targetId: request.targetId });
+      await workflow.start({
+        prompt: request.prompt,
+        targetId: request.targetId,
+        size: request.size,
+        quality: request.quality,
+      });
       if (!isCurrent()) return;
       const next = workflow.getState();
       if (next.error) {
