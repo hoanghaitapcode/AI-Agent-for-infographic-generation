@@ -1,0 +1,874 @@
+package planning
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/platform/dbgen"
+	"infocraft.local/api/internal/platform/httpapi"
+)
+
+type outlineJobInput struct {
+	AnalysisID     pgtype.UUID
+	BriefID        pgtype.UUID
+	DirectionSetID pgtype.UUID
+	DirectionID    string
+	Version        int64
+}
+
+func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID, input outlineJobInput) (job, error) {
+	if s.pool == nil {
+		return job{}, errUnavailable
+	}
+	hash, err := payloadHash(input)
+	if err != nil {
+		return job{}, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return job{}, err
+	}
+	defer tx.Rollback(context.Background())
+	q := s.queries.WithTx(tx)
+	if err := lockScope(ctx, q, sc); err != nil {
+		return job{}, err
+	}
+
+	existing, err := q.GetPlanningJobByKey(ctx, dbgen.GetPlanningJobByKeyParams{
+		OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, Kind: "outline", IdempotencyKey: key,
+	})
+	if err == nil {
+		if !bytes.Equal(existing.RequestHash, hash) {
+			return job{}, errKeyConflict
+		}
+		return jobFromRow(existing)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return job{}, err
+	}
+	if !s.enabled {
+		return job{}, errUnavailable
+	}
+	if s.outlineProvider == nil {
+		return job{}, problem(http.StatusServiceUnavailable, "text_provider_unavailable", "The outline provider is unavailable.", true)
+	}
+
+	current, err := getWorkspace(ctx, q, sc)
+	if err != nil {
+		return job{}, err
+	}
+	if current.Version != input.Version {
+		return job{}, versionConflict(current.Version)
+	}
+
+	// Verify all refs match the active workspace
+	if current.AnalysisID != input.AnalysisID || current.BriefID != input.BriefID ||
+		current.DirectionSetID != input.DirectionSetID || !current.DirectionID.Valid || current.DirectionID.String != input.DirectionID {
+		return job{}, errInconsistent
+	}
+
+	// Verify analysis existence and lineage
+	analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{
+		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.AnalysisID,
+	})
+	if err != nil {
+		return job{}, referenceError(err)
+	}
+	var analysis Analysis
+	if err := json.Unmarshal(analysisData, &analysis); err != nil {
+		return job{}, err
+	}
+	if analysis.SourceID != current.SourceID.String() || analysis.BriefID != input.BriefID.String() {
+		return job{}, errInconsistent
+	}
+
+	// Verify brief existence
+	if _, err := q.GetPlanningBrief(ctx, dbgen.GetPlanningBriefParams{
+		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.BriefID,
+	}); err != nil {
+		return job{}, referenceError(err)
+	}
+
+	// Verify direction set existence and selected direction option
+	directionSetData, err := q.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{
+		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.DirectionSetID,
+	})
+	if err != nil {
+		return job{}, referenceError(err)
+	}
+	var set directionSet
+	if err := json.Unmarshal(directionSetData, &set); err != nil {
+		return job{}, err
+	}
+	if set.AnalysisID != input.AnalysisID.String() || set.BriefID != input.BriefID.String() {
+		return job{}, errInconsistent
+	}
+	foundOption := false
+	for _, opt := range set.Options {
+		if opt.ID == input.DirectionID {
+			foundOption = true
+			break
+		}
+	}
+	if !foundOption {
+		return job{}, errInconsistent
+	}
+
+	if err := q.LockPlanningAdmission(ctx, sc.owner); err != nil {
+		return job{}, err
+	}
+	active, err := q.CountActivePlanningJobs(ctx, sc.owner)
+	if err != nil {
+		return job{}, err
+	}
+	if active >= 2 {
+		return job{}, problem(http.StatusTooManyRequests, "planning_limit_reached", "Wait for a planning job to finish.", true)
+	}
+
+	row, err := q.InsertPlanningOutlineJob(ctx, dbgen.InsertPlanningOutlineJobParams{
+		ID: newID(), OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact,
+		IdempotencyKey: key, RequestHash: hash, BaseWorkspaceVersion: input.Version,
+		AnalysisID: input.AnalysisID, BriefID: input.BriefID, DirectionSetID: input.DirectionSetID,
+		DirectionID: pgtype.Text{String: input.DirectionID, Valid: true}, ProviderMode: s.outlineProvider.Mode(),
+	})
+	if err != nil {
+		return job{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return job{}, err
+	}
+	return jobFromRow(row)
+}
+
+func (s *Service) enqueueOutlineHandler(w http.ResponseWriter, r *http.Request, sc scope) {
+	f := readFields(w, r, "analysisId", "briefId", "directionSetId", "directionId", "baseWorkspaceVersion", "idempotencyKey")
+	var directionID string
+	f.read("directionId", &directionID, false)
+	input := outlineJobInput{
+		AnalysisID:     f.uuid("analysisId", false),
+		BriefID:        f.uuid("briefId", false),
+		DirectionSetID: f.uuid("directionSetId", false),
+		DirectionID:    directionID,
+		Version:        f.version(),
+	}
+	key := f.uuid("idempotencyKey", false)
+	if f.err != nil {
+		respondProblem(w, r, f.err)
+		return
+	}
+	if directionID == "" || len(directionID) > 64 {
+		respondProblem(w, r, invalidRequest("Invalid direction ID."))
+		return
+	}
+	job, err := s.enqueueOutline(r.Context(), sc, key, input)
+	respondValue(w, r, http.StatusAccepted, "job", job, err)
+}
+
+func (s *Service) outlineHandler(w http.ResponseWriter, r *http.Request, sc scope) {
+	id, ok := parseID(chi.URLParam(r, "resourceId"))
+	if !ok {
+		respondProblem(w, r, invalidRequest("Invalid outline ID."))
+		return
+	}
+	if err := s.checkScope(r.Context(), sc); err != nil {
+		respondProblem(w, r, err)
+		return
+	}
+	data, err := s.queries.GetPlanningOutline(r.Context(), dbgen.GetPlanningOutlineParams{
+		ProjectID: sc.project, ArtifactID: sc.artifact, ID: id,
+	})
+	if err != nil {
+		respondProblem(w, r, err)
+		return
+	}
+	var stored struct {
+		Outline
+		Issues []Issue `json:"issues"`
+	}
+	if err := json.Unmarshal(data, &stored); err != nil {
+		respondProblem(w, r, err)
+		return
+	}
+	if stored.Issues == nil {
+		stored.Issues = []Issue{}
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{
+		"outline": stored.Outline,
+		"issues":  stored.Issues,
+	})
+}
+
+// ApprovedOutline satisfies ApprovedOutlineSource for S4-07 batch compiler.
+func (s *Service) ApprovedOutline(ctx context.Context, db dbgen.DBTX, projectID, artifactID, outlineID pgtype.UUID) (ApprovedOutline, error) {
+	q := s.queries
+	if db != nil {
+		q = dbgen.New(db)
+	}
+	data, err := q.GetPlanningOutline(ctx, dbgen.GetPlanningOutlineParams{
+		ProjectID: projectID, ArtifactID: artifactID, ID: outlineID,
+	})
+	if err != nil {
+		return ApprovedOutline{}, err
+	}
+	var stored struct {
+		ApprovedOutline
+	}
+	if err := json.Unmarshal(data, &stored.ApprovedOutline); err != nil {
+		return ApprovedOutline{}, err
+	}
+	return stored.ApprovedOutline, nil
+}
+
+type saveOutlineDraftInput struct {
+	ParentOutlineID pgtype.UUID    `json:"parentOutlineId"`
+	Content         OutlineContent `json:"content"`
+	Version         int64          `json:"baseWorkspaceVersion"`
+}
+
+type outlineMutationResult struct {
+	Outline   Outline   `json:"outline"`
+	Workspace workspace `json:"workspace"`
+	Issues    []Issue   `json:"issues"`
+}
+
+func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUID, input saveOutlineDraftInput) (outlineMutationResult, error) {
+	return mutate(ctx, s, sc, "save_outline_draft", key, input, func(q *dbgen.Queries) (outlineMutationResult, error) {
+		current, err := getWorkspace(ctx, q, sc)
+		if err != nil {
+			return outlineMutationResult{}, err
+		}
+		if current.Version != input.Version {
+			return outlineMutationResult{}, versionConflict(current.Version)
+		}
+		if !current.AnalysisID.Valid || !current.BriefID.Valid || !current.DirectionSetID.Valid || !current.DirectionID.Valid {
+			return outlineMutationResult{}, errInconsistent
+		}
+
+		// Validate parentOutlineId
+		var parentSnapshot *Outline
+		if input.ParentOutlineID.Valid {
+			parentData, err := q.GetPlanningOutline(ctx, dbgen.GetPlanningOutlineParams{
+				ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.ParentOutlineID,
+			})
+			if err != nil {
+				return outlineMutationResult{}, referenceError(err)
+			}
+			var parent Outline
+			if err := json.Unmarshal(parentData, &parent); err != nil {
+				return outlineMutationResult{}, err
+			}
+			if parent.AnalysisID != current.AnalysisID.String() ||
+				parent.BriefID != current.BriefID.String() ||
+				parent.DirectionSetID != current.DirectionSetID.String() ||
+				parent.DirectionID != current.DirectionID.String {
+				return outlineMutationResult{}, errInconsistent
+			}
+			isActive := current.OutlineID.Valid && current.OutlineID == input.ParentOutlineID
+			isApproved := current.ApprovedOutlineID.Valid && current.ApprovedOutlineID == input.ParentOutlineID
+			if !isActive && !isApproved {
+				origin, err := q.GetPlanningOutlineOrigin(ctx, dbgen.GetPlanningOutlineOriginParams{
+					OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, ResultID: input.ParentOutlineID,
+				})
+				if err != nil {
+					return outlineMutationResult{}, errInconsistent
+				}
+				if origin.AnalysisID != current.AnalysisID || origin.BriefID != current.BriefID ||
+					origin.DirectionSetID != current.DirectionSetID || origin.DirectionID.String != current.DirectionID.String {
+					return outlineMutationResult{}, errInconsistent
+				}
+			}
+			parentSnapshot = &parent
+		} else {
+			if current.OutlineID.Valid {
+				return outlineMutationResult{}, invalidRequest("parentOutlineId is required when an active outline exists.")
+			}
+		}
+
+		// Fetch Analysis
+		analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{
+			ProjectID: sc.project, ArtifactID: sc.artifact, ID: current.AnalysisID,
+		})
+		if err != nil {
+			return outlineMutationResult{}, referenceError(err)
+		}
+		var analysis Analysis
+		if err := json.Unmarshal(analysisData, &analysis); err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		// Fetch DirectionSet to get style & palette
+		directionSetData, err := q.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{
+			ProjectID: sc.project, ArtifactID: sc.artifact, ID: current.DirectionSetID,
+		})
+		if err != nil {
+			return outlineMutationResult{}, referenceError(err)
+		}
+		var dirSet directionSet
+		if err := json.Unmarshal(directionSetData, &dirSet); err != nil {
+			return outlineMutationResult{}, err
+		}
+		style, palette := "friendly", "green"
+		for _, opt := range dirSet.Options {
+			if opt.ID == current.DirectionID.String {
+				style = opt.Style
+				palette = opt.Palette
+				break
+			}
+		}
+		if parentSnapshot != nil && parentSnapshot.Style != "" {
+			style = parentSnapshot.Style
+		}
+		if parentSnapshot != nil && parentSnapshot.Palette != "" {
+			palette = parentSnapshot.Palette
+		}
+
+		// Structural validation for draft
+		if err := validateOutlineDraftStructure(analysis, input.Content); err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		// Server enforces origin based on parent comparison
+		parentSections := make(map[string]OutlineSection)
+		if parentSnapshot != nil {
+			for _, p := range parentSnapshot.Pages {
+				for _, s := range p.Sections {
+					parentSections[s.ID] = s
+				}
+			}
+		}
+
+		for pIdx := range input.Content.Pages {
+			page := &input.Content.Pages[pIdx]
+			for sIdx := range page.Sections {
+				sec := &page.Sections[sIdx]
+				parentSec, exists := parentSections[sec.ID]
+				if !exists {
+					sec.Origin = "user"
+				} else {
+					if sec.Heading != parentSec.Heading || sec.Text != parentSec.Text {
+						sec.Origin = "user"
+					} else {
+						sec.Origin = parentSec.Origin
+					}
+				}
+				if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
+					sec.Origin = "user"
+				}
+			}
+		}
+
+		issues := deriveDraftIssues(analysis, input.Content)
+
+		requiredIDs := make([]string, 0)
+		for _, u := range analysis.Units {
+			if u.Priority == "required" {
+				requiredIDs = append(requiredIDs, u.ID)
+			}
+		}
+
+		newIDVal := newID()
+		contentHash := computeOutlineContentHash(input.Content.Pages)
+
+		outline := Outline{
+			ID:              newIDVal.String(),
+			ProjectID:       sc.project.String(),
+			ArtifactID:      sc.artifact.String(),
+			CreatedAt:       time.Now().UTC(),
+			Status:          "draft",
+			ContentHash:     contentHash,
+			SourceID:        current.SourceID.String(),
+			BriefID:         current.BriefID.String(),
+			AnalysisID:      current.AnalysisID.String(),
+			DirectionSetID:  current.DirectionSetID.String(),
+			DirectionID:     current.DirectionID.String,
+			Style:           style,
+			Palette:         palette,
+			Pages:           input.Content.Pages,
+			RequiredUnitIDs: requiredIDs,
+			OmittedUnits:    input.Content.OmittedUnits,
+			Repetitions:     input.Content.Repetitions,
+			Acknowledgments: input.Content.Acknowledgments,
+		}
+		if outline.OmittedUnits == nil {
+			outline.OmittedUnits = []OmittedUnit{}
+		}
+		if outline.Repetitions == nil {
+			outline.Repetitions = []RepetitionUnit{}
+		}
+		if outline.Acknowledgments == nil {
+			outline.Acknowledgments = []string{}
+		}
+
+		snapshotData, err := json.Marshal(struct {
+			Outline
+			Issues []Issue `json:"issues"`
+		}{Outline: outline, Issues: issues})
+		if err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		if err := q.InsertPlanningOutline(ctx, dbgen.InsertPlanningOutlineParams{
+			ID:             newIDVal,
+			ProjectID:      sc.project,
+			ArtifactID:     sc.artifact,
+			AnalysisID:     current.AnalysisID,
+			BriefID:        current.BriefID,
+			DirectionSetID: current.DirectionSetID,
+			DirectionID:    current.DirectionID.String,
+			Snapshot:       snapshotData,
+		}); err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		wsRow, err := q.SavePlanningWorkspace(ctx, dbgen.SavePlanningWorkspaceParams{
+			ProjectID:         sc.project,
+			ArtifactID:        sc.artifact,
+			Version:           current.Version + 1,
+			SourceID:          current.SourceID,
+			BriefID:           current.BriefID,
+			AnalysisID:        current.AnalysisID,
+			DirectionSetID:    current.DirectionSetID,
+			DirectionID:       current.DirectionID,
+			OutlineID:         newIDVal,
+			ApprovedOutlineID: pgtype.UUID{}, // clear active approval!
+		})
+		if err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		return outlineMutationResult{
+			Outline:   outline,
+			Workspace: workspaceFromRow(wsRow),
+			Issues:    issues,
+		}, nil
+	})
+}
+
+func validateOutlineDraftStructure(analysis Analysis, content OutlineContent) error {
+	numPages := len(content.Pages)
+	if numPages < 1 || numPages > 5 {
+		return invalidRequest(fmt.Sprintf("Page count must be 1 to 5, got %d.", numPages))
+	}
+	pageIDs := make(map[string]bool)
+	sectionIDs := make(map[string]bool)
+	totalSections := 0
+
+	analysisUnits := make(map[string]Unit)
+	analysisFacts := make(map[string]Fact)
+	for _, u := range analysis.Units {
+		analysisUnits[u.ID] = u
+		for _, f := range u.Facts {
+			analysisFacts[f.ID] = f
+		}
+	}
+
+	for pIdx, page := range content.Pages {
+		pID := strings.TrimSpace(page.ID)
+		if pID == "" || !localIDPattern.MatchString(pID) {
+			return invalidRequest(fmt.Sprintf("Page %d has invalid ID %q.", pIdx+1, page.ID))
+		}
+		if pageIDs[pID] {
+			return invalidRequest(fmt.Sprintf("Duplicate page ID %q.", pID))
+		}
+		pageIDs[pID] = true
+
+		title := strings.TrimSpace(page.Title)
+		if title == "" {
+			return invalidRequest(fmt.Sprintf("Page %s has an empty title.", pID))
+		}
+		if utf8.RuneCountInString(title) > 300 {
+			return invalidRequest(fmt.Sprintf("Page %s title exceeds 300 code points.", pID))
+		}
+		if len(page.Sections) == 0 {
+			return invalidRequest(fmt.Sprintf("Page %s has no sections.", pID))
+		}
+
+		pageCopy := utf8.RuneCountInString(title)
+		for sIdx, sec := range page.Sections {
+			totalSections++
+			sID := strings.TrimSpace(sec.ID)
+			if sID == "" || !localIDPattern.MatchString(sID) {
+				return invalidRequest(fmt.Sprintf("Section %d on page %s has invalid ID %q.", sIdx+1, pID, sec.ID))
+			}
+			if sectionIDs[sID] {
+				return invalidRequest(fmt.Sprintf("Duplicate section ID %q.", sID))
+			}
+			sectionIDs[sID] = true
+
+			heading := strings.TrimSpace(sec.Heading)
+			text := strings.TrimSpace(sec.Text)
+			if heading == "" && text == "" {
+				return invalidRequest(fmt.Sprintf("Section %s has neither heading nor text.", sID))
+			}
+			if utf8.RuneCountInString(heading) > 300 {
+				return invalidRequest(fmt.Sprintf("Section %s heading exceeds 300 code points.", sID))
+			}
+			if utf8.RuneCountInString(text) > 1000 {
+				return invalidRequest(fmt.Sprintf("Section %s text exceeds 1000 code points.", sID))
+			}
+			pageCopy += utf8.RuneCountInString(heading) + utf8.RuneCountInString(text)
+
+			// Validate references
+			for _, uID := range sec.UnitIDs {
+				if _, ok := analysisUnits[uID]; !ok {
+					return errReferences
+				}
+			}
+			for _, fID := range sec.PreservedFactIDs {
+				fact, ok := analysisFacts[fID]
+				if !ok {
+					return errReferences
+				}
+				combined := heading + " " + text
+				if !strings.Contains(combined, fact.Literal) {
+					return problem(http.StatusUnprocessableEntity, "fake_evidence",
+						fmt.Sprintf("Section %s references fact %q but does not contain literal %q.", sID, fID, fact.Literal), false)
+				}
+			}
+		}
+
+		if pageCopy > MaxCopyPerPage {
+			return problem(http.StatusBadRequest, "copy_limit_exceeded",
+				fmt.Sprintf("Page %s copy (%d code points) exceeds maximum of %d.", pID, pageCopy, MaxCopyPerPage), false)
+		}
+	}
+
+	if totalSections > MaxSectionsTotal {
+		return invalidRequest(fmt.Sprintf("Total sections (%d) exceeds limit of %d.", totalSections, MaxSectionsTotal))
+	}
+
+	return nil
+}
+
+func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
+	var issues []Issue
+	coveredUnits := make(map[string]int)
+	for _, p := range content.Pages {
+		for _, s := range p.Sections {
+			for _, uID := range s.UnitIDs {
+				coveredUnits[uID]++
+			}
+		}
+	}
+
+	for _, u := range analysis.Units {
+		if u.Priority == "required" && coveredUnits[u.ID] == 0 {
+			issues = append(issues, Issue{
+				Code:     "required_unit_missing",
+				Message:  fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào ảnh nào.", u.ID),
+				Severity: "warning",
+				UnitID:   u.ID,
+			})
+		}
+	}
+
+	omittedMap := make(map[string]string)
+	for _, o := range content.OmittedUnits {
+		omittedMap[o.UnitID] = o.Reason
+	}
+	for _, u := range analysis.Units {
+		if u.Priority == "optional" && coveredUnits[u.ID] == 0 {
+			reason := omittedMap[u.ID]
+			if reason == "" {
+				reason = "Chưa ghi lý do bỏ qua"
+			}
+			issues = append(issues, Issue{
+				Code:     "optional_unit_omitted",
+				Message:  fmt.Sprintf("Ý '%s' được bỏ qua: %s", u.ID, reason),
+				Severity: "warning",
+				UnitID:   u.ID,
+			})
+		}
+	}
+
+	for _, p := range content.Pages {
+		for _, s := range p.Sections {
+			if s.Origin == "user" {
+				issues = append(issues, Issue{
+					Code:      "user_origin_review",
+					Message:   fmt.Sprintf("Mục '%s' chứa nội dung tùy chỉnh hoặc do người dùng sửa (origin=user)", s.ID),
+					Severity:  "warning",
+					PageID:    p.ID,
+					SectionID: s.ID,
+				})
+			}
+		}
+	}
+
+	repMap := make(map[string]string)
+	for _, r := range content.Repetitions {
+		repMap[r.UnitID] = r.Reason
+	}
+	for uID, count := range coveredUnits {
+		if count > 1 {
+			if _, hasReason := repMap[uID]; !hasReason {
+				issues = append(issues, Issue{
+					Code:     "repetition_undeclared",
+					Message:  fmt.Sprintf("Ý '%s' xuất hiện %d lần nhưng chưa ghi rõ lý do lặp.", uID, count),
+					Severity: "warning",
+					UnitID:   uID,
+				})
+			}
+		}
+	}
+
+	for _, amb := range analysis.Ambiguities {
+		issues = append(issues, Issue{
+			Code:     "ambiguity_present",
+			Message:  amb.Message,
+			Severity: "warning",
+			UnitID:   strings.Join(amb.UnitIDs, ","),
+		})
+	}
+
+	for _, noteIdx := range analysis.UnmetMustKeepNotes {
+		issues = append(issues, Issue{
+			Code:     "unmet_note",
+			Message:  fmt.Sprintf("Yêu cầu cần giữ thứ %d không tìm thấy trong bài viết gốc", noteIdx+1),
+			Severity: "warning",
+		})
+	}
+
+	return issues
+}
+
+func (s *Service) saveOutlineDraftHandler(w http.ResponseWriter, r *http.Request, sc scope) {
+	f := readFields(w, r, "parentOutlineId", "content", "baseWorkspaceVersion", "idempotencyKey")
+	var content OutlineContent
+	f.read("content", &content, false)
+	parentID := f.uuid("parentOutlineId", true)
+	version := f.version()
+	key := f.uuid("idempotencyKey", false)
+	if f.err != nil {
+		respondProblem(w, r, f.err)
+		return
+	}
+	input := saveOutlineDraftInput{
+		ParentOutlineID: parentID,
+		Content:         content,
+		Version:         version,
+	}
+	res, err := s.saveOutlineDraft(r.Context(), sc, key, input)
+	if err != nil {
+		respondProblem(w, r, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusCreated, res)
+}
+
+type approveOutlineInput struct {
+	ContentHash     string   `json:"contentHash"`
+	Version         int64    `json:"baseWorkspaceVersion"`
+	Acknowledgments []string `json:"acknowledgments"`
+}
+
+func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype.UUID, key pgtype.UUID, input approveOutlineInput) (outlineMutationResult, error) {
+	return mutate(ctx, s, sc, "approve_outline", key, input, func(q *dbgen.Queries) (outlineMutationResult, error) {
+		current, err := getWorkspace(ctx, q, sc)
+		if err != nil {
+			return outlineMutationResult{}, err
+		}
+		if current.Version != input.Version {
+			return outlineMutationResult{}, versionConflict(current.Version)
+		}
+		if !current.OutlineID.Valid || current.OutlineID != outlineID {
+			return outlineMutationResult{}, problem(http.StatusConflict, "outline_conflict", "The outline is not the active draft.", false)
+		}
+		if current.ApprovedOutlineID.Valid && current.ApprovedOutlineID == outlineID {
+			return outlineMutationResult{}, problem(http.StatusConflict, "approval_stale", "This outline has already been approved.", false)
+		}
+
+		outlineData, err := q.GetPlanningOutline(ctx, dbgen.GetPlanningOutlineParams{
+			ProjectID: sc.project, ArtifactID: sc.artifact, ID: outlineID,
+		})
+		if err != nil {
+			return outlineMutationResult{}, referenceError(err)
+		}
+		var stored struct {
+			Outline
+			Issues []Issue `json:"issues"`
+		}
+		if err := json.Unmarshal(outlineData, &stored); err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		if stored.Outline.ContentHash != input.ContentHash {
+			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "The outline content has changed since you reviewed it.", false)
+		}
+
+		analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{
+			ProjectID: sc.project, ArtifactID: sc.artifact, ID: current.AnalysisID,
+		})
+		if err != nil {
+			return outlineMutationResult{}, referenceError(err)
+		}
+		var analysis Analysis
+		if err := json.Unmarshal(analysisData, &analysis); err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		// Blocker-free check: all required units covered!
+		coveredUnits := make(map[string]bool)
+		for _, p := range stored.Outline.Pages {
+			for _, s := range p.Sections {
+				for _, uID := range s.UnitIDs {
+					coveredUnits[uID] = true
+				}
+			}
+		}
+		for _, u := range analysis.Units {
+			if u.Priority == "required" && !coveredUnits[u.ID] {
+				return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked",
+					fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào dàn ý.", u.ID), false)
+			}
+		}
+
+		// Fact literal preservation
+		analysisFacts := make(map[string]Fact)
+		for _, u := range analysis.Units {
+			for _, f := range u.Facts {
+				analysisFacts[f.ID] = f
+			}
+		}
+		for _, p := range stored.Outline.Pages {
+			for _, s := range p.Sections {
+				combined := s.Heading + " " + s.Text
+				for _, fID := range s.PreservedFactIDs {
+					if f, ok := analysisFacts[fID]; ok {
+						if !strings.Contains(combined, f.Literal) {
+							return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked",
+								fmt.Sprintf("Số liệu bắt buộc '%s' không xuất hiện nguyên văn trong mục '%s'.", f.Literal, s.ID), false)
+						}
+					}
+				}
+			}
+		}
+
+		// Limits check
+		if len(stored.Outline.Pages) < 1 || len(stored.Outline.Pages) > 5 {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Dàn ý phải có từ 1 đến 5 trang.", false)
+		}
+		totalSections := 0
+		for _, p := range stored.Outline.Pages {
+			totalSections += len(p.Sections)
+			pageCopy := utf8.RuneCountInString(p.Title)
+			for _, s := range p.Sections {
+				pageCopy += utf8.RuneCountInString(s.Heading) + utf8.RuneCountInString(s.Text)
+			}
+			if pageCopy > MaxCopyPerPage {
+				return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked",
+					fmt.Sprintf("Trang '%s' vượt quá 1200 ký tự.", p.ID), false)
+			}
+		}
+		if totalSections > MaxSectionsTotal {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Tổng số mục vượt quá 30.", false)
+		}
+
+		// Check required acknowledgments
+		ackSet := make(map[string]bool)
+		for _, a := range input.Acknowledgments {
+			ackSet[a] = true
+		}
+		hasUserOrigin := false
+		for _, p := range stored.Outline.Pages {
+			for _, s := range p.Sections {
+				if s.Origin == "user" {
+					hasUserOrigin = true
+					break
+				}
+			}
+			if hasUserOrigin {
+				break
+			}
+		}
+		if hasUserOrigin && !ackSet["custom_content"] && !ackSet["user_origin"] {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "acknowledgment_required",
+				"Vui lòng xác nhận các nội dung do người dùng tự thêm hoặc chỉnh sửa.", false)
+		}
+		if len(analysis.Ambiguities) > 0 && !ackSet["ambiguities"] {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "acknowledgment_required",
+				"Vui lòng xác nhận các điểm mơ hồ trong bài viết gốc.", false)
+		}
+		if len(analysis.UnmetMustKeepNotes) > 0 && !ackSet["unmet_notes"] {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "acknowledgment_required",
+				"Vui lòng xác nhận các yêu cầu cần giữ không tìm thấy trong bài viết gốc.", false)
+		}
+
+		// Update outline snapshot to approved
+		stored.Outline.Status = "approved"
+		stored.Outline.Acknowledgments = input.Acknowledgments
+
+		updatedSnapshot, err := json.Marshal(stored)
+		if err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		if err := q.UpdatePlanningOutlineSnapshot(ctx, dbgen.UpdatePlanningOutlineSnapshotParams{
+			ProjectID: sc.project, ArtifactID: sc.artifact, ID: outlineID, Snapshot: updatedSnapshot,
+		}); err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		wsRow, err := q.SavePlanningWorkspace(ctx, dbgen.SavePlanningWorkspaceParams{
+			ProjectID:         sc.project,
+			ArtifactID:        sc.artifact,
+			Version:           current.Version + 1,
+			SourceID:          current.SourceID,
+			BriefID:           current.BriefID,
+			AnalysisID:        current.AnalysisID,
+			DirectionSetID:    current.DirectionSetID,
+			DirectionID:       current.DirectionID,
+			OutlineID:         outlineID,
+			ApprovedOutlineID: outlineID,
+		})
+		if err != nil {
+			return outlineMutationResult{}, err
+		}
+
+		return outlineMutationResult{
+			Outline:   stored.Outline,
+			Workspace: workspaceFromRow(wsRow),
+			Issues:    stored.Issues,
+		}, nil
+	})
+}
+
+func (s *Service) approveOutlineHandler(w http.ResponseWriter, r *http.Request, sc scope) {
+	outlineID, ok := parseID(chi.URLParam(r, "resourceId"))
+	if !ok {
+		respondProblem(w, r, invalidRequest("Invalid outline ID."))
+		return
+	}
+	f := readFields(w, r, "contentHash", "baseWorkspaceVersion", "acknowledgments", "idempotencyKey")
+	var contentHash string
+	f.read("contentHash", &contentHash, false)
+	var acks []string
+	f.read("acknowledgments", &acks, true)
+	version := f.version()
+	key := f.uuid("idempotencyKey", false)
+	if f.err != nil {
+		respondProblem(w, r, f.err)
+		return
+	}
+	input := approveOutlineInput{
+		ContentHash:     contentHash,
+		Version:         version,
+		Acknowledgments: acks,
+	}
+	res, err := s.approveOutline(r.Context(), sc, outlineID, key, input)
+	if err != nil {
+		respondProblem(w, r, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, res)
+}

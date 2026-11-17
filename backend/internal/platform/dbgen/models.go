@@ -151,6 +151,9 @@ type PlanningJob struct {
 	Checkpoint           []byte             `json:"checkpoint"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	AnalysisID           pgtype.UUID        `json:"analysis_id"`
+	DirectionSetID       pgtype.UUID        `json:"direction_set_id"`
+	DirectionID          pgtype.Text        `json:"direction_id"`
 }
 
 type PlanningMutation struct {
@@ -162,6 +165,17 @@ type PlanningMutation struct {
 	RequestHash    []byte             `json:"request_hash"`
 	Response       []byte             `json:"response"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PlanningOutline struct {
+	ID             pgtype.UUID `json:"id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	ArtifactID     pgtype.UUID `json:"artifact_id"`
+	AnalysisID     pgtype.UUID `json:"analysis_id"`
+	BriefID        pgtype.UUID `json:"brief_id"`
+	DirectionSetID pgtype.UUID `json:"direction_set_id"`
+	DirectionID    string      `json:"direction_id"`
+	Snapshot       []byte      `json:"snapshot"`
 }
 
 type PlanningSource struct {

@@ -8,6 +8,7 @@ import type { NavigationState } from "@/types/navigation";
 import type { Analysis, Brief, BriefContent, Source } from "./api";
 import { GenerationBatchPanel } from "./batch/GenerationBatchPanel";
 import { DirectionsPanel } from "./DirectionsPanel";
+import { OutlineEditorPanel } from "./OutlineEditorPanel";
 import { EvidenceExcerpt } from "./EvidenceExcerpt";
 import { usePlanning } from "./usePlanning";
 import styles from "./planning.module.css";
@@ -60,22 +61,27 @@ function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysi
   </div>;
 }
 
-export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChange, onArtifactsChanged }: {
+export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChange, onArtifactsChanged, onAvailabilityChange }: {
   projectId: string;
   artifactId: string;
   onNavigationStateChange: (state: NavigationState) => void;
   /** Generating from an outline adds artifacts and saves images into them. */
   onArtifactsChanged?: () => void;
+  onAvailabilityChange?: (available: boolean) => void;
 }) {
   const t = useTranslations("planning");
   const p = usePlanning(projectId, artifactId);
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
-  const dirty = sourceDirty || briefDirty || p.directionDirty;
+  const dirty = sourceDirty || briefDirty || p.directionDirty || p.outlineDirty;
+  const available = loaded ? loaded.enabled || loaded.workspace.version > 0 : undefined;
+  useEffect(() => {
+    if (available !== undefined) onAvailabilityChange?.(available);
+  }, [available, onAvailabilityChange]);
   const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => {
-    onNavigationStateChange({ dirty, busy: busy || batchBusy });
+    onNavigationStateChange({ dirty, busy: busy || batchBusy || p.outlineBusy });
     return () => onNavigationStateChange({ dirty: false, busy: false });
-  }, [batchBusy, busy, dirty, onNavigationStateChange]);
+  }, [batchBusy, busy, dirty, onNavigationStateChange, p.outlineBusy]);
 
   const points = Array.from(drafts.source.text).length;
   const titlePoints = Array.from(drafts.source.title).length;
@@ -198,6 +204,31 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
           saved={Boolean(loaded.directions && loaded.workspace.directionSetId === loaded.directions.id &&
             loaded.workspace.directionId === p.selectedDirectionId)}
           onRequest={() => void p.requestDirections()} onSelect={p.selectDirection} onSave={p.saveDirection} />}
+        {!candidate && loaded.active && loaded.workspace.directionSetId && loaded.workspace.directionId && (
+          <OutlineEditorPanel
+            outlineDraft={p.outlineDraft}
+            activeOutline={loaded.activeOutline}
+            candidateOutline={p.candidateOutline}
+            outlineIssues={loaded.outlineIssues}
+            analysis={loaded.active}
+            disabled={!loaded.enabled || sourceDirty || briefDirty || p.directionDirty || Boolean(pendingSave) || Boolean(pendingAttempt) ||
+              waiting || pollInterrupted || error === "workspace_conflict" || error === "pending_expired"}
+            busy={busy || p.outlineBusy}
+            outlineWaiting={p.outlineWaiting}
+            outlineDirty={p.outlineDirty}
+            onGenerateOutline={() => void p.startOutlineJob()}
+            onSaveDraft={p.saveOutlineDraft}
+            onApprove={p.approveOutline}
+            onUpdateTitle={p.updatePageTitle}
+            onAddPage={p.addPage}
+            onRemovePage={p.removePage}
+            onMovePage={p.movePage}
+            onAddSection={p.addSection}
+            onRemoveSection={p.removeSection}
+            onMoveSection={p.moveSection}
+            onUpdateSection={p.updateSection}
+          />
+        )}
         {loaded.batch && <GenerationBatchPanel key={`${loaded.userId}:${loaded.workspace.approvedOutlineId ?? ""}`}
           projectId={projectId} artifactId={artifactId} userId={loaded.userId} capability={loaded.batch}
           approvedOutlineId={loaded.workspace.approvedOutlineId} workspaceVersion={loaded.workspace.version}

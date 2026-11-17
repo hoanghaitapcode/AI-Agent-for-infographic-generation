@@ -1549,8 +1549,11 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 	// Retryable: false if unknown outcome or persistence failed or lease expired
 	retryable := false
-	if errorCode != nil && *errorCode == "provider_unavailable" {
-		retryable = true
+	if errorCode != nil {
+		switch *errorCode {
+		case "provider_unavailable", "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs":
+			retryable = true
+		}
 	}
 
 	return &Job{

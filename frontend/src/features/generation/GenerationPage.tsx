@@ -10,23 +10,45 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
 import { useCapability } from "@/features/images/useCapability";
+import { getPromptErrorTitle, getPromptErrorDescription } from "@/features/images/language";
 import { GeneratedResult } from "./GeneratedResult";
 import styles from "./generation.module.css";
 import type { NavigationState } from "@/types/navigation";
+import type { Project } from "@/features/projects/types";
+import type { Artifact } from "@/features/artifacts/types";
+import type { DocumentSpec } from "@/features/editor/types";
 
 const EXAMPLES = ["nature", "education", "technology"] as const;
 
-type GenerationPageProps = { projectId: string; initialTargetId?: string; artifactId?: string; initialPrompt?: string; embedded?: boolean;
-  onArtifactChanged?: () => void; onNavigationStateChange?: (state: NavigationState) => void };
+type GenerationPageProps = {
+  projectId: string;
+  initialTargetId?: string;
+  artifactId?: string;
+  initialPrompt?: string;
+  embedded?: boolean;
+  initialProject?: Project;
+  initialArtifact?: Artifact;
+  initialDocument?: DocumentSpec;
+  onArtifactChanged?: (id: string, change: { revision: number; prompt: string }) => void;
+  onNavigationStateChange?: (state: NavigationState) => void;
+};
+
+const knownGenerationErrorCodes = [
+  "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
+  "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
+  "image_truncated", "invalid_image", "too_many_images", "images_too_large",
+  "prompt_too_long", "invalid_request", "provider_unavailable", "provider_timeout",
+] as const;
+
 export function GenerationPage(props: GenerationPageProps) {
   return <GenerationStudio key={`${props.projectId}:${props.artifactId ?? "legacy"}:${props.initialTargetId ?? "new"}`} {...props} />;
 }
 
-function GenerationStudio({ projectId, initialTargetId, artifactId, initialPrompt, embedded, onArtifactChanged, onNavigationStateChange }: GenerationPageProps) {
+function GenerationStudio({ projectId, initialTargetId, artifactId, initialPrompt, initialProject, initialArtifact, initialDocument, embedded, onArtifactChanged, onNavigationStateChange }: GenerationPageProps) {
   const t = useTranslations("generation");
   const s = useTranslations("generation.studio");
   const tc = useTranslations("capability");
-  const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt);
+  const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt, { project: initialProject, artifact: initialArtifact, document: initialDocument });
   const capability = useCapability();
   const { job, attempt, busy, pollError, loading, loadError } = generation;
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
@@ -47,7 +69,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     onNavigationStateChange?.({ dirty: generation.promptDirty, busy: Boolean(busy || generation.savingPrompt) });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
   }, [onNavigationStateChange, generation.promptDirty, generation.savingPrompt, busy]);
-  useEffect(() => { if (!loading) onArtifactChanged?.(); }, [onArtifactChanged, generation.document?.revision, job?.status, loading]);
+  const revision = generation.document?.revision;
+  useEffect(() => {
+    if (!loading && artifactId && revision && !generation.promptDirty) {
+      onArtifactChanged?.(artifactId, { revision, prompt: generation.prompt });
+    }
+  }, [onArtifactChanged, artifactId, revision, generation.prompt, generation.promptDirty, loading]);
   useEffect(() => {
     if (!generation.promptDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -117,8 +144,20 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
                     <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
-                    <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
-                    <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownHelp") : s("emptyHelp")}</p>
+                    {(() => {
+                      const failedCode = (job?.status === "failed" || job?.status === "cancelled") && job?.errorCode
+                        ? knownGenerationErrorCodes.find(c => c === job.errorCode)
+                        : null;
+                      const promptText = generation.prompt;
+                      const failureTitle = failedCode
+                        ? getPromptErrorTitle(failedCode, promptText, t(`errorCodes.${failedCode}`))
+                        : t(`statuses.${job?.status ?? "failed"}`);
+                      const failureDetail = getPromptErrorDescription(failedCode ?? undefined, promptText, job?.error) || s("emptyHelp");
+                      return <>
+                        <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? failureTitle : s("emptyTitle")}</h3>
+                        <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownHelp") : job?.status === "failed" || job?.status === "cancelled" ? failureDetail : s("emptyHelp")}</p>
+                      </>;
+                    })()}
                     {(pollError || job?.errorCode === "provider_outcome_unknown") && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
                     {!pending && !pollError && job?.errorCode !== "provider_outcome_unknown" && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}
