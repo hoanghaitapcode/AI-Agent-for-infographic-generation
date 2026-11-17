@@ -7,6 +7,7 @@ import { sessionIdentity } from "@/features/auth/session-identity";
 import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
+import type { Artifact } from "@/features/artifacts/types";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
 import { createImageAPI, imageAPI, type JobStatusResponse } from "@/features/images/api";
@@ -66,8 +67,9 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
   };
 }
 
-export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "") {
-  const router = useRouter();
+export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "", initialData?: { project?: Project; artifact?: Artifact; document?: DocumentSpec }) {
+  const { replace } = useRouter();
+  const initial = useRef(initialData);
   const notify = useToast();
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
   const ownerId = useRef<string | null>(null);
@@ -105,9 +107,9 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
   const [pollError, setPollError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [appliedJob, setAppliedJob] = useState<string | null>(null);
-  const [loadScope, setLoadScope] = useState({ projectId, artifactId, initialTargetId, reload, router });
-  if (loadScope.projectId !== projectId || loadScope.artifactId !== artifactId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.router !== router) {
-    setLoadScope({ projectId, artifactId, initialTargetId, reload, router });
+  const [loadScope, setLoadScope] = useState({ projectId, artifactId, initialTargetId, reload, replace });
+  if (loadScope.projectId !== projectId || loadScope.artifactId !== artifactId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.replace !== replace) {
+    setLoadScope({ projectId, artifactId, initialTargetId, reload, replace });
     setLoading(true);
     setLoadError(null);
     setBusy(null);
@@ -256,15 +258,18 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     pendingFrame.current = null;
     const request = createTimedRequest();
     async function load() {
+      const seed = reload === 0 ? initial.current : undefined;
       try {
         const user = await getMe(request.signal);
         if (!active) return;
         request.signal.throwIfAborted();
+        initial.current = undefined;
         const epoch = sessionIdentity.getSnapshot().epoch;
         ownerId.current = user.id;
         setVerifiedSession({ epoch, userId: user.id });
         const [projectResult, documentResult] = await Promise.allSettled([
-          getProject(projectId, request.signal), clients.document.load(projectId, request.signal),
+          seed?.project ? Promise.resolve(seed.project) : getProject(projectId, request.signal),
+          seed?.document ? Promise.resolve(seed.document) : clients.document.load(projectId, request.signal),
         ]);
         if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
         request.signal.throwIfAborted();
@@ -280,7 +285,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         if (artifactId) {
           const base = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
           const [metadata, latest] = await Promise.all([
-            apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
+            seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
             apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
           ]);
           if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
@@ -330,7 +335,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         setLoadError(key);
         if (key === "sessionExpired") {
           const destination = artifactId ? `/projects/${projectId}/artifacts/${artifactId}` : `/projects/${projectId}/generate` + (initialTargetId ? `?target=${encodeURIComponent(initialTargetId)}` : "");
-          router.replace(`/login?next=${encodeURIComponent(destination)}`);
+          replace(`/login?next=${encodeURIComponent(destination)}`);
         }
       } finally {
         request.finish();
@@ -339,7 +344,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     }
     void load();
     return () => { active = false; ++currentVersion.current; };
-  }, [projectId, artifactId, initialTargetId, reload, router, clients, workflow]);
+  }, [projectId, artifactId, initialTargetId, reload, replace, clients, workflow]);
 
   const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
     if (!artifactId) return;

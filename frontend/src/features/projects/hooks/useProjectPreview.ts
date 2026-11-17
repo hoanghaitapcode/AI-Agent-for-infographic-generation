@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { documentAPI } from "@/features/editor/api/documents";
 import type { DocumentSpec } from "@/features/editor/types";
-import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
+import { SessionReadCache } from "@/lib/api/session-read-cache";
+import { sessionIdentity } from "@/features/auth/session-identity";
 import { THUMBNAIL_ROOT_MARGIN } from "../constants";
 
+const previews = new SessionReadCache<DocumentSpec>(60_000);
+
 export function useProjectPreview(projectId: string, updatedAt: string) {
+  const { epoch } = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
+  const cacheKey = JSON.stringify([projectId, updatedAt]);
   const [visible, setVisible] = useState(false);
   const [spec, setSpec] = useState<DocumentSpec | null>(null);
   const [failed, setFailed] = useState(false);
@@ -18,22 +23,20 @@ export function useProjectPreview(projectId: string, updatedAt: string) {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const [previewScope, setPreviewScope] = useState({ projectId, updatedAt, visible, retry });
-  if (previewScope.projectId !== projectId || previewScope.updatedAt !== updatedAt || previewScope.visible !== visible || previewScope.retry !== retry) {
-    setPreviewScope({ projectId, updatedAt, visible, retry });
+  const [previewScope, setPreviewScope] = useState({ projectId, updatedAt, visible, retry, epoch });
+  if (previewScope.projectId !== projectId || previewScope.updatedAt !== updatedAt || previewScope.visible !== visible || previewScope.retry !== retry || previewScope.epoch !== epoch) {
+    setPreviewScope({ projectId, updatedAt, visible, retry, epoch });
     setFailed(false); setSpec(null);
   }
   useEffect(() => {
     if (!visible) return;
     let active = true;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
-    documentAPI.load(projectId, controller.signal).then(value => {
-      if (active && !controller.signal.aborted) setSpec(value);
+    previews.read(cacheKey, signal => documentAPI.load(projectId, signal)).then(value => {
+      if (active) setSpec(value);
     }).catch(() => {
       if (active) setFailed(true);
-    }).finally(() => clearTimeout(timer));
+    });
     return () => { active = false; };
-  }, [projectId, updatedAt, visible, retry]);
-  return { ref, spec, failed, retry: () => setRetry(value => value + 1) };
+  }, [projectId, cacheKey, visible, retry, epoch]);
+  return { ref, spec, failed, retry: () => { previews.delete(cacheKey); setRetry(value => value + 1); } };
 }

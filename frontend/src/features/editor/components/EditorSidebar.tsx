@@ -31,11 +31,7 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
   const cacheScope = useMemo(() => ({ userId: userId ?? "", projectId, artifactId: artifactId ?? null, sessionEpoch: sessionEpoch ?? 0 }), [userId, projectId, artifactId, sessionEpoch]);
   const store = persistence.store;
   useEffect(() => {
-    let revision = store.snapshot().savedRevision;
-    return store.subscribe(() => {
-      const next = store.snapshot().savedRevision;
-      if (next !== revision) { revision = next; versionCache.invalidateList(cacheScope); }
-    });
+    return store.subscribeCommit(() => versionCache.invalidateList(cacheScope));
   }, [store, cacheScope]);
   const [overrideTab, setOverrideTab] = useState<EditorTab | null>(null);
   const [prevTargetId, setPrevTargetId] = useState<string | null>(targetId);
@@ -152,7 +148,7 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
             baseRevision={persistence.savedRevision ?? 1}
             restoreAction={persistence.restore}
             isDirty={persistence.dirty}
-            subscribeCommit={persistence.subscribeCommit}
+            historyInvalidatedByCommit
             storeError={persistence.error}
             storeErrorStatus={persistence.errorStatus}
             storeCurrentRevision={persistence.currentRevision}

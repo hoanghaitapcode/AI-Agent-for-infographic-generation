@@ -66,3 +66,13 @@ it("ignores abort errors after unmount", () => {
   // No state update warnings expected; the aborted effect must not settle.
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("reuses the same capability scope after a panel unmount and remount", async () => {
+  const fetcher = vi.fn(async () => response("mock"));
+  const first = renderHook(() => useCapability(fetcher));
+  await waitFor(() => expect(first.result.current.status).toBe("ready"));
+  first.unmount();
+  const next = renderHook(() => useCapability(fetcher));
+  await waitFor(() => expect(next.result.current.status).toBe("ready"));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

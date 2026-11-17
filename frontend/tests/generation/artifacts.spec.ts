@@ -76,6 +76,50 @@ async function workspaceAPI(page: Page) {
   return { items, docs, generationRequests, documentRequests };
 }
 
+test("workspace keeps its shell and shared reads across create, rename and delete", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const reads: string[] = [];
+  page.on("request", request => { if (request.method() === "GET" && new URL(request.url()).pathname.startsWith("/api/v1/")) reads.push(new URL(request.url()).pathname); });
+  const state = await workspaceAPI(page);
+  await page.goto(`/projects/${projectId}`);
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${firstId}$`));
+  await expect(page.getByLabel("What would you like to create?")).toBeVisible();
+  const shell = await page.locator("aside").first().elementHandle();
+  const sharedReads = () => ({
+    projects: reads.filter(path => path === `/api/v1/projects/${projectId}`).length,
+    artifacts: reads.filter(path => path === `/api/v1/projects/${projectId}/artifacts`).length,
+  });
+  expect(sharedReads()).toEqual({ projects: 1, artifacts: 1 });
+  await page.getByRole("button", { name: "Create artifact", exact: true }).click();
+  await page.getByLabel("Artifact name", { exact: true }).fill("Second artifact");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
+  await expect(page.getByLabel("What would you like to create?")).toHaveValue("");
+  expect(await shell!.evaluate(node => node.isConnected)).toBe(true);
+  expect(sharedReads()).toEqual({ projects: 1, artifacts: 1 });
+  expect(state.documentRequests.filter(id => id === secondId)).toHaveLength(0);
+  const planningBefore = reads.filter(path => path.endsWith("/planning/workspace")).length;
+  await page.getByRole("button", { name: "Rename Second artifact", exact: true }).click();
+  await page.getByLabel("Artifact name", { exact: true }).fill("Renamed artifact");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Renamed artifact", exact: true })).toBeVisible();
+  expect(reads.filter(path => path.endsWith("/planning/workspace")).length).toBe(planningBefore);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${firstId}$`));
+  await expect(page.getByLabel("What would you like to create?")).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
+  await expect(page.getByRole("heading", { name: "Renamed artifact", exact: true })).toBeVisible();
+  expect(await shell!.evaluate(node => node.isConnected)).toBe(true);
+  expect(sharedReads()).toEqual({ projects: 1, artifacts: 1 });
+  await page.getByRole("button", { name: "Delete Renamed artifact", exact: true }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${firstId}$`));
+  await expect(page.getByLabel("What would you like to create?")).toBeVisible();
+  expect(await shell!.evaluate(node => node.isConnected)).toBe(true);
+  expect(sharedReads()).toEqual({ projects: 1, artifacts: 1 });
+});
+
 test("project workspace manages independent artifacts and restores a generated result after reopening", async ({ page, context, baseURL }, info) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   await page.setViewportSize({ width: 1512, height: 1000 });

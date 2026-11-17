@@ -89,7 +89,7 @@ function ImageGenerationSession({
     },
     [api]
   );
-  const capability = useCapability(capabilityFetcher ?? capabilityFetch);
+  const capability = useCapability(capabilityFetcher ?? capabilityFetch, capabilityFetcher ?? api.getCapabilities ?? imageAPI.getCapabilities);
   const generationLocked =
     capability.status === "ready" && capability.providerMode === "unavailable";
 

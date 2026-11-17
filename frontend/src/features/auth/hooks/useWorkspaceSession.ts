@@ -16,11 +16,11 @@ export function useWorkspaceSession() {
   const leaving = useRef(false);
   const mounted = useRef(false);
   const notify = useToast();
-  const router = useRouter();
+  const { replace } = useRouter();
   const pathname = usePathname() || ROUTES.projects;
-  const [sessionRequest, setSessionRequest] = useState({ retry, router });
-  if (sessionRequest.retry !== retry || sessionRequest.router !== router) {
-    setSessionRequest({ retry, router });
+  const [sessionRequest, setSessionRequest] = useState(retry);
+  if (sessionRequest !== retry) {
+    setSessionRequest(retry);
     setLoading(true);
     setFailed(false);
   }
@@ -40,13 +40,13 @@ export function useWorkspaceSession() {
       setUser(value); setLoading(false);
     }).catch(error => {
       if (!active || leaving.current) return;
-      if (error instanceof APIError && error.status === 401) router.replace(`${ROUTES.login}?next=${encodeURIComponent(destination.current)}`);
+      if (error instanceof APIError && error.status === 401) replace(`${ROUTES.login}?next=${encodeURIComponent(destination.current)}`);
       else { setFailed(true); setLoading(false); }
     }).finally(() => clearTimeout(timer));
     // Ignore obsolete session checks; each request keeps its own timeout.
     // Retrying a session check must not cancel an independent logout request.
     return () => { active = false; };
-  }, [retry, router]);
+  }, [retry, replace]);
 
   async function signOut() {
     if (!mounted.current || leaving.current) return;
@@ -57,7 +57,7 @@ export function useWorkspaceSession() {
     try {
       await logout(controller.signal); controller.signal.throwIfAborted();
       if (!mounted.current) return;
-      notify({ id: "auth", kind: "success", message: "notifications.loggedOut" }); router.replace(ROUTES.login);
+      notify({ id: "auth", kind: "success", message: "notifications.loggedOut" }); replace(ROUTES.login);
     } catch {
       if (!mounted.current) return;
       notify({ id: "auth", kind: "error", message: "projects.logoutError" }); leaving.current = false; setLoggingOut(false);
