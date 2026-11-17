@@ -43,6 +43,6 @@ export function ProjectList({ query = "" }: { query?: string }) {
         </Button>
       </div>}
     </>}
-    <CreateProjectModal isOpen={creating} onClose={() => setCreating(false)} onCreated={data.refresh} />
+    <CreateProjectModal isOpen={creating} onClose={() => setCreating(false)} />
   </section>;
 }

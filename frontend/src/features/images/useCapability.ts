@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { imageAPI, type CapabilitiesResponse } from "./api";
+import { SessionReadCache } from "@/lib/api/session-read-cache";
+import { sessionIdentity } from "@/features/auth/session-identity";
 
 export type CapabilityMode = "mock" | "real" | "unavailable";
 
@@ -17,33 +19,45 @@ export type CapabilityFetcher = (
 ) => Promise<CapabilitiesResponse>;
 
 type CapabilitySnapshot = {
+  epoch: number;
   nonce: number;
   status: "loading" | "error" | "ready";
   providerMode?: CapabilityMode;
 };
+
+const capabilities = new SessionReadCache<CapabilitiesResponse>(30_000, 32);
+const defaultFetcher: CapabilityFetcher = signal => imageAPI.getCapabilities(signal);
 
 /**
  * Current image-provider capability from GET /api/v1/capabilities (R07).
  * Loading/error must NOT be presented as mock or real.
  */
 export function useCapability(
-  fetcher: CapabilityFetcher = (signal) => imageAPI.getCapabilities(signal)
+  fetcher: CapabilityFetcher = defaultFetcher,
+  cacheScope: object = fetcher === defaultFetcher ? imageAPI.getCapabilities : fetcher,
 ): CapabilityState {
+  const { epoch } = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
   const [state, setState] = useState<CapabilitySnapshot>({
+    epoch,
     nonce: 0,
     status: "loading",
   });
   const fetcherRef = useRef(fetcher);
+  const key = useRef(cacheScope);
+  if (state.epoch !== epoch) setState({ epoch, nonce: 0, status: "loading" });
 
   useEffect(() => {
     fetcherRef.current = fetcher;
   });
 
   useEffect(() => {
-    const controller = new AbortController();
     let alive = true;
-    fetcherRef
-      .current(controller.signal)
+    capabilities.read(key.current, async signal => {
+      const response = await fetcherRef.current(signal);
+      const mode = response.providerMode ?? response.imageGeneration?.providerMode;
+      if (mode !== "mock" && mode !== "real" && mode !== "unavailable") throw new Error("Invalid capabilities response");
+      return response;
+    })
       .then((res) => {
         if (!alive) return;
         const mode = res.providerMode ?? res.imageGeneration?.providerMode;
@@ -59,17 +73,19 @@ export function useCapability(
       });
     return () => {
       alive = false;
-      controller.abort();
     };
-  }, [state.nonce]);
+  }, [state.nonce, epoch]);
 
   const retry = useCallback(
-    () =>
+    () => {
+      capabilities.delete(key.current);
       setState((prev) => ({
+        ...prev,
         nonce: prev.nonce + 1,
         status: "loading",
         providerMode: undefined,
-      })),
+      }));
+    },
     []
   );
 
