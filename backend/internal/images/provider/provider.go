@@ -114,9 +114,10 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	}
 
 	startTime := time.Now()
+	formattedPrompt := FormatInfographicPrompt(req.Prompt)
 	payload := openAIRequest{
 		Model:          a.cfg.Model,
-		Prompt:         req.Prompt,
+		Prompt:         formattedPrompt,
 		N:              1,
 		Size:           a.cfg.Size,
 		ResponseFormat: "url",
@@ -137,7 +138,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
 
 	log.Printf("[RealImageProvider] Submit START: model=%s size=%s key=%s costEst=%s prompt=%q",
-		a.cfg.Model, a.cfg.Size, a.cfg.RedactKey(), a.cfg.EstimateCost(), req.Prompt)
+		a.cfg.Model, a.cfg.Size, a.cfg.RedactKey(), a.cfg.EstimateCost(), formattedPrompt)
 
 	resp, err := a.cfg.HTTPClient.Do(httpReq)
 	latency := time.Since(startTime)
