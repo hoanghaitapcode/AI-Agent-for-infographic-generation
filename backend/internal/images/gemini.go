@@ -78,7 +78,19 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 		return "", errors.New("prompt không được để trống")
 	}
 
-	instruction := "Rewrite and enhance the following user request into a clear, detailed, and professional image generation prompt suitable for an infographic illustration. Keep the essence of the user's idea, make it visually descriptive. Output ONLY the improved prompt without any introductory greetings, conversational filler, markdown formatting, or surrounding quotes:\n\n" + trimmed
+	instruction := fmt.Sprintf(
+		"You are an expert at writing image generation prompts for infographics.\n\n"+
+			"IMPORTANT: Detect the language of the user's input below, then rewrite and enhance it "+
+			"into a clear, detailed, and professional image generation prompt suitable for an infographic illustration.\n"+
+			"Rules:\n"+
+			"1. ALWAYS respond in the SAME language as the user's input. "+
+			"If the input is Vietnamese, respond in Vietnamese. "+
+			"If French, respond in French. If English, respond in English. And so on.\n"+
+			"2. Keep the core idea and visual intent of the original request.\n"+
+			"3. Make it visually descriptive and specific (colors, style, composition, mood).\n"+
+			"4. Output ONLY the improved prompt. No greetings, no explanation, no markdown, no quotes.\n\n"+
+			"User input:\n%s", trimmed,
+	)
 
 	reqPayload := geminiRequest{
 		Contents: []geminiContent{
