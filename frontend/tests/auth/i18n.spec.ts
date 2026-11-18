@@ -14,7 +14,7 @@ test("switching language preserves form, next destination and visible validation
   await page.getByLabel("Email", { exact: true }).fill("learner@example.com");
   await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
   await expect(page.getByText("Nhập tên hiển thị của bạn.", { exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByText("Enter your display name.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("learner@example.com");
@@ -32,7 +32,7 @@ test("switching language preserves form, next destination and visible validation
 test("a gallery filter stays active when switching language", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Dữ liệu", exact: true }).click();
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await page.getByRole("button", { name: "English" }).click();
   await expect(page.getByRole("button", { name: "Data", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Let the data speak", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Ideas into action", exact: true })).toHaveCount(0);
@@ -61,13 +61,13 @@ test("both languages fit mobile and desktop and have translated mobile navigatio
   await loggedOut(page);
   for (const locale of ["vi", "en"]) {
     await page.goto("/");
-    await page.getByRole("combobox").selectOption(locale);
+    await page.getByRole("button", { name: locale === "vi" ? "Tiếng Việt" : "English" }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
     for (const path of ["/", "/login", "/register"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       for (const width of [320, 360, 390, 414, 768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 820 });
-        await page.goto(path);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} ${locale} ${width}`).toBe(true);
       }
     }
@@ -83,7 +83,7 @@ test("changing editor language preserves an unsaved draft", async ({ page }) => 
   await page.goto("/editor-demo");
   await expect(page.getByText("Đã lưu · phiên bản 1", { exact: true })).toBeVisible();
   await page.getByLabel("Tiêu đề", { exact: true }).fill("Keep this draft");
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await page.getByRole("button", { name: "English" }).click();
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
   await expect(page.getByText("Unsaved · based on version 1", { exact: true })).toBeVisible();
 });
