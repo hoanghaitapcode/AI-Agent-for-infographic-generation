@@ -148,7 +148,7 @@
     "timeout": "Yêu cầu quá thời gian. Kết quả phía server có thể chưa biết; không tự gửi lại.",
     "requestFailed": "Không thể hoàn tất yêu cầu. Nội dung được giữ; bạn có thể thử lại thủ công.",
     "statusFailed": "Không thể đọc trạng thái. Job vẫn có thể chạy trên server; kiểm tra lại thủ công.",
-    "budget": "Hết thời gian theo dõi 180 giây. Job vẫn có thể chạy trên server.",
+    "budget": "Hết thời gian theo dõi 300 giây. Job vẫn có thể chạy trên server.",
     "stopped": "Đã dừng theo dõi tại đây, không hủy job trên server."
   },
   "common": {

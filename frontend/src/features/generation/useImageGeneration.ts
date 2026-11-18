@@ -404,6 +404,12 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
 
   async function generate() {
     if (!prompt.trim() || prompt.length > 2000 || loading || polling || pollError) return;
+    // A tracked job that has not settled owns the request slot. Checked against
+    // the workflow store (not React state) so a rapid double-click or stale
+    // render can never mint a second idempotency key next to a live job.
+    const live = workflow.getState();
+    const settled = Boolean(live.job && (live.job.status === "succeeded" || live.job.status === "failed" || live.job.status === "cancelled"));
+    if (live.phase === "submitting" || live.phase === "polling" || (live.attempt?.jobId && !settled)) return;
     await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
@@ -446,14 +452,15 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         remember(request);
       }
 
-      // Seed the same attempt into the workflow so start() never mints a second key.
+      // Bind the scope first: a scope change resets the workflow attempt, so the
+      // seeded key must come after it or start() would mint a second one and a
+      // retry of the remembered key could create a duplicate job on the server.
+      workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
       workflow.seed({
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
       });
-
-      workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
       const frozen: FrozenAttempt = {
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
@@ -470,6 +477,11 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         const status = next.error.status;
         if (typeof status === "number" && [400, 403, 404, 409, 422].includes(status)) {
           remember(null);
+        } else if (next.attempt) {
+          // Uncertain outcome (timeout, connect failure, lost response): freeze
+          // the key that actually went out so the explicit retry replays it
+          // instead of minting another job.
+          remember(toAttempt(next.attempt));
         }
         throw Object.assign(new Error(next.error.code), { status, code: next.error.code });
       }
