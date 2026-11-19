@@ -27,6 +27,7 @@ function harness(targetId: string | null = null) {
     store: {
       snapshot,
       subscribe: () => () => {},
+      subscribeCommit: () => () => {},
     },
     draft: doc,
     savedRevision: 1,
@@ -111,7 +112,7 @@ it("keeps the image tab selected automatically when an image element is selected
   const versionAPI: VersionAPI = { list: vi.fn(), get: vi.fn(), restore: vi.fn() };
   const snapshot = () => ({ draft: withImage, savedRevision: 1, phase: "clean" as const, error: null, errorStatus: undefined, currentRevision: 1 });
   const persistence = {
-    store: { snapshot, subscribe: () => () => {} },
+    store: { snapshot, subscribe: () => () => {}, subscribeCommit: () => () => {} },
     draft: withImage,
     savedRevision: 1,
     dirty: false,

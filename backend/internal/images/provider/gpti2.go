@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -44,11 +45,22 @@ func NewGPTi2Adapter(cfg Config) *GPTi2Adapter {
 		cfg.Quality = "low" // 50đ/ảnh theo yêu cầu test
 	}
 	if cfg.Timeout == 0 {
-		// GPTi2 docs khuyến nghị timeout client ít nhất 120s vì hệ thống có thể xếp hàng
-		cfg.Timeout = 120 * time.Second
+		// GPTi2 docs khuyến nghị timeout client ít nhất 120s vì hệ thống có thể xếp hàng.
+		// Cộng thêm dự phòng cho hàng đợi và thời gian tải body ảnh về.
+		cfg.Timeout = 180 * time.Second
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = &http.Client{Timeout: cfg.Timeout}
+		cfg.HTTPClient = &http.Client{
+			Timeout: cfg.Timeout,
+			Transport: &http.Transport{
+				// Kết nối/TLS hỏng phải fail nhanh và tất định; riêng thời gian chờ
+				// provider sinh ảnh giữ nguyên theo Client.Timeout (ResponseHeaderTimeout = 0).
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 0,
+				ForceAttemptHTTP2:     true,
+			},
+		}
 	}
 	return &GPTi2Adapter{
 		cfg:  cfg,

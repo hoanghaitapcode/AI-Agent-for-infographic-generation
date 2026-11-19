@@ -79,6 +79,7 @@ export function useImageGeneration(
   initialData?: { project?: Project; artifact?: Artifact; document?: DocumentSpec }
 ) {
   const router = useRouter();
+  const initial = useRef(initialData);
   const notify = useToast();
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
   const ownerId = useRef<string | null>(null);
@@ -116,9 +117,9 @@ export function useImageGeneration(
   const [pollError, setPollError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [appliedJob, setAppliedJob] = useState<string | null>(null);
-  const [loadScope, setLoadScope] = useState({ projectId, artifactId, initialTargetId, reload, router });
-  if (loadScope.projectId !== projectId || loadScope.artifactId !== artifactId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.router !== router) {
-    setLoadScope({ projectId, artifactId, initialTargetId, reload, router });
+  const [loadScope, setLoadScope] = useState({ projectId, artifactId, initialTargetId, reload, replace });
+  if (loadScope.projectId !== projectId || loadScope.artifactId !== artifactId || loadScope.initialTargetId !== initialTargetId || loadScope.reload !== reload || loadScope.replace !== replace) {
+    setLoadScope({ projectId, artifactId, initialTargetId, reload, replace });
     setLoading(true);
     setLoadError(null);
     setBusy(null);
@@ -267,15 +268,18 @@ export function useImageGeneration(
     pendingFrame.current = null;
     const request = createTimedRequest();
     async function load() {
+      const seed = reload === 0 ? initial.current : undefined;
       try {
         const user = await getMe(request.signal);
         if (!active) return;
         request.signal.throwIfAborted();
+        initial.current = undefined;
         const epoch = sessionIdentity.getSnapshot().epoch;
         ownerId.current = user.id;
         setVerifiedSession({ epoch, userId: user.id });
         const [projectResult, documentResult] = await Promise.allSettled([
-          getProject(projectId, request.signal), clients.document.load(projectId, request.signal),
+          seed?.project ? Promise.resolve(seed.project) : getProject(projectId, request.signal),
+          seed?.document ? Promise.resolve(seed.document) : clients.document.load(projectId, request.signal),
         ]);
         if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
         request.signal.throwIfAborted();
@@ -291,7 +295,7 @@ export function useImageGeneration(
         if (artifactId) {
           const base = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
           const [metadata, latest] = await Promise.all([
-            apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
+            seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
             apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
           ]);
           if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
@@ -341,7 +345,7 @@ export function useImageGeneration(
         setLoadError(key);
         if (key === "sessionExpired") {
           const destination = artifactId ? `/projects/${projectId}/artifacts/${artifactId}` : `/projects/${projectId}/generate` + (initialTargetId ? `?target=${encodeURIComponent(initialTargetId)}` : "");
-          router.replace(`/login?next=${encodeURIComponent(destination)}`);
+          replace(`/login?next=${encodeURIComponent(destination)}`);
         }
       } finally {
         request.finish();
@@ -350,7 +354,7 @@ export function useImageGeneration(
     }
     void load();
     return () => { active = false; ++currentVersion.current; };
-  }, [projectId, artifactId, initialTargetId, reload, router, clients, workflow]);
+  }, [projectId, artifactId, initialTargetId, reload, replace, clients, workflow]);
 
   const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
     if (!artifactId) return;
@@ -410,6 +414,12 @@ export function useImageGeneration(
 
   async function generate(options?: { size?: string; quality?: string }) {
     if (!prompt.trim() || prompt.length > 2000 || loading || polling || pollError) return;
+    // A tracked job that has not settled owns the request slot. Checked against
+    // the workflow store (not React state) so a rapid double-click or stale
+    // render can never mint a second idempotency key next to a live job.
+    const live = workflow.getState();
+    const settled = Boolean(live.job && (live.job.status === "succeeded" || live.job.status === "failed" || live.job.status === "cancelled"));
+    if (live.phase === "submitting" || live.phase === "polling" || (live.attempt?.jobId && !settled)) return;
     await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
@@ -460,15 +470,16 @@ export function useImageGeneration(
         remember(request);
       }
 
-      // Seed the same attempt into the workflow so start() never mints a second key.
+      // Bind the scope first: a scope change resets the workflow attempt, so the
+      // seeded key must come after it or start() would mint a second one and a
+      // retry of the remembered key could create a duplicate job on the server.
+      workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
       workflow.seed({
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
         size: request.size, quality: request.quality,
       });
-
-      workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
       const frozen: FrozenAttempt = {
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
@@ -491,6 +502,11 @@ export function useImageGeneration(
         const status = next.error.status;
         if (typeof status === "number" && [400, 403, 404, 409, 422].includes(status)) {
           remember(null);
+        } else if (next.attempt) {
+          // Uncertain outcome (timeout, connect failure, lost response): freeze
+          // the key that actually went out so the explicit retry replays it
+          // instead of minting another job.
+          remember(toAttempt(next.attempt));
         }
         throw Object.assign(new Error(next.error.code), { status, code: next.error.code });
       }
