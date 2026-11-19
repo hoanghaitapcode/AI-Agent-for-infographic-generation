@@ -30,13 +30,15 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
 }) {
   const t = useTranslations("artifacts");
   const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => { routerRef.current = router; }, [router]);
   const [project, setProject] = useState<Project | null>(null);
   const [items, setItems] = useState<Artifact[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [planningAvailable, setPlanningAvailable] = useState(false);
+  const [planningEnabledFor, setPlanningEnabledFor] = useState<string | null>(null);
   const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Artifact | null>(null);
   const [name, setName] = useState("");
@@ -50,6 +52,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   const navigating = useRef(false);
   const listVersion = useRef(0);
   const selected = items.find(item => item.id === artifactId);
+  const firstArtifactId = items[0]?.id;
   const currentDestination = artifactId ? artifactRoute(projectId, artifactId, mode) : `/projects/${projectId}`;
   const destination = useRef(currentDestination);
   useEffect(() => { destination.current = currentDestination; }, [currentDestination]);
@@ -64,19 +67,20 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     if (!selected) return;
     let current = true;
     planningApi({ projectId, artifactId: selected.id }).workspace().then(({ workspace, articlePlanning }) => {
-      if (current) setPlanningAvailable(Boolean(
+      const available = Boolean(
         workspace.projectId === projectId && workspace.artifactId === selected.id &&
         ((articlePlanning?.enabled && articlePlanning.schemaVersion === 1) || workspace.version > 0),
-      ));
-    }).catch(() => { if (current) setPlanningAvailable(false); });
+      );
+      if (current) setPlanningEnabledFor(available ? selected.id : null);
+    }).catch(() => { if (current) setPlanningEnabledFor(null); });
     return () => { current = false; };
   }, [projectId, selected]);
 
   const handleAuthError = useCallback((error: unknown) => {
     if (!(error instanceof APIError) || (error.status !== 401 && error.status !== 403)) return false;
-    router.replace(`/login?next=${encodeURIComponent(destination.current)}`);
+    routerRef.current.replace(`/login?next=${encodeURIComponent(destination.current)}`);
     return true;
-  }, [router]);
+  }, []);
 
   const reloadArtifacts = useCallback(async () => {
     const version = ++listVersion.current;
@@ -100,15 +104,18 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         if (!active || version !== listVersion.current) return;
         request.signal.throwIfAborted();
         setProject(info); setItems(result.items); setLoading(false); setLoadFailed(false);
-        if (!artifactId && result.items[0]) {
-          router.replace(artifactRoute(projectId, result.items[0].id));
-        }
       }).catch(error => {
         if (!active || version !== listVersion.current) return;
         if (!handleAuthError(error)) { setLoadFailed(true); setLoading(false); }
       }).finally(request.finish);
     return () => { active = false; };
-  }, [projectId, artifactId, retry, router, handleAuthError]);
+  }, [projectId, retry, handleAuthError]);
+
+  useEffect(() => {
+    if (loading || loadFailed || artifactId || !firstArtifactId || navigating.current) return;
+    navigating.current = true;
+    routerRef.current.replace(artifactRoute(projectId, firstArtifactId));
+  }, [projectId, artifactId, firstArtifactId, loading, loadFailed]);
 
   const reportNavigationState = useCallback((state: NavigationState) => {
     navigation.current = state;
@@ -239,7 +246,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         </Sheet>
         <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
         {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
-          {(["generate", "analysis", "edit"] as const).filter(tab => tab !== "analysis" || planningAvailable || mode === "analysis")
+          {(["generate", "analysis", "edit"] as const).filter(tab => tab !== "analysis" || planningEnabledFor === selected.id || mode === "analysis")
             .map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
         <div role="status" className={styles.notice}>
