@@ -121,6 +121,34 @@ export function getPromptErrorDescription(code: string | undefined, prompt?: str
       if (/rejected by the content filter|content filter|policy violation/i.test(backendError)) {
         return ERROR_DESCRIPTIONS.vi.content_policy_violation;
       }
+      if (/takes longer than|synchronously|POST \/v1\/images\/jobs|async_required|edge timeout/i.test(backendError)) {
+        return "Ảnh chất lượng Cao (High) hoặc kích thước lớn cần nhiều thời gian xử lý hơn. Bạn vui lòng thử chọn chất lượng 'Cân bằng' hoặc 'Tiêu chuẩn' để tạo ảnh nhanh hơn nhé.";
+      }
+      if (/insufficient balance|insufficient_balance|số dư.*không đủ/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.vi.insufficient_balance;
+      }
+      if (/rate limit|too_many_jobs|quá hạn mức/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.vi.rate_limit_exceeded;
+      }
+      if (/server_draining|restarting|khởi động lại/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.vi.server_draining;
+      }
+      if (/timeout|timed out|quá thời gian/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.vi.provider_timeout;
+      }
+      if (/SQLSTATE|schema|HTTP|status \d+|POST \/|GET \/|json|panic|internal error/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.vi.invalid_request;
+      }
+    } else {
+      if (/takes longer than|synchronously|POST \/v1\/images\/jobs|async_required|edge timeout/i.test(backendError)) {
+        return "High quality image generation takes longer than usual. Please select Medium or Low quality for faster results.";
+      }
+      if (/rejected by the content filter|content filter|policy violation/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.en.content_policy_violation;
+      }
+      if (/SQLSTATE|schema|HTTP|status \d+|POST \/|GET \/|json|panic|internal error/i.test(backendError)) {
+        return ERROR_DESCRIPTIONS.en.invalid_request;
+      }
     }
     return backendError;
   }

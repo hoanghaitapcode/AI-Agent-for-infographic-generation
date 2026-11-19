@@ -163,6 +163,52 @@ export const QUALITY_OPTIONS: QualityConfig[] = [
 ];
 
 /**
+ * Exact pricing table in VND for GPTi2 Store (24 sizes × 3 qualities = 72 tiers).
+ * Source: GPTi2 /v1/pricing API.
+ */
+export const IMAGE_PRICING: Record<string, Record<ImageQuality, number>> = {
+  "1024x1024": { low: 50, medium: 340, high: 1340 },
+  "1536x1536": { low: 60, medium: 480, high: 1910 },
+  "2048x2048": { low: 80, medium: 680, high: 2720 },
+  "1280x720":  { low: 50, medium: 190, high: 730 },
+  "2560x1440": { low: 50, medium: 350, high: 1400 },
+  "3840x2160": { low: 80, medium: 640, high: 2540 },
+  "720x1280":  { low: 50, medium: 190, high: 730 },
+  "1440x2560": { low: 50, medium: 350, high: 1400 },
+  "2160x3840": { low: 80, medium: 640, high: 2540 },
+  "1024x768":  { low: 50, medium: 230, high: 920 },
+  "2048x1536": { low: 50, medium: 430, high: 1690 },
+  "3200x2400": { low: 90, medium: 800, high: 3180 },
+  "768x1024":  { low: 50, medium: 230, high: 920 },
+  "1536x2048": { low: 50, medium: 430, high: 1690 },
+  "2400x3200": { low: 90, medium: 800, high: 3180 },
+  "1536x1024": { low: 50, medium: 280, high: 1090 },
+  "2400x1600": { low: 50, medium: 440, high: 1760 },
+  "3360x2240": { low: 90, medium: 720, high: 2880 },
+  "1024x1536": { low: 50, medium: 280, high: 1090 },
+  "1600x2400": { low: 50, medium: 440, high: 1760 },
+  "2240x3360": { low: 90, medium: 720, high: 2880 },
+  "1280x544":  { low: 50, medium: 130, high: 500 },
+  "2560x1088": { low: 50, medium: 230, high: 920 },
+  "3840x1632": { low: 50, medium: 400, high: 1590 },
+};
+
+/**
+ * Returns the price in VND for given size and quality.
+ */
+export function getImagePriceVnd(size: string, quality: ImageQuality): number {
+  const norm = size.trim().toLowerCase();
+  return IMAGE_PRICING[norm]?.[quality] ?? (quality === "low" ? 50 : quality === "medium" ? 340 : 1340);
+}
+
+/**
+ * Formats VND amount nicely with thousand separators (e.g. "1.340 đ").
+ */
+export function formatPriceVnd(amount: number): string {
+  return `${amount.toLocaleString("vi-VN")} đ`;
+}
+
+/**
  * Returns the exact dimension string (e.g. "2560x1440") for given aspect ratio and resolution.
  */
 export function getImageDimensions(ratio: AspectRatio, resolution: ResolutionTier): string {

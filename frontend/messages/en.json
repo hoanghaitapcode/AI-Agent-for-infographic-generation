@@ -117,6 +117,7 @@
     "resolution": "Resolution",
     "quality": "Quality",
     "pixelDimensions": "Dimensions",
+    "estimatedPrice": "Estimated cost:",
     "enhance": "Enhance with AI",
     "enhanced": "Enhanced with AI",
     "undo": "Undo prompt enhancement",
@@ -508,6 +509,9 @@
     "registerFooter": "Create an account to access your project workspace.",
     "loginFooter": "A private space for your ideas.",
     "tryFirst": "Want to explore first? Try the demo",
+    "googleLogin": "Continue with Google",
+    "googleRegister": "Sign up with Google",
+    "or": "or",
     "errors": {
       "nameRequired": "Enter your display name.",
       "nameTooLong": "Your display name is too long. Use a shorter name.",
@@ -526,7 +530,12 @@
       "server": "The service is temporarily unavailable. Try again later; your inputs have been kept.",
       "invalid": "Some details are invalid. Check the fields and try again.",
       "generic": "Unable to complete your request. Please try again.",
-      "timeout": "The server is taking too long to respond. Try again; your inputs have been kept."
+      "timeout": "The server is taking too long to respond. Try again; your inputs have been kept.",
+      "googleNotConfigured": "Google Sign-In is not configured on the server.",
+      "googleCancelled": "Google Sign-In was cancelled or access was denied.",
+      "googleStateMismatch": "Google login session is invalid or expired. Please try again.",
+      "googleEmailUnverified": "Google account email is not verified.",
+      "googleAuthFailed": "Google Sign-In failed. Please try again."
     },
     "showPassword": "Show {label}",
     "hidePassword": "Hide {label}"
@@ -662,6 +671,7 @@
     "quality": "Image quality",
     "qualityHelp": "Quality level and generation time",
     "pixelDimensions": "Output dimensions",
+    "estimatedPrice": "Estimated cost:",
     "statuses": {
       "queued": "Your illustration is in the queue",
       "running": "Creating your illustration…",

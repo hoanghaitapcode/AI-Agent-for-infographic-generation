@@ -117,6 +117,7 @@
     "resolution": "Độ phân giải",
     "quality": "Chất lượng ảnh",
     "pixelDimensions": "Kích thước",
+    "estimatedPrice": "Chi phí ước tính:",
     "enhance": "Tối ưu với AI",
     "enhanced": "Đã tối ưu bằng AI",
     "undo": "Hoàn tác prompt gốc",
@@ -508,6 +509,9 @@
     "registerFooter": "Tạo tài khoản để truy cập không gian dự án của bạn.",
     "loginFooter": "Không gian riêng cho những ý tưởng của bạn.",
     "tryFirst": "Bạn muốn khám phá trước? Xem demo",
+    "googleLogin": "Tiếp tục với Google",
+    "googleRegister": "Đăng ký với Google",
+    "or": "hoặc",
     "errors": {
       "nameRequired": "Nhập tên hiển thị của bạn.",
       "nameTooLong": "Tên hiển thị quá dài. Hãy dùng tên ngắn hơn.",
@@ -526,7 +530,12 @@
       "server": "Dịch vụ đang tạm thời gián đoạn. Vui lòng thử lại sau; thông tin bạn nhập vẫn được giữ.",
       "invalid": "Thông tin chưa hợp lệ. Kiểm tra các trường rồi thử lại.",
       "generic": "Chưa thể hoàn tất yêu cầu. Vui lòng thử lại.",
-      "timeout": "Máy chủ phản hồi chậm. Vui lòng thử lại; thông tin bạn nhập vẫn được giữ."
+      "timeout": "Máy chủ phản hồi chậm. Vui lòng thử lại; thông tin bạn nhập vẫn được giữ.",
+      "googleNotConfigured": "Đăng nhập Google chưa được cấu hình trên máy chủ.",
+      "googleCancelled": "Đăng nhập Google đã bị hủy hoặc từ chối.",
+      "googleStateMismatch": "Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.",
+      "googleEmailUnverified": "Tài khoản Google chưa xác thực email.",
+      "googleAuthFailed": "Đăng nhập Google thất bại. Vui lòng thử lại."
     },
     "showPassword": "Hiện {label}",
     "hidePassword": "Ẩn {label}"
@@ -662,6 +671,7 @@
     "quality": "Chất lượng ảnh",
     "qualityHelp": "Mức độ chi tiết và thời gian xử lý",
     "pixelDimensions": "Kích thước xuất ra",
+    "estimatedPrice": "Chi phí ước tính:",
     "statuses": {
       "queued": "Hình minh họa đang chờ xử lý",
       "running": "Đang tạo hình minh họa…",

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ArrowUpRight, Check, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, PanelTop, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, Coins, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, PanelTop, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -16,6 +16,8 @@ import {
   RESOLUTION_TIERS,
   QUALITY_OPTIONS,
   getImageDimensions,
+  getImagePriceVnd,
+  formatPriceVnd,
   type AspectRatio,
   type ResolutionTier,
   type ImageQuality,
@@ -197,20 +199,34 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                         <span className={styles.optionValueBadge}>{quality.toUpperCase()}</span>
                       </div>
                       <div className={styles.optionPills}>
-                        {QUALITY_OPTIONS.map(q => (
-                          <button
-                            key={q.id}
-                            type="button"
-                            className={styles.optionPill}
-                            data-selected={quality === q.id}
-                            disabled={locked}
-                            onClick={() => setQuality(q.id)}
-                            title={q.detailVi}
-                          >
-                            <span>{q.labelVi}</span>
-                          </button>
-                        ))}
+                        {QUALITY_OPTIONS.map(q => {
+                          const price = getImagePriceVnd(currentSize, q.id);
+                          return (
+                            <button
+                              key={q.id}
+                              type="button"
+                              className={styles.optionPill}
+                              data-selected={quality === q.id}
+                              disabled={locked}
+                              onClick={() => setQuality(q.id)}
+                              title={q.detailVi}
+                            >
+                              <span>{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
+                              <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>
+                            </button>
+                          );
+                        })}
                       </div>
+                    </div>
+
+                    <div className={styles.priceEstimateRow}>
+                      <div className={styles.priceEstimateLabel}>
+                        <Coins size={15} />
+                        <span>{t("estimatedPrice")}</span>
+                      </div>
+                      <span className={styles.priceEstimateValue}>
+                        {formatPriceVnd(getImagePriceVnd(currentSize, quality))}
+                      </span>
                     </div>
                   </div>
 
@@ -218,7 +234,19 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
-                  <div className={styles.submitArea}><Button type="submit" disabled={!canGenerate} className={styles.generateButton}>{busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</Button><span><Check size={12} />{s("oneImage")}</span></div>
+                  <div className={styles.submitArea}>
+                    <Button
+                      type="submit"
+                      disabled={!canGenerate}
+                      className={styles.generateButton}
+                      aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}
+                    >
+                      {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
+                      <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</span>
+                      <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>
+                    </Button>
+                    <span><Check size={12} />{s("oneImage")}</span>
+                  </div>
                 </form>
               </section>
 

@@ -26,6 +26,12 @@
 .formEyebrow { font-size: 9px; letter-spacing: 1.2px; color: var(--primary); font-weight: 600; }
 .formCard h1 { font-size: 30px; line-height: 1.3; font-weight: 700; letter-spacing: -.8px; margin-top: 13px; }.subtitle { color: var(--muted-foreground); font-size: 13px; line-height: 1.7; margin-top: 10px; }
 .form { display: flex; flex-direction: column; gap: 18px; margin-top: 28px; }
+.googleButton { width: 100%; margin-top: 24px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; border-color: var(--border); color: var(--foreground); background: var(--card); text-decoration: none; }
+.googleButton:hover { background: var(--accent); color: var(--accent-foreground); }
+.googleIcon { flex-shrink: 0; }
+.divider { display: flex; align-items: center; margin: 20px 0 2px; text-align: center; }
+.divider::before, .divider::after { content: ""; flex: 1; border-bottom: 1px solid var(--border); }
+.divider span { padding: 0 12px; color: var(--muted-foreground); font-size: 12px; text-transform: lowercase; }
 .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }.field label { color: var(--foreground); font-size: 13px; font-weight: 500; }
 .hint { font-size: 11px; line-height: 1.6; color: var(--muted-foreground); }.fieldError { color: var(--destructive); font-size: 12px; line-height: 1.6; }
 .errorAlert { display: flex; align-items: flex-start; gap: 9px; padding: 12px; background: color-mix(in srgb, var(--destructive) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--destructive) 40%, var(--border)); border-radius: 8px; color: var(--destructive); font-size: 12px; line-height: 1.75; outline-color: var(--destructive); }.errorAlert svg { flex-shrink: 0; margin-top: 3px; }

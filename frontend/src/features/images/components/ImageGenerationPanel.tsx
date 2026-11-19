@@ -19,6 +19,8 @@ import {
   RESOLUTION_TIERS,
   QUALITY_OPTIONS,
   getImageDimensions,
+  getImagePriceVnd,
+  formatPriceVnd,
   type AspectRatio,
   type ResolutionTier,
   type ImageQuality,
@@ -419,6 +421,7 @@ function ImageGenerationSession({
       <div className="grid grid-cols-3 gap-1">
         {QUALITY_OPTIONS.map(q => {
           const isSelected = quality === q.id;
+          const price = getImagePriceVnd(currentSize, q.id);
           return (
             <button
               key={q.id}
@@ -432,10 +435,16 @@ function ImageGenerationSession({
               }`}
               title={q.detailVi}
             >
-              <span>{q.labelVi}</span>
+              <span className="block font-medium">{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
+              <span className="block text-[9px] opacity-80 font-mono">({formatPriceVnd(price)})</span>
             </button>
           );
         })}
+      </div>
+
+      <div className="flex items-center justify-between rounded bg-muted/50 px-2 py-1.5 text-xs">
+        <span className="text-muted-foreground">{t("estimatedPrice")}</span>
+        <span className="font-bold text-primary font-mono">{formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>
       </div>
     </div>
 
