@@ -205,6 +205,43 @@ test("R09-T04/T08: editor recovers a job-read 503 using GET only and keeps the p
   expect(state.generationRequests).toHaveLength(1);
 });
 
+for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" }, { width: 390, example: "Cùng nhau học hỏi" }]) {
+  test(`prompt autosave keeps the artifact layout stable at ${width}px`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);
+    await page.setViewportSize({ width, height: 844 });
+    const state = await workspaceAPI(page);
+    const artifactPath = `/projects/${projectId}/artifacts/${firstId}`;
+    const save = Promise.withResolvers<void>();
+    await page.route(`**/api/v1${artifactPath}`, async route => {
+      if (route.request().method() === "PATCH") await save.promise;
+      await route.fallback();
+    });
+    await page.goto(artifactPath);
+    const suggestion = page.getByRole("button", { name: example, exact: true });
+    const prompt = page.getByRole("textbox", { name: "Bạn muốn tạo hình ảnh gì?" });
+    const status = page.getByRole("status").filter({ hasText: "Vui lòng chờ thao tác hiện tại hoàn tất." });
+    const promptPosition = () => prompt.evaluate(node => ({
+      top: node.getBoundingClientRect().top + window.scrollY,
+      scrollY: window.scrollY,
+    }));
+    await expect(suggestion).toBeEnabled();
+    await suggestion.scrollIntoViewIfNeeded();
+    const before = await promptPosition();
+
+    try {
+      await suggestion.click();
+      await expect(status).toBeVisible();
+      expect(await promptPosition()).toEqual(before);
+    } finally {
+      save.resolve();
+    }
+    await expect(status).toBeHidden();
+    expect(await promptPosition()).toEqual(before);
+    expect(state.items[0].prompt).toBe(await prompt.inputValue());
+    expect(state.items[0].prompt).not.toBe("");
+  });
+}
+
 test("Vietnamese mobile workspace exposes the artifact sidebar without overflow", async ({ page, context, baseURL }, info) => {
   await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);
   await page.setViewportSize({ width: 390, height: 844 });
