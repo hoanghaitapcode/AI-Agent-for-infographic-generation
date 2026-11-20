@@ -220,7 +220,8 @@ test("R12-T03: theme and locale switches keep the dirty prompt and the open prev
   await expect(prompt).toHaveValue("A coastal city with soft light");
 
   // Locale switch must not remount the image panel or drop the prompt.
-  await page.getByRole("combobox", { name: "Language" }).selectOption("vi");
+  await page.getByRole("group", { name: "Language", exact: true })
+    .getByRole("button", { name: "Tiếng Việt", exact: true }).click();
   await expect(page.getByRole("tab", { name: /Văn bản AI/ })).toBeVisible();
   await expect(promptBox(page)).toHaveValue("A coastal city with soft light");
   await settleToasts(page);
