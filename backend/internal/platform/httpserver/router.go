@@ -238,11 +238,19 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	authService := auth.NewService(pool)
 	authHandler := auth.NewHandler(authService)
 	authHandler.SetCookieSecure(cfg.CookieSecure)
+	authHandler.SetGoogleConfig(auth.GoogleConfig{
+		ClientID:     cfg.GoogleClientID,
+		ClientSecret: cfg.GoogleClientSecret,
+		RedirectURL:  cfg.GoogleRedirectURL,
+	})
 
 	// Register auth feature routes
 	router.Post("/api/v1/auth/register", authHandler.RegisterHandler)
 	router.Post("/api/v1/auth/login", authHandler.LoginHandler)
 	router.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
+	router.Get("/api/v1/auth/google", authHandler.GoogleLoginHandler)
+	router.Get("/api/v1/auth/google/callback", authHandler.GoogleCallbackHandler)
+	router.Post("/api/v1/auth/google", authHandler.GoogleTokenHandler)
 	router.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(authService))
 		r.Get("/api/v1/auth/me", authHandler.MeHandler)

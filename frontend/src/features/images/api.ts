@@ -12,6 +12,8 @@ export type GenerateJobRequest = {
   baseRevision: number;
   prompt: string;
   idempotencyKey?: string;
+  size?: string;
+  quality?: string;
 };
 
 export type JobResponse = {

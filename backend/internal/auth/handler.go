@@ -1,8 +1,11 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 
 	"infocraft.local/api/internal/platform/httpapi"
 )
@@ -21,6 +24,7 @@ type LoginRequest struct {
 type Handler struct {
 	service      *Service
 	cookieSecure bool
+	googleCfg    GoogleConfig
 }
 
 func NewHandler(service *Service) *Handler {
@@ -29,6 +33,10 @@ func NewHandler(service *Service) *Handler {
 
 func (h *Handler) SetCookieSecure(secure bool) {
 	h.cookieSecure = secure
+}
+
+func (h *Handler) SetGoogleConfig(cfg GoogleConfig) {
+	h.googleCfg = cfg
 }
 
 func (h *Handler) isSecure(r *http.Request) bool {
@@ -153,5 +161,149 @@ func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	ClearSessionCookieWithSecure(w, r, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"message": "Logged out successfully",
+	})
+}
+
+type GoogleTokenRequest struct {
+	IDToken    string `json:"idToken"`
+	Credential string `json:"credential"`
+}
+
+// GoogleLoginHandler handles GET /api/v1/auth/google
+func (h *Handler) GoogleLoginHandler(w http.ResponseWriter, r *http.Request) {
+	loginURL := "/login"
+	if !h.googleCfg.IsConfigured() {
+		http.Redirect(w, r, loginURL+"?error=google_not_configured", http.StatusFound)
+		return
+	}
+
+	stateBytes := make([]byte, 32)
+	if _, err := rand.Read(stateBytes); err != nil {
+		http.Redirect(w, r, loginURL+"?error=google_auth_failed", http.StatusFound)
+		return
+	}
+	state := hex.EncodeToString(stateBytes)
+
+	dest := SafeDestination(r.URL.Query().Get("dest"))
+	redirectURI := h.googleCfg.GetRedirectURI(r)
+
+	stateData := OAuthStateData{
+		State:       state,
+		Destination: dest,
+		RedirectURI: redirectURI,
+	}
+
+	if err := SetOAuthStateCookie(w, r, stateData, h.isSecure(r)); err != nil {
+		http.Redirect(w, r, loginURL+"?error=google_auth_failed", http.StatusFound)
+		return
+	}
+
+	authURL := h.googleCfg.AuthURL(state, redirectURI)
+	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+// GoogleCallbackHandler handles GET /api/v1/auth/google/callback
+func (h *Handler) GoogleCallbackHandler(w http.ResponseWriter, r *http.Request) {
+	secure := h.isSecure(r)
+	loginURL := "/login"
+
+	if errParam := r.URL.Query().Get("error"); errParam != "" {
+		ClearOAuthStateCookie(w, secure)
+		http.Redirect(w, r, loginURL+"?error=google_cancelled", http.StatusFound)
+		return
+	}
+
+	code := r.URL.Query().Get("code")
+	state := r.URL.Query().Get("state")
+	if code == "" || state == "" {
+		ClearOAuthStateCookie(w, secure)
+		http.Redirect(w, r, loginURL+"?error=google_invalid_callback", http.StatusFound)
+		return
+	}
+
+	stateData, err := GetOAuthStateCookie(r)
+	if err != nil || stateData.State == "" || stateData.State != state {
+		ClearOAuthStateCookie(w, secure)
+		http.Redirect(w, r, loginURL+"?error=google_state_mismatch", http.StatusFound)
+		return
+	}
+	ClearOAuthStateCookie(w, secure)
+
+	if !h.googleCfg.IsConfigured() {
+		http.Redirect(w, r, loginURL+"?error=google_not_configured", http.StatusFound)
+		return
+	}
+
+	redirectURI := stateData.RedirectURI
+	if redirectURI == "" {
+		redirectURI = h.googleCfg.GetRedirectURI(r)
+	}
+
+	userInfo, err := h.googleCfg.ExchangeCode(r.Context(), code, redirectURI)
+	if err != nil {
+		http.Redirect(w, r, loginURL+"?error=google_exchange_failed", http.StatusFound)
+		return
+	}
+
+	if !userInfo.EmailVerified || userInfo.Email == "" {
+		http.Redirect(w, r, loginURL+"?error=google_email_unverified", http.StatusFound)
+		return
+	}
+
+	_, rawToken, expiresAt, err := h.service.LoginOrRegisterOAuth(r.Context(), userInfo.Email, userInfo.Name)
+	if err != nil {
+		if errors.Is(err, ErrAccountDisabled) {
+			http.Redirect(w, r, loginURL+"?error=account_disabled", http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, loginURL+"?error=auth_failed", http.StatusFound)
+		return
+	}
+
+	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, secure)
+	dest := SafeDestination(stateData.Destination)
+	http.Redirect(w, r, dest, http.StatusFound)
+}
+
+// GoogleTokenHandler handles POST /api/v1/auth/google
+func (h *Handler) GoogleTokenHandler(w http.ResponseWriter, r *http.Request) {
+	var req GoogleTokenRequest
+	if !httpapi.Decode(w, r, &req) {
+		return
+	}
+	token := req.IDToken
+	if token == "" {
+		token = req.Credential
+	}
+	if strings.TrimSpace(token) == "" {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_input", "Google ID token or credential is required.")
+		return
+	}
+
+	userInfo, err := h.googleCfg.VerifyIDToken(r.Context(), token)
+	if err != nil {
+		httpapi.Error(w, http.StatusUnauthorized, "invalid_token", "Google token verification failed.")
+		return
+	}
+
+	if !userInfo.EmailVerified || userInfo.Email == "" {
+		httpapi.Error(w, http.StatusUnauthorized, "email_not_verified", "Google email is not verified.")
+		return
+	}
+
+	user, rawToken, expiresAt, err := h.service.LoginOrRegisterOAuth(r.Context(), userInfo.Email, userInfo.Name)
+	if err != nil {
+		if errors.Is(err, ErrAccountDisabled) {
+			httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
+			return
+		}
+		httpapi.ServiceError(w, r, err)
+		return
+	}
+
+	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
+	httpapi.JSON(w, http.StatusOK, map[string]any{
+		"message": "Login successful",
+		"user":    user,
 	})
 }

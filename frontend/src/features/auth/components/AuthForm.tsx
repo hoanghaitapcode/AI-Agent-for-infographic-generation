@@ -15,7 +15,7 @@ import { authFailure, validateAuth, type AuthMode, type AuthValues, type AuthErr
 import { PasswordInput } from "./PasswordInput";
 import styles from "../auth.module.css";
 
-export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; destination?: string }) {
+export function AuthForm({ mode, destination = "/projects", initialError }: { mode: AuthMode; destination?: string; initialError?: string }) {
   const t = useTranslations();
   const router = useRouter();
   const registering = mode === "register";
@@ -29,6 +29,23 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
   const form = useRef<HTMLFormElement>(null);
   const switchRoute = registering ? "/login" : "/register";
   const switchHref = destination === "/projects" ? switchRoute : `${switchRoute}?next=${encodeURIComponent(destination)}`;
+
+  useEffect(() => {
+    if (!initialError) return;
+    const errorMap: Record<string, string> = {
+      google_not_configured: "auth.errors.googleNotConfigured",
+      google_cancelled: "auth.errors.googleCancelled",
+      google_state_mismatch: "auth.errors.googleStateMismatch",
+      google_invalid_callback: "auth.errors.googleStateMismatch",
+      google_exchange_failed: "auth.errors.googleAuthFailed",
+      google_auth_failed: "auth.errors.googleAuthFailed",
+      google_email_unverified: "auth.errors.googleEmailUnverified",
+      account_disabled: "auth.errors.disabled",
+      auth_failed: "auth.errors.generic",
+    };
+    const key = errorMap[initialError] || "auth.errors.generic";
+    notify({ id: "oauth-error", kind: "error", message: key });
+  }, [initialError, notify]);
 
   useEffect(() => {
     mounted.current = true;
@@ -109,6 +126,20 @@ export function AuthForm({ mode, destination = "/projects" }: { mode: AuthMode; 
       <span className={styles.formEyebrow}>{registering ? t("auth.registerEyebrow") : t("auth.loginEyebrow")}</span>
       <h1>{registering ? t("auth.registerTitle") : t("auth.loginTitle")}</h1>
       <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : t("auth.loginDescription")}</p>
+      <Button variant="outline" size="lg" asChild className={styles.googleButton}>
+        <a href={`/api/v1/auth/google?dest=${encodeURIComponent(destination)}`}>
+          <svg className={styles.googleIcon} viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+          </svg>
+          <span>{registering ? t("auth.googleRegister") : t("auth.googleLogin")}</span>
+        </a>
+      </Button>
+      <div className={styles.divider}>
+        <span>{t("auth.or")}</span>
+      </div>
       <form ref={form} noValidate onSubmit={submit} aria-busy={pending} className={styles.form}>
         {registering && <div className={styles.field}>
           <label htmlFor="auth-displayName">{t("auth.displayName")}</label>

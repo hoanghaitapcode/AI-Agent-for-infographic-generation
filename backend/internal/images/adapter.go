@@ -7,6 +7,8 @@ type GenerateRequest struct {
 	Prompt         string
 	IdempotencyKey string
 	Reference      []byte // nil nếu không có ảnh tham chiếu
+	Size           string // e.g. "1024x1024", "2560x1440"
+	Quality        string // "low" | "medium" | "high"
 }
 
 // GenerateResult kết quả nhận được từ provider sinh ảnh.

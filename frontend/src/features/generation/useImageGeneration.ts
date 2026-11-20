@@ -51,7 +51,9 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
         (item.jobId !== undefined && (typeof item.jobId !== "string" || !uuid.test(item.jobId)))) return null;
     return { projectId, targetId: item.targetId, prompt: item.prompt, baseRevision: item.baseRevision,
       idempotencyKey: item.idempotencyKey, jobId: item.jobId,
-      providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined };
+      providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined,
+      size: typeof item.size === "string" ? item.size : undefined,
+      quality: typeof item.quality === "string" ? item.quality : undefined };
   } catch { return null; }
 }
 
@@ -64,11 +66,19 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
     idempotencyKey: frozen.idempotencyKey,
     jobId: frozen.jobId,
     providerJobId: frozen.providerJobId,
+    size: frozen.size,
+    quality: frozen.quality,
   };
 }
 
-export function useImageGeneration(projectId: string, initialTargetId?: string, artifactId?: string, initialPrompt = "", initialData?: { project?: Project; artifact?: Artifact; document?: DocumentSpec }) {
-  const { replace } = useRouter();
+export function useImageGeneration(
+  projectId: string,
+  initialTargetId?: string,
+  artifactId?: string,
+  initialPrompt = "",
+  initialData?: { project?: Project; artifact?: Artifact; document?: DocumentSpec }
+) {
+  const router = useRouter();
   const initial = useRef(initialData);
   const notify = useToast();
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
@@ -81,8 +91,8 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     const request = createArtifactFetch(projectId, artifactId);
     return { document: createDocumentAPI(request), image: createImageAPI(request) };
   }, [projectId, artifactId]);
-  const [project, setProject] = useState<Project | null>(null);
-  const [document, setDocument] = useState<DocumentSpec | null>(null);
+  const [project, setProject] = useState<Project | null>(initialData?.project ?? null);
+  const [document, setDocument] = useState<DocumentSpec | null>(initialData?.document ?? null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -402,7 +412,7 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
     }
   }
 
-  async function generate() {
+  async function generate(options?: { size?: string; quality?: string }) {
     if (!prompt.trim() || prompt.length > 2000 || loading || polling || pollError) return;
     // A tracked job that has not settled owns the request slot. Checked against
     // the workflow store (not React state) so a rapid double-click or stale
@@ -443,7 +453,15 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         signal.throwIfAborted();
         setDocument(spec);
         setTargetId(selected);
-        request = { projectId, targetId: selected, baseRevision: spec.revision, prompt: prompt.trim(), idempotencyKey: crypto.randomUUID() };
+        request = {
+          projectId,
+          targetId: selected,
+          baseRevision: spec.revision,
+          prompt: prompt.trim(),
+          idempotencyKey: crypto.randomUUID(),
+          size: options?.size,
+          quality: options?.quality,
+        };
         setJob(null);
         setAppliedJob(null);
         remember(request);
@@ -460,17 +478,24 @@ export function useImageGeneration(projectId: string, initialTargetId?: string, 
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
+        size: request.size, quality: request.quality,
       });
       const frozen: FrozenAttempt = {
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
         prompt: request.prompt, idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
+        size: request.size, quality: request.quality,
       };
       if (frozen.jobId) {
         workflow.recover(frozen);
         return;
       }
-      await workflow.start({ prompt: request.prompt, targetId: request.targetId });
+      await workflow.start({
+        prompt: request.prompt,
+        targetId: request.targetId,
+        size: request.size,
+        quality: request.quality,
+      });
       if (!isCurrent()) return;
       const next = workflow.getState();
       if (next.error) {

@@ -18,10 +18,11 @@ import (
 )
 
 type Service struct {
-	pool     *pgxpool.Pool
-	queries  *dbgen.Queries
-	enabled  bool
-	provider AnalysisProvider
+	pool            *pgxpool.Pool
+	queries         *dbgen.Queries
+	enabled         bool
+	provider        AnalysisProvider
+	outlineProvider OutlineProvider
 
 	// Generation batches (S4-07); see EnableGenerationBatches.
 	imageJobs  ImageJobs
@@ -33,7 +34,19 @@ type Service struct {
 }
 
 func NewService(pool *pgxpool.Pool, enabled bool, provider AnalysisProvider) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), enabled: enabled, provider: provider, batchWake: make(chan struct{}, 1)}
+	var outlineProvider OutlineProvider
+	if provider != nil && provider.Mode() == "mock" {
+		outlineProvider = MockOutlineProvider{}
+	}
+	return &Service{
+		pool: pool, queries: dbgen.New(pool), enabled: enabled,
+		provider: provider, outlineProvider: outlineProvider,
+		batchWake: make(chan struct{}, 1),
+	}
+}
+
+func (s *Service) SetOutlineProvider(p OutlineProvider) {
+	s.outlineProvider = p
 }
 
 func (s *Service) capability() capability {
