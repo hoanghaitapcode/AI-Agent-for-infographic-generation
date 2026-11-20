@@ -56,7 +56,7 @@ test("sends only the entered prompt and applies the result after confirmation", 
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
   expect(api.requests).toHaveLength(1);
   expect(api.requests[0].prompt).toBe(prompt);
-  expect(Object.keys(api.requests[0]).sort()).toEqual(["baseRevision", "idempotencyKey", "prompt", "targetId"]);
+  expect(Object.keys(api.requests[0]).sort()).toEqual(["baseRevision", "idempotencyKey", "prompt", "quality", "size", "targetId"]);
   expect(api.saves).toHaveLength(1);
   const frame = api.saves[0].elements.at(-1)!.frame;
   expect(frame.width).toBe(frame.height);

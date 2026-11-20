@@ -59,7 +59,7 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
       ...scope, id: setId, analysisId, briefId, catalogVersion: "s4-r1", unavailable: [],
       options: [{ id: "list", format: "list", style: "friendly", palette: "green", reason: "One point reads as a list.", supportingUnitIds: ["u0"] }],
     } },
-    [`/outlines/${outlineId}`]: { outline: { id: outlineId, status: "approved", contentHash: "hash-1", pages: [{ id: "page-1", title: "Sort" }, { id: "page-2", title: "Bring" }] }, issues: [] },
+    [`/outlines/${outlineId}`]: { outline: { id: outlineId, status: "approved", contentHash: "hash-1", pages: [{ id: "page-1", title: "Sort", sections: [] }, { id: "page-2", title: "Bring", sections: [] }] }, issues: [] },
   };
   await page.route("**/api/v1/**", async route => {
     const request = route.request();

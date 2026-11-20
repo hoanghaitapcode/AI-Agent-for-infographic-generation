@@ -158,12 +158,6 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	}
 	jobID := fmt.Sprintf("gpti2-%s", key)
 
-	formattedPrompt := FormatInfographicPrompt(req.Prompt)
-	payload := gpti2Request{
-		Model:      a.cfg.Model,
-		Prompt:     formattedPrompt,
-		Size:       a.cfg.Size,
-		Quality:    a.cfg.Quality, // "low" = 50đ/ảnh
 	size := a.cfg.Size
 	if req.Size != "" {
 		size = req.Size
@@ -172,6 +166,13 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	if req.Quality != "" {
 		quality = req.Quality
 	}
+
+	formattedPrompt := FormatInfographicPrompt(req.Prompt)
+	payload := gpti2Request{
+		Model:      a.cfg.Model,
+		Prompt:     formattedPrompt,
+		Size:       size,
+		Quality:    quality,
 		Background: "opaque",
 		N:          1,
 	}
@@ -207,7 +208,7 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	}
 
 	log.Printf("[GPTi2Adapter] Generating image synchronously: model=%s quality=%s size=%s key=%s prompt=%q",
-		a.cfg.Model, a.cfg.Quality, a.cfg.Size, a.cfg.RedactKey(), formattedPrompt)
+		a.cfg.Model, quality, size, a.cfg.RedactKey(), formattedPrompt)
 
 	resp, err := a.cfg.HTTPClient.Do(httpReq)
 	if err != nil {
