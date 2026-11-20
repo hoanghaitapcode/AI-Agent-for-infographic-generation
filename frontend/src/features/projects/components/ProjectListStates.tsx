@@ -8,7 +8,7 @@ export function ProjectGridSkeleton() {
   const t = useTranslations("projects");
   return <div className={styles.projectGrid} role="status" aria-label={t("loading")}>
     <span className="sr-only">{t("loading")}</span>{PROJECT_SKELETONS.map(key => <div key={key} aria-hidden="true" className="rounded-2xl border border-border bg-card p-3 motion-safe:animate-pulse">
-      <div className="h-44 rounded-xl bg-muted" /><div className="mt-4 h-4 w-4/5 rounded bg-muted" /><div className="mb-2 mt-3 h-3 w-1/2 rounded bg-muted" />
+      <div className="aspect-[4/3] rounded-xl bg-muted" /><div className="mt-4 h-4 w-4/5 rounded bg-muted" /><div className="mb-2 mt-3 h-3 w-1/2 rounded bg-muted" />
     </div>)}
   </div>;
 }

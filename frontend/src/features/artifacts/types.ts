@@ -6,6 +6,7 @@ export interface Artifact {
   name: string;
   prompt: string;
   revision: number;
+  previewAssetId?: string;
   updatedAt: string;
   createdAt: string;
 }

@@ -22,6 +22,7 @@ beforeEach(() => {
     const path = String(input); const method = init.method ?? "GET"; calls.push(`${method} ${path}`);
     if (method === "DELETE") { items = items.filter(item => !path.endsWith(item.id)); return new Response(null, { status: 204 }); }
     if (path.includes("/projects?")) return Response.json({ items, limit: 12, offset: 0 });
+    if (path.endsWith("/artifacts")) return Response.json({ items: [{ id: fixture().documentId }] });
     if (path.endsWith("/document")) return Response.json({ ...fixture(), elements: [] });
     throw new Error(`Unexpected ${method} ${path}`);
   };

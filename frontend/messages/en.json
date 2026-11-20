@@ -619,6 +619,7 @@
     "deleting": "Deleting…",
     "edit": "Edit",
     "updatedAt": "Updated {date}",
+    "artifactCount": "{count, plural, one {# artifact} other {# artifacts}}",
     "loadMore": "Load more projects",
     "loading": "Loading projects…",
     "fetchError": "Failed to load projects. Please try again.",

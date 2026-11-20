@@ -78,7 +78,10 @@ test("the sidebar stays mounted while creating and switching artifacts", async (
     await route.fallback();
   });
 
-  await page.goto(firstPath);
+  await page.goto("/projects");
+  await expect(page.getByText("1 artifact", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Open project", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${firstPath}$`));
   const prompt = page.getByLabel("What would you like to create?");
   await expect(prompt).toHaveValue(state.items[0].prompt);
   const firstArtifact = page.getByRole("button", { name: "123123", exact: true });
@@ -103,6 +106,8 @@ test("the sidebar stays mounted while creating and switching artifacts", async (
   await firstArtifact.click();
   await expect(prompt).toHaveValue(state.items[0].prompt);
   expect(await originalRow.evaluate(node => node.isConnected)).toBe(true);
+  await page.getByRole("link", { name: "Back to projects", exact: true }).click();
+  await expect(page.getByText("2 artifacts", { exact: true })).toBeVisible();
 });
 
 test("an empty project opens its first artifact after creation", async ({ page, context, baseURL }) => {

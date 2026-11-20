@@ -619,6 +619,7 @@
     "deleting": "Đang xóa…",
     "edit": "Mở chỉnh sửa",
     "updatedAt": "Cập nhật {date}",
+    "artifactCount": "{count, number} artifact",
     "loadMore": "Tải thêm dự án",
     "loading": "Đang tải dự án…",
     "fetchError": "Không thể tải danh sách dự án. Vui lòng thử lại.",
