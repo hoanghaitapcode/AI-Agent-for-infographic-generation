@@ -243,6 +243,7 @@ func TestS4_06_T04_UserOriginAndFakeEvidence(t *testing.T) {
 
 	// Modify text of section 0 and pretend it's "source"
 	candidate.Pages[0].Sections[0].Text = "Người dùng tự chỉnh sửa nội dung"
+	candidate.Pages[0].Sections[0].PreservedFactIDs = []string{}
 	candidate.Pages[0].Sections[0].Origin = "source" // client claims source!
 
 	savePayload := map[string]any{
@@ -272,7 +273,7 @@ func TestS4_06_T04_UserOriginAndFakeEvidence(t *testing.T) {
 	// Fake evidence check: add section claiming fact ID without containing literal
 	fakeSection := candidate.Pages[0].Sections[0]
 	fakeSection.ID = "fake-s"
-	fakeSection.PreservedFactIDs = []string{"fact-1"}
+	fakeSection.PreservedFactIDs = []string{"fact-1-1"}
 	fakeSection.Heading = "Không có số liệu nào"
 	fakeSection.Text = "Không có"
 	candidate.Pages[0].Sections = append(candidate.Pages[0].Sections, fakeSection)

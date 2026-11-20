@@ -48,10 +48,16 @@ for (const path of ["/", "/templates"]) {
           id: "11111111-1111-4111-8111-111111111111", displayName: "Gallery tester", email: "gallery@example.com",
         } } }));
         await page.emulateMedia({ reducedMotion: "reduce" });
+        let navigatedAway = true;
         for (const width of widths) {
           await page.setViewportSize({ width, height: 820 });
-          await page.goto(path);
-          const gallery = await readyGallery(page);
+          if (navigatedAway) {
+            await page.goto(path);
+            await readyGallery(page);
+            navigatedAway = false;
+          }
+          const gallery = page.locator("#templates");
+          await gallery.scrollIntoViewIfNeeded();
           await expect(page.locator("html")).toHaveAttribute("lang", locale);
           await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
           const layout = await gallery.evaluate(section => {
@@ -114,6 +120,7 @@ for (const path of ["/", "/templates"]) {
             await page.screenshot({ path: info.outputPath(`gallery-focus-${width}.png`), fullPage: true });
             await page.keyboard.press("Enter");
             await expect(page).toHaveURL(path === "/templates" ? /\/playground$/ : /\/editor-demo$/);
+            navigatedAway = true;
           }
         }
       });

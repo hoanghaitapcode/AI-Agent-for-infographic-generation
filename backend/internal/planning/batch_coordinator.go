@@ -46,7 +46,8 @@ func (s *Service) advanceBatches(ctx context.Context) {
 	rows, err := s.queries.ListGenerationBatchWork(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			slog.WarnContext(ctx, "generation batch scan failed")
+			//Log tam de dung bao loi
+			// slog.WarnContext(ctx, "generation batch scan failed")
 		}
 		return
 	}

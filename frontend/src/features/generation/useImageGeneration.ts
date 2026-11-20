@@ -78,7 +78,7 @@ export function useImageGeneration(
   initialPrompt = "",
   initialData?: { project?: Project; artifact?: Artifact; document?: DocumentSpec }
 ) {
-  const router = useRouter();
+  const { replace } = useRouter();
   const initial = useRef(initialData);
   const notify = useToast();
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
@@ -296,7 +296,7 @@ export function useImageGeneration(
           const base = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
           const [metadata, latest] = await Promise.all([
             seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
-            apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
+            apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string; size?: string; quality?: string }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
           ]);
           if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
           request.signal.throwIfAborted();
@@ -305,7 +305,8 @@ export function useImageGeneration(
           if (latest.job && (!cached || cached.jobId)) {
             const last = latest.job;
             cached = { projectId, targetId: last.targetId, baseRevision: last.baseRevision, prompt: last.prompt,
-              idempotencyKey: last.idempotencyKey, jobId: last.jobId, providerJobId: last.providerJobId };
+              idempotencyKey: last.idempotencyKey, jobId: last.jobId, providerJobId: last.providerJobId,
+              size: last.size, quality: last.quality };
           }
         }
         if (cached) {
@@ -317,6 +318,7 @@ export function useImageGeneration(
             projectId, targetId: cached.targetId, baseRevision: cached.baseRevision,
             prompt: cached.prompt, idempotencyKey: cached.idempotencyKey, jobId: cached.jobId,
             providerJobId: cached.providerJobId, artifactId: artifactId ?? null,
+            size: cached.size, quality: cached.quality,
           });
           if (cached.jobId) {
             // Resume tracking a known job without creating a new generation.
@@ -324,6 +326,7 @@ export function useImageGeneration(
               projectId, targetId: cached.targetId, baseRevision: cached.baseRevision,
               prompt: cached.prompt, idempotencyKey: cached.idempotencyKey, jobId: cached.jobId,
               providerJobId: cached.providerJobId, artifactId: artifactId ?? null,
+              size: cached.size, quality: cached.quality,
             }, epoch);
           }
           if (!artifactId || !cached.jobId) setPrompt(cached.prompt);

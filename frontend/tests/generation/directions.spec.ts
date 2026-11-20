@@ -64,6 +64,7 @@ async function directionsFixture(page: Page, { saved = false, loseResponses = fa
     if (suffix === `/analyses/${analysisId}`) return route.fulfill({ json: { analysis } });
     if (suffix === "/jobs") return route.fulfill({ json: { items: [] } });
     if (suffix === `/direction-sets/${setId}`) return route.fulfill({ json: { directionSet } });
+    if (suffix.startsWith("/outlines/")) return route.fulfill({ json: { outline: null, issues: [] } });
     if (suffix === "/direction-sets" && method === "POST") {
       const body = request.postDataJSON();
       expect(body).toMatchObject({ analysisId, briefId, baseWorkspaceVersion: workspace.version });

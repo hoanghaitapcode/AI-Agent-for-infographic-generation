@@ -485,6 +485,12 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	//Validate prompt length at backend
+	if utf8.RuneCountInString(strings.TrimSpace(req.Prompt)) > 2000 {
+		httpapi.Error(w, http.StatusBadRequest, "prompt_too_long", "Prompt vượt quá 2000 ký tự.")
+		return
+	}
+
 	enhanced, err := h.service.EnhancePrompt(r.Context(), req.Prompt)
 	if err != nil {
 		if errors.Is(err, ErrGeminiKeyMissing) {
