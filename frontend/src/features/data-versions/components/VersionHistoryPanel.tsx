@@ -35,6 +35,8 @@ export interface VersionHistoryPanelProps {
   ) => Promise<{ ok: boolean; revision?: number; reason?: "busy" | "confirmation_required" | "failed" | "stale_scope" }>;
   isDirty?: boolean;
   subscribeCommit?: (listener: (notification: CommitNotification) => void) => () => void;
+  /** The containing editor invalidates this scope on every persistence commit. */
+  historyInvalidatedByCommit?: boolean;
   storeError?: string | null;
   storeErrorStatus?: number;
   storeCurrentRevision?: number | null;
@@ -67,6 +69,7 @@ export function VersionHistoryPanel({
   restoreAction,
   isDirty = false,
   subscribeCommit,
+  historyInvalidatedByCommit = false,
   storeError,
   storeErrorStatus,
   storeCurrentRevision,
@@ -126,11 +129,11 @@ export function VersionHistoryPanel({
   });
 
   useEffect(() => {
-    if (!subscribeCommit) return;
+    if (!subscribeCommit || historyInvalidatedByCommit) return;
     return subscribeCommit(() => {
-      void refresh();
+      versionCache.invalidateList({ userId, projectId, artifactId, sessionEpoch });
     });
-  }, [subscribeCommit, refresh]);
+  }, [subscribeCommit, historyInvalidatedByCommit, userId, projectId, artifactId, sessionEpoch]);
 
   const { exportPng, isExporting, exportError, clearExportError } = useExportPng({
     projectId,
@@ -159,7 +162,9 @@ export function VersionHistoryPanel({
             onRestore(sourceRevision);
           }
           closePreview();
-          await refresh();
+          // A persistence commit already invalidated this scope. Standalone
+          // restore adapters without commit notifications still need a read.
+          if (!historyInvalidatedByCommit && !subscribeCommit) await refresh();
         } else {
           if (result.reason === "confirmation_required") {
             return;

@@ -22,7 +22,7 @@ export type ImageWorkflowDeadlines = {
 export const defaultDeadlines: ImageWorkflowDeadlines = {
   enqueueMs: 15000,
   pollMs: 10000,
-  budgetMs: 180000,
+  budgetMs: 300000,
   intervalMs: 1500,
 };
 
@@ -275,6 +275,10 @@ export class ImageGenerationWorkflow {
    */
   async start(input: { prompt: string; targetId?: string }): Promise<void> {
     if (this.disposed || !this.scope || this.operation) return;
+    // A tracked job that has not settled owns the request slot: a fresh submit
+    // must never shadow it, or one click sequence could mint a second key and
+    // the server would create two images.
+    if (this.state.attempt?.jobId && !(this.state.job && isTerminal(this.state.job.status))) return;
     const scope = this.scope;
 
     const token = ++this.epoch;

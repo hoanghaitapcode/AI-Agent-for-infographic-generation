@@ -111,6 +111,7 @@ describe("EditorSidebar + VersionHistoryPanel integration (R01)", () => {
     // Kiểm tra POST restore được gọi đúng 1 lần với sourceRevision=1, baseRevision=5
     await waitFor(() => {
       expect(versionAPI.restore).toHaveBeenCalledTimes(1);
+      expect(versionAPI.list).toHaveBeenCalledTimes(2);
       expect(versionAPI.restore).toHaveBeenCalledWith("test-proj-r01", 1, 5, expect.any(AbortSignal));
     });
 

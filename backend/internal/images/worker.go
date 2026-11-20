@@ -17,7 +17,7 @@ type WorkerConfig struct {
 	PollInterval  time.Duration
 	LeaseDuration time.Duration // default 180s
 	RenewInterval time.Duration // default 15s
-	ExecTimeout   time.Duration // default 120s
+	ExecTimeout   time.Duration // default 210s — phải lớn hơn provider client timeout (180s)
 	RetryWindow   time.Duration // default 300s
 }
 
@@ -30,7 +30,7 @@ func DefaultWorkerConfig() WorkerConfig {
 		PollInterval:  500 * time.Millisecond,
 		LeaseDuration: 180 * time.Second,
 		RenewInterval: 15 * time.Second,
-		ExecTimeout:   120 * time.Second,
+		ExecTimeout:   210 * time.Second,
 		RetryWindow:   300 * time.Second,
 	}
 }
@@ -62,7 +62,7 @@ func NewJobWorker(service *Service, repo Repository, executor Executor, store As
 		cfg.RenewInterval = 15 * time.Second
 	}
 	if cfg.ExecTimeout <= 0 {
-		cfg.ExecTimeout = 120 * time.Second
+		cfg.ExecTimeout = 210 * time.Second
 	}
 	if cfg.RetryWindow <= 0 {
 		cfg.RetryWindow = 300 * time.Second
@@ -152,7 +152,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			return errors.New("lease token fencing rejected transition to dispatching")
 		}
 
-		// Gọi Executor với deadline độc lập (120s)
+		// Gọi Executor với deadline độc lập (210s, bọc ngoài provider timeout 180s)
 		execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
 		defer cancelExec()
 

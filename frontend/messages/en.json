@@ -148,7 +148,7 @@
     "timeout": "The request timed out. Its server outcome may be unknown; it will not be resubmitted automatically.",
     "requestFailed": "Unable to complete the request. Your input is retained; you can retry manually.",
     "statusFailed": "Unable to read status. The job may still be running on the server; check again manually.",
-    "budget": "The 180-second tracking budget ended. The job may still be running on the server.",
+    "budget": "The 300-second tracking budget ended. The job may still be running on the server.",
     "stopped": "Local tracking stopped; the server job was not cancelled."
   },
   "common": {

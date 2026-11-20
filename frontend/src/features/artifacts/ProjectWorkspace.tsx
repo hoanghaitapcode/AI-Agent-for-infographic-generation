@@ -14,13 +14,14 @@ import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
+import type { DocumentSpec } from "@/features/editor/types";
 import { GenerationPage } from "@/features/generation/GenerationPage";
 import { PlanningWorkspace } from "@/features/generation/planning/PlanningWorkspace";
 import { planningApi } from "@/features/generation/planning/api";
 import { ConnectedEditor } from "@/features/editor/components/ConnectedEditor";
 import type { NavigationState } from "@/types/navigation";
 import { createArtifact, deleteArtifact, listArtifacts, updateArtifact } from "./api";
-import { artifactRoute, type Artifact, type WorkspaceMode } from "./types";
+import { artifactRoute, type Artifact, type ArtifactListResponse, type WorkspaceMode } from "./types";
 import styles from "./workspace.module.css";
 
 type NameDialog = { kind: "create" } | { kind: "rename"; artifact: Artifact };
@@ -34,6 +35,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   useEffect(() => { routerRef.current = router; }, [router]);
   const [project, setProject] = useState<Project | null>(null);
   const [items, setItems] = useState<Artifact[]>([]);
+  const [createdDocument, setCreatedDocument] = useState<DocumentSpec | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -51,8 +53,12 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   const running = useRef(false);
   const navigating = useRef(false);
   const listVersion = useRef(0);
+  const startup = useRef<{ projectId: string; retry: number; promise: Promise<[Project, ArtifactListResponse]> } | null>(null);
   const selected = items.find(item => item.id === artifactId);
+  const selectedId = selected?.id;
   const firstArtifactId = items[0]?.id;
+  const analyzing = mode === "analysis";
+  const planningScope = useRef<{ id: string; available: boolean } | null>(null);
   const currentDestination = artifactId ? artifactRoute(projectId, artifactId, mode) : `/projects/${projectId}`;
   const destination = useRef(currentDestination);
   useEffect(() => { destination.current = currentDestination; }, [currentDestination]);
@@ -64,17 +70,27 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   useEffect(() => { navigating.current = false; }, [artifactId, mode]);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selectedId || analyzing) return;
+    if (planningScope.current?.id === selectedId) return;
     let current = true;
-    planningApi({ projectId, artifactId: selected.id }).workspace().then(({ workspace, articlePlanning }) => {
-      const available = Boolean(
-        workspace.projectId === projectId && workspace.artifactId === selected.id &&
+    planningApi({ projectId, artifactId: selectedId }).workspace().then(({ workspace, articlePlanning }) => {
+      if (current) {
+        const available = Boolean(
+        workspace.projectId === projectId && workspace.artifactId === selectedId &&
         ((articlePlanning?.enabled && articlePlanning.schemaVersion === 1) || workspace.version > 0),
-      );
-      if (current) setPlanningEnabledFor(available ? selected.id : null);
+        );
+        planningScope.current = { id: selectedId, available };
+        setPlanningEnabledFor(available ? selectedId : null);
+      }
     }).catch(() => { if (current) setPlanningEnabledFor(null); });
     return () => { current = false; };
-  }, [projectId, selected]);
+  }, [projectId, selectedId, analyzing]);
+
+  const reportPlanningAvailability = useCallback((available: boolean) => {
+    if (!selectedId) return;
+    planningScope.current = { id: selectedId, available };
+    setPlanningEnabledFor(available ? selectedId : null);
+  }, [selectedId]);
 
   const handleAuthError = useCallback((error: unknown) => {
     if (!(error instanceof APIError) || (error.status !== 401 && error.status !== 403)) return false;
@@ -98,16 +114,22 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   useEffect(() => {
     let active = true;
     const version = ++listVersion.current;
-    const request = createTimedRequest();
-    Promise.all([getProject(projectId, request.signal), listArtifacts(projectId, request.signal)])
+    if (!startup.current || startup.current.projectId !== projectId || startup.current.retry !== retry) {
+      const request = createTimedRequest();
+      const entry = { projectId, retry, promise: Promise.all([getProject(projectId, request.signal), listArtifacts(projectId, request.signal)]).then(result => {
+        request.signal.throwIfAborted(); return result;
+      }) };
+      startup.current = entry;
+      void entry.promise.finally(() => { request.finish(); if (startup.current === entry) startup.current = null; }).catch(() => {});
+    }
+    startup.current.promise
       .then(([info, result]) => {
         if (!active || version !== listVersion.current) return;
-        request.signal.throwIfAborted();
         setProject(info); setItems(result.items); setLoading(false); setLoadFailed(false);
       }).catch(error => {
         if (!active || version !== listVersion.current) return;
         if (!handleAuthError(error)) { setLoadFailed(true); setLoading(false); }
-      }).finally(request.finish);
+      });
     return () => { active = false; };
   }, [projectId, retry, handleAuthError]);
 
@@ -116,6 +138,12 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     navigating.current = true;
     routerRef.current.replace(artifactRoute(projectId, firstArtifactId));
   }, [projectId, artifactId, firstArtifactId, loading, loadFailed]);
+
+  const updateArtifactState = useCallback((id: string, change: { revision: number; prompt: string }) => {
+    setItems(previous => previous.map(item => item.id === id && (item.revision !== change.revision || item.prompt !== change.prompt)
+      ? { ...item, ...change } : item));
+    setCreatedDocument(current => current?.documentId === id ? null : current);
+  }, []);
 
   const reportNavigationState = useCallback((state: NavigationState) => {
     navigation.current = state;
@@ -195,6 +223,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
       setItems(previous => nameDialog.kind === "create" ? [...previous, result.artifact] : previous.map(item => item.id === result.artifact.id ? result.artifact : item));
       setNameDialog(null);
       if (nameDialog.kind === "create") {
+        if ("document" in result) setCreatedDocument(result.document as DocumentSpec);
         // Navigation confirmation already happened before opening the create form.
         navigating.current = true; router.push(artifactRoute(projectId, result.artifact.id));
       }
@@ -259,8 +288,10 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
           : selected ? mode === "edit"
             ? <ConnectedEditor key={`${projectId}:${selected.id}:edit`} projectId={projectId} artifactId={selected.id} embedded onNavigationStateChange={reportNavigationState} />
             : mode === "analysis"
-              ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} onArtifactsChanged={reloadArtifacts} />
-              : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt} onArtifactChanged={reloadArtifacts} onNavigationStateChange={reportNavigationState} />
+              ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} onArtifactsChanged={reloadArtifacts} onAvailabilityChange={reportPlanningAvailability} />
+              : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt}
+                  initialProject={project ?? undefined} initialArtifact={selected} initialDocument={createdDocument?.documentId === selected.id ? createdDocument : undefined}
+                  onArtifactChanged={updateArtifactState} onNavigationStateChange={reportNavigationState} />
             : !loadFailed && <section className={styles.empty}><FileImage size={40} /><h2>{t(artifactId ? "notFound" : "emptyTitle")}</h2><p>{t(artifactId ? "notFoundHelp" : "emptyHelp")}</p><Button disabled={locked} onClick={() => guard(() => openName({ kind: "create" }))}><Plus />{t("create")}</Button></section>}
       </main>
     </div>

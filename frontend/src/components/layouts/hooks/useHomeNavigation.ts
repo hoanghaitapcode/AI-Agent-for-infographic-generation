@@ -16,7 +16,7 @@ export function useHomeNavigation(signOut: () => Promise<void>) {
     return true;
   }
   function guardNavigation(event: NavigationAttempt, href: string) {
-    if (href === pathname) return;
+    if (href === pathname) { event.preventDefault(); return; }
     if (isBusy()) { event.preventDefault(); return; }
     if (state.current.dirty) { event.preventDefault(); setPending({ kind: "route", href }); }
   }
