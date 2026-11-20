@@ -11,5 +11,5 @@ export function ProjectWorkspaceRoute({ projectId }: { projectId: string }) {
   if (artifactId && !UUID_PATTERN.test(artifactId)) return null;
 
   return <ProjectWorkspace key={projectId} projectId={projectId} artifactId={artifactId?.toLowerCase()}
-    mode={mode === "edit" || mode === "analysis" ? mode : "generate"} />;
+    mode={mode === "analysis" ? "analysis" : "generate"} />;
 }

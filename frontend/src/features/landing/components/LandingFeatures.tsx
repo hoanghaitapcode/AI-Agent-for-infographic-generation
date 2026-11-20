@@ -1,8 +1,6 @@
 import { useTranslations } from "next-intl";
 import { Reveal } from "@/components/common/Reveal";
 import { SectionHeading } from "@/components/common/SectionHeading";
-import { ActionLink } from "@/components/common/ActionLink";
-import { ROUTES } from "@/lib/constants/routes";
 import { FEATURE_ITEMS, WORKFLOW_ITEMS } from "../constants";
 import styles from "../landing.module.css";
 
@@ -25,6 +23,5 @@ export function WorkflowSection() {
         <h3>{t(`${key}.title`)}</h3><p>{t(`${key}.description`)}</p>
       </article>
     </Reveal>)}</div>
-    <div className="mt-7"><ActionLink href={ROUTES.editorDemo} variant="outline">{t("try")}</ActionLink></div>
   </div></section>;
 }

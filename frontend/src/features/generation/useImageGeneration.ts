@@ -313,21 +313,12 @@ export function useImageGeneration(
           currentAttempt.current = cached;
           setAttempt(cached);
           setTargetId(cached.targetId);
-          // Restore into the workflow without auto-submitting.
-          workflow.seed({
-            projectId, targetId: cached.targetId, baseRevision: cached.baseRevision,
-            prompt: cached.prompt, idempotencyKey: cached.idempotencyKey, jobId: cached.jobId,
-            providerJobId: cached.providerJobId, artifactId: artifactId ?? null,
-            size: cached.size, quality: cached.quality,
-          });
+          // Restore all frozen request options without auto-submitting.
+          const frozen = { ...cached, artifactId: artifactId ?? null };
+          workflow.seed(frozen);
           if (cached.jobId) {
             // Resume tracking a known job without creating a new generation.
-            workflow.recover({
-              projectId, targetId: cached.targetId, baseRevision: cached.baseRevision,
-              prompt: cached.prompt, idempotencyKey: cached.idempotencyKey, jobId: cached.jobId,
-              providerJobId: cached.providerJobId, artifactId: artifactId ?? null,
-              size: cached.size, quality: cached.quality,
-            }, epoch);
+            workflow.recover(frozen, epoch);
           }
           if (!artifactId || !cached.jobId) setPrompt(cached.prompt);
         } else {

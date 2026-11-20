@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, LoaderCircle, Sparkles } from "lucide-react";
+import { LoaderCircle, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/common/Reveal";
@@ -30,7 +30,6 @@ export function LandingHero() {
       </form>
       <p id="landing-prompt-help" className={styles.promptHelp}>{t("promptHelp")}</p>
       {error && <div role="alert" className="mt-3 text-sm leading-6 text-destructive"><p>{t(error)}</p><Link className="underline underline-offset-4" href={ROUTES.projects}>{t("viewProjects")}</Link></div>}
-      <Link href={ROUTES.editorDemo} className={styles.demoLink}>{t("tryDemo")}<ArrowRight size={15} aria-hidden="true" /></Link>
     </Reveal>
     <Reveal className={styles.heroVisual} delay={0.12}><FramePreview /></Reveal>
   </section>;

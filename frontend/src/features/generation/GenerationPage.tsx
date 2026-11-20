@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ArrowUpRight, Check, Coins, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, PanelTop, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowUpRight, Check, Coins, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -79,7 +79,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const pending = waiting || busy === "generate";
   const canGenerate = generation.sessionReady && Boolean(generation.prompt.trim()) && generation.prompt.length <= 2000 && !busy && !waiting && !pollError && !generationLocked;
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
-  const editorPath = artifactId ? `/projects/${projectId}/artifacts/${artifactId}?mode=edit` : `/projects/${projectId}/edit`;
   useEffect(() => {
     onNavigationStateChange?.({ dirty: generation.promptDirty, busy: Boolean(busy || generation.savingPrompt) });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
@@ -104,10 +103,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       <nav aria-label={s("navigation")} className={styles.sideNav}>
         <Link href="/projects"><FolderOpen size={18} />{t("backProjects")}</Link>
         <Link href={`/projects/${projectId}/generate`} aria-current="page"><Sparkles size={18} />{s("createImage")}</Link>
-        <Link href={`/projects/${projectId}/edit`}><PanelTop size={18} />{s("editor")}</Link>
       </nav>
       <div className={styles.sidebarBottom}><span className={styles.sidebarSymbol}><WandSparkles size={22} /></span><p>{s("sidebarTitle")}</p><span>{s("sidebarHelp")}</span>
-        <Link href={`/projects/${projectId}/edit`}><ArrowLeft size={14} />{t("backEditor")}</Link>
       </div>
     </aside>}
 
@@ -115,7 +112,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       {!embedded && <header className={styles.header}>
         <div className={styles.mobileBrand}><Brand href="/projects" /></div>
         <div className={styles.breadcrumb}><Link href="/projects">{t("backProjects")}</Link><span>/</span><span>{generation.project?.name ?? s("untitled")}</span></div>
-        <div className={styles.headerActions}><LanguageSwitcher /><ThemeSwitcher /><Button asChild variant="outline" size="sm" className={styles.editorLink}><Link href={`/projects/${projectId}/edit`}>{s("editor")}<ArrowUpRight /></Link></Button></div>
+        <div className={styles.headerActions}><LanguageSwitcher /><ThemeSwitcher /></div>
       </header>}
 
       {loading ? <main className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</main>
@@ -252,7 +249,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
               <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading">{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
-                {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
+                {hasResult ? <GeneratedResult assetId={resultAsset!} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
                     <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
                     {(() => {
@@ -281,7 +278,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 <div className={styles.previewCaption}><Sparkles size={12} />{s("poweredBy")}</div>
               </section>
             </div>
-            <div className={styles.bottomNote}><span>{s("bottomNote")}</span><Link href={editorPath}>{t("backEditor")}<ArrowUpRight size={13} /></Link></div>
           </main>}
     </div>
   </div>;

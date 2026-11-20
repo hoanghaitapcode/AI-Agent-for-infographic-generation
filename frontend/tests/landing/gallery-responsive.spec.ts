@@ -119,7 +119,7 @@ for (const path of ["/", "/templates"]) {
             })).toBe(true);
             await page.screenshot({ path: info.outputPath(`gallery-focus-${width}.png`), fullPage: true });
             await page.keyboard.press("Enter");
-            await expect(page).toHaveURL(path === "/templates" ? /\/playground$/ : /\/editor-demo$/);
+            await expect(page).toHaveURL(path === "/templates" ? /\/projects$/ : /#start$/);
             navigatedAway = true;
           }
         }

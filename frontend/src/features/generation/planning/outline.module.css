@@ -1,3 +1,7 @@
+.section, .pagesList, .pageCard, .sectionsList, .sectionCard {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .section {
   display: grid;
   min-width: 0;
@@ -201,7 +205,13 @@
 .sectionControls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 0.35rem;
+}
+
+.sectionControls > select {
+  max-width: 100%;
 }
 
 .originBadge {

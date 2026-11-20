@@ -5,7 +5,6 @@ import { Brand } from "@/components/common/Brand";
 import { Reveal } from "@/components/common/Reveal";
 import { SectionHeading } from "@/components/common/SectionHeading";
 import { ActionLink } from "@/components/common/ActionLink";
-import { ROUTES } from "@/lib/constants/routes";
 import { FAQ_ITEMS, LANDING_NAV } from "../constants";
 import styles from "../landing.module.css";
 
@@ -21,7 +20,7 @@ export function LandingClosing() {
     </section>
     <section className={`${styles.container} ${styles.ctaSection}`}>
       <Reveal><span className={styles.ctaIcon}><Sparkles size={24} /></span><h2>{t("landing.redesign.cta.title")}</h2><p>{t("landing.redesign.cta.description")}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3"><ActionLink href="#start">{t("landing.redesign.cta.action")}</ActionLink><ActionLink href={ROUTES.editorDemo} variant="outline">{t("landing.redesign.tryDemo")}</ActionLink></div>
+        <div className="mt-6"><ActionLink href="#start">{t("landing.redesign.cta.action")}</ActionLink></div>
       </Reveal>
     </section>
   </>;

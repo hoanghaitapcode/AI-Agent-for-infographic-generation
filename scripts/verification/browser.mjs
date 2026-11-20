@@ -12,9 +12,9 @@ const suiteDirectory = resolve(directory, "browser-suites");
 mkdirSync(suiteDirectory, { recursive: true });
 const git = spawnSync("git", ["-c", `safe.directory=${root.replaceAll("\\", "/").replace(/\/$/, "")}`, "rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
 const report = { lane: "browser", commit: git.stdout.trim() || "unknown", mode: "HTTP fixtures, not PostgreSQL/provider integration", status: "pass", suites: [] };
-const env = { ...process.env, BROWSER_BASE_URL: baseURL, AUTH_BASE_URL: baseURL, LANDING_BASE_URL: baseURL, GENERATION_BASE_URL: baseURL, EDITOR_R12_BASE_URL: baseURL, BROWSER_REPORT_DIR: suiteDirectory };
+const env = { ...process.env, BROWSER_BASE_URL: baseURL, AUTH_BASE_URL: baseURL, LANDING_BASE_URL: baseURL, GENERATION_BASE_URL: baseURL, BROWSER_REPORT_DIR: suiteDirectory };
 
-for (const [name, minimum] of [["auth", 18], ["landing", 14], ["generation", 27], ["editor-r12", 8]]) {
+for (const [name, minimum] of [["auth", 18], ["landing", 14], ["generation", 27]]) {
   const outputFile = resolve(suiteDirectory, `${name}.json`);
   rmSync(outputFile, { force: true }); // Only this runner's prior generated report.
   const args = [resolve(frontend, "node_modules/@playwright/test/cli.js"), "test", "--config", `tests/${name}/playwright.config.mts`];

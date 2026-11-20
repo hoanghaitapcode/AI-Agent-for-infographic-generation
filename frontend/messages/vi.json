@@ -231,7 +231,7 @@
       "eyebrow": "MỘT Ý TƯỞNG. NHIỀU CÁCH KỂ.",
       "headline": "Kể chuyện bằng infographic.",
       "headlineAccent": "Sáng tạo cùng AI.",
-      "description": "Từ hình ảnh minh họa đến bố cục có cấu trúc. Tạo ảnh từ mô tả, chỉnh từng thành phần và giữ thiết kế trong tầm tay bạn.",
+      "description": "Tạo ảnh minh họa từ mô tả. Xem kết quả rồi tải về hoặc áp dụng vào tài liệu.",
       "promptLabel": "Mô tả hình ảnh bạn muốn tạo",
       "promptPlaceholder": "Ví dụ: Thành phố xanh với xe đạp, cây cối và năng lượng sạch, phong cách minh họa phẳng…",
       "create": "Bắt đầu tạo ảnh",
@@ -240,7 +240,6 @@
       "storageError": "Trình duyệt chưa lưu được mô tả. Hãy sao chép nội dung rồi mở dự án để tiếp tục.",
       "startError": "Chưa xác nhận được việc mở dự án. Mô tả vẫn được giữ; kiểm tra danh sách dự án trước khi thử lại.",
       "viewProjects": "Mở danh sách dự án",
-      "tryDemo": "Khám phá editor mẫu",
       "preview": {
         "title": "Một thành phố, nhiều thay đổi.",
         "subtitle": "Những ý tưởng nhỏ cho một tương lai xanh.",
@@ -276,8 +275,9 @@
       "gallery": {
         "eyebrow": "MỘT CHÚT CẢM HỨNG",
         "title": "Mỗi nội dung, một cách thể hiện.",
-        "demo": "Thử chỉnh sửa mẫu",
-        "notice": "Các thiết kế và số liệu dưới đây dùng để minh họa phong cách. Editor mẫu là trải nghiệm riêng, lưu trong trình duyệt."
+        "create": "Tạo ảnh từ ý tưởng",
+        "projects": "Về danh sách dự án",
+        "notice": "Các thiết kế và số liệu dưới đây dùng để minh họa phong cách."
       },
       "samples": {
         "process": {
@@ -327,9 +327,8 @@
         },
         "finish": {
           "title": "Đưa vào thiết kế",
-          "description": "Áp dụng ảnh vào khung đã chọn. Tiếp tục chỉnh sửa các thành phần trong editor."
-        },
-        "try": "Trải nghiệm editor mẫu"
+          "description": "Tải ảnh về hoặc áp dụng vào khung bạn đã chọn."
+        }
       },
       "faq": {
         "title": "Trước khi bắt đầu.",
@@ -344,11 +343,11 @@
         },
         "templates": {
           "question": "Tôi có thể dùng các mẫu phía trên không?",
-          "answer": "Đây là các thiết kế minh họa phong cách. Bạn có thể mở editor mẫu để trải nghiệm chỉnh sửa nội dung và xem đề xuất. Dữ liệu demo được lưu trong trình duyệt và tách biệt với dự án thật."
+          "answer": "Bạn có thể tham khảo các mẫu này để mô tả phong cách và bố cục của ảnh muốn tạo."
         },
         "mobile": {
           "question": "Tôi có thể bắt đầu trên điện thoại không?",
-          "answer": "Bạn có thể nhập ý tưởng, đăng nhập và mở trang tạo ảnh trên điện thoại. Với bố cục nhiều thành phần, màn hình lớn sẽ thuận tiện hơn khi chỉnh sửa chi tiết."
+          "answer": "Bạn có thể nhập ý tưởng, tạo ảnh và xem kết quả trên điện thoại."
         }
       },
       "cta": {
@@ -508,7 +507,6 @@
     "registerNow": "Đăng ký ngay",
     "registerFooter": "Tạo tài khoản để truy cập không gian dự án của bạn.",
     "loginFooter": "Không gian riêng cho những ý tưởng của bạn.",
-    "tryFirst": "Bạn muốn khám phá trước? Xem demo",
     "googleLogin": "Tiếp tục với Google",
     "googleRegister": "Đăng ký với Google",
     "or": "hoặc",
@@ -631,7 +629,6 @@
     "draftSaveFailed": "Chưa lưu được bản nháp prompt. Hãy thử lại trước khi rời artifact này.",
     "entry": "Tạo hình minh họa",
     "backProjects": "Dự án",
-    "backEditor": "Về trình chỉnh sửa",
     "loading": "Đang mở không gian sáng tạo…",
     "retry": "Thử lại",
     "promptLabel": "Bạn muốn tạo hình ảnh gì?",
@@ -651,7 +648,7 @@
     "loadFailed": "Chưa mở được dự án. Kiểm tra kết nối rồi thử lại.",
     "sessionExpired": "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.",
     "notFound": "Dự án không khả dụng hoặc bạn không có quyền truy cập.",
-    "documentChanged": "Tài liệu đã thay đổi. Mở trình chỉnh sửa và kiểm tra phiên bản mới nhất trước khi thử lại.",
+    "documentChanged": "Tài liệu đã thay đổi. Tải lại trang để lấy phiên bản mới nhất, rồi tạo ảnh mới.",
     "submitFailed": "Chưa xác nhận được yêu cầu tạo ảnh. Vui lòng thử lại cùng yêu cầu.",
     "enhanceFailed": "Chưa tinh chỉnh được mô tả. Nội dung của bạn vẫn được giữ.",
     "enhanceUnavailable": "Tính năng tinh chỉnh AI hiện chưa khả dụng. Bạn có thể dùng mô tả của mình.",
@@ -716,12 +713,10 @@
     "confirmApply": "Áp dụng và lưu",
     "cancel": "Hủy",
     "reselectTarget": "Chọn lại khung ảnh ban đầu trong Tùy chọn để áp dụng kết quả này.",
-    "openEditor": "Mở trình chỉnh sửa",
     "studio": {
       "workspace": "Không gian làm việc",
       "navigation": "Điều hướng không gian làm việc",
       "createImage": "Tạo hình ảnh",
-      "editor": "Trình chỉnh sửa",
       "sidebarTitle": "Vài dòng mô tả. Một góc nhìn mới.",
       "sidebarHelp": "Để ý tưởng thành hình, rồi trở thành một phần trong câu chuyện của bạn.",
       "untitled": "Hình minh họa mới",
@@ -756,8 +751,7 @@
       "emptyHelp": "Mô tả điều bạn hình dung ở ô bên cạnh. Hình minh họa sẽ xuất hiện tại đây sau khi tạo.",
       "interruptedTitle": "Cùng kiểm tra hình minh họa",
       "previewLabel": "DÀNH CHỖ CHO TRÍ TƯỞNG TƯỢNG",
-      "poweredBy": "SÁNG TẠO CÙNG INFOCRAFT",
-      "bottomNote": "Thêm một chút chi tiết để hình ảnh gần hơn với điều bạn hình dung."
+      "poweredBy": "SÁNG TẠO CÙNG INFOCRAFT"
     }
   },
   "artifacts": {
@@ -768,7 +762,6 @@
     "openSidebar": "Mở danh sách artifact",
     "contentTabs": "Công cụ artifact",
     "generate": "Tạo nội dung",
-    "edit": "Chỉnh sửa",
     "create": "Tạo artifact",
     "createTitle": "Tạo artifact",
     "renameTitle": "Đổi tên artifact",
@@ -1149,7 +1142,7 @@
       "attempt_limit_reached": "Trang này đã dùng hết số lần thử.",
       "page_not_ready": "Trang này chưa có ảnh để lưu.",
       "revision_conflict": "Artifact đầu ra vừa thay đổi ở nơi khác. Ảnh vẫn được giữ, bạn có thể thử lưu lại.",
-      "target_locked": "Khung ảnh của artifact đang bị khóa. Hãy mở khóa trong trình chỉnh sửa rồi lưu lại.",
+      "target_locked": "Khung ảnh của artifact đang bị khóa. Bạn vẫn có thể tải ảnh đã tạo về.",
       "target_unavailable": "Artifact đầu ra hoặc khung ảnh không còn. Ảnh vẫn được giữ, hệ thống không tự tạo lại artifact.",
       "not_found": "Không tìm thấy lần tạo ảnh này."
     }

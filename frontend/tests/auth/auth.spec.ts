@@ -109,21 +109,21 @@ for (const failure of ["invalid_credentials", "account_disabled", "offline", "se
 
 test("duplicate email is a field error and register/login switching preserves a safe destination", async ({ page }) => {
   await authBackend(page, { failure: "email_exists" });
-  await page.goto("/register?next=%2Feditor-demo");
+  await page.goto("/register?next=%2Ftemplates");
   await fill(page, true);
   await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
   await expect(page.getByText("Email này đã được sử dụng.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("Email", { exact: true })).toBeFocused();
   await page.getByRole("link", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL(/\/login\?next=%2Feditor-demo$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Ftemplates$/);
 });
 
 test("login honors safe destinations and prevents external redirects", async ({ page }) => {
   await authBackend(page);
-  await page.goto("/login?next=%2Feditor-demo");
+  await page.goto("/login?next=%2Ftemplates");
   await fill(page);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL(/\/editor-demo$/);
+  await expect(page).toHaveURL(/\/templates$/);
   await page.goto("/login?next=https%3A%2F%2Fexample.com");
   // Existing cookie session also uses the sanitized destination.
   await expect(page).toHaveURL(/\/projects$/);

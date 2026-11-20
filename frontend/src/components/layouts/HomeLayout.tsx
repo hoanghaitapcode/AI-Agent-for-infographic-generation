@@ -37,7 +37,7 @@ export function HomeLayout({ children }: { children: ReactNode }) {
       </aside>
       <div className={styles.workspace}>
         <DashboardHeader user={session.user} query={query} onQueryChange={setQuery} onSettings={() => setSettingsOpen(true)} showSearch={pathname === ROUTES.projects}
-          title={t(pathname === ROUTES.templates ? "projects.dashboard.nav.templates" : "projects.dashboard.nav.demo")} />
+          title={t(pathname === ROUTES.templates ? "projects.dashboard.nav.templates" : "projects.dashboard.nav.projects")} />
         {children}
       </div>
       <AccountDialog user={session.user} open={settingsOpen} onOpenChange={setSettingsOpen} loggingOut={session.loggingOut}
