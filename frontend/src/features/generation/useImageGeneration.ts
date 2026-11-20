@@ -228,11 +228,14 @@ export function useImageGeneration(
     if (state.appliedJobId) setAppliedJob(state.appliedJobId);
   }), [workflow, notify, projectId, remember, attempt]);
 
+  // The selected frame is for the next request. A tracked job keeps its own frame and revision.
+  const workflowTargetId = attempt?.targetId ?? targetId;
+  const workflowBaseRevision = attempt?.baseRevision ?? document?.revision ?? 1;
   useEffect(() => {
-    workflow.setScope(sessionReady && targetId
-      ? { projectId, artifactId, targetId, baseRevision: document?.revision ?? 1, sessionEpoch: identity.epoch }
+    workflow.setScope(sessionReady && workflowTargetId
+      ? { projectId, artifactId, targetId: workflowTargetId, baseRevision: workflowBaseRevision, sessionEpoch: identity.epoch }
       : null);
-  }, [workflow, sessionReady, projectId, artifactId, targetId, document?.revision, identity.epoch]);
+  }, [workflow, sessionReady, projectId, artifactId, workflowTargetId, workflowBaseRevision, identity.epoch]);
 
   useEffect(() => {
     mounted.current = true;
