@@ -211,7 +211,7 @@ it("R09-T04/T08: a failed outcome-unknown job never offers a mutation retry or a
   expect((generate() as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole("button", { name: /Thử lại/ })).toBeNull();
   expect(screen.getByRole("status").textContent).toMatch(/chưa xác định/);
-  await tick(180000);
+  await tick(300000);
   expect(view.calls.filter(call => call.path.endsWith("/images/generate"))).toHaveLength(1);
 });
 
@@ -222,15 +222,15 @@ it("R09-T05: ending the verified session aborts an in-flight request before rout
   expect(view.calls.find(call => call.path.endsWith("/images/generate"))?.signal?.aborted).toBe(true);
 });
 
-it("R09-T04: polling settles before its 1.5s delay, stops at 180s, and can resume with GET only", async () => {
+it("R09-T04: polling settles before its 1.5s delay, stops at 300s, and can resume with GET only", async () => {
   const view = await setup(async req => Response.json(req.path.includes("/jobs/") ? { ...ready, status: "running", resultAssetId: undefined } : queued));
   fireEvent.change(prompt(), { target: { value: "City" } }); fireEvent.click(generate()); await tick(0);
   const reads = () => view.calls.filter(call => call.path.includes("/jobs/"));
   expect(reads()).toHaveLength(1);
   await tick(1499); expect(reads()).toHaveLength(1);
   await tick(1); expect(reads()).toHaveLength(2);
-  await tick(178500);
-  expect(screen.getByRole("status").textContent).toMatch(/180/);
+  await tick(298500);
+  expect(screen.getByRole("status").textContent).toMatch(/300/);
   const before = reads().length; await tick(60000); expect(reads()).toHaveLength(before);
   fireEvent.click(screen.getByRole("button", { name: /Kiểm tra trạng thái/ })); await tick(0);
   expect(reads()).toHaveLength(before + 1);

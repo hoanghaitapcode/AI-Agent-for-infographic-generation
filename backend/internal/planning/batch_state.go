@@ -167,9 +167,23 @@ func imageOutcome(job *images.Job) (state string, asset pgtype.UUID, failure []b
 			return pageUnknown, pgtype.UUID{}, pageError("provider_outcome_unknown",
 				"The provider may still have produced an image, so this page is not retried automatically.", false)
 		}
-		return pageFailed, pgtype.UUID{}, pageError(code, "Image generation failed for this page.", true)
+		msg := "Image generation failed for this page."
+		if job.ErrorMessage != "" {
+			msg = job.ErrorMessage
+		}
+		retryable := isRetryablePageErrorCode(code)
+		return pageFailed, pgtype.UUID{}, pageError(code, msg, retryable)
 	}
 	return "", pgtype.UUID{}, nil
+}
+
+func isRetryablePageErrorCode(code string) bool {
+	switch code {
+	case "provider_error", "provider_unavailable", "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs":
+		return true
+	default:
+		return false
+	}
 }
 
 func batchConflict(code, message string) *requestError {

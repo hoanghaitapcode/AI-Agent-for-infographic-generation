@@ -259,6 +259,8 @@ type GenerateImageReq struct {
 	Prompt          string `json:"prompt"`
 	IdempotencyKey  string `json:"idempotencyKey"`
 	ArtifactID      string `json:"artifactId,omitempty"`
+	Size            string `json:"size,omitempty"`
+	Quality         string `json:"quality,omitempty"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
@@ -316,7 +318,17 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		artifactID = id.String()
 	}
-	job, err := h.service.GenerateImage(r.Context(), ownerID, projUUID.String(), targetID, req.BaseRevision, req.Prompt, req.IdempotencyKey, artifactID)
+	job, err := h.service.GenerateImageAdvanced(r.Context(), GenerateImageParams{
+		OwnerID:        ownerID,
+		ProjectID:      projUUID.String(),
+		TargetID:       targetID,
+		BaseRevision:   req.BaseRevision,
+		Prompt:         req.Prompt,
+		IdempotencyKey: req.IdempotencyKey,
+		ArtifactID:     artifactID,
+		Size:           req.Size,
+		Quality:        req.Quality,
+	})
 	if err != nil {
 		if errors.Is(err, ErrProviderUnavailable) {
 			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "Image generation provider is currently unavailable.")

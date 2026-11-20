@@ -16,7 +16,14 @@ const knownErrors = [
   "inconsistent_references", "invalid_outline", "prompt_budget_exceeded", "batch_active", "batch_closed", "invalid_batch_state",
   "unknown_outcome_pending", "attempt_limit_reached", "page_not_ready", "revision_conflict", "target_locked", "target_unavailable", "not_found",
 ] as const;
-const pageErrors = ["provider_outcome_unknown", "provider_unavailable", "provider_timeout", "target_unavailable", "target_changed", "attempt_limit_reached"] as const;
+const pageErrors = [
+  "provider_outcome_unknown", "provider_unavailable", "provider_timeout",
+  "target_unavailable", "target_changed", "attempt_limit_reached",
+  "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
+  "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
+  "image_truncated", "invalid_image", "too_many_images", "images_too_large",
+  "prompt_too_long", "invalid_request",
+] as const;
 
 const closed = (batch: GenerationBatch) => batch.status === "completed" || batch.status === "abandoned";
 
@@ -121,7 +128,12 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
                 {t(`page.${page.state}`)}
                 {page.attempt > 1 && <span> · {t("attempt", { attempt: page.attempt, max: page.maxAttempts })}</span>}
               </p>
-              {page.error && <p className={styles.pageError}>{t(failure ? `pageErrors.${failure}` : "pageErrors.generic")}</p>}
+              {page.error && <div className={styles.pageErrorBlock}>
+                <p className={styles.pageError}>{t(failure ? `pageErrors.${failure}` : "pageErrors.generic")}</p>
+                {page.error.message && page.error.message !== "Image generation failed for this page." && (
+                  <p className={styles.pageErrorDetail}>{page.error.message}</p>
+                )}
+              </div>}
               <div className={styles.actions}>
                 <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
                 {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&

@@ -3,9 +3,12 @@ package provider_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,5 +124,224 @@ func TestGPTi2Adapter_InsufficientBalance402(t *testing.T) {
 
 	if pollRes.Status != "failed" {
 		t.Fatalf("expected status failed, got %s", pollRes.Status)
+	}
+}
+
+func TestGPTi2Adapter_ExecuteClassifiedErrors(t *testing.T) {
+	tests := []struct {
+		name          string
+		statusCode    int
+		headers       map[string]string
+		responseBody  string
+		expectedCode  string
+		expectedRetry bool
+	}{
+		{
+			name:         "401 invalid api key",
+			statusCode:   http.StatusUnauthorized,
+			responseBody: `{"error":{"message":"Invalid key provided","code":"invalid_api_key"}}`,
+			expectedCode: "invalid_api_key",
+		},
+		{
+			name:         "402 insufficient balance with breakdown",
+			statusCode:   http.StatusPaymentRequired,
+			responseBody: `{"error":{"message":"Số dư không đủ","code":"insufficient_balance"},"price_vnd":82,"price_breakdown":{"images_vnd":50,"long_prompt_vnd":32},"balance_vnd":10}`,
+			expectedCode: "insufficient_balance",
+		},
+		{
+			name:          "429 rate limit with retry after",
+			statusCode:    http.StatusTooManyRequests,
+			headers:       map[string]string{"Retry-After": "15"},
+			responseBody:  `{"error":{"message":"Rate limit reached","code":"rate_limit_exceeded"}}`,
+			expectedCode:  "rate_limit_exceeded",
+			expectedRetry: true,
+		},
+		{
+			name:          "503 server draining",
+			statusCode:    http.StatusServiceUnavailable,
+			responseBody:  `{"error":{"message":"Server is draining, restart in progress","code":"server_draining"}}`,
+			expectedCode:  "server_draining",
+			expectedRetry: true,
+		},
+		{
+			name:         "400 invalid size",
+			statusCode:   http.StatusBadRequest,
+			responseBody: `{"error":{"message":"Size 999x999 not supported","code":"invalid_size"}}`,
+			expectedCode: "invalid_size",
+		},
+		{
+			name:         "400 image truncated",
+			statusCode:   http.StatusBadRequest,
+			responseBody: `{"error":{"message":"Image payload truncated","code":"image_truncated","image_index":2}}`,
+			expectedCode: "image_truncated",
+		},
+		{
+			name:         "524 cloudflare timeout",
+			statusCode:   524,
+			responseBody: `Cloudflare 524 A timeout occurred`,
+			expectedCode: "provider_timeout",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range tc.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.responseBody))
+			}))
+			defer server.Close()
+
+			adapter := provider.NewGPTi2Adapter(provider.Config{
+				APIKey:  "sk-test-classified",
+				BaseURL: server.URL,
+				Timeout: 2 * time.Second,
+			})
+
+			// Test with English prompt
+			_, err := adapter.Execute(context.Background(), images.GenerateRequest{
+				Prompt: "A modern infographic showing renewable solar energy",
+			}, "test-key-en")
+
+			if err == nil {
+				t.Fatalf("expected error, got nil")
+			}
+			var cErr *images.ClassifiedError
+			if !errors.As(err, &cErr) {
+				t.Fatalf("expected *images.ClassifiedError, got %T: %v", err, err)
+			}
+			if cErr.Code != tc.expectedCode {
+				t.Errorf("expected code %q, got %q", tc.expectedCode, cErr.Code)
+			}
+			if cErr.Retryable != tc.expectedRetry {
+				t.Errorf("expected retryable %v, got %v", tc.expectedRetry, cErr.Retryable)
+			}
+
+			// Test with Vietnamese prompt
+			_, vnErr := adapter.Execute(context.Background(), images.GenerateRequest{
+				Prompt: "Quy trình sản xuất cà phê từ nông trại tới bàn ăn",
+			}, "test-key-vn")
+			if vnErr == nil {
+				t.Fatalf("expected error for VN prompt, got nil")
+			}
+			var cVnErr *images.ClassifiedError
+			if !errors.As(vnErr, &cVnErr) {
+				t.Fatalf("expected *images.ClassifiedError, got %T: %v", vnErr, vnErr)
+			}
+			if cVnErr.Code != tc.expectedCode {
+				t.Errorf("expected VN code %q, got %q", tc.expectedCode, cVnErr.Code)
+			}
+		})
+	}
+}
+
+func TestGPTi2Adapter_PromptLanguageSynchronization(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":{"message":"Số dư không đủ","code":"insufficient_balance"}}`))
+	}))
+	defer server.Close()
+
+	adapter := provider.NewGPTi2Adapter(provider.Config{
+		APIKey:  "sk-test-sync",
+		BaseURL: server.URL,
+		Timeout: 2 * time.Second,
+	})
+
+	// 1. English prompt -> error message should be English
+	_, enErr := adapter.Execute(context.Background(), images.GenerateRequest{
+		Prompt: "A high-tech flowchart of renewable wind turbine systems",
+	}, "k-en")
+	var cEnErr *images.ClassifiedError
+	if !errors.As(enErr, &cEnErr) {
+		t.Fatalf("expected ClassifiedError, got %v", enErr)
+	}
+	if !strings.Contains(cEnErr.Message, "Insufficient GPTi2 account balance") {
+		t.Errorf("expected English error message, got: %s", cEnErr.Message)
+	}
+
+	// 2. Vietnamese prompt -> error message should be Vietnamese
+	_, vnErr := adapter.Execute(context.Background(), images.GenerateRequest{
+		Prompt: "Quy trình tái chế rác thải sinh hoạt thành phân bón",
+	}, "k-vn")
+	var cVnErr *images.ClassifiedError
+	if !errors.As(vnErr, &cVnErr) {
+		t.Fatalf("expected ClassifiedError, got %v", vnErr)
+	}
+	if !strings.Contains(cVnErr.Message, "Số dư tài khoản GPTi2 không đủ") {
+		t.Errorf("expected Vietnamese error message, got: %s", cVnErr.Message)
+	}
+
+	// 3. Content filter rejection with Vietnamese prompt -> clean Vietnamese message, no raw English
+	filterServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"Your prompt was rejected by the content filter, which did not report a category. Common causes: violent or sexual wording, real people, or copyrighted characters. Rephrase and try again.","code":"content_policy_violation"}}`))
+	}))
+	defer filterServer.Close()
+
+	filterAdapter := provider.NewGPTi2Adapter(provider.Config{
+		APIKey:  "sk-test-filter",
+		BaseURL: filterServer.URL,
+		Timeout: 2 * time.Second,
+	})
+
+	_, filterErr := filterAdapter.Execute(context.Background(), images.GenerateRequest{
+		Prompt: "Vẽ một bức tranh nghệ thuật dân gian",
+	}, "k-filter")
+	var cFilterErr *images.ClassifiedError
+	if !errors.As(filterErr, &cFilterErr) {
+		t.Fatalf("expected ClassifiedError, got %v", filterErr)
+	}
+	if cFilterErr.Code != "content_policy_violation" {
+		t.Errorf("expected content_policy_violation code, got: %s", cFilterErr.Code)
+	}
+	if strings.Contains(cFilterErr.Message, "Your prompt was rejected") {
+		t.Errorf("expected translated Vietnamese message, but got raw English: %s", cFilterErr.Message)
+	}
+	if !strings.Contains(cFilterErr.Message, "bộ lọc an toàn nội dung từ chối") {
+		t.Errorf("expected translated Vietnamese message, got: %s", cFilterErr.Message)
+	}
+}
+
+func TestGPTi2Adapter_CustomSizeAndQuality(t *testing.T) {
+	var capturedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &capturedBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"model":"gpt-image-2","data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}`))
+	}))
+	defer server.Close()
+
+	adapter := provider.NewGPTi2Adapter(provider.Config{
+		BaseURL: server.URL,
+		APIKey:  "sk-test-custom-size-quality",
+		Model:   "gpt-image-2",
+		Size:    "1024x1024",
+		Quality: "low",
+	})
+
+	// Submit with custom size (2560x1440 - 16:9 2K) and quality (medium)
+	res, err := adapter.Execute(context.Background(), images.GenerateRequest{
+		Prompt:         "Infographic về năng lượng mặt trời",
+		IdempotencyKey: "key-custom-dim",
+		Size:           "2560x1440",
+		Quality:        "medium",
+	}, "test-job-key")
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.ImageBytes) == 0 {
+		t.Errorf("expected image bytes, got none")
+	}
+	if capturedBody["size"] != "2560x1440" {
+		t.Errorf("expected size '2560x1440', got: %v", capturedBody["size"])
+	}
+	if capturedBody["quality"] != "medium" {
+		t.Errorf("expected quality 'medium', got: %v", capturedBody["quality"])
 	}
 }

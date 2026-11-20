@@ -76,6 +76,64 @@ async function workspaceAPI(page: Page) {
   return { items, docs, generationRequests, documentRequests };
 }
 
+test("the sidebar stays mounted while creating and switching artifacts", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await workspaceAPI(page);
+  state.items[0].name = "123123";
+  state.items[0].prompt = "Keep the first artifact independent";
+  const projectPath = `/projects/${projectId}`;
+  const firstPath = `${projectPath}/artifacts/${firstId}`;
+  const secondPath = `${projectPath}/artifacts/${secondId}`;
+  const releaseRefresh = Promise.withResolvers<void>();
+  let creating = false;
+  await page.route(`**/api/v1${projectPath}/artifacts`, async route => {
+    if (route.request().method() === "POST") creating = true;
+    if (creating && route.request().method() === "GET") await releaseRefresh.promise;
+    await route.fallback();
+  });
+
+  await page.goto(firstPath);
+  const prompt = page.getByLabel("What would you like to create?");
+  await expect(prompt).toHaveValue(state.items[0].prompt);
+  const firstArtifact = page.getByRole("button", { name: "123123", exact: true });
+  const originalRow = await firstArtifact.elementHandle();
+  await page.getByRole("button", { name: "Create artifact", exact: true }).click();
+  await page.getByLabel("Artifact name", { exact: true }).fill("Hihihih");
+  try {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${secondPath}$`));
+    expect(await originalRow.evaluate(node => node.isConnected)).toBe(true);
+    await expect(page.getByRole("button", { name: "Hihihih", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(prompt).toHaveValue("");
+  } finally {
+    releaseRefresh.resolve();
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${firstPath}$`));
+  await expect(prompt).toHaveValue(state.items[0].prompt);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`${secondPath}$`));
+  await expect(prompt).toHaveValue("");
+  await firstArtifact.click();
+  await expect(prompt).toHaveValue(state.items[0].prompt);
+  expect(await originalRow.evaluate(node => node.isConnected)).toBe(true);
+});
+
+test("an empty project opens its first artifact after creation", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await workspaceAPI(page);
+  state.items.length = 0;
+  const projectPath = `/projects/${projectId}`;
+  await page.goto(projectPath);
+  await page.getByRole("button", { name: "Create artifact", exact: true }).first().click();
+  await page.getByLabel("Artifact name", { exact: true }).fill("First artifact");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${projectPath}/artifacts/${secondId}$`));
+  await expect(page.getByRole("button", { name: "First artifact", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("What would you like to create?")).toHaveValue("");
+});
+
 test("workspace keeps its shell and shared reads across create, rename and delete", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const reads: string[] = [];
@@ -248,6 +306,43 @@ test("R09-T04/T08: editor recovers a job-read 503 using GET only and keeps the p
   expect(reads).toBe(2);
   expect(state.generationRequests).toHaveLength(1);
 });
+
+for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" }, { width: 390, example: "Cùng nhau học hỏi" }]) {
+  test(`prompt autosave keeps the artifact layout stable at ${width}px`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);
+    await page.setViewportSize({ width, height: 844 });
+    const state = await workspaceAPI(page);
+    const artifactPath = `/projects/${projectId}/artifacts/${firstId}`;
+    const save = Promise.withResolvers<void>();
+    await page.route(`**/api/v1${artifactPath}`, async route => {
+      if (route.request().method() === "PATCH") await save.promise;
+      await route.fallback();
+    });
+    await page.goto(artifactPath);
+    const suggestion = page.getByRole("button", { name: example, exact: true });
+    const prompt = page.getByRole("textbox", { name: "Bạn muốn tạo hình ảnh gì?" });
+    const status = page.getByRole("status").filter({ hasText: "Vui lòng chờ thao tác hiện tại hoàn tất." });
+    const promptPosition = () => prompt.evaluate(node => ({
+      top: node.getBoundingClientRect().top + window.scrollY,
+      scrollY: window.scrollY,
+    }));
+    await expect(suggestion).toBeEnabled();
+    await suggestion.scrollIntoViewIfNeeded();
+    const before = await promptPosition();
+
+    try {
+      await suggestion.click();
+      await expect(status).toBeVisible();
+      expect(await promptPosition()).toEqual(before);
+    } finally {
+      save.resolve();
+    }
+    await expect(status).toBeHidden();
+    expect(await promptPosition()).toEqual(before);
+    expect(state.items[0].prompt).toBe(await prompt.inputValue());
+    expect(state.items[0].prompt).not.toBe("");
+  });
+}
 
 test("Vietnamese mobile workspace exposes the artifact sidebar without overflow", async ({ page, context, baseURL }, info) => {
   await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);

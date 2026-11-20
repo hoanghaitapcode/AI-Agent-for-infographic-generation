@@ -1,15 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ArrowUpRight, Check, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, PanelTop, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, Coins, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, PanelTop, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
 import { useCapability } from "@/features/images/useCapability";
+import { getPromptErrorTitle, getPromptErrorDescription } from "@/features/images/language";
+import {
+  ASPECT_RATIOS,
+  RESOLUTION_TIERS,
+  QUALITY_OPTIONS,
+  getImageDimensions,
+  getImagePriceVnd,
+  formatPriceVnd,
+  type AspectRatio,
+  type ResolutionTier,
+  type ImageQuality,
+} from "@/features/images/sizes";
 import { GeneratedResult } from "./GeneratedResult";
 import styles from "./generation.module.css";
 import type { NavigationState } from "@/types/navigation";
@@ -19,9 +31,26 @@ import type { DocumentSpec } from "@/features/editor/types";
 
 const EXAMPLES = ["nature", "education", "technology"] as const;
 
-type GenerationPageProps = { projectId: string; initialTargetId?: string; artifactId?: string; initialPrompt?: string; embedded?: boolean;
-  initialProject?: Project; initialArtifact?: Artifact; initialDocument?: DocumentSpec;
-  onArtifactChanged?: (id: string, change: { revision: number; prompt: string }) => void; onNavigationStateChange?: (state: NavigationState) => void };
+type GenerationPageProps = {
+  projectId: string;
+  initialTargetId?: string;
+  artifactId?: string;
+  initialPrompt?: string;
+  embedded?: boolean;
+  initialProject?: Project;
+  initialArtifact?: Artifact;
+  initialDocument?: DocumentSpec;
+  onArtifactChanged?: (id: string, change: { revision: number; prompt: string }) => void;
+  onNavigationStateChange?: (state: NavigationState) => void;
+};
+
+const knownGenerationErrorCodes = [
+  "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
+  "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
+  "image_truncated", "invalid_image", "too_many_images", "images_too_large",
+  "prompt_too_long", "invalid_request", "provider_unavailable", "provider_timeout",
+] as const;
+
 export function GenerationPage(props: GenerationPageProps) {
   return <GenerationStudio key={`${props.projectId}:${props.artifactId ?? "legacy"}:${props.initialTargetId ?? "new"}`} {...props} />;
 }
@@ -40,6 +69,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
   const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
+  const [resolution, setResolution] = useState<ResolutionTier>("1k");
+  const [quality, setQuality] = useState<ImageQuality>("low");
+  const currentSize = getImageDimensions(aspectRatio, resolution);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const resultAsset = !generation.sessionReady ? undefined : job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const hasResult = Boolean(resultAsset);
@@ -92,7 +125,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
             <div className={styles.body}>
               <section className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <div className={styles.panelHeading}><span className={styles.panelIcon}><WandSparkles size={17} /></span><div><h2 id="prompt-heading">{s("promptHeading")}</h2><p>{s("promptDescription")}</p></div></div>
-                <form onSubmit={event => { event.preventDefault(); if (canGenerate) void generation.generate(); }}>
+                <form onSubmit={event => { event.preventDefault(); if (canGenerate) void generation.generate({ size: currentSize, quality }); }}>
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
                     <textarea id="generation-prompt" rows={9} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
@@ -113,11 +146,107 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     <p id="destination-help" className={styles.fieldHelp}>{s("destinationHelp")}</p>
                   </div>
 
+                  <div className={styles.optionsSection}>
+                    <div className={styles.optionGroup}>
+                      <div className={styles.optionGroupHeader}>
+                        <label className={styles.optionLabel} htmlFor="generation-aspect-ratio">
+                          {t("aspectRatio")}
+                        </label>
+                        <span className={styles.optionValueBadge}>{aspectRatio}</span>
+                      </div>
+                      <select
+                        id="generation-aspect-ratio"
+                        className={styles.optionSelect}
+                        value={aspectRatio}
+                        disabled={locked}
+                        onChange={e => setAspectRatio(e.target.value as AspectRatio)}
+                      >
+                        {ASPECT_RATIOS.map(r => (
+                          <option key={r.id} value={r.id}>
+                            {r.label} — {r.descriptionVi}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className={styles.optionGroup}>
+                      <div className={styles.optionGroupHeader}>
+                        <span className={styles.optionLabel}>{t("resolution")}</span>
+                        <span className={styles.optionValueBadge}>{currentSize}</span>
+                      </div>
+                      <div className={styles.optionPills}>
+                        {RESOLUTION_TIERS.map(res => {
+                          const dim = getImageDimensions(aspectRatio, res.id);
+                          return (
+                            <button
+                              key={res.id}
+                              type="button"
+                              className={styles.optionPill}
+                              data-selected={resolution === res.id}
+                              disabled={locked}
+                              onClick={() => setResolution(res.id)}
+                            >
+                              <span>{res.label}</span> ({dim})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className={styles.optionGroup}>
+                      <div className={styles.optionGroupHeader}>
+                        <span className={styles.optionLabel}>{t("quality")}</span>
+                        <span className={styles.optionValueBadge}>{quality.toUpperCase()}</span>
+                      </div>
+                      <div className={styles.optionPills}>
+                        {QUALITY_OPTIONS.map(q => {
+                          const price = getImagePriceVnd(currentSize, q.id);
+                          return (
+                            <button
+                              key={q.id}
+                              type="button"
+                              className={styles.optionPill}
+                              data-selected={quality === q.id}
+                              disabled={locked}
+                              onClick={() => setQuality(q.id)}
+                              title={q.detailVi}
+                            >
+                              <span>{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
+                              <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className={styles.priceEstimateRow}>
+                      <div className={styles.priceEstimateLabel}>
+                        <Coins size={15} />
+                        <span>{t("estimatedPrice")}</span>
+                      </div>
+                      <span className={styles.priceEstimateValue}>
+                        {formatPriceVnd(getImagePriceVnd(currentSize, quality))}
+                      </span>
+                    </div>
+                  </div>
+
                   {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}
                   {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
-                  <div className={styles.submitArea}><Button type="submit" disabled={!canGenerate} className={styles.generateButton}>{busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</Button><span><Check size={12} />{s("oneImage")}</span></div>
+                  <div className={styles.submitArea}>
+                    <Button
+                      type="submit"
+                      disabled={!canGenerate}
+                      className={styles.generateButton}
+                      aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}
+                    >
+                      {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
+                      <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</span>
+                      <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>
+                    </Button>
+                    <span><Check size={12} />{s("oneImage")}</span>
+                  </div>
                 </form>
               </section>
 
@@ -126,8 +255,20 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {hasResult ? <GeneratedResult assetId={resultAsset!} projectId={projectId} editorPath={editorPath} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
                     <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
-                    <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? t(`statuses.${job.status}`) : s("emptyTitle")}</h3>
-                    <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownHelp") : s("emptyHelp")}</p>
+                    {(() => {
+                      const failedCode = (job?.status === "failed" || job?.status === "cancelled") && job?.errorCode
+                        ? knownGenerationErrorCodes.find(c => c === job.errorCode)
+                        : null;
+                      const promptText = generation.prompt;
+                      const failureTitle = failedCode
+                        ? getPromptErrorTitle(failedCode, promptText, t(`errorCodes.${failedCode}`))
+                        : t(`statuses.${job?.status ?? "failed"}`);
+                      const failureDetail = getPromptErrorDescription(failedCode ?? undefined, promptText, job?.error) || s("emptyHelp");
+                      return <>
+                        <h3 role="status">{pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownTitle") : job?.status === "failed" || job?.status === "cancelled" ? failureTitle : s("emptyTitle")}</h3>
+                        <p>{pollError ? t(pollError) : pending ? t("waitingHelp") : job?.errorCode === "provider_outcome_unknown" ? t("providerOutcomeUnknownHelp") : job?.status === "failed" || job?.status === "cancelled" ? failureDetail : s("emptyHelp")}</p>
+                      </>;
+                    })()}
                     {(pollError || job?.errorCode === "provider_outcome_unknown") && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
                     {!pending && !pollError && job?.errorCode !== "provider_outcome_unknown" && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}

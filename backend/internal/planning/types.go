@@ -85,8 +85,11 @@ type job struct {
 }
 
 type jobInputRefs struct {
-	SourceID string `json:"sourceId,omitempty"`
-	BriefID  string `json:"briefId,omitempty"`
+	SourceID       string `json:"sourceId,omitempty"`
+	BriefID        string `json:"briefId,omitempty"`
+	AnalysisID     string `json:"analysisId,omitempty"`
+	DirectionSetID string `json:"directionSetId,omitempty"`
+	DirectionID    string `json:"directionId,omitempty"`
 }
 
 type jobResult struct {
@@ -148,8 +151,24 @@ func jobFromRow(row dbgen.PlanningJob) (job, error) {
 		Kind: row.Kind, Status: row.Status, IdempotencyKey: row.IdempotencyKey.String(),
 		BaseWorkspaceVersion: row.BaseWorkspaceVersion, ProviderMode: row.ProviderMode,
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(),
-		InputRefs: jobInputRefs{SourceID: row.SourceID.String(), BriefID: row.BriefID.String()},
 	}
+	var refs jobInputRefs
+	if row.SourceID.Valid {
+		refs.SourceID = row.SourceID.String()
+	}
+	if row.BriefID.Valid {
+		refs.BriefID = row.BriefID.String()
+	}
+	if row.AnalysisID.Valid {
+		refs.AnalysisID = row.AnalysisID.String()
+	}
+	if row.DirectionSetID.Valid {
+		refs.DirectionSetID = row.DirectionSetID.String()
+	}
+	if row.DirectionID.Valid {
+		refs.DirectionID = row.DirectionID.String
+	}
+	j.InputRefs = refs
 	if row.ResultID.Valid {
 		j.Result = &jobResult{ResourceType: row.ResultType.String, ID: row.ResultID.String()}
 	}

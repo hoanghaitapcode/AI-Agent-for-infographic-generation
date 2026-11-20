@@ -6,6 +6,7 @@ import { Modal } from "@/components/common/Modal";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { imageErrorKey } from "../errors";
+import { getPromptErrorTitle, getPromptErrorDescription } from "../language";
 import { useCapability, type CapabilityFetcher } from "../useCapability";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
@@ -13,6 +14,24 @@ import { applyImageResult, type ApplyImageResultConflict } from "../../editor/ad
 import { imageAPI } from "../api";
 import { boundedImageRequest } from "../request-lifetime";
 import { useImageWorkflow } from "../useImageWorkflow";
+import {
+  ASPECT_RATIOS,
+  RESOLUTION_TIERS,
+  QUALITY_OPTIONS,
+  getImageDimensions,
+  getImagePriceVnd,
+  formatPriceVnd,
+  type AspectRatio,
+  type ResolutionTier,
+  type ImageQuality,
+} from "../sizes";
+
+const knownImageErrorCodes = [
+  "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
+  "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
+  "image_truncated", "invalid_image", "too_many_images", "images_too_large",
+  "prompt_too_long", "invalid_request", "provider_unavailable", "provider_timeout",
+] as const;
 
 export type ImageGenerationPanelProps = {
   userId: string;
@@ -55,6 +74,10 @@ function ImageGenerationSession({
     return () => { mounted.current = false; controller.abort("scope_changed"); unsubscribe(); };
   }, [sessionEpoch]);
   const [prompt, setPrompt] = useState("");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
+  const [resolution, setResolution] = useState<ResolutionTier>("1k");
+  const [quality, setQuality] = useState<ImageQuality>("low");
+  const currentSize = getImageDimensions(aspectRatio, resolution);
   const attemptDocumentId = useRef<string | null>(null);
   const mutationPending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
@@ -163,7 +186,12 @@ function ImageGenerationSession({
 
     if (!attemptView) attemptDocumentId.current = persistence.snapshot().draft?.documentId ?? null;
     try {
-      await workflow.start({ prompt: prompt.trim(), targetId: targetElement.id });
+      await workflow.start({
+        prompt: prompt.trim(),
+        targetId: targetElement.id,
+        size: currentSize,
+        quality,
+      });
       if (!isCurrent()) return;
       const next = workflow.getState();
       if (next.error?.kind === "submit") {
@@ -338,6 +366,88 @@ function ImageGenerationSession({
     </div>
     {originalPromptBackup && <p className="text-xs text-muted-foreground">{t("enhanced")}</p>}
     {enhanceError && <p role="alert" className="text-xs text-destructive">{enhanceError}</p>}
+
+    <div className="space-y-2 rounded-lg border border-border/70 p-2 text-xs bg-muted/20">
+      <div className="flex items-center justify-between">
+        <label htmlFor="panel-aspect-ratio" className="font-semibold">{t("aspectRatio")}</label>
+        <span className="font-mono text-[11px] text-primary">{aspectRatio}</span>
+      </div>
+      <select
+        id="panel-aspect-ratio"
+        value={aspectRatio}
+        disabled={busy || polling || Boolean(attemptView) || isContentLocked}
+        className="block w-full min-w-0 rounded border border-input bg-background p-1.5 text-xs text-foreground"
+        onChange={e => setAspectRatio(e.target.value as AspectRatio)}
+      >
+        {ASPECT_RATIOS.map(r => (
+          <option key={r.id} value={r.id}>
+            {r.label} — {r.descriptionVi}
+          </option>
+        ))}
+      </select>
+
+      <div className="flex items-center justify-between pt-1">
+        <span className="font-semibold">{t("resolution")}</span>
+        <span className="font-mono text-[11px] text-primary">{currentSize}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {RESOLUTION_TIERS.map(res => {
+          const dim = getImageDimensions(aspectRatio, res.id);
+          const isSelected = resolution === res.id;
+          return (
+            <button
+              key={res.id}
+              type="button"
+              disabled={busy || polling || Boolean(attemptView) || isContentLocked}
+              onClick={() => setResolution(res.id)}
+              className={`rounded border p-1 text-[11px] transition-colors ${
+                isSelected
+                  ? "border-primary bg-primary/10 text-primary font-semibold"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted"
+              }`}
+              title={`${res.nameVi}: ${dim}`}
+            >
+              <span className="block font-medium">{res.label}</span>
+              <span className="block text-[9px] opacity-75">{dim}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between pt-1">
+        <span className="font-semibold">{t("quality")}</span>
+        <span className="font-mono text-[11px] text-primary">{quality.toUpperCase()}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {QUALITY_OPTIONS.map(q => {
+          const isSelected = quality === q.id;
+          const price = getImagePriceVnd(currentSize, q.id);
+          return (
+            <button
+              key={q.id}
+              type="button"
+              disabled={busy || polling || Boolean(attemptView) || isContentLocked}
+              onClick={() => setQuality(q.id)}
+              className={`rounded border p-1 text-[11px] transition-colors ${
+                isSelected
+                  ? "border-primary bg-primary/10 text-primary font-semibold"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted"
+              }`}
+              title={q.detailVi}
+            >
+              <span className="block font-medium">{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
+              <span className="block text-[9px] opacity-80 font-mono">({formatPriceVnd(price)})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between rounded bg-muted/50 px-2 py-1.5 text-xs">
+        <span className="text-muted-foreground">{t("estimatedPrice")}</span>
+        <span className="font-bold text-primary font-mono">{formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>
+      </div>
+    </div>
+
     {attemptView && <p className="text-xs text-muted-foreground">{t("frozen")}</p>}
     {generationLocked && <p role="status" className="text-xs text-muted-foreground break-words">{tc("unavailableLock")}</p>}
     <div className="flex flex-wrap gap-2">
@@ -348,6 +458,14 @@ function ImageGenerationSession({
       {(pollError || job?.errorCode === "outcome_unknown") && activeJobId && !polling && <button type="button" className={button} disabled={busy} onClick={handleCheckStatus}>{t("check")}</button>}
     </div>
     {submitError && <p role="alert" className="text-xs text-destructive">{submitError}</p>}
+    {(job?.status === "failed" || job?.status === "cancelled") && job.errorCode !== "outcome_unknown" && job.errorCode !== "provider_outcome_unknown" && (
+      <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive space-y-1">
+        <p className="font-semibold">{job.errorCode && knownImageErrorCodes.includes(job.errorCode as (typeof knownImageErrorCodes)[number]) ? getPromptErrorTitle(job.errorCode, prompt, t(`errorCodes.${job.errorCode}`)) : t("failed")}</p>
+        {job.errorCode && knownImageErrorCodes.includes(job.errorCode as (typeof knownImageErrorCodes)[number]) && (
+          <p className="text-muted-foreground break-words">{getPromptErrorDescription(job.errorCode, prompt, job.error)}</p>
+        )}
+      </div>
+    )}
     <Modal open={confirmNew} onOpenChange={setConfirmNew} title={t("newAttempt")} description={t("newWarning")}>
       <div className="mt-4 flex flex-wrap gap-2">
       <button type="button" className={button} onClick={handleNewJob}>{t("confirmNew")}</button>

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -46,7 +47,14 @@ func NewCloudinaryStore(cfg CloudinaryConfig, fallback AssetStore) *CloudinarySt
 	return &CloudinaryStore{
 		cfg:      cfg,
 		fallback: fallback,
-		client:   &http.Client{Timeout: cfg.Timeout},
+		client: &http.Client{
+			Timeout: cfg.Timeout,
+			Transport: &http.Transport{
+				DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout: 10 * time.Second,
+				ForceAttemptHTTP2:   true,
+			},
+		},
 	}
 }
 

@@ -58,6 +58,11 @@ type RuntimeConfig struct {
 	CloudinaryAPIKey    string
 	CloudinaryAPISecret string
 	CloudinaryFolder    string
+
+	// Google OAuth settings
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
 }
 
 // ParseBool parses boolean values supporting true/false, 1/0, yes/no case-insensitively.
@@ -331,6 +336,10 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	cfg.CloudinaryAPIKey = strings.TrimSpace(env("CLOUDINARY_API_KEY"))
 	cfg.CloudinaryAPISecret = strings.TrimSpace(env("CLOUDINARY_API_SECRET"))
 	cfg.CloudinaryFolder = strings.TrimSpace(env("CLOUDINARY_FOLDER"))
+
+	cfg.GoogleClientID = strings.TrimSpace(env("GOOGLE_CLIENT_ID"))
+	cfg.GoogleClientSecret = strings.TrimSpace(env("GOOGLE_CLIENT_SECRET"))
+	cfg.GoogleRedirectURL = strings.TrimSpace(env("GOOGLE_REDIRECT_URL"))
 
 	return cfg, nil
 }

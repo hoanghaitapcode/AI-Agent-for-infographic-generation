@@ -12,7 +12,7 @@
 .select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item > button:not(.select) { width: 2.75rem; height: 2.75rem; flex-shrink: 0; }
 .workspace { min-width: 0; flex: 1; display: flex; flex-direction: column; }
-.header { min-height: 5rem; padding: 1rem 1.5rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.header { position: relative; min-height: 5rem; padding: 1rem 1.5rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .heading { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .heading p { font-size: .75rem; color: var(--muted-foreground); }
 .heading h1 { font-size: 1.125rem; font-weight: 650; }
@@ -23,9 +23,24 @@
 .empty { min-height: 55dvh; padding: 3rem 1.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; }
 .empty h2 { font-size: 1.25rem; font-weight: 600; }
 .empty p { color: var(--muted-foreground); max-width: 30rem; }
-.error, .notice { padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); }
-.error { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; color: var(--destructive); }
-.notice { font-size: .875rem; color: var(--muted-foreground); }
+.error { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); color: var(--destructive); }
+.notice {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + .5rem);
+  inset-inline: 1rem;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.notice > span {
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  font-size: .875rem;
+}
 .form { display: flex; flex-direction: column; gap: 1rem; margin-top: 1.25rem; }
 .form > p { color: var(--destructive); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }

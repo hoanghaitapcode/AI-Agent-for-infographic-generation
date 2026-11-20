@@ -22,7 +22,7 @@ export type ImageWorkflowDeadlines = {
 export const defaultDeadlines: ImageWorkflowDeadlines = {
   enqueueMs: 15000,
   pollMs: 10000,
-  budgetMs: 180000,
+  budgetMs: 300000,
   intervalMs: 1500,
 };
 
@@ -273,8 +273,12 @@ export class ImageGenerationWorkflow {
    * Submit a generation job (or retry an uncertain frozen attempt).
    * Definitive HTTP rejections clear the attempt; uncertain failures keep it.
    */
-  async start(input: { prompt: string; targetId?: string }): Promise<void> {
+  async start(input: { prompt: string; targetId?: string; size?: string; quality?: string }): Promise<void> {
     if (this.disposed || !this.scope || this.operation) return;
+    // A tracked job that has not settled owns the request slot: a fresh submit
+    // must never shadow it, or one click sequence could mint a second key and
+    // the server would create two images.
+    if (this.state.attempt?.jobId && !(this.state.job && isTerminal(this.state.job.status))) return;
     const scope = this.scope;
 
     const token = ++this.epoch;
@@ -301,6 +305,8 @@ export class ImageGenerationWorkflow {
           prompt,
           idempotencyKey: crypto.randomUUID(),
           artifactId: scope.artifactId ?? null,
+          size: input.size,
+          quality: input.quality,
         };
 
     if (!request.targetId) {
@@ -319,6 +325,8 @@ export class ImageGenerationWorkflow {
             baseRevision: request.baseRevision,
             prompt: request.prompt,
             idempotencyKey: request.idempotencyKey,
+            size: request.size,
+            quality: request.quality,
           }, AbortSignal.any([controller.signal, signal])), controller.signal);
       } catch (error) {
         const status = statusOf(error);

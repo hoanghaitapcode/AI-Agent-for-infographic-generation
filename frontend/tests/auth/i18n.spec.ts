@@ -6,6 +6,12 @@ async function loggedOut(page: Page) {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Authentication required" } } }));
 }
 
+async function switchLanguage(page: Page, locale: "vi" | "en") {
+  await page.getByRole("group", { name: /^(Ngôn ngữ|Language)$/ })
+    .getByRole("button", { name: locale === "vi" ? "Tiếng Việt" : "English", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", locale);
+}
+
 test("switching language preserves form, next destination and visible validation errors", async ({ page, context }) => {
   await loggedOut(page);
   const hydration: string[] = [];
@@ -16,6 +22,7 @@ test("switching language preserves form, next destination and visible validation
   await expect(page.getByText("Nhập tên hiển thị của bạn.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await switchLanguage(page, "en");
   await expect(page.getByText("Enter your display name.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("learner@example.com");
   await expect(page.getByRole("link", { name: "Log in", exact: true })).toHaveAttribute("href", "/login?next=%2Feditor-demo");
@@ -33,6 +40,7 @@ test("a gallery filter stays active when switching language", async ({ page }) =
   await page.goto("/");
   await page.getByRole("button", { name: "Dữ liệu", exact: true }).click();
   await page.getByRole("button", { name: "English" }).click();
+  await switchLanguage(page, "en");
   await expect(page.getByRole("button", { name: "Data", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Let the data speak", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Ideas into action", exact: true })).toHaveCount(0);
@@ -59,10 +67,11 @@ test("unsupported cookie falls back to Vietnamese", async ({ page, context, base
 
 test("both languages fit mobile and desktop and have translated mobile navigation", async ({ page }) => {
   await loggedOut(page);
-  for (const locale of ["vi", "en"]) {
+  for (const locale of ["vi", "en"] as const) {
     await page.goto("/");
     await page.getByRole("button", { name: locale === "vi" ? "Tiếng Việt" : "English" }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await switchLanguage(page, locale);
     for (const path of ["/", "/login", "/register"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -84,6 +93,7 @@ test("changing editor language preserves an unsaved draft", async ({ page }) => 
   await expect(page.getByText("Đã lưu · phiên bản 1", { exact: true })).toBeVisible();
   await page.getByLabel("Tiêu đề", { exact: true }).fill("Keep this draft");
   await page.getByRole("button", { name: "English" }).click();
+  await switchLanguage(page, "en");
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
   await expect(page.getByText("Unsaved · based on version 1", { exact: true })).toBeVisible();
 });

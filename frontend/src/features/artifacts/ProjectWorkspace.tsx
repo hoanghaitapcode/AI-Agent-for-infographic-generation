@@ -40,7 +40,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [planningAvailable, setPlanningAvailable] = useState(false);
+  const [planningEnabledFor, setPlanningEnabledFor] = useState<string | null>(null);
   const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Artifact | null>(null);
   const [name, setName] = useState("");
@@ -56,6 +56,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   const startup = useRef<{ projectId: string; retry: number; promise: Promise<[Project, ArtifactListResponse]> } | null>(null);
   const selected = items.find(item => item.id === artifactId);
   const selectedId = selected?.id;
+  const firstArtifactId = items[0]?.id;
   const analyzing = mode === "analysis";
   const planningScope = useRef<{ id: string; available: boolean } | null>(null);
   const currentDestination = artifactId ? artifactRoute(projectId, artifactId, mode) : `/projects/${projectId}`;
@@ -79,16 +80,16 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         ((articlePlanning?.enabled && articlePlanning.schemaVersion === 1) || workspace.version > 0),
         );
         planningScope.current = { id: selectedId, available };
-        setPlanningAvailable(available);
+        setPlanningEnabledFor(available ? selectedId : null);
       }
-    }).catch(() => { if (current) setPlanningAvailable(false); });
+    }).catch(() => { if (current) setPlanningEnabledFor(null); });
     return () => { current = false; };
   }, [projectId, selectedId, analyzing]);
 
   const reportPlanningAvailability = useCallback((available: boolean) => {
     if (!selectedId) return;
     planningScope.current = { id: selectedId, available };
-    setPlanningAvailable(available);
+    setPlanningEnabledFor(available ? selectedId : null);
   }, [selectedId]);
 
   const handleAuthError = useCallback((error: unknown) => {
@@ -133,10 +134,10 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   }, [projectId, retry, handleAuthError]);
 
   useEffect(() => {
-    if (!loading && !loadFailed && !artifactId && items[0]) {
-      routerRef.current.replace(artifactRoute(projectId, items[0].id));
-    }
-  }, [projectId, artifactId, items, loading, loadFailed]);
+    if (loading || loadFailed || artifactId || !firstArtifactId || navigating.current) return;
+    navigating.current = true;
+    routerRef.current.replace(artifactRoute(projectId, firstArtifactId));
+  }, [projectId, artifactId, firstArtifactId, loading, loadFailed]);
 
   const updateArtifactState = useCallback((id: string, change: { revision: number; prompt: string }) => {
     setItems(previous => previous.map(item => item.id === id && (item.revision !== change.revision || item.prompt !== change.prompt)
@@ -274,11 +275,13 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         </Sheet>
         <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
         {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
-          {(["generate", "analysis", "edit"] as const).filter(tab => tab !== "analysis" || planningAvailable || mode === "analysis")
+          {(["generate", "analysis", "edit"] as const).filter(tab => tab !== "analysis" || planningEnabledFor === selected.id || mode === "analysis")
             .map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
+        <div role="status" className={styles.notice}>
+          {navigationState.busy && <span>{t("waitForSave")}</span>}
+        </div>
       </header>
-      {navigationState.busy && <p role="status" className={styles.notice}>{t("waitForSave")}</p>}
       {loadFailed && <div role="alert" className={styles.error}><p>{t("loadFailed")}</p><Button variant="outline" onClick={() => { if (!project) { setLoading(true); setRetry(value => value + 1); } else void reloadArtifacts(); }}>{t("retry")}</Button></div>}
       <main className={styles.content}>
         {loading ? <p role="status" className={styles.empty}>{t("loading")}</p>
