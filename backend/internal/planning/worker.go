@@ -132,7 +132,7 @@ func (s *Service) processAnalysis(ctx context.Context, row dbgen.PlanningJob) er
 	if err != nil {
 		var analysisErr *AnalysisError
 		if errors.As(err, &analysisErr) {
-			return s.failJob(leaseCtx, row, analysisErr.Code, analysisErr.Retryable)
+			return s.failJobIssues(leaseCtx, row, analysisErr.Code, analysisErr.Retryable, analysisErr.Issues)
 		}
 		if leaseCtx.Err() == nil && errors.Is(analysisCtx.Err(), context.DeadlineExceeded) && calls > 0 {
 			return s.failJob(leaseCtx, row, "provider_outcome_unknown", false)
@@ -227,39 +227,65 @@ func (s *Service) failJob(ctx context.Context, row dbgen.PlanningJob, code strin
 // per-code text; a non-empty message comes from a urlProblem, whose messages
 // are fixed literals (never URLs, response bodies or headers).
 func (s *Service) failJobMessage(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool, message string) error {
+	return s.failJobError(ctx, row, code, retryable, message, nil)
+}
+
+// failJobIssues stores an analysis validation failure together with the
+// concrete issues in error.details.issues. Issue strings are server-generated
+// fixed literals (field paths, indexes and positions — never URLs or
+// user-supplied text).
+func (s *Service) failJobIssues(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool, issues []string) error {
+	if len(issues) == 0 {
+		return s.failJobMessage(ctx, row, code, retryable, "")
+	}
+	return s.failJobError(ctx, row, code, retryable, "", map[string]any{"issues": issues})
+}
+
+func (s *Service) failJobError(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool, message string, details map[string]any) error {
 	slog.WarnContext(ctx, "planning job failed",
 		"jobId", row.ID.String(), "kind", row.Kind, "code", code, "retryable", retryable)
-	if message == "" {
-		message = "The analysis could not be completed."
-		switch code {
-		case "provider_outcome_unknown":
-			message = "The result is unknown. Starting a new analysis may use additional provider quota."
-		case "provider_unavailable":
-			message = "The analysis provider is unavailable."
-		case "context_limit_exceeded":
-			message = "The full article does not fit the analysis provider's context."
-		case "invalid_model_output":
-			message = "The analysis returned invalid content or source evidence."
-		case "url_blocked":
-			message = "The address does not point to a publicly readable page."
-		case "unsupported_content":
-			message = "The address does not return a readable HTML article."
-		case "article_not_extractable":
-			message = "No article content could be extracted from the page."
-		case "source_too_large":
-			message = "The page is larger than the source limit."
-		case "upstream_timeout":
-			message = "The site did not respond in time."
-		case "upstream_unavailable":
-			message = "The site could not be reached."
-		}
-	}
-	data, err := json.Marshal(JobError{Code: code, Message: message, Retryable: retryable})
+	data, err := json.Marshal(buildJobError(code, retryable, message, details))
 	if err != nil {
 		return err
 	}
 	rows, err := s.queries.FailPlanningJob(ctx, dbgen.FailPlanningJobParams{ID: row.ID, LeaseToken: row.LeaseToken, Error: data})
 	return leaseWrite(rows, err)
+}
+
+// buildJobError assembles the stored failure envelope. An empty message keeps
+// the default per-code text; details only ever carry server-generated fixed
+// literals.
+func buildJobError(code string, retryable bool, message string, details map[string]any) JobError {
+	if message == "" {
+		message = defaultJobMessage(code)
+	}
+	return JobError{Code: code, Message: message, Retryable: retryable, Details: details}
+}
+
+func defaultJobMessage(code string) string {
+	switch code {
+	case "provider_outcome_unknown":
+		return "The result is unknown. Starting a new analysis may use additional provider quota."
+	case "provider_unavailable":
+		return "The analysis provider is unavailable."
+	case "context_limit_exceeded":
+		return "The full article does not fit the analysis provider's context."
+	case "invalid_model_output":
+		return "The analysis returned invalid content or source evidence."
+	case "url_blocked":
+		return "The address does not point to a publicly readable page."
+	case "unsupported_content":
+		return "The address does not return a readable HTML article."
+	case "article_not_extractable":
+		return "No article content could be extracted from the page."
+	case "source_too_large":
+		return "The page is larger than the source limit."
+	case "upstream_timeout":
+		return "The site did not respond in time."
+	case "upstream_unavailable":
+		return "The site could not be reached."
+	}
+	return "The analysis could not be completed."
 }
 
 func leaseWrite(rows int64, err error) error {

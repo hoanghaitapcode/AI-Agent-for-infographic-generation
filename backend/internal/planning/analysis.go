@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -113,6 +114,10 @@ type AnalysisProvider interface {
 type AnalysisError struct {
 	Code      string
 	Retryable bool
+	// Issues carries the final validation issues when Code is
+	// invalid_model_output. They are server-generated fixed literals (field
+	// paths, indexes and positions — never URLs or user-supplied text).
+	Issues []string
 }
 
 func (e *AnalysisError) Error() string { return e.Code }
@@ -149,6 +154,7 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 	if provider, ok := provider.(interface{ contextLimit() int }); ok {
 		contextLimit = provider.contextLimit()
 	}
+	var lastIssues []string
 	for attempt := 1; attempt <= 2; attempt++ {
 		// Input bytes conservatively bound tokenizer cost. Allow for role
 		// framing and the configured output budget before marking dispatch.
@@ -193,10 +199,11 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 			if len(issues) == 0 {
 				return content, metadata, nil
 			}
+			lastIssues = issues
 			request.RepairIssues = issues
 		}
 	}
-	return AnalysisContent{}, metadata, &AnalysisError{Code: "invalid_model_output"}
+	return AnalysisContent{}, metadata, &AnalysisError{Code: "invalid_model_output", Issues: lastIssues}
 }
 
 func addUsage(attempt int, prior, current *int) *int {
@@ -244,6 +251,91 @@ func (request AnalysisRequest) instruction() string {
 		strings.Join(request.RepairIssues, "\n- ")
 }
 
+// normalizeAnalysisShape repairs the shape shortcuts language models take
+// against the output contract: a fact's evidence collapsed to a bare string,
+// and unmetMustKeepNotes carrying note text (or numeric strings) instead of
+// zero-based indexes. Every replacement is derived from the contract inputs —
+// offsets and quotes are re-anchored on the source later, so nothing is
+// invented. Unrecognized values are left untouched and fail with a precise
+// contract-mismatch issue instead.
+func normalizeAnalysisShape(value any, input AnalysisInput) {
+	root, ok := value.(map[string]any)
+	if !ok {
+		return
+	}
+	if units, ok := root["units"].([]any); ok {
+		for _, unitValue := range units {
+			unit, ok := unitValue.(map[string]any)
+			if !ok {
+				continue
+			}
+			facts, ok := unit["facts"].([]any)
+			if !ok {
+				continue
+			}
+			for _, factValue := range facts {
+				fact, ok := factValue.(map[string]any)
+				if !ok {
+					continue
+				}
+				evidence, ok := fact["evidence"].(string)
+				if !ok {
+					continue
+				}
+				literal, ok := fact["literal"].(string)
+				if !ok {
+					continue
+				}
+				var quote string
+				switch {
+				case evidence == input.SourceID:
+					quote = literal
+				case strings.Contains(input.SourceText, evidence):
+					quote = evidence
+				default:
+					continue
+				}
+				anchored := Evidence{SourceID: input.SourceID, Quote: quote}
+				if !repairAnalysisEvidence([]rune(input.SourceText), input.SourceID, &anchored) {
+					// Not verbatim in the source: leave the shortcut in place
+					// so it fails with a precise contract-mismatch issue.
+					continue
+				}
+				fact["evidence"] = map[string]any{
+					"sourceId": anchored.SourceID, "start": anchored.Start,
+					"end": anchored.End, "quote": anchored.Quote,
+				}
+			}
+		}
+	}
+	notes, ok := root["unmetMustKeepNotes"].([]any)
+	if !ok {
+		return
+	}
+	for i, note := range notes {
+		text, ok := note.(string)
+		if !ok {
+			continue
+		}
+		// A note's text wins over numeric parsing: the notes themselves may
+		// look like numbers ("999999") and models echo them back as strings.
+		matched := false
+		for j, keep := range input.MustKeepNotes {
+			if strings.TrimSpace(keep) == strings.TrimSpace(text) {
+				notes[i] = j
+				matched = true
+				break
+			}
+		}
+		if matched {
+			continue
+		}
+		if index, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
+			notes[i] = index
+		}
+	}
+}
+
 func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, []string) {
 	if len(raw) > maxAnalysisOutput {
 		return AnalysisContent{}, []string{"Output exceeds 256 KiB. Use fewer or shorter quotes while preserving the required evidence."}
@@ -252,9 +344,17 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 	if err := jsonv2.Unmarshal(raw, &value); err != nil {
 		return AnalysisContent{}, []string{"Return exactly one valid JSON object with unique field names and valid Unicode."}
 	}
+	normalizeAnalysisShape(value, input)
+	normalized, err := json.Marshal(value)
+	if err != nil {
+		return AnalysisContent{}, []string{"Return exactly one valid JSON object with unique field names and valid Unicode."}
+	}
+	if schemaErr := analysisContentSchema.Validate(value); schemaErr != nil {
+		return AnalysisContent{}, []string{fmt.Sprintf("Output contract mismatch: %v", schemaErr)}
+	}
 	var content AnalysisContent
-	if analysisContentSchema.Validate(value) != nil || jsonv2.Unmarshal(raw, &content, jsonv2.RejectUnknownMembers(true)) != nil {
-		return AnalysisContent{}, []string{"Follow the exact field names, types, allowed values and lengths in the output contract."}
+	if err := jsonv2.Unmarshal(normalized, &content, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return AnalysisContent{}, []string{fmt.Sprintf("Output contract mismatch: %v", err)}
 	}
 
 	source := []rune(input.SourceText)
@@ -268,24 +368,28 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 	if strings.TrimSpace(content.Topic) == "" || strings.TrimSpace(content.MainMessage) == "" {
 		addIssue("topic and mainMessage must have meaningful text.")
 	}
-	for i, unit := range content.Units {
+	for i := range content.Units {
+		unit := &content.Units[i]
 		if units[unit.ID] || strings.TrimSpace(unit.Text) == "" {
 			addIssue(fmt.Sprintf("units[%d] requires a unique id and nonblank text.", i))
 		}
 		units[unit.ID] = true
-		for j, evidence := range unit.Evidence {
-			if len(issues) < 12 && !validAnalysisEvidence(source, input.SourceID, evidence) {
+		for j := range unit.Evidence {
+			if len(issues) < 12 && !repairAnalysisEvidence(source, input.SourceID, &unit.Evidence[j]) {
 				path := fmt.Sprintf("units[%d].evidence[%d]", i, j)
-				addIssue(analysisEvidenceIssue(path, input.SourceText, evidence))
+				addIssue(analysisEvidenceIssue(path, input.SourceText, unit.Evidence[j]))
 			}
 		}
-		for j, fact := range unit.Facts {
+		for j := range unit.Facts {
+			fact := &unit.Facts[j]
 			if len(issues) < 12 {
 				path := fmt.Sprintf("units[%d].facts[%d]", i, j)
+				// The literal check reads the quote only; offset repair never
+				// rewrites it, so a repaired fact keeps its literal guarantee.
 				if facts[fact.ID] || strings.TrimSpace(fact.Literal) == "" || !strings.Contains(fact.Evidence.Quote, fact.Literal) {
 					addIssue(path + " requires a globally unique fact id and an exact literal within the quote.")
 				}
-				if !validAnalysisEvidence(source, input.SourceID, fact.Evidence) {
+				if !repairAnalysisEvidence(source, input.SourceID, &fact.Evidence) {
 					addIssue(analysisEvidenceIssue(path+".evidence", input.SourceText, fact.Evidence))
 				}
 			}
@@ -317,10 +421,57 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 	return content, nil
 }
 
+// repairAnalysisEvidence keeps the contract's verbatim-quote guarantee while
+// correcting model arithmetic: language models cannot reliably count code-point
+// offsets, so a quote that occurs verbatim in the source is re-anchored to its
+// located position instead of being rejected. Evidence is rejected only when
+// the sourceId is wrong or the quote does not occur in the source at all.
+func repairAnalysisEvidence(source []rune, sourceID string, evidence *Evidence) bool {
+	if evidence.SourceID != sourceID || evidence.Quote == "" {
+		return false
+	}
+	text, quote := string(source), evidence.Quote
+	if evidence.Start >= 0 && evidence.End > evidence.Start && evidence.End <= len(source) &&
+		string(source[evidence.Start:evidence.End]) == quote {
+		return true
+	}
+	byteIndex := strings.Index(text, quote)
+	if byteIndex < 0 {
+		return false
+	}
+	claimed := evidence.Start
+	if claimed < 0 {
+		claimed = 0
+	} else if claimed > len(source) {
+		claimed = len(source)
+	}
+	// Repeated text resolves to the occurrence nearest the claimed start so
+	// the model's pointer is honoured; ties keep the leftmost occurrence.
+	start, distance := -1, 0
+	for byteIndex >= 0 {
+		position := utf8.RuneCountInString(text[:byteIndex])
+		gap := position - claimed
+		if gap < 0 {
+			gap = -gap
+		}
+		if start < 0 || gap < distance {
+			start, distance = position, gap
+		}
+		next := byteIndex + len(quote)
+		if next >= len(text) {
+			break
+		}
+		if byteIndex = strings.Index(text[next:], quote); byteIndex >= 0 {
+			byteIndex += next
+		}
+	}
+	evidence.Start = start
+	evidence.End = start + utf8.RuneCountInString(quote)
+	return true
+}
+
 func validAnalysisEvidence(source []rune, sourceID string, evidence Evidence) bool {
-	return evidence.SourceID == sourceID && evidence.Start >= 0 &&
-		evidence.End > evidence.Start && evidence.End <= len(source) &&
-		string(source[evidence.Start:evidence.End]) == evidence.Quote
+	return repairAnalysisEvidence(source, sourceID, &evidence)
 }
 
 func analysisEvidenceIssue(path, source string, evidence Evidence) string {

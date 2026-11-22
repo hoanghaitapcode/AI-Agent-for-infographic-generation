@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"io"
 	"net/http"
 	"regexp"
@@ -180,6 +181,9 @@ func (p *geminiAnalysisProvider) Complete(ctx context.Context, request AnalysisR
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		// Status only — response bodies may contain user content.
+		slog.WarnContext(ctx, "analysis provider call rejected",
+			"model", p.model, "status", response.StatusCode)
 		switch response.StatusCode {
 		case http.StatusRequestTimeout, http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout:
 			return result, &AnalysisError{Code: "provider_outcome_unknown"}

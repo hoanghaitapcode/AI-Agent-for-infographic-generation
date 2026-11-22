@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
+	"unicode/utf8"
 )
 
 const sourceFixture = "📌 Ca\u0301c hộ phân loại rác.\r\nNăm 2025, có 120 hộ tham gia."
@@ -62,7 +62,7 @@ func TestAnalyzeMockEvidenceUsesCodePoints(t *testing.T) {
 	}
 }
 
-func TestAnalyzeRepairsUnicodeOffsetsUnderSameBudget(t *testing.T) {
+func TestAnalyzeReanchorsEvidenceOffsetsWithoutSecondCall(t *testing.T) {
 	input := fixtureInput()
 	valid, err := (MockAnalysisProvider{}).Complete(t.Context(), AnalysisRequest{Input: input})
 	if err != nil {
@@ -72,43 +72,138 @@ func TestAnalyzeRepairsUnicodeOffsetsUnderSameBudget(t *testing.T) {
 	if bytes.Equal(utf16Offsets, valid.Raw) {
 		t.Fatal("failed to generate invalid Unicode fixture")
 	}
+	// Model arithmetic shifted the offsets; the verbatim quote is re-anchored
+	// server-side, so no repair round-trip with the provider is needed.
 	var marked []int
-	var firstDeadline time.Time
 	p := scriptedAnalysisProvider{complete: func(ctx context.Context, request AnalysisRequest) (AnalysisResponse, error) {
+		if len(marked) > 1 {
+			t.Fatalf("server-side repair must not need a second provider call: %v", marked)
+		}
 		if request.Stage != "analysis" || request.SchemaVersion != AnalysisSchemaVersion ||
 			request.PromptVersion != AnalysisPromptVersion || !reflect.DeepEqual(request.Input, input) {
 			t.Fatalf("request changed analysis input or versions: %+v", request)
 		}
-		deadline, ok := ctx.Deadline()
-		if !ok || deadline != request.Deadline || time.Until(deadline) > analysisCallTimeout {
-			t.Fatal("provider did not receive the per-call deadline")
-		}
-		switch len(marked) {
-		case 1:
-			firstDeadline = deadline
-			tokensIn, tokensOut := 4, 3
-			return AnalysisResponse{Raw: utf16Offsets, Model: "scripted", InputTokens: &tokensIn, OutputTokens: &tokensOut}, nil
-		case 2:
-			if len(request.RepairIssues) == 0 || !strings.Contains(request.RepairIssues[0], "start=26, end=55") ||
-				deadline.Sub(firstDeadline) >= analysisJobTimeout {
-				t.Fatalf("repair request missing hint or common budget: %+v", request)
-			}
-			tokensIn := 6
-			return AnalysisResponse{Raw: valid.Raw, Model: "scripted", InputTokens: &tokensIn}, nil
-		default:
-			t.Fatalf("call ran without a durable marker: %v", marked)
-			return AnalysisResponse{}, nil
-		}
+		tokensIn, tokensOut := 4, 3
+		return AnalysisResponse{Raw: utf16Offsets, Model: "scripted", InputTokens: &tokensIn, OutputTokens: &tokensOut}, nil
 	}}
 	content, meta, err := Analyze(t.Context(), p, input, func(_ context.Context, attempt int) error {
 		marked = append(marked, attempt)
 		return nil
 	})
-	if err != nil || len(content.Units) != 2 || !reflect.DeepEqual(marked, []int{1, 2}) {
-		t.Fatalf("err=%v marked=%v content=%+v", err, marked, content)
+	if err != nil || !reflect.DeepEqual(marked, []int{1}) {
+		t.Fatalf("err=%v marked=%v", err, marked)
 	}
-	if meta.Calls != 2 || meta.InputTokens == nil || *meta.InputTokens != 10 || meta.OutputTokens != nil {
+	evidence := content.Units[1].Evidence[0]
+	if evidence.Start != 26 || evidence.End != 55 || evidence.Quote != "Năm 2025, có 120 hộ tham gia." {
+		t.Fatalf("offsets were not re-anchored: %+v", evidence)
+	}
+	if meta.Calls != 1 || meta.InputTokens == nil || *meta.InputTokens != 4 || meta.OutputTokens == nil || *meta.OutputTokens != 3 {
 		t.Fatalf("usage = %+v", meta)
+	}
+}
+
+func TestRepairAnalysisEvidenceReanchorsVerbatimQuotes(t *testing.T) {
+	const sourceID = "source-1"
+	text := "alpha beta gamma beta delta"
+	source := []rune(text)
+	toCodePoints := func(bytePos int) int { return utf8.RuneCountInString(text[:bytePos]) }
+	first := toCodePoints(strings.Index(text, "beta"))
+	second := toCodePoints(strings.LastIndex(text, "beta"))
+	gamma := toCodePoints(strings.Index(text, "gamma"))
+
+	t.Run("exact offsets are kept", func(t *testing.T) {
+		evidence := Evidence{SourceID: sourceID, Start: first, End: first + 4, Quote: "beta"}
+		if !repairAnalysisEvidence(source, sourceID, &evidence) || evidence.Start != first || evidence.End != first+4 {
+			t.Fatalf("evidence = %+v", evidence)
+		}
+	})
+	t.Run("unique quote is re-anchored", func(t *testing.T) {
+		evidence := Evidence{SourceID: sourceID, Start: 0, End: 0, Quote: "gamma"}
+		if !repairAnalysisEvidence(source, sourceID, &evidence) || evidence.Start != gamma || evidence.End != gamma+5 {
+			t.Fatalf("evidence = %+v", evidence)
+		}
+	})
+	t.Run("nearest occurrence wins", func(t *testing.T) {
+		evidence := Evidence{SourceID: sourceID, Start: second + 1, End: second + 5, Quote: "beta"}
+		if !repairAnalysisEvidence(source, sourceID, &evidence) || evidence.Start != second || evidence.End != second+4 {
+			t.Fatalf("evidence = %+v", evidence)
+		}
+	})
+	t.Run("quote missing from the source is rejected", func(t *testing.T) {
+		evidence := Evidence{SourceID: sourceID, Start: 0, End: 4, Quote: "nope"}
+		if repairAnalysisEvidence(source, sourceID, &evidence) {
+			t.Fatalf("evidence = %+v", evidence)
+		}
+	})
+	t.Run("wrong source id is rejected", func(t *testing.T) {
+		evidence := Evidence{SourceID: "other", Start: first, End: first + 4, Quote: "beta"}
+		if repairAnalysisEvidence(source, sourceID, &evidence) {
+			t.Fatalf("evidence = %+v", evidence)
+		}
+	})
+}
+
+func TestAnalyzeInvalidOutputCarriesIssues(t *testing.T) {
+	input := fixtureInput()
+	valid, err := (MockAnalysisProvider{}).Complete(t.Context(), AnalysisRequest{Input: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := bytes.Replace(valid.Raw, []byte(`"quote":"Năm`), []byte(`"quote":"Ngày`), 1)
+	p := scriptedAnalysisProvider{complete: func(context.Context, AnalysisRequest) (AnalysisResponse, error) {
+		return AnalysisResponse{Raw: invalid, Model: "scripted"}, nil
+	}}
+	_, _, err = Analyze(t.Context(), p, input, nil)
+	var failure *AnalysisError
+	if !errors.As(err, &failure) || failure.Code != "invalid_model_output" {
+		t.Fatalf("err=%v", err)
+	}
+	if len(failure.Issues) == 0 || !strings.Contains(failure.Issues[0], "units[") {
+		t.Fatalf("issues = %+v", failure.Issues)
+	}
+}
+
+func TestValidateAnalysisOutputNormalizesModelShapeShortcuts(t *testing.T) {
+	input := fixtureInput()
+	valid, err := (MockAnalysisProvider{}).Complete(t.Context(), AnalysisRequest{Input: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceID := input.SourceID
+
+	// A fact whose evidence collapsed to the bare sourceId string.
+	collapsed := bytes.ReplaceAll(valid.Raw,
+		[]byte(`"literal":"120","evidence":{"sourceId":"`+sourceID+`","start":26,"end":55,"quote":"Năm 2025, có 120 hộ tham gia."}`),
+		[]byte(`"literal":"120","evidence":"`+sourceID+`"`))
+	if bytes.Equal(collapsed, valid.Raw) {
+		t.Fatal("failed to generate collapsed-evidence fixture")
+	}
+	content, issues := validateAnalysisOutput(input, collapsed)
+	if len(issues) != 0 || len(content.Units) < 2 {
+		t.Fatalf("issues=%v content=%+v", issues, content)
+	}
+	fact := content.Units[1].Facts[1]
+	source := []rune(input.SourceText)
+	if fact.Evidence.Quote != "120" || fact.Evidence.SourceID != sourceID ||
+		string(source[fact.Evidence.Start:fact.Evidence.End]) != "120" {
+		t.Fatalf("fact evidence was not normalized: %+v", fact.Evidence)
+	}
+
+	// unmetMustKeepNotes carrying the note text instead of its index.
+	textNotes := bytes.ReplaceAll(valid.Raw, []byte(`"unmetMustKeepNotes":[1]`), []byte(`"unmetMustKeepNotes":["999999"]`))
+	if bytes.Equal(textNotes, valid.Raw) {
+		t.Fatal("failed to generate note-text fixture")
+	}
+	content, issues = validateAnalysisOutput(input, textNotes)
+	if len(issues) != 0 || !reflect.DeepEqual(content.UnmetMustKeepNotes, []int{1}) {
+		t.Fatalf("issues=%v notes=%v", issues, content.UnmetMustKeepNotes)
+	}
+
+	// Numeric strings normalize to indexes too.
+	numericNotes := bytes.ReplaceAll(valid.Raw, []byte(`"unmetMustKeepNotes":[1]`), []byte(`"unmetMustKeepNotes":["1"]`))
+	content, issues = validateAnalysisOutput(input, numericNotes)
+	if len(issues) != 0 || !reflect.DeepEqual(content.UnmetMustKeepNotes, []int{1}) {
+		t.Fatalf("issues=%v notes=%v", issues, content.UnmetMustKeepNotes)
 	}
 }
 

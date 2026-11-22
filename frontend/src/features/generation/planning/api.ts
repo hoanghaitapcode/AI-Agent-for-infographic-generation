@@ -88,7 +88,7 @@ export type Job = Snapshot & {
   submittedUrl?: string;
   inputRefs: { sourceId: string; briefId: string };
   result: { resourceType: "analysis" | "source"; id: string } | null;
-  error: { code: string; retryable: boolean } | null;
+  error: { code: string; retryable: boolean; details?: { issues?: string[] } } | null;
   providerMode: "real" | "mock" | "none";
 };
 export type AnalysisRequest = Job["inputRefs"] & { baseWorkspaceVersion: number; idempotencyKey: string };

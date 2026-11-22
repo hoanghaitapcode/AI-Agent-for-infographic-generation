@@ -332,6 +332,12 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
                   : job?.status === "cancelled" ? t("cancelled")
                     : !result && !failure ? t("empty") : ""}
           </p>
+          {job?.error && <div role="alert" className={styles.alert}>
+            <p>{t(code ? `errors.${code}` : "errors.generic")}</p>
+            {job.error.details?.issues && <ul className={styles.hint}>
+              {job.error.details.issues.map(issue => <li key={issue}>{issue}</li>)}
+            </ul>}
+          </div>}
           {(pollInterrupted || pendingAttempt) && <div className={styles.actions}>
             <Button variant="outline" disabled={busy} onClick={p.checkStatus}>{t("checkStatus")}</Button>
             {pendingAttempt && loaded.enabled && <Button variant="outline" disabled={busy} onClick={() => void p.start()}>{t("retryRequest")}</Button>}

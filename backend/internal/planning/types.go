@@ -100,6 +100,9 @@ type JobError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	Retryable bool   `json:"retryable"`
+	// Details holds server-generated fixed literals only (e.g. validation
+	// issue strings) — never URLs or user-supplied text.
+	Details map[string]any `json:"details,omitempty"`
 }
 
 type capability struct {
