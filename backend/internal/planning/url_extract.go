@@ -37,8 +37,23 @@ var boilerplateTags = map[atom.Atom]bool{
 	atom.Dialog: true, atom.Menu: true,
 }
 
-// boilerplateToken matches class/id tokens that mark ads, chrome and widgets.
-var boilerplateToken = regexp.MustCompile(`(?i)(?:^|[-_\s])(?:ad|ads|advert|advertisement|banner|cookie|consent|popup|modal|newsletter|subscribe|share|social|related|comment|sidebar|breadcrumb|menu|pagination|promo|header|footer|nav)(?:$|[-_\s])`)
+// boilerplateWords are the words that mark ads, chrome and widgets when they
+// appear at the edge of a class/id token: the token is exactly the word, the
+// word followed by "-" or "_", or "-" or "_" followed by the word. Hyphens
+// inside a token belong to the token, so a feature-flag class like
+// "vector-feature-language-in-header-enabled" never matches "header".
+var boilerplateWords = []string{
+	"ad", "ads", "advert", "advertisement", "banner", "cookie", "consent",
+	"popup", "modal", "newsletter", "subscribe", "share", "social", "related",
+	"comment", "sidebar", "breadcrumb", "menu", "pagination", "promo",
+	"header", "footer", "nav",
+}
+
+// structuralRoots must never be removed: stripping <html>, <head> or <body>
+// would discard the entire document.
+var structuralRoots = map[atom.Atom]bool{
+	atom.Html: true, atom.Head: true, atom.Body: true,
+}
 
 var (
 	horizontalSpace = regexp.MustCompile(`[\t\f\v  　]+`)
@@ -146,8 +161,16 @@ func stripBoilerplate(root *html.Node) {
 	var candidates []*html.Node
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
-		if node.Type == html.ElementNode {
-			if boilerplateTags[node.DataAtom] || matchesBoilerplateClass(node) {
+		if node.Type == html.ElementNode && !structuralRoots[node.DataAtom] {
+			if boilerplateTags[node.DataAtom] {
+				candidates = append(candidates, node)
+				return
+			}
+			// A class/id match never discards semantic article content: some
+			// layouts wrap the whole article column in a container whose name
+			// looks like chrome (e.g. vnexpress uses "sidebar-1" for the main
+			// column). Tags in boilerplateTags stay unconditional.
+			if matchesBoilerplateClass(node) && !containsSemanticArticle(node) {
 				candidates = append(candidates, node)
 				return
 			}
@@ -158,18 +181,64 @@ func stripBoilerplate(root *html.Node) {
 	}
 	walk(root)
 	for _, node := range candidates {
-		if node.Parent != nil {
-			node.Parent.RemoveChild(node)
+		// Defense in depth: a structural root is never removed even if it
+		// somehow became a candidate.
+		if structuralRoots[node.DataAtom] || node.Parent == nil {
+			continue
 		}
+		node.Parent.RemoveChild(node)
 	}
 }
 
+// containsSemanticArticle reports whether the subtree is, or holds, a
+// semantic <article> or <main> element.
+func containsSemanticArticle(node *html.Node) bool {
+	if node.Type == html.ElementNode && (node.DataAtom == atom.Article || node.DataAtom == atom.Main) {
+		return true
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if containsSemanticArticle(child) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesBoilerplateClass reports whether any class token (space-separated)
+// or the whole id value marks the node as boilerplate.
 func matchesBoilerplateClass(node *html.Node) bool {
 	for _, attribute := range node.Attr {
-		if attribute.Key == "class" || attribute.Key == "id" {
-			if boilerplateToken.MatchString(attribute.Val) {
+		switch attribute.Key {
+		case "class":
+			for _, token := range strings.Fields(attribute.Val) {
+				if matchesBoilerplateToken(token) {
+					return true
+				}
+			}
+		case "id":
+			if matchesBoilerplateToken(attribute.Val) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// matchesBoilerplateToken applies the edge rule: the word alone, as a prefix
+// followed by "-" or "_", or as a suffix preceded by "-" or "_". A word only
+// in the middle of a token (e.g. "header" in "feature-header-enabled") does
+// not match.
+func matchesBoilerplateToken(token string) bool {
+	lower := strings.ToLower(token)
+	for _, word := range boilerplateWords {
+		if strings.HasPrefix(lower, word) {
+			rest := lower[len(word):]
+			if rest == "" || rest[0] == '-' || rest[0] == '_' {
+				return true
+			}
+		}
+		if strings.HasSuffix(lower, "-"+word) || strings.HasSuffix(lower, "_"+word) {
+			return true
 		}
 	}
 	return false

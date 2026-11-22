@@ -163,15 +163,15 @@ func (s *Service) processUrlImport(ctx context.Context, row dbgen.PlanningJob) e
 // failFetchedURL maps pipeline errors onto the job error envelope. Messages
 // are fixed strings: no URL, no response body, no internal headers.
 func (s *Service) failFetchedURL(ctx context.Context, row dbgen.PlanningJob, err error) error {
-	code, retryable := "upstream_unavailable", true
+	code, retryable, message := "upstream_unavailable", true, ""
 	var problem *urlProblem
 	if errors.As(err, &problem) {
-		code, retryable = problem.Code, problem.Retryable
+		code, retryable, message = problem.Code, problem.Retryable, problem.Message
 	}
 	// Host only — never the full URL (query strings may carry secrets).
 	slog.WarnContext(ctx, "url import job failed",
 		"jobId", row.ID.String(), "code", code, "retryable", retryable, "host", urlHost(row.SubmittedUrl.String))
-	return s.failJob(ctx, row, code, retryable)
+	return s.failJobMessage(ctx, row, code, retryable, message)
 }
 
 // finalizeUrlImport stores the checkpointed source and marks the job done in

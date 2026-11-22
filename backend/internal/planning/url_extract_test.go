@@ -176,3 +176,148 @@ func TestExtractArticleRejectsLinkFarms(t *testing.T) {
 		t.Fatalf("expected article_not_extractable, got %v", err)
 	}
 }
+
+// Regression: the Vector skin's feature-flag classes on <html> contain
+// "header"/"menu" only mid-token. They must never match, or <html> is stripped
+// and the whole document (article included) is discarded.
+func TestExtractArticleSurvivesFeatureFlagHtmlClass(t *testing.T) {
+	page := `<!doctype html><html class="client-nojs vector-feature-language-in-main-menu-disabled vector-feature-language-in-header-enabled">` +
+		`<head><title>Recycling</title></head><body><main>` +
+		`<h1>Recycling</h1>` +
+		`<p>Recycling is the process of converting waste materials into new materials and objects to avoid waste of potentially useful materials.</p>` +
+		`<p>The recovery of energy from waste is a treatment that releases heat by burning combustible materials.</p>` +
+		`<p>Common targets of recycling include paper, cardboard, aluminium, glass, steel, plastics and electronic components.</p>` +
+		`</main></body></html>`
+	article, err := extractArticle([]byte(page))
+	if err != nil {
+		t.Fatalf("the feature-flag html class must not discard the document: %v", err)
+	}
+	if article.Title != "Recycling" {
+		t.Errorf("title = %q, want %q", article.Title, "Recycling")
+	}
+	if utf8.RuneCountInString(article.Text) < minArticleCodePoints {
+		t.Errorf("article has only %d code points", utf8.RuneCountInString(article.Text))
+	}
+	for _, wanted := range []string{"converting waste materials", "electronic components"} {
+		if !strings.Contains(article.Text, wanted) {
+			t.Errorf("text is missing %q: %s", wanted, article.Text)
+		}
+	}
+}
+
+// A container whose class/id carries a boilerplate word only in the middle of
+// a token is real content and must survive stripping.
+func TestExtractArticleKeepsMidTokenBoilerplateContainers(t *testing.T) {
+	page := `<html><body>
+<div class="story-header-wrap" id="feature-header-enabled">
+<h1>Bản tin môi trường</h1>
+<p>Chương trình thu gom vận hành trên toàn thành phố với 80 điểm collection point mỗi tuần.</p>
+<p>Khối lượng ghi nhận tăng đều qua các tháng, tổng cộng hơn 12.000 kg được phân loại đúng cách.</p>
+</div></body></html>`
+	article, err := extractArticle([]byte(page))
+	if err != nil {
+		t.Fatalf("a container with a mid-token boilerplate word was stripped: %v", err)
+	}
+	for _, wanted := range []string{"12.000 kg", "80 điểm collection point"} {
+		if !strings.Contains(article.Text, wanted) {
+			t.Errorf("text is missing %q: %s", wanted, article.Text)
+		}
+	}
+	if article.Title != "Bản tin môi trường" {
+		t.Errorf("title = %q, want the container heading", article.Title)
+	}
+}
+
+// Edge-matched classes and boilerplate tags are still stripped.
+func TestExtractArticleStillStripsEdgeMatchedBoilerplate(t *testing.T) {
+	page := `<!doctype html><html><head><title>Tin tổng hợp</title></head><body>
+<div class="sidebar"><p>Nội dung sidebar phải bị loại bỏ hoàn toàn.</p></div>
+<div class="nav-menu"><p>Nội dung nav-menu phải bị loại bỏ hoàn toàn.</p></div>
+<div class="box_comment"><p>Nội dung box_comment phải bị loại bỏ hoàn toàn.</p></div>
+<nav><p>Nội dung nav phải bị loại bỏ hoàn toàn.</p></nav>
+<aside><p>Nội dung aside phải bị loại bỏ hoàn toàn.</p></aside>
+<form action="/dang-ky"><p>Nội dung form phải bị loại bỏ hoàn toàn.</p></form>
+<header><p>Nội dung header phải bị loại bỏ hoàn toàn.</p></header>
+<footer><p>Nội dung footer phải bị loại bỏ hoàn toàn.</p></footer>
+<main><h1>Chương trình tái chế</h1>
+<p>Người dân tham gia chương trình tại 12 phường, tổng khối lượng ghi nhận đạt 9.600 kg trong quý đầu tiên.</p>
+</main></body></html>`
+	article, err := extractArticle([]byte(page))
+	if err != nil {
+		t.Fatalf("extract failed: %v", err)
+	}
+	for _, junk := range []string{"sidebar", "nav-menu", "box_comment", "Nội dung nav", "Nội dung aside", "Nội dung form", "Nội dung header", "Nội dung footer"} {
+		if strings.Contains(article.Text, junk) {
+			t.Errorf("text must not contain %q: %s", junk, article.Text)
+		}
+	}
+	if !strings.Contains(article.Text, "9.600 kg") {
+		t.Errorf("the article body was lost: %s", article.Text)
+	}
+}
+
+// Some layouts wrap the whole article column in a class that edge-matches a
+// boilerplate word (vnexpress uses "sidebar-1" as its main content column).
+// The wrapper must not take the article down with it, while a sidebar without
+// article content is still stripped.
+func TestExtractArticleKeepsArticleColumnWrappedInBoilerplateClass(t *testing.T) {
+	page := `<!doctype html><html><body>
+<div class="container detail-new"><div class="sidebar-1"><main><article>
+<h1>Doanh nghiệp trì hoãn giao dịch vì sự cố</h1>
+<p>Nhiều người dùng báo cáo tình trạng trì hoãn giao dịch kéo dài trong nhiều giờ liền khi cố gắng thanh toán.</p>
+<p>Đại diện đơn vị cho biết nguyên nhân ban đầu được xác định là sự cố hạ tầng và đang được khắc phục.</p>
+</article></main></div>
+<div class="sidebar-2 col-sticky"><p>Nội dung sidebar-2 quảng cáo phải bị loại bỏ.</p></div>
+</div></body></html>`
+	article, err := extractArticle([]byte(page))
+	if err != nil {
+		t.Fatalf("the article column inside a sidebar-1 wrapper was stripped: %v", err)
+	}
+	if article.Title != "Doanh nghiệp trì hoãn giao dịch vì sự cố" {
+		t.Errorf("title = %q, want the article heading", article.Title)
+	}
+	if !strings.Contains(article.Text, "sự cố hạ tầng") {
+		t.Errorf("article body was lost: %s", article.Text)
+	}
+	if strings.Contains(article.Text, "quảng cáo") {
+		t.Errorf("sidebar-2 (no article inside) must still be stripped: %s", article.Text)
+	}
+}
+
+// The three article_not_extractable rejection branches carry distinct messages
+// so the job error says which check fired.
+func TestExtractArticleErrorMessagesDistinguishBranches(t *testing.T) {
+	var linkHeavy strings.Builder
+	linkHeavy.WriteString(`<html><body><article><h1>Bản tin ưu đãi</h1>`)
+	for i := 0; i < 5; i++ {
+		linkHeavy.WriteString(`<p><a href="/deal">Ưu đãi số một áp dụng cho mọi khách hàng mua sắm trong tuần này và không giới hạn.</a></p>`)
+	}
+	linkHeavy.WriteString(`<p>Đoạn văn bản thường không nằm trong liên kết nào để mô tả nội dung.</p></article></body></html>`)
+	cases := []struct {
+		name string
+		page string
+		want string
+	}{
+		{"no candidate", `<html><body><div id="app"></div><script>render()</script></body></html>`,
+			"No article content was found on the page."},
+		{"link farm", linkHeavy.String(),
+			"The page is mostly menus and links, not an article."},
+		{"too short", `<html><body><p>Hi.</p></body></html>`,
+			"The page does not contain a readable article."},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			_, err := extractArticle([]byte(item.page))
+			var problem *urlProblem
+			if !errors.As(err, &problem) {
+				t.Fatalf("expected a urlProblem, got %v", err)
+			}
+			if problem.Code != "article_not_extractable" || problem.Retryable {
+				t.Fatalf("got code=%s retryable=%v, want non-retryable article_not_extractable", problem.Code, problem.Retryable)
+			}
+			if problem.Message != item.want {
+				t.Errorf("message = %q, want %q", problem.Message, item.want)
+			}
+		})
+	}
+}

@@ -220,30 +220,39 @@ func (s *Service) finalizeAnalysis(ctx context.Context, row dbgen.PlanningJob) e
 }
 
 func (s *Service) failJob(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool) error {
+	return s.failJobMessage(ctx, row, code, retryable, "")
+}
+
+// failJobMessage stores the job failure. An empty message keeps the default
+// per-code text; a non-empty message comes from a urlProblem, whose messages
+// are fixed literals (never URLs, response bodies or headers).
+func (s *Service) failJobMessage(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool, message string) error {
 	slog.WarnContext(ctx, "planning job failed",
 		"jobId", row.ID.String(), "kind", row.Kind, "code", code, "retryable", retryable)
-	message := "The analysis could not be completed."
-	switch code {
-	case "provider_outcome_unknown":
-		message = "The result is unknown. Starting a new analysis may use additional provider quota."
-	case "provider_unavailable":
-		message = "The analysis provider is unavailable."
-	case "context_limit_exceeded":
-		message = "The full article does not fit the analysis provider's context."
-	case "invalid_model_output":
-		message = "The analysis returned invalid content or source evidence."
-	case "url_blocked":
-		message = "The address does not point to a publicly readable page."
-	case "unsupported_content":
-		message = "The address does not return a readable HTML article."
-	case "article_not_extractable":
-		message = "No article content could be extracted from the page."
-	case "source_too_large":
-		message = "The page is larger than the source limit."
-	case "upstream_timeout":
-		message = "The site did not respond in time."
-	case "upstream_unavailable":
-		message = "The site could not be reached."
+	if message == "" {
+		message = "The analysis could not be completed."
+		switch code {
+		case "provider_outcome_unknown":
+			message = "The result is unknown. Starting a new analysis may use additional provider quota."
+		case "provider_unavailable":
+			message = "The analysis provider is unavailable."
+		case "context_limit_exceeded":
+			message = "The full article does not fit the analysis provider's context."
+		case "invalid_model_output":
+			message = "The analysis returned invalid content or source evidence."
+		case "url_blocked":
+			message = "The address does not point to a publicly readable page."
+		case "unsupported_content":
+			message = "The address does not return a readable HTML article."
+		case "article_not_extractable":
+			message = "No article content could be extracted from the page."
+		case "source_too_large":
+			message = "The page is larger than the source limit."
+		case "upstream_timeout":
+			message = "The site did not respond in time."
+		case "upstream_unavailable":
+			message = "The site could not be reached."
+		}
 	}
 	data, err := json.Marshal(JobError{Code: code, Message: message, Retryable: retryable})
 	if err != nil {
