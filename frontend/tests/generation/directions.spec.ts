@@ -64,7 +64,16 @@ async function directionsFixture(page: Page, { saved = false, loseResponses = fa
     if (suffix === `/analyses/${analysisId}`) return route.fulfill({ json: { analysis } });
     if (suffix === "/jobs") return route.fulfill({ json: { items: [] } });
     if (suffix === `/direction-sets/${setId}`) return route.fulfill({ json: { directionSet } });
-    if (suffix.startsWith("/outlines/")) return route.fulfill({ json: { outline: null, issues: [] } });
+    if (workspace.outlineId && suffix === `/outlines/${workspace.outlineId}` && method === "GET") {
+      return route.fulfill({ json: { outline: {
+        ...scope, id: workspace.outlineId, status: "draft", contentHash: "hash-1", sourceId, briefId, analysisId,
+        directionSetId: setId, directionId: "process", style: "friendly", palette: "green",
+        pages: [{ id: "page-1", title: "Recycling", sections: units.map(unit => ({
+          id: `section-${unit.id}`, heading: unit.text, text: unit.text, unitIds: [unit.id], preservedFactIds: [], origin: "source",
+        })) }],
+        requiredUnitIds: units.map(unit => unit.id), omittedUnits: [], repetitions: [], acknowledgments: [],
+      }, issues: [] } });
+    }
     if (suffix === "/direction-sets" && method === "POST") {
       const body = request.postDataJSON();
       expect(body).toMatchObject({ analysisId, briefId, baseWorkspaceVersion: workspace.version });

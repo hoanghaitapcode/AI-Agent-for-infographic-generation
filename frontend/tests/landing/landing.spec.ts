@@ -33,9 +33,9 @@ test("gallery filter, FAQ and calls to action work", async ({ page }) => {
   await page.getByRole("button", { name: "Tất cả", exact: true }).click();
   await expect(gallery.locator("article")).toHaveCount(4);
   await page.getByRole("button", { name: "Tôi có thể dùng các mẫu phía trên không?", exact: true }).click();
-  await expect(page.getByText("Dữ liệu demo được lưu trong trình duyệt và tách biệt với dự án thật.", { exact: false })).toBeVisible();
-  await gallery.getByRole("link", { name: "Thử chỉnh sửa mẫu", exact: true }).click();
-  await expect(page).toHaveURL(/\/editor-demo$/);
+  await expect(page.getByText("Bạn có thể tham khảo các mẫu này để mô tả phong cách và bố cục của ảnh muốn tạo.", { exact: true })).toBeVisible();
+  await gallery.getByRole("link", { name: "Tạo ảnh từ ý tưởng", exact: true }).click();
+  await expect(page).toHaveURL(/#start$/);
   await page.goto("/");
   await page.getByRole("link", { name: "Bắt đầu sáng tạo", exact: true }).click();
   await expect(page).toHaveURL(/\/register$/);

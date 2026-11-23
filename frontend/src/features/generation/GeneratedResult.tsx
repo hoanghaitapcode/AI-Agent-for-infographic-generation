@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ArrowRight, Check, Download, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,8 +8,8 @@ import { Modal } from "@/components/common/Modal";
 import { useToast } from "@/components/ui/toast";
 import { createTimedRequest } from "@/lib/api/request";
 
-export function GeneratedResult({ assetId, projectId, editorPath, applied, canApply, busy, applyError, onApply }: {
-  assetId: string; projectId: string; editorPath?: string; applied: boolean; canApply: boolean; busy: boolean; applyError?: string; onApply: () => Promise<boolean>;
+export function GeneratedResult({ assetId, applied, canApply, busy, applyError, onApply }: {
+  assetId: string; applied: boolean; canApply: boolean; busy: boolean; applyError?: string; onApply: () => Promise<boolean>;
 }) {
   const t = useTranslations("generation");
   const notify = useToast();
@@ -64,6 +63,5 @@ export function GeneratedResult({ assetId, projectId, editorPath, applied, canAp
         <Button disabled={busy} onClick={async () => { if (await onApply()) setConfirmOpen(false); }}>{busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{busy ? t("applying") : t("confirmApply")}</Button></div>
     </Modal>
     {!canApply && !applied && <p className="text-xs leading-6 text-muted-foreground">{t("reselectTarget")}</p>}
-    <Button asChild variant="ghost" size="sm"><Link href={editorPath ?? `/projects/${projectId}/edit`}>{t("openEditor")}<ArrowRight /></Link></Button>
   </div>;
 }

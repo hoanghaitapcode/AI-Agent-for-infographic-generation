@@ -16,7 +16,7 @@ test("switching language preserves form, next destination and visible validation
   await loggedOut(page);
   const hydration: string[] = [];
   page.on("console", event => { if (/hydrat|MISSING_MESSAGE|INVALID_MESSAGE/.test(event.text())) hydration.push(event.text()); });
-  await page.goto("/register?next=%2Feditor-demo");
+  await page.goto("/register?next=%2Ftemplates");
   await page.getByLabel("Email", { exact: true }).fill("learner@example.com");
   await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
   await expect(page.getByText("Nhập tên hiển thị của bạn.", { exact: true })).toBeVisible();
@@ -25,7 +25,7 @@ test("switching language preserves form, next destination and visible validation
   await switchLanguage(page, "en");
   await expect(page.getByText("Enter your display name.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("learner@example.com");
-  await expect(page.getByRole("link", { name: "Log in", exact: true })).toHaveAttribute("href", "/login?next=%2Feditor-demo");
+  await expect(page.getByRole("link", { name: "Log in", exact: true })).toHaveAttribute("href", "/login?next=%2Ftemplates");
   await expect(page).toHaveTitle("Sign up | InfoCraft VI");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Create account", exact: true })).toBeVisible();
@@ -88,14 +88,11 @@ test("both languages fit mobile and desktop and have translated mobile navigatio
   }
 });
 
-test("changing editor language preserves an unsaved draft", async ({ page }) => {
-  await page.goto("/editor-demo");
-  await expect(page.getByText("Đã lưu · phiên bản 1", { exact: true })).toBeVisible();
-  await page.getByLabel("Tiêu đề", { exact: true }).fill("Keep this draft");
-  await page.getByRole("button", { name: "English" }).click();
+test("changing the landing language preserves the image prompt", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Mô tả hình ảnh bạn muốn tạo", { exact: true }).fill("Keep this draft");
   await switchLanguage(page, "en");
-  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
-  await expect(page.getByText("Unsaved · based on version 1", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Describe the image you want to create", { exact: true })).toHaveValue("Keep this draft");
 });
 
 test("English auth localizes backend errors and keeps the project/logout flow working", async ({ page, context, baseURL }) => {

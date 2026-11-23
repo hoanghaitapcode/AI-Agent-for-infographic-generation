@@ -231,7 +231,7 @@
       "eyebrow": "ONE IDEA. MANY WAYS TO TELL IT.",
       "headline": "Tell stories with infographics.",
       "headlineAccent": "Create with AI.",
-      "description": "From illustrations to structured layouts. Create an image from your description, refine each element, and keep your design in your hands.",
+      "description": "Create an illustration from your description. Review the result, then download it or apply it to your document.",
       "promptLabel": "Describe the image you want to create",
       "promptPlaceholder": "For example: A green city with bicycles, trees, and clean energy, in a flat illustration style…",
       "create": "Start creating an image",
@@ -240,7 +240,6 @@
       "storageError": "Your browser could not save the description. Copy your text, then open your projects to continue.",
       "startError": "We could not confirm that the project opened. Your description has been kept; check your projects before trying again.",
       "viewProjects": "Open your projects",
-      "tryDemo": "Explore the sample editor",
       "preview": {
         "title": "One city. Many possibilities.",
         "subtitle": "Small ideas for a greener tomorrow.",
@@ -276,8 +275,9 @@
       "gallery": {
         "eyebrow": "A LITTLE INSPIRATION",
         "title": "A visual language for every story.",
-        "demo": "Try the sample editor",
-        "notice": "These designs and figures illustrate visual styles. The sample editor is a separate experience saved in your browser."
+        "create": "Create an image",
+        "projects": "Back to projects",
+        "notice": "These designs and figures illustrate visual styles."
       },
       "samples": {
         "process": {
@@ -327,9 +327,8 @@
         },
         "finish": {
           "title": "Bring it into your design",
-          "description": "Apply the image to your selected frame. Continue refining the elements in the editor."
-        },
-        "try": "Explore the sample editor"
+          "description": "Download the image or apply it to the frame you selected."
+        }
       },
       "faq": {
         "title": "Before you begin.",
@@ -344,11 +343,11 @@
         },
         "templates": {
           "question": "Can I use the designs above?",
-          "answer": "These designs illustrate visual styles. Open the sample editor to try editing content and previewing suggestions. Demo data is saved in your browser, separately from real projects."
+          "answer": "Use these designs as inspiration for the style and composition of your image description."
         },
         "mobile": {
           "question": "Can I start on my phone?",
-          "answer": "You can enter an idea, sign in, and open the image workspace on your phone. For layouts with many elements, a larger screen makes detailed editing easier."
+          "answer": "You can enter an idea, generate an image, and review the result on your phone."
         }
       },
       "cta": {
@@ -508,7 +507,6 @@
     "registerNow": "Sign up",
     "registerFooter": "Create an account to access your project workspace.",
     "loginFooter": "A private space for your ideas.",
-    "tryFirst": "Want to explore first? Try the demo",
     "googleLogin": "Continue with Google",
     "googleRegister": "Sign up with Google",
     "or": "or",
@@ -631,7 +629,6 @@
     "draftSaveFailed": "Could not save your prompt draft. Retry before leaving this artifact.",
     "entry": "Create an illustration",
     "backProjects": "Projects",
-    "backEditor": "Back to editor",
     "loading": "Opening your workspace…",
     "retry": "Try again",
     "promptLabel": "What would you like to create?",
@@ -651,7 +648,7 @@
     "loadFailed": "Cannot open this project. Check your connection and try again.",
     "sessionExpired": "Your session has expired. Log in again to continue.",
     "notFound": "This project is unavailable or you do not have access.",
-    "documentChanged": "The document has changed. Open the editor and check the latest version before trying again.",
+    "documentChanged": "The document has changed. Reload the page to get the latest version, then generate a new image.",
     "submitFailed": "Cannot confirm the generation request. Try the same request again.",
     "enhanceFailed": "Cannot refine your description right now. Your text has been kept.",
     "enhanceUnavailable": "AI refinement is not available right now. You can use your own description.",
@@ -716,12 +713,10 @@
     "confirmApply": "Apply and save",
     "cancel": "Cancel",
     "reselectTarget": "Select the original image frame in Options to apply this result.",
-    "openEditor": "Open editor",
     "studio": {
       "workspace": "Workspace",
       "navigation": "Workspace navigation",
       "createImage": "Create an image",
-      "editor": "Editor",
       "sidebarTitle": "A few words. A new perspective.",
       "sidebarHelp": "Give your ideas a visual starting point, then make them part of your story.",
       "untitled": "New illustration",
@@ -756,8 +751,7 @@
       "emptyHelp": "Describe what you have in mind on the left. Your generated illustration will appear here.",
       "interruptedTitle": "Let's check on your illustration",
       "previewLabel": "A SPACE FOR YOUR IMAGINATION",
-      "poweredBy": "CREATED WITH INFOCRAFT",
-      "bottomNote": "A little detail in your description can make all the difference."
+      "poweredBy": "CREATED WITH INFOCRAFT"
     }
   },
   "artifacts": {
@@ -768,7 +762,6 @@
     "openSidebar": "Open artifact list",
     "contentTabs": "Artifact tools",
     "generate": "Generate",
-    "edit": "Edit",
     "create": "Create artifact",
     "createTitle": "Create artifact",
     "renameTitle": "Rename artifact",
@@ -1149,7 +1142,7 @@
       "attempt_limit_reached": "This page has used all of its attempts.",
       "page_not_ready": "This page has no image to save yet.",
       "revision_conflict": "The output artifact was just changed elsewhere. The image is kept and you can try saving again.",
-      "target_locked": "The image frame of the artifact is locked. Unlock it in the editor, then save again.",
+      "target_locked": "This artifact has a locked image frame. The generated image is still available to download.",
       "target_unavailable": "The output artifact or its image frame no longer exists. The image is kept and the artifact is not recreated.",
       "not_found": "This generation run was not found."
     }

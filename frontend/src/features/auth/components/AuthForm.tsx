@@ -169,7 +169,6 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
       </form>
       <p className={styles.switch}>{registering ? t("auth.hasAccount") : t("auth.noAccount")} <Link href={switchHref}>{registering ? t("common.login") : t("auth.registerNow")}</Link></p>
       <div className={styles.formFooter}><LockKeyhole size={14} /><span>{registering ? t("auth.registerFooter") : t("auth.loginFooter")}</span></div>
-      <Link className={styles.demoLink} href="/editor-demo">{t("auth.tryFirst")} <ArrowRight size={13} /></Link>
     </div>
   );
 }

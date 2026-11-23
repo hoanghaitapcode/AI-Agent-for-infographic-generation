@@ -47,22 +47,7 @@ async function workspaceAPI(page: Page) {
         if (method === "PUT") { const doc = { ...req.postDataJSON().spec, revision: docs.get(id)!.revision + 1 }; docs.set(id, doc); artifact.revision = doc.revision; }
         return route.fulfill({ json: docs.get(id) });
       }
-      if (endpoint === "restore" && method === "POST") {
-        const { baseRevision } = req.postDataJSON();
-        const doc = { ...docs.get(id)!, revision: baseRevision + 1 };
-        docs.set(id, doc);
-        artifact.revision = doc.revision;
-        return route.fulfill({ json: doc });
-      }
-      if (endpoint === "versions") {
-        return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: "2026-10-18T00:00:00Z" }], limit: 20, offset: 0 } });
-      }
-      if (endpoint.startsWith("versions/")) {
-        const rev = Number(endpoint.slice("versions/".length));
-        return route.fulfill({ json: { ...docs.get(id)!, revision: rev } });
-      }
       if (endpoint === "jobs/latest") return route.fulfill({ json: { job: jobs.get(id) ?? null } });
-      if (endpoint === "versions") return route.fulfill({ json: { items: [{ revision: docs.get(id)!.revision, createdAt: project.createdAt }], limit: 20, offset: 0 } });
       if (endpoint === "images/generate") {
         const body = req.postDataJSON(); generationRequests.push({ ...body, artifactId: id });
         const job = { ...body, projectId, artifactId: id, jobId: "22222222-2222-4222-8222-222222222222", status: "succeeded", resultAssetId: assetId };
@@ -214,10 +199,9 @@ test("project workspace manages independent artifacts and restores a generated r
   await expect(prompt).toHaveValue("A green city beside the sea");
   await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("artifact-workspace-desktop.png"), fullPage: true });
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(page).toHaveURL(/mode=edit/);
-  await expect(page.getByText("Saved · version 3", { exact: true })).toBeVisible();
-  await expect(page.locator(`image[data-asset-id="${assetId}"]`)).toHaveAttribute("href", `/api/v1/assets/${assetId}`);
+  expect(state.docs.get(secondId)).toMatchObject({ revision: 3, elements: [{ assetId }] });
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /editor/i })).toHaveCount(0);
   await page.getByRole("button", { name: "Rename City illustration", exact: true }).click();
   await page.getByLabel("Artifact name", { exact: true }).fill("Final illustration");
   await page.getByRole("button", { name: "Save", exact: true }).last().click();
@@ -230,81 +214,6 @@ test("project workspace manages independent artifacts and restores a generated r
   expect(state.docs.has(secondId)).toBe(false);
   expect(state.documentRequests).toContain(secondId);
   expect(errors).toEqual([]);
-});
-
-test("R10-T05: studio apply invalidates history cached while the editor is unmounted", async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
-  const state = await workspaceAPI(page);
-  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
-  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-  await page.getByRole("tab", { name: /History & Export/ }).click();
-  await expect(page.getByText("Version r1", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
-  await page.getByLabel("What would you like to create?").fill("A green coastal city");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Apply to document", exact: true }).click();
-  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(page.getByText("Saved · version 2", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: /History & Export/ }).click();
-  await expect(page.getByText("Version r2", { exact: true })).toBeVisible();
-  await expect(page.getByText("Version r1", { exact: true })).toHaveCount(0);
-});
-
-for (const locale of ["vi", "en"]) {
-  test(`R09-T09: ${locale} real artifact editor generates and applies through its scoped persistence`, async ({ page, context, baseURL }, info) => {
-    await context.addCookies([{ name: "infocraft_locale", value: locale, url: baseURL! }]);
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    const state = await workspaceAPI(page);
-    state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
-    const writes: string[] = [];
-    const errors: string[] = [];
-    page.on("request", request => { if (request.method() === "PUT" && new URL(request.url()).pathname.endsWith("/document")) writes.push(new URL(request.url()).pathname); });
-    page.on("pageerror", error => errors.push(error.message));
-    page.on("console", message => { if (/MISSING_MESSAGE|INVALID_MESSAGE|hydrat/i.test(message.text())) errors.push(message.text()); });
-    await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-    await page.getByRole("tab", { name: locale === "vi" ? /Ảnh minh họa/ : /Illustrations/ }).click();
-    const panel = page.getByRole("region", { name: "Image Studio", exact: true });
-    await panel.getByRole("textbox").fill("A coastal city");
-    await panel.getByRole("button", { name: locale === "vi" ? "Sinh ảnh mới" : "Generate image", exact: true }).click();
-    const apply = panel.getByRole("button", { name: locale === "vi" ? /Gắn vào phần tử/ : /Apply to element/ });
-    await expect(apply).toBeEnabled();
-    await apply.click();
-    await expect(page.getByText(locale === "vi" ? "Đã lưu · phiên bản 2" : "Saved · version 2", { exact: true })).toBeVisible();
-    await expect(apply).toBeDisabled();
-    expect(writes).toEqual([`/api/v1/projects/${projectId}/artifacts/${firstId}/document`]);
-    await expect(page.locator(`image[data-asset-id="${assetId}"]`)).toHaveAttribute("href", `/api/v1/assets/${assetId}`);
-    await page.screenshot({ path: info.outputPath(`r09-artifact-${locale}.png`), fullPage: true });
-    await page.getByRole("tab", { name: locale === "vi" ? /Lịch sử & Xuất/ : /History & Export/ }).click();
-    await expect(page.getByText(locale === "vi" ? "Phiên bản r2" : "Version r2", { exact: true })).toBeVisible();
-    expect(errors).toEqual([]);
-  });
-}
-
-test("R09-T04/T08: editor recovers a job-read 503 using GET only and keeps the prompt", async ({ page, context, baseURL }, info) => {
-  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  const state = await workspaceAPI(page);
-  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
-  let reads = 0;
-  await page.route("**/api/v1/jobs/*", route => ++reads === 1
-    ? route.fulfill({ status: 503, json: { error: { code: "dependency_unavailable", message: "SECRET upstream stack" } } })
-    : route.fallback());
-  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-  await page.getByRole("tab", { name: /Illustrations/ }).click();
-  const panel = page.getByRole("region", { name: "Image Studio", exact: true });
-  await panel.getByRole("textbox").fill("A coastal city");
-  await panel.getByRole("button", { name: "Generate image", exact: true }).click();
-  await expect(panel.getByRole("status")).toContainText("Unable to read status");
-  await expect(panel.getByRole("textbox")).toHaveValue("A coastal city");
-  await expect(page.getByText("SECRET upstream stack", { exact: true })).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("r09-status-recovery.png"), fullPage: true });
-  await panel.getByRole("button", { name: "Check status", exact: true }).click();
-  await expect(panel.getByRole("button", { name: /Apply to element/ })).toBeEnabled();
-  expect(reads).toBe(2);
-  expect(state.generationRequests).toHaveLength(1);
 });
 
 for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" }, { width: 390, example: "Cùng nhau học hỏi" }]) {
@@ -357,23 +266,50 @@ test("Vietnamese mobile workspace exposes the artifact sidebar without overflow"
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("switching artifact tools asks before discarding an unsaved editor draft", async ({ page, context, baseURL }) => {
+test("switching artifacts asks before discarding an unsaved illustration prompt", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const state = await workspaceAPI(page);
-  state.docs.set(firstId, { ...structuredClone(source), documentId: firstId });
-  await page.goto(`/projects/${projectId}/artifacts/${firstId}?mode=edit`);
-  const text = page.getByLabel("Title", { exact: true });
-  await expect(text).toBeVisible();
-  const original = await text.inputValue();
-  await text.fill("Keep my unsaved title");
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  state.items.push({ ...state.items[0], id: secondId, name: "Second artifact" });
+  state.docs.set(secondId, { ...structuredClone(source), documentId: secondId, elements: [] });
+  const firstPath = `/projects/${projectId}/artifacts/${firstId}`;
+  await page.route(`**/api/v1${firstPath}`, route => route.request().method() === "PATCH"
+    ? route.fulfill({ status: 503, json: { error: { code: "dependency_unavailable" } } })
+    : route.fallback());
+  await page.goto(firstPath);
+  const prompt = page.getByLabel("What would you like to create?");
+  const otherArtifact = page.getByRole("button", { name: "Second artifact", exact: true });
+  await prompt.fill("Keep my unsaved prompt");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not save your prompt draft." })).toBeVisible();
+  await otherArtifact.click();
   await expect(page.getByRole("heading", { name: "Discard unsaved changes?", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Stay here", exact: true }).click();
-  await expect(text).toHaveValue("Keep my unsaved title");
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await expect(prompt).toHaveValue("Keep my unsaved prompt");
+  await otherArtifact.click();
   await page.getByRole("button", { name: "Discard and continue", exact: true }).click();
-  await expect(page.getByLabel("What would you like to create?")).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(text).toHaveValue(original);
-  expect(state.docs.get(firstId)!.revision).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
+  await expect(prompt).toHaveValue("");
+  expect(state.items[0].prompt).toBe("");
+});
+
+for (const { scope, oldPath, destination } of [
+  { scope: "artifact", oldPath: `/artifacts/${firstId}?mode=edit`, destination: `/artifacts/${firstId}` },
+  { scope: "project", oldPath: "/edit", destination: "/generate" },
+]) {
+  test(`the old ${scope} edit link opens its image studio`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+    await workspaceAPI(page);
+    const projectPath = `/projects/${projectId}`;
+    await page.goto(projectPath + oldPath);
+    await expect(page).toHaveURL(new URL(projectPath + destination, baseURL).href);
+    await expect(page.getByLabel("What would you like to create?")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /editor/i })).toHaveCount(0);
+    await expect(page.getByTestId("canvas-host-svg")).toHaveCount(0);
+  });
+}
+
+test("retired editor demos are no longer served", async ({ request }) => {
+  for (const path of ["/editor-demo", "/canvas-demo", "/playground"]) {
+    expect((await request.get(path)).status()).toBe(404);
+  }
 });

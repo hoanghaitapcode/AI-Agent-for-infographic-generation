@@ -18,7 +18,6 @@ import type { DocumentSpec } from "@/features/editor/types";
 import { GenerationPage } from "@/features/generation/GenerationPage";
 import { PlanningWorkspace } from "@/features/generation/planning/PlanningWorkspace";
 import { planningApi } from "@/features/generation/planning/api";
-import { ConnectedEditor } from "@/features/editor/components/ConnectedEditor";
 import type { NavigationState } from "@/types/navigation";
 import { createArtifact, deleteArtifact, listArtifacts, updateArtifact } from "./api";
 import { artifactRoute, type Artifact, type ArtifactListResponse, type WorkspaceMode } from "./types";
@@ -161,7 +160,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     guard(() => { navigating.current = true; setMobileOpen(false); router.push(href); });
   }
 
-  // Cover embedded links too, including result links that open the Edit tab.
+  // Guard links from the workspace shell and the active artifact tool.
   useEffect(() => {
     function click(event: MouseEvent) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -274,9 +273,8 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
           <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects">{t("backProjects")}</Link>{artifactList()}</SheetContent>
         </Sheet>
         <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
-        {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
-          {(["generate", "analysis", "edit"] as const).filter(tab => tab !== "analysis" || planningEnabledFor === selected.id || mode === "analysis")
-            .map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
+        {selected && (planningEnabledFor === selected.id || mode === "analysis") && <nav className={styles.tabs} aria-label={t("contentTabs")}>
+          {(["generate", "analysis"] as const).map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
         <div role="status" className={styles.notice}>
           {navigationState.busy && <span>{t("waitForSave")}</span>}
@@ -285,9 +283,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
       {loadFailed && <div role="alert" className={styles.error}><p>{t("loadFailed")}</p><Button variant="outline" onClick={() => { if (!project) { setLoading(true); setRetry(value => value + 1); } else void reloadArtifacts(); }}>{t("retry")}</Button></div>}
       <main className={styles.content}>
         {loading ? <p role="status" className={styles.empty}>{t("loading")}</p>
-          : selected ? mode === "edit"
-            ? <ConnectedEditor key={`${projectId}:${selected.id}:edit`} projectId={projectId} artifactId={selected.id} embedded onNavigationStateChange={reportNavigationState} />
-            : mode === "analysis"
+          : selected ? mode === "analysis"
               ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} onArtifactsChanged={reloadArtifacts} onAvailabilityChange={reportPlanningAvailability} />
               : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt}
                   initialProject={project ?? undefined} initialArtifact={selected} initialDocument={createdDocument?.documentId === selected.id ? createdDocument : undefined}
