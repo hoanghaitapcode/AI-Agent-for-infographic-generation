@@ -4,7 +4,6 @@ import type { DocumentSpec } from "../../src/features/editor/types";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
-const jobId = "22222222-2222-4222-8222-222222222222";
 const assetId = "33333333-3333-4333-8333-333333333333";
 const project = { id: projectId, name: "Project", createdAt: "2026-10-25T00:00:00Z", updatedAt: "2026-10-25T00:00:00Z" };
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
@@ -42,10 +41,10 @@ async function studioAPI(page: Page) {
     if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({ json: { enhancedPrompt: "A refined illustration of a coastal town" } });
     if (path === `${artifact}/images/generate`) {
       const body = request.postDataJSON(); state.submissions.push(body);
-      state.job = { ...body, projectId, artifactId, jobId, status: "succeeded", resultAssetId: assetId, providerMode: "mock" };
+      state.job = { ...body, projectId, artifactId, jobId: crypto.randomUUID(), status: "succeeded", resultAssetId: assetId, providerMode: "mock" };
       return route.fulfill({ status: 202, json: { ...state.job, status: "queued" } });
     }
-    if (path === `/api/v1/jobs/${jobId}`) { state.statusReads++; return route.fulfill(state.statusCode === 200 ? { json: state.job } : { status: state.statusCode, json: { error: { code: "dependency_unavailable" } } }); }
+    if (state.job && path === `/api/v1/jobs/${state.job.jobId}`) { state.statusReads++; return route.fulfill(state.statusCode === 200 ? { json: state.job } : { status: state.statusCode, json: { error: { code: "dependency_unavailable" } } }); }
     if (path === `/api/v1/assets/${assetId}`) return route.fulfill({ contentType: "image/png", body: png });
     if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     return route.fallback();
@@ -87,6 +86,41 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   expect(state.submissions).toHaveLength(1);
   expect(state.commits).toBe(2);
   await expect(page.getByTestId("canvas-host-svg")).toHaveCount(0);
+});
+
+test("studio: choosing a new frame after generation keeps the result and allows another request", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByLabel("What would you like to create?").fill("An illustrated coastal town");
+  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  const apply = page.getByRole("button", { name: "Apply to document", exact: true });
+  await expect(apply).toBeEnabled();
+  const target = page.getByLabel("Add illustration to", { exact: true });
+  const originalFrame = await target.inputValue();
+  const generateAgain = page.getByRole("button", { name: "Generate again", exact: true });
+  const completedJobReads = state.statusReads;
+  await target.selectOption("");
+  await expect(target).toBeEnabled();
+  await expect(generateAgain).toBeEnabled();
+  await expect(page.getByRole("img", { name: "Generated illustration", exact: true })).toBeVisible();
+  await expect(apply).toBeDisabled();
+  expect(state.commits).toBe(1);
+  expect(state.submissions).toHaveLength(1);
+  expect(state.statusReads).toBe(completedJobReads);
+
+  await target.selectOption(originalFrame);
+  await apply.click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await target.selectOption("");
+  await generateAgain.click();
+  await expect(apply).toBeEnabled();
+  expect(state.submissions).toHaveLength(2);
+  const newFrame = await target.inputValue();
+  expect(newFrame).not.toBe(originalFrame);
+  expect(state.submissions[1].targetId).toBe(newFrame);
+  expect(state.document.elements).toMatchObject([{ id: originalFrame, assetId }, { id: newFrame, assetId: null }]);
 });
 
 test("studio: apply conflict preserves prompt and preview without automatic replay", async ({ page, context, baseURL }) => {
