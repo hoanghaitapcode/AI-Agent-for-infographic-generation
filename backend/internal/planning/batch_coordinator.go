@@ -45,9 +45,6 @@ func (s *Service) RunBatchCoordinator(ctx context.Context) {
 func (s *Service) advanceBatches(ctx context.Context) {
 	rows, err := s.queries.ListGenerationBatchWork(ctx)
 	if err != nil {
-		if ctx.Err() == nil {
-			slog.WarnContext(ctx, "generation batch scan failed")
-		}
 		return
 	}
 	for _, row := range rows {
