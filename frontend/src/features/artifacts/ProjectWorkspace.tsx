@@ -276,8 +276,9 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         {selected && (planningEnabledFor === selected.id || mode === "analysis") && <nav className={styles.tabs} aria-label={t("contentTabs")}>
           {(["generate", "analysis"] as const).map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
-        <div role="status" className={navigationState.busy ? styles.notice : "sr-only"}>
-          {navigationState.busy && <span>{t("waitForSave")}</span>}
+        <div className={styles.notice} data-busy={navigationState.busy}>
+          <span aria-hidden="true" className={styles.noticeMeasure}>{t("waitForSave")}</span>
+          <span role="status">{navigationState.busy ? t("waitForSave") : ""}</span>
         </div>
       </header>
       {loadFailed && <div role="alert" className={styles.error}><p>{t("loadFailed")}</p><Button variant="outline" onClick={() => { if (!project) { setLoading(true); setRetry(value => value + 1); } else void reloadArtifacts(); }}>{t("retry")}</Button></div>}

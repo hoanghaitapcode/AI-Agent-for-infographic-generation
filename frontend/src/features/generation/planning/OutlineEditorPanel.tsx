@@ -264,6 +264,7 @@ export function OutlineEditorPanel({
                     <div className={styles.sectionHeader}>
                       <input
                         className={styles.headingInput}
+                        aria-label={`${t("sectionHeading")} ${pageIdx + 1}.${secIdx + 1}`}
                         placeholder={t("sectionHeading")}
                         value={section.heading}
                         disabled={disabled || busy}
@@ -328,6 +329,7 @@ export function OutlineEditorPanel({
 
                     <textarea
                       className={styles.sectionTextarea}
+                      aria-label={`${t("sectionText")} ${pageIdx + 1}.${secIdx + 1}`}
                       placeholder={t("sectionText")}
                       value={section.text}
                       disabled={disabled || busy}
