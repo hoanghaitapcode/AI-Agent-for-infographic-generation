@@ -15,7 +15,7 @@ import { ProjectEmptyState, ProjectGridSkeleton } from "./ProjectListStates";
 import { CreateProjectModal } from "./CreateProjectModal";
 import styles from "../dashboard.module.css";
 
-export function ProjectList({ query = "" }: { query?: string }) {
+export function ProjectList({ query = "", onClearQuery }: { query?: string; onClearQuery?: () => void }) {
   const t = useTranslations("projects");
   const locale = useLocale();
   const data = useProjects();
@@ -23,7 +23,7 @@ export function ProjectList({ query = "" }: { query?: string }) {
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [sort, setSort] = useState<ProjectSort>("updated");
   const visible = useMemo(() => selectProjects(data.projects, query, filter, sort, locale), [data.projects, query, filter, sort, locale]);
-  return <section aria-label={t("workspace")}>
+  return <section aria-label={t("workspace")} aria-busy={data.loading || data.loadingMore}>
     <div className={styles.projectToolbar}>
       <Button onClick={() => setCreating(true)}><Plus />{t("createNew")}</Button>
       <Button asChild variant="outline"><Link href={ROUTES.templates}><LayoutTemplate />{t("dashboard.exploreTemplates")}</Link></Button>
@@ -34,7 +34,13 @@ export function ProjectList({ query = "" }: { query?: string }) {
       <p role="alert" className="text-sm text-destructive">{t("fetchError")}</p><Button variant="outline" className="mt-4" onClick={data.refresh}>{t("retry")}</Button>
     </div> : <>
       {visible.length ? <div className={styles.projectGrid}>{visible.map(project => <ProjectCard key={project.id} project={project} onDelete={data.remove} />)}</div>
-        : <ProjectEmptyState filtered={Boolean(query.trim()) || filter !== "all" || data.projects.length > 0} onCreate={() => setCreating(true)} />}
+        : <ProjectEmptyState
+          filtered={Boolean(query.trim()) || filter !== "all" || data.projects.length > 0}
+          onCreate={() => setCreating(true)}
+          onClearFilters={(query.trim() && onClearQuery) || filter !== "all" ? () => {
+            onClearQuery?.(); setFilter("all");
+          } : undefined}
+        />}
       {data.hasMore && <div className="mt-7 flex flex-col items-center gap-3 text-center">
         {(query.trim() || filter !== "all" || sort === "name") && <p className="max-w-md text-xs leading-6 text-muted-foreground">{t("dashboard.searchScope")}</p>}
         {data.moreError && <p role="alert" className="text-sm text-destructive">{t("fetchError")}</p>}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Bike, CarFront, Check, ChartNoAxesCombined, Leaf, LockKeyhole, MousePointer2, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Bike, CarFront, Check, ChartNoAxesCombined, Leaf, LockKeyhole, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import styles from "../landing.module.css";
@@ -11,7 +11,6 @@ export function FramePreview() {
   const reduced = useReducedMotion();
   return <figure className={styles.previewFigure}>
     <div className={styles.previewStage}>
-      <div className={styles.previewHalo} />
       <div className={styles.poster}>
         <div className={styles.posterHeading}><span>INFOCRAFT / VISUAL STORIES</span><h2>{t("title")}</h2><p>{t("subtitle")}</p></div>
         <div className={styles.staticFrame}>
@@ -35,11 +34,12 @@ export function FramePreview() {
         </div>
         <div className={styles.posterFooter}>MADE WITH INFOCRAFT <Sparkles size={9} /></div>
       </div>
+    </div>
+    <div className={styles.previewControls}>
       <Button type="button" variant="outline" aria-pressed={changed} onClick={() => setChanged(value => !value)} className={styles.instructionBubble}>
-        <Sparkles size={15} /><span>{changed ? t("reset") : t("instruction")}</span>
+        <ArrowLeftRight size={15} aria-hidden="true" /><span>{changed ? t("reset") : t("instruction")}</span>
       </Button>
-      <div className={styles.previewCursor} aria-hidden="true"><MousePointer2 size={20} fill="currentColor" /><span>{t("you")}</span></div>
-      <div className={styles.keptBadge} role="status"><Check size={14} />{changed ? t("changed") : t("kept")}</div>
+      <div className={styles.keptBadge} role="status"><Check size={14} aria-hidden="true" />{changed ? t("changed") : t("kept")}</div>
     </div>
     <figcaption className={styles.previewCaption}>{t("caption")}</figcaption>
   </figure>;

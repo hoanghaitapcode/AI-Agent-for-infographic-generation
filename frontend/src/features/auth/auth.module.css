@@ -23,8 +23,7 @@
 .storyNotes { display: flex; gap: 20px; margin-top: 35px; color: var(--muted-foreground); font-size: 11px; }.storyNotes span { display: flex; align-items: center; gap: 5px; }.storyNotes svg { color: var(--primary); }
 .formColumn { min-width: 0; }
 .formCard { width: 100%; max-width: 450px; margin: auto; border: 1px solid var(--border); background: var(--card); border-radius: 18px; padding: 35px; }
-.formEyebrow { font-size: 9px; letter-spacing: 1.2px; color: var(--primary); font-weight: 600; }
-.formCard h1 { font-size: 30px; line-height: 1.3; font-weight: 700; letter-spacing: -.8px; margin-top: 13px; }.subtitle { color: var(--muted-foreground); font-size: 13px; line-height: 1.7; margin-top: 10px; }
+.formCard h1 { font-size: 30px; line-height: 1.3; font-weight: 700; letter-spacing: -.8px; }.subtitle { color: var(--muted-foreground); font-size: 13px; line-height: 1.7; margin-top: 10px; }
 .form { display: flex; flex-direction: column; gap: 18px; margin-top: 28px; }
 .googleButton { width: 100%; margin-top: 24px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; border-color: var(--border); color: var(--foreground); background: var(--card); text-decoration: none; }
 .googleButton:hover { background: var(--accent); color: var(--accent-foreground); }
@@ -34,13 +33,13 @@
 .divider span { padding: 0 12px; color: var(--muted-foreground); font-size: 12px; text-transform: lowercase; }
 .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }.field label { color: var(--foreground); font-size: 13px; font-weight: 500; }
 .hint { font-size: 11px; line-height: 1.6; color: var(--muted-foreground); }.fieldError { color: var(--destructive); font-size: 12px; line-height: 1.6; }
-.errorAlert { display: flex; align-items: flex-start; gap: 9px; padding: 12px; background: color-mix(in srgb, var(--destructive) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--destructive) 40%, var(--border)); border-radius: 8px; color: var(--destructive); font-size: 12px; line-height: 1.75; outline-color: var(--destructive); }.errorAlert svg { flex-shrink: 0; margin-top: 3px; }
+.errorAlert { display: flex; align-items: flex-start; gap: 9px; padding: 12px; background: color-mix(in srgb, var(--destructive) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--destructive) 40%, var(--border)); border-radius: 8px; color: color-mix(in srgb, var(--destructive) 61%, var(--foreground)); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }.errorAlert svg { flex-shrink: 0; margin-top: 3px; }
 .submit { width: 100%; margin-top: 5px; }
 .switch { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; align-items: center; margin-top: 19px; color: var(--muted-foreground); font-size: 13px; }.switch a { color: var(--primary); font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
 .formFooter { display: flex; align-items: flex-start; justify-content: center; gap: 6px; font-size: 10px; line-height: 1.7; color: var(--muted-foreground); border-top: 1px solid var(--border); padding-top: 19px; margin-top: 14px; }.formFooter svg { flex-shrink: 0; margin-top: 1px; }
 .footer { text-align: center; padding: 18px 20px 25px; color: var(--muted-foreground); font-size: 10px; }
 @media (max-width: 1000px) { .main { gap: 45px; }.story h2 { font-size: 36px; }.formCard { padding: 28px; }.poster { width: 285px; }.poster h3 { font-size: 27px; } }
 @media (max-width: 760px) { .story { display: none; }.main { grid-template-columns: 1fr; padding: 22px 0 35px; width: calc(100% - 40px); }.header { width: calc(100% - 40px); min-height: 76px; }.formCard { max-width: 440px; padding: 30px; }.brand { font-size: 20px; }.brand > span { width: 32px; height: 32px; } }
-@media (max-width: 400px) { .main, .header { width: calc(100% - 32px); }.header { gap: 8px; }.brand { font-size: 18px; gap: 7px; }.brand small { font-size: 9px; }.back { font-size: 11px; gap: 5px; }.back svg { width: 14px; }.formCard { padding: 24px 20px; border-radius: 14px; }.formCard h1 { font-size: 26px; }.formEyebrow { font-size: 8px; letter-spacing: .8px; }.subtitle { font-size: 12px; }.switch { font-size: 12px; }.form { margin-top: 24px; } }
+@media (max-width: 400px) { .main, .header { width: calc(100% - 32px); }.header { gap: 8px; }.brand { font-size: 18px; gap: 7px; }.brand small { font-size: 9px; }.back { font-size: 11px; gap: 5px; }.back svg { width: 14px; }.formCard { padding: 24px 20px; border-radius: 14px; }.formCard h1 { font-size: 26px; }.subtitle { font-size: 12px; }.switch { font-size: 12px; }.form { margin-top: 24px; } }
 @media (max-width: 520px) { .headerActions { gap: 8px; }.back span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }.back { justify-content: center; width: 36px; } }
 @media (max-width: 400px) { .headerActions { gap: 4px; }.back { width: 24px; } }

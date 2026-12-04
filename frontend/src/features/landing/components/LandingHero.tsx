@@ -18,7 +18,7 @@ export function LandingHero() {
       <h1 id="hero-title">{t("headline")}<br /><span>{t("headlineAccent")}</span></h1>
       <p className={styles.heroDescription}>{t("description")}</p>
       <form id="start" className={styles.promptForm} onSubmit={event => { event.preventDefault(); void start(); }} aria-busy={pending}>
-        <label htmlFor="landing-prompt" className="sr-only">{t("promptLabel")}</label>
+        <label htmlFor="landing-prompt" className={styles.promptLabel}>{t("promptLabel")}</label>
         <textarea id="landing-prompt" rows={2} maxLength={PROMPT_MAX_LENGTH} required disabled={pending} value={prompt}
           onChange={event => setPrompt(event.target.value)} placeholder={t("promptPlaceholder")} aria-describedby="landing-prompt-help" />
         <div className={styles.promptActions}>

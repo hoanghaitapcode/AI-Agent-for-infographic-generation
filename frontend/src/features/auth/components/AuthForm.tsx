@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, LoaderCircle, LockKeyhole } from "lucide-react";
+import { ArrowRight, CircleAlert, LoaderCircle, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
@@ -15,6 +15,18 @@ import { authFailure, validateAuth, type AuthMode, type AuthValues, type AuthErr
 import { PasswordInput } from "./PasswordInput";
 import styles from "../auth.module.css";
 
+const signInErrorKeys: Record<string, string> = {
+  google_not_configured: "auth.errors.googleNotConfigured",
+  google_cancelled: "auth.errors.googleCancelled",
+  google_state_mismatch: "auth.errors.googleStateMismatch",
+  google_invalid_callback: "auth.errors.googleStateMismatch",
+  google_exchange_failed: "auth.errors.googleAuthFailed",
+  google_auth_failed: "auth.errors.googleAuthFailed",
+  google_email_unverified: "auth.errors.googleEmailUnverified",
+  account_disabled: "auth.errors.disabled",
+  auth_failed: "auth.errors.generic",
+};
+
 export function AuthForm({ mode, destination = "/projects", initialError }: { mode: AuthMode; destination?: string; initialError?: string }) {
   const t = useTranslations();
   const router = useRouter();
@@ -22,6 +34,12 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const [values, setValues] = useState<AuthValues>({ displayName: "", email: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<AuthErrors>({});
   const notify = useToast();
+  const [submitError, setSubmitError] = useState<string>();
+  const [dismissedInitialError, setDismissedInitialError] = useState<string>();
+  const oauthError = initialError && initialError !== dismissedInitialError
+    ? signInErrorKeys[initialError] ?? "auth.errors.generic"
+    : undefined;
+  const visibleError = submitError ?? oauthError;
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const mounted = useRef(false);
@@ -29,23 +47,6 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const form = useRef<HTMLFormElement>(null);
   const switchRoute = registering ? "/login" : "/register";
   const switchHref = destination === "/projects" ? switchRoute : `${switchRoute}?next=${encodeURIComponent(destination)}`;
-
-  useEffect(() => {
-    if (!initialError) return;
-    const errorMap: Record<string, string> = {
-      google_not_configured: "auth.errors.googleNotConfigured",
-      google_cancelled: "auth.errors.googleCancelled",
-      google_state_mismatch: "auth.errors.googleStateMismatch",
-      google_invalid_callback: "auth.errors.googleStateMismatch",
-      google_exchange_failed: "auth.errors.googleAuthFailed",
-      google_auth_failed: "auth.errors.googleAuthFailed",
-      google_email_unverified: "auth.errors.googleEmailUnverified",
-      account_disabled: "auth.errors.disabled",
-      auth_failed: "auth.errors.generic",
-    };
-    const key = errorMap[initialError] || "auth.errors.generic";
-    notify({ id: "oauth-error", kind: "error", message: key });
-  }, [initialError, notify]);
 
   useEffect(() => {
     mounted.current = true;
@@ -83,6 +84,8 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting.current) return;
+    setSubmitError(undefined);
+    setDismissedInitialError(initialError);
     const fields = validateAuth(values, mode);
     if (Object.keys(fields).length) focusRequest.current = fields;
     setErrors(fields);
@@ -107,7 +110,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
         : authFailure(cause);
       if (failure.fields) focusRequest.current = failure.fields;
       setErrors(failure.fields ?? {});
-      if (failure.message) notify({ id: "auth", kind: "error", message: failure.message });
+      setSubmitError(failure.message);
     } finally {
       window.clearTimeout(timeout);
       if (mounted.current) setPending(false);
@@ -123,7 +126,6 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
 
   return (
     <div className={styles.formCard}>
-      <span className={styles.formEyebrow}>{registering ? t("auth.registerEyebrow") : t("auth.loginEyebrow")}</span>
       <h1>{registering ? t("auth.registerTitle") : t("auth.loginTitle")}</h1>
       <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : t("auth.loginDescription")}</p>
       <Button variant="outline" size="lg" asChild className={styles.googleButton}>
@@ -161,6 +163,9 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
           <label htmlFor="auth-confirmPassword">{t("auth.confirmPassword")}</label>
           <PasswordInput {...fieldProps("confirmPassword")} label={t("auth.confirmPasswordLabel")} autoComplete="new-password" placeholder={t("auth.repeatPassword")} />
           {errors.confirmPassword && <p id="auth-confirmPassword-error" className={styles.fieldError}>{t(errors.confirmPassword)}</p>}
+        </div>}
+        {visibleError && <div role="alert" className={styles.errorAlert}>
+          <CircleAlert size={16} aria-hidden="true" /><span>{t(visibleError)}</span>
         </div>}
         <Button type="submit" size="lg" disabled={pending} className={styles.submit}>
           {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? t("auth.creating") : t("auth.loggingIn")}</> : <>{registering ? t("auth.registerTitle") : t("common.login")}<ArrowRight /></>}

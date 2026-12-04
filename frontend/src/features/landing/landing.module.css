@@ -20,6 +20,7 @@
 .heroDescription { max-width: 520px; margin-top: 18px; font-size: 15px; line-height: 1.8; color: var(--muted-foreground); }
 .promptForm { margin-top: 24px; padding: 15px; border: 1px solid var(--input); border-radius: 16px; background: var(--card); box-shadow: 0 2px 5px #00000007; scroll-margin-top: 24px; transition: border-color .2s, box-shadow .2s; }
 .promptForm:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 14%, transparent); }
+.promptLabel { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .promptForm textarea { display: block; width: 100%; min-height: 65px; max-height: 240px; resize: vertical; outline: none; font-size: 16px; line-height: 1.65; color: var(--foreground); background: transparent; }
 .promptForm textarea::placeholder { color: var(--muted-foreground); opacity: .85; }
 .promptForm textarea:disabled { opacity: .6; }
@@ -28,8 +29,11 @@
 .promptHelp { margin-top: 10px; max-width: 530px; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); }
 .heroVisual { min-width: 0; }
 .previewFigure { width: 100%; }
-.previewStage { position: relative; min-height: 440px; padding-block: 12px; display: flex; justify-content: center; align-items: center; isolation: isolate; }
-.previewHalo { position: absolute; width: 92%; aspect-ratio: 1; z-index: -1; border-radius: 50%; background: radial-gradient(ellipse, color-mix(in srgb, var(--primary) 9%, transparent), transparent 68%); }
+.previewStage { position: relative; min-height: 390px; padding-block: 8px; display: flex; justify-content: center; align-items: center; isolation: isolate; }
+.previewControls { display: grid; justify-items: center; gap: 8px; margin-top: 8px; }
+.previewControls > .instructionBubble { min-height: 44px; height: auto; max-width: 100%; white-space: normal; text-align: left; padding-block: 8px; }
+.keptBadge { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.55; color: var(--muted-foreground); }
+.keptBadge > svg { flex: none; color: var(--primary); }
 .poster { width: 232px; font-size: 10px; line-height: 1.4; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 16px 40px #0000000d; padding: 9px; }
 .posterHeading { padding: 15px 13px 16px; color: var(--primary-foreground); background: var(--primary); border-radius: 5px; }
 .posterHeading > span { display: block; font-size: 7px; letter-spacing: 1.2px; line-height: 1.4; opacity: .8; }
@@ -56,16 +60,16 @@
 .lastFrame { display: flex; align-items: center; gap: 12px; padding-top: 22px; }
 .lastFrame > svg { flex-shrink: 0; color: var(--primary); }
 .posterFooter { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--primary); font-size: 6px; letter-spacing: 1px; }
-.instructionBubble { position: absolute; right: -5px; top: 125px; max-width: 185px; min-height: 56px; height: auto; padding: 12px 14px; gap: 8px; border-radius: 13px; background: var(--card); box-shadow: 0 5px 20px #0000000a; color: var(--foreground); white-space: normal; font-size: 12px; text-align: left; line-height: 1.5; }
+
 .instructionBubble > svg { color: var(--primary); }
-.previewCursor { position: absolute; top: 280px; right: 40px; display: flex; align-items: flex-start; gap: 2px; color: var(--primary); }
-.previewCursor > span { margin-top: 16px; padding: 3px 8px; border-radius: 4px; background: var(--primary); color: var(--primary-foreground); font-size: 9px; }
-.keptBadge { position: absolute; left: 0; bottom: 46px; display: flex; align-items: center; gap: 6px; max-width: 240px; padding: 10px 12px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; box-shadow: 0 5px 20px #00000006; font-size: 10px; color: var(--primary); }
+
+
+
 .previewCaption { margin-top: 10px; text-align: center; font-size: 10px; line-height: 1.7; color: var(--muted-foreground); }
 .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-top: 14px; scroll-margin-top: 24px; }
 .features > div { min-width: 0; }
-.featureCard { height: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 22px; box-shadow: 0 4px 10px #0000000a; }
-.featureIcon { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--primary); margin-bottom: 14px; }
+.featureCard { height: 100%; border-top: 1px solid var(--border); padding: 18px 0 12px; }
+.featureIcon { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; color: var(--primary); margin-bottom: 10px; }
 .featureCard h2 { font-size: 16px; font-weight: 650; line-height: 1.5; }
 .featureCard p { margin-top: 8px; color: var(--muted-foreground); font-size: 13px; line-height: 1.8; }
 .templates { padding-block: 56px 60px; scroll-margin-top: 24px; }
@@ -106,27 +110,29 @@
 @container template-gallery (max-width: 380px) { .embedded .sampleGrid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
   .desktopNav { gap: 18px; }.headerInner { gap: 24px; }.desktopLogin { display: none; }
-  .hero { gap: 26px; }.instructionBubble { right: -10px; max-width: 165px; }.previewCursor { right: 13px; }.keptBadge { left: -4px; font-size: 9px; }
+  .hero { gap: 26px; }
   .samplePoster { padding: 15px; }.samplePoster h3 { font-size: 20px; }.processArt > div { gap: 6px; padding-inline: 7px; }
 }
 @media (max-width: 900px) {
   .desktopNav, .headerCta { display: none; }.mobileMenu { display: inline-flex; }.headerInner { min-height: 70px; }
   .hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; padding-top: 36px; }.hero h1 { font-size: 36px; }.heroDescription { font-size: 14px; }
-  .poster { width: 215px; }.instructionBubble { top: 120px; right: 0; max-width: 155px; min-height: 48px; padding: 10px; font-size: 11px; }.previewStage { min-height: 425px; }.keptBadge { left: 0; bottom: 24px; }.previewCursor { right: 3px; }
-  .featureCard { padding: 18px; }.featureCard h2 { font-size: 14px; }.featureCard p { font-size: 12px; }
+  .poster { width: 215px; }.previewStage { min-height: 365px; }
+  .featureCard { padding-block: 16px 10px; }.featureCard h2 { font-size: 14px; }.featureCard p { font-size: 12px; }
   .sampleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.samplePoster { padding: 25px; }.samplePoster h3 { font-size: 29px; }.samplePoster > p { font-size: 10px; }.samplePosterTop { font-size: 9px; }.samplePosterFooter { font-size: 8px; }.processArt > div { padding: 14px; }.processArt strong { font-size: 11px; }.processArt span { font-size: 9px; }.donut { width: 98px; height: 98px; }.donut > span { width: 72px; height: 72px; font-size: 29px; }.donut small { right: 8px; bottom: 18px; }.bars { height: 60px; }.tipsArt p { font-size: 10px; }.leafCircle { width: 95px; height: 95px; }.timelineArt { gap: 24px; }.timelineArt strong { font-size: 13px; }.timelineArt > div > span { width: 33px; height: 33px; font-size: 10px; }
   .faqSection { gap: 32px; }.workflowGrid { gap: 18px; }
 }
 @media (max-width: 680px) {
+  .promptForm textarea { min-height: 88px; }
   .container, .headerInner { width: calc(100% - 40px); }.headerInner { gap: 12px; }.headerActions { gap: 5px; }
-  .hero { grid-template-columns: minmax(0, 1fr); gap: 30px; padding-top: 34px; padding-bottom: 30px; }.hero h1 { max-width: 500px; font-size: clamp(33px, 7.5vw, 44px); letter-spacing: -1.3px; }.heroDescription { max-width: 100%; }.heroCopy { width: 100%; }.heroVisual { width: 100%; max-width: 430px; margin-inline: auto; }.previewStage { min-height: 440px; }.poster { width: 232px; }.instructionBubble { right: 4px; top: 140px; }.keptBadge { left: 4px; bottom: 38px; }.previewCursor { right: 27px; }
-  .features { grid-template-columns: minmax(0, 1fr); gap: 12px; }.featureCard { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 14px; padding: 20px; }.featureIcon { grid-row: span 2; margin-bottom: 0; }.featureCard h2 { font-size: 16px; }.featureCard p { margin-top: 5px; font-size: 13px; }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 30px; padding-top: 34px; padding-bottom: 30px; }.hero h1 { max-width: 500px; font-size: clamp(33px, 7.5vw, 44px); letter-spacing: -1.3px; }.heroDescription { max-width: 100%; }.heroCopy { width: 100%; }.heroVisual { width: 100%; max-width: 430px; margin-inline: auto; }.previewStage { min-height: 370px; }.poster { width: 232px; }
+  .features { grid-template-columns: minmax(0, 1fr); gap: 12px; }.featureCard { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; padding: 14px 0; }.featureIcon { grid-row: span 2; margin-bottom: 0; }.featureCard h2 { font-size: 16px; }.featureCard p { margin-top: 5px; font-size: 13px; }
   .templates { padding-block: 42px; }.samplePoster { padding: 16px; }.samplePoster h3 { font-size: 21px; margin-top: 16px; }.samplePoster > p { font-size: 8px; }.samplePosterTop { font-size: 6px; }.samplePosterFooter { font-size: 6px; }.sampleGrid { gap: 12px; }.sampleCard { padding: 9px; }.processArt { gap: 6px; margin-block: 15px; }.processArt > div { padding: 10px 7px; gap: 6px; }.processArt strong { font-size: 8px; }.processArt span { font-size: 7px; }.donut { width: 70px; height: 70px; }.donut > span { width: 51px; height: 51px; font-size: 23px; }.donut small { right: 2px; bottom: 12px; }.bars { height: 38px; gap: 7px; }.leafCircle { width: 65px; height: 65px; margin-bottom: 11px; }.leafCircle svg { width: 42px; }.tipsArt p { font-size: 7px; gap: 4px; }.timelineArt { gap: 15px; }.timelineArt strong { font-size: 9px; }.timelineArt > div > span { width: 24px; height: 24px; font-size: 7px; }.timelineArt i { width: 50px; }.timelineArt i:last-child { width: 30px; }.sampleMeta > p { font-size: 11px; }
   .workflowSection { padding-block: 42px; }.workflowGrid { grid-template-columns: minmax(0, 1fr); gap: 25px; }.workflowCard h3 { margin-top: 13px; }.workflowCard p { margin-top: 7px; }.faqSection { grid-template-columns: minmax(0, 1fr); gap: 22px; padding-block: 45px; }.ctaSection { padding: 34px 18px; }.ctaSection p { font-size: 13px; }.footer { margin-top: 42px; }.footer > div { gap: 15px; }.footer p { width: 100%; }.footer nav { margin-left: 0; }
 }
 @media (max-width: 380px) {
+  .promptForm textarea { min-height: 110px; }
   .container, .headerInner { width: calc(100% - 32px); }.headerInner { gap: 7px; }.headerActions { gap: 0; }.headerInner > a { font-size: 17px; gap: 6px; }.headerInner > a > span:first-child { width: 29px; height: 29px; }
-  .hero h1 { font-size: 32px; }.promptForm { padding: 12px; }.promptActions > button { width: 100%; padding-inline: 12px; font-size: 12px; }.previewStage { min-height: 445px; padding-bottom: 30px; }.poster { width: 215px; }.instructionBubble { top: 142px; right: 0; max-width: 138px; font-size: 10px; }.previewCursor { right: 10px; }.keptBadge { bottom: 4px; left: 6px; max-width: 250px; }.previewCaption { margin-top: 14px; }
+  .hero h1 { font-size: 32px; }.promptForm { padding: 12px; }.promptActions > button { width: 100%; padding-inline: 12px; font-size: 12px; }.previewStage { min-height: 350px; }.poster { width: 215px; }.previewCaption { margin-top: 14px; }
   .sampleGrid { grid-template-columns: minmax(0, 1fr); }.samplePoster { padding: 26px; aspect-ratio: 3 / 3.7; }.samplePoster h3 { font-size: 31px; }.samplePoster > p { font-size: 10px; }.samplePosterTop { font-size: 9px; }.samplePosterFooter { font-size: 8px; }.processArt > div { padding: 16px; }.processArt strong { font-size: 11px; }.processArt span { font-size: 9px; }.donut { width: 95px; height: 95px; }.donut > span { width: 70px; height: 70px; font-size: 28px; }.donut small { right: 8px; bottom: 19px; }.bars { height: 55px; }.leafCircle { width: 90px; height: 90px; }.tipsArt p { font-size: 10px; }.timelineArt { gap: 24px; }.timelineArt strong { font-size: 13px; }.timelineArt > div > span { width: 32px; height: 32px; font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
