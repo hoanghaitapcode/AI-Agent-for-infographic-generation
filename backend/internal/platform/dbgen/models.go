@@ -77,6 +77,17 @@ type GenerationBatchPage struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ImageCredential struct {
+	ID         pgtype.UUID        `json:"id"`
+	OwnerID    pgtype.UUID        `json:"owner_id"`
+	Provider   string             `json:"provider"`
+	Label      string             `json:"label"`
+	Ciphertext []byte             `json:"ciphertext"`
+	KeyVersion string             `json:"key_version"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
 type Job struct {
 	ID                 pgtype.UUID        `json:"id"`
 	ProjectID          pgtype.UUID        `json:"project_id"`
