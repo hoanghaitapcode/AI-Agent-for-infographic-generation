@@ -5,12 +5,12 @@ each against `main`. These packages are additive and do not enable BYOK by thems
 
 | Branch | Owns | Does not own |
 |---|---|---|
-| `codex/tv2-byok-00-contract` | `backend/internal/images/imagebilling/`, this document | HTTP registration and dispatch |
-| `codex/tv2-byok-01-credential-vault` | `backend/internal/images/credentials/` | Production storage and route registration |
-| `codex/tv2-byok-02-provider-adapters` | `backend/internal/images/byokprovider/` | GPTi2/worker wiring |
-| `codex/tv2-byok-03-web-controls` | `frontend/src/features/image-billing/` | Studio wiring and request lifecycle |
+| `feat/byok-contract` | `backend/internal/images/imagebilling/`, this document | HTTP registration and dispatch |
+| `feat/byok-credential-vault` | `backend/internal/images/credentials/` | Production storage and route registration |
+| `feat/byok-provider-adapters` | `backend/internal/images/byokprovider/` | GPTi2/worker wiring |
+| `feat/byok-web-controls` | `frontend/src/features/image-billing/` | Studio wiring and request lifecycle |
 
-After review/merge, cut **`codex/tv2-byok-04-web-generate`** from the merged
+After review/merge, cut **`feat/byok-web-generate`** from the merged
 main. Only its integration owner edits shared app files: Go handler/router,
 service, worker/executor, config, migrations, generated SQL, and frontend
 Studio, job workflow, API client and locales. Agree the credential migration
@@ -44,10 +44,10 @@ branches. Do not open an integration PR against an unmerged feature branch.
 
 ## Later PRs
 
-- **I2** (`codex/tv2-byok-05-edit`): depends on TV1's edit route, form and
+- **I2** (`feat/byok-image-edit`): depends on TV1's edit route, form and
   GPTi2 edit call. Uses the same dispatch path and verifies four billing
   sources with an uploaded image.
-- **Batch** (`codex/tv2-byok-06-batch`): freezes the selected binding into
+- **Batch** (`feat/byok-batch`): freezes the selected binding into
   each batch's snapshot and each emitted job; verify after worker restart.
 - **I3**: TV4 owns MCP wiring; hand off the existing validated billing
   contract/resolver. TV3 owns image-version completion and history.
