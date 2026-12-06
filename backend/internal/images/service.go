@@ -63,20 +63,21 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
-	ID                 string    `json:"jobId"`
-	ProjectID          string    `json:"projectId"`
-	DocumentID         string    `json:"artifactId,omitempty"`
-	TargetID           string    `json:"targetId"`
-	BaseRevision       int64     `json:"baseRevision"`
-	IdempotencyKey     string    `json:"idempotencyKey"`
-	ProviderJobID      string    `json:"providerJobId"`
-	ProviderMode       string    `json:"providerMode"` // "mock" | "real"
-	Status             string    `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
-	ResultAssetID      *string   `json:"resultAssetId,omitempty"`
-	ErrorMessage       string    `json:"error,omitempty"`
-	Prompt             string    `json:"prompt,omitempty"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
+	ID                 string     `json:"jobId"`
+	ProjectID          string     `json:"projectId"`
+	DocumentID         string     `json:"artifactId,omitempty"`
+	TargetID           string     `json:"targetId"`
+	BaseRevision       int64      `json:"baseRevision"`
+	IdempotencyKey     string     `json:"idempotencyKey"`
+	ProviderJobID      string     `json:"providerJobId"`
+	ProviderMode       string     `json:"providerMode"` // "mock" | "real"
+	Status             string     `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ResultAssetID      *string    `json:"resultAssetId,omitempty"`
+	VersionID          string     `json:"versionId,omitempty"`
+	ErrorMessage       string     `json:"error,omitempty"`
+	Prompt             string     `json:"prompt,omitempty"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	UpdatedAt          time.Time  `json:"updatedAt"`
 	RequestFingerprint string     `json:"requestFingerprint,omitempty"`
 	ExecutionPhase     string     `json:"executionPhase,omitempty"`
 	ProviderRequestKey string     `json:"providerRequestKey,omitempty"`
@@ -713,8 +714,6 @@ func validateTargetElementInSpec(specBytes []byte, targetID string, baseRevision
 	}
 	return nil
 }
-
-
 
 // DB là interface kết nối DB hỗ trợ cả Queries lẫn Transaction.
 type DB interface {
@@ -1971,7 +1970,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 			Prompt:       params.Prompt,
 			Fingerprint:  fingerprint,
 		}) {
-			return existing, nil
+			return existing, s.attachImageVersion(ctx, existing)
 		}
 		return nil, ErrIdempotencyConflict
 	} else if err != nil && !errors.Is(err, ErrJobNotFound) {
@@ -2012,7 +2011,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	if !res.Created {
-		return res.Job, nil
+		return res.Job, s.attachImageVersion(ctx, res.Job)
 	}
 
 	job := res.Job
@@ -2053,15 +2052,40 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	status := submitRes.Status
+	job.ProviderJobID = submitRes.ProviderJobID
+	if status == "succeeded" || status == "done" {
+		if len(submitRes.ImageBytes) > 0 || job.ProviderJobID == "" {
+			if err := s.completeInlineJob(ctx, job, submitRes.ImageBytes); err != nil {
+				return nil, err
+			}
+			return job, s.attachImageVersion(ctx, job)
+		}
+		status = "queued"
+	}
 	if status == "" || status == "pending" {
 		status = "queued"
 	}
-	_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, status, submitRes.ProviderJobID, "dispatched", "")
+	if err := s.repo.UpdateJobAfterSubmit(ctx, job.ID, status, job.ProviderJobID, "dispatched", ""); err != nil {
+		return nil, err
+	}
 	job.Status = status
-	job.ProviderJobID = submitRes.ProviderJobID
 	job.ExecutionPhase = "dispatched"
 
 	return job, nil
+}
+
+func (s *Service) completeInlineJob(ctx context.Context, job *Job, data []byte) error {
+	prompt := job.Prompt
+	asset, _, err := s.UploadAssetWithSource(ctx, "", job.ProjectID, data, "", &prompt, "generated")
+	job.UpdatedAt = time.Now()
+	if err != nil {
+		job.Status, job.ExecutionPhase = "failed", "failed"
+		job.ErrorMessage = "provider output validation failed: " + err.Error()
+	} else {
+		job.Status, job.ExecutionPhase = "succeeded", "completed"
+		job.ResultAssetID = &asset.ID
+	}
+	return s.repo.SaveJob(ctx, job)
 }
 
 // GetJobStatus kiểm tra trạng thái job. Khi worker hoạt động, chỉ đọc trạng thái committed từ repository.
@@ -2091,27 +2115,9 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {
-			if (pollRes.Status == "succeeded" || pollRes.Status == "done") && len(pollRes.ImageBytes) > 0 {
-				prompt := "generated illustration"
-				if job.Prompt != "" {
-					prompt = job.Prompt
-				}
-				asset, _, err := s.UploadAssetWithSource(ctx, "", job.ProjectID, pollRes.ImageBytes, "image/png", &prompt, "generated")
-				if err != nil {
-					log.Printf("[ImagesService] Failed to validate/save generated asset: %v", err)
-					job.Status = "failed"
-					job.ErrorMessage = "provider output validation failed: " + err.Error()
-					job.UpdatedAt = time.Now()
-					if saveErr := s.repo.SaveJob(ctx, job); saveErr != nil {
-						log.Printf("[ImagesService] Failed to update job status to failed: %v", saveErr)
-					}
-				} else {
-					job.Status = "succeeded"
-					job.ResultAssetID = &asset.ID
-					job.UpdatedAt = time.Now()
-					if saveErr := s.repo.SaveJob(ctx, job); saveErr != nil {
-						log.Printf("[ImagesService] Failed to update job status to succeeded: %v", saveErr)
-					}
+			if pollRes.Status == "succeeded" || pollRes.Status == "done" {
+				if err := s.completeInlineJob(ctx, job, pollRes.ImageBytes); err != nil {
+					return nil, "", fmt.Errorf("failed to commit image job outcome: %w", err)
 				}
 			} else if pollRes.Status == "failed" {
 				job.Status = "failed"
@@ -2133,6 +2139,9 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 	}
 
 	var assetURL string
+	if err := s.attachImageVersion(ctx, job); err != nil {
+		return nil, "", err
+	}
 	if job.ResultAssetID != nil {
 		if asset, err := s.repo.GetAssetByID(ctx, *job.ResultAssetID); err == nil {
 			assetURL = s.store.URL(asset.StoragePath)
