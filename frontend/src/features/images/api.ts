@@ -1,3 +1,6 @@
+import { apiClient } from "@/lib/api/client";
+import type { DocumentSpec } from "@/features/editor/types";
+
 export type AssetResponse = {
   assetId: string;
   projectId: string;
@@ -28,6 +31,8 @@ export type JobResponse = {
   errorCode?: string;
   retryable?: boolean;
   idempotencyKey?: string;
+  resultAssetId?: string;
+  versionId?: string;
 };
 
 export type JobStatusResponse = {
@@ -38,6 +43,7 @@ export type JobStatusResponse = {
   baseRevision: number;
   providerMode?: "mock" | "real";
   resultAssetId?: string;
+  versionId?: string;
   assetUrl?: string;
   error?: string;
   errorCode?: string;
@@ -48,6 +54,36 @@ export type JobStatusResponse = {
   artifactId?: string;
   idempotencyKey?: string;
 };
+
+export type ImageVersion = {
+  versionId: string;
+  versionNumber: number;
+  parentVersionId: string | null;
+  operation: "generate" | "edit";
+  assetId: string;
+  assetUrl: string;
+  createdAt: string;
+};
+
+type ImageVersionPage = { items: ImageVersion[]; nextBefore: number | null };
+
+function imageVersionsPath(projectId: string, artifactId: string) {
+  return `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}/image-versions`;
+}
+
+export function listImageVersions(projectId: string, artifactId: string, before: number | null, signal: AbortSignal) {
+  const query = new URLSearchParams({ limit: "20" });
+  if (before !== null) query.set("before", String(before));
+  return apiClient<ImageVersionPage>(`${imageVersionsPath(projectId, artifactId)}?${query}`, { signal, timeoutMs: 15000, cache: "no-store" });
+}
+
+export function applyImageVersion(projectId: string, artifactId: string, versionId: string, targetId: string, baseRevision: number, signal: AbortSignal) {
+  return apiClient<DocumentSpec>(`${imageVersionsPath(projectId, artifactId)}/${encodeURIComponent(versionId)}/apply`, {
+    method: "POST",
+    body: JSON.stringify({ targetId, baseRevision }),
+    signal,
+  });
+}
 
 export type CapabilitiesResponse = {
   providerMode: "mock" | "real" | "unavailable";

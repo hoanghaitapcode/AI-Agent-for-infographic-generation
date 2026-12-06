@@ -865,4 +865,38 @@ func TestR04_PostgreSQL_Integration(t *testing.T) {
 	if finalJob.ResultAssetID == nil {
 		t.Errorf("expected ResultAssetID to be set in DB")
 	}
+
+	input.IdempotencyKey += "-restart"
+	pending, err := dbRepo.ReserveGeneration(ctx, scope, input, images.ProviderInfo{ProviderName: "mock", ProviderMode: "mock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An invalid parent makes the version insert fail after the worker
+	// publishes the staged asset. The worker must keep the receipt for retry.
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET kind='edit_image',
+		request_payload=request_payload || jsonb_build_object('parentVersionId', gen_random_uuid())
+		WHERE id=$1`, pending.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	processed, err = worker.ProcessOne(ctx)
+	if !processed || err == nil {
+		t.Fatalf("expected finalization to fail: %v %v", processed, err)
+	}
+	checkpoint, err := dbRepo.GetJobByID(ctx, pending.Job.ID)
+	if err != nil || checkpoint.ExecutionPhase != "finalizing" || checkpoint.StagedResultRef == nil || checkpoint.ResultAssetID != nil {
+		t.Fatalf("finalization did not preserve staging: %+v %v", checkpoint, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET request_payload=request_payload - 'parentVersionId',
+		lease_expires_at=now() - interval '1 second' WHERE id=$1`, pending.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	restarted := images.NewJobWorker(svc, dbRepo, exec, store, staging, images.WorkerConfig{WorkerID: "worker-pg-instance-2"})
+	processed, err = restarted.ProcessOne(ctx)
+	if err != nil || !processed || exec.Count() != 2 {
+		t.Fatalf("restart should use staging without another submit: %v %v, submits=%d", processed, err, exec.Count())
+	}
+	saved, _, err := svc.GetJobStatus(ctx, ownerID, pending.Job.ID)
+	if err != nil || saved.Status != "succeeded" || saved.VersionID == "" {
+		t.Fatalf("restart did not commit version: %+v %v", saved, err)
+	}
 }

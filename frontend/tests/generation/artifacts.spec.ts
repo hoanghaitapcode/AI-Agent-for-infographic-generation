@@ -48,6 +48,7 @@ async function workspaceAPI(page: Page) {
         return route.fulfill({ json: docs.get(id) });
       }
       if (endpoint === "jobs/latest") return route.fulfill({ json: { job: jobs.get(id) ?? null } });
+      if (endpoint === "image-versions") return route.fulfill({ json: { items: [], nextBefore: null } });
       if (endpoint === "images/generate") {
         const body = req.postDataJSON(); generationRequests.push({ ...body, artifactId: id });
         const job = { ...body, projectId, artifactId: id, jobId: "22222222-2222-4222-8222-222222222222", status: "succeeded", resultAssetId: assetId };
