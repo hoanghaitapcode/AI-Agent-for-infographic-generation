@@ -16,7 +16,7 @@ test("R14-T03: owned disposable DB runs migrations, seed twice and complete requ
     const report = JSON.parse(readFileSync(join(dir, "database.json"), "utf8"));
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(report.status, "pass");
-    assert.deepEqual(report.required, { executed: 24, pass: 24, fail: 0, skip: 0, not_run: 0 });
+    assert.deepEqual(report.required, { executed: 26, pass: 26, fail: 0, skip: 0, not_run: 0 });
     for (const name of ["migrate-up", "migrate-down", "migrate-up-again", "seed-first", "seed-again", "go-test", "inventory"]) {
       assert.ok(report.steps.some(step => step.name === name && step.status === "pass"), name);
     }
