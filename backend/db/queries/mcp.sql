@@ -1,0 +1,17 @@
+-- name: GetMCPRequest :one
+SELECT * FROM public.mcp_requests
+WHERE owner_id = $1 AND project_id = $2 AND idempotency_key = $3;
+
+-- name: CreateMCPRequest :one
+INSERT INTO public.mcp_requests
+    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING *;
+
+-- name: GetMCPJobID :one
+SELECT j.id FROM public.jobs j
+JOIN public.projects p ON p.id = j.project_id
+WHERE p.id = $1 AND p.owner_id = $2 AND j.idempotency_key = $3 AND j.document_id = $4;
+
+-- name: MCPAccountActive :one
+SELECT EXISTS (SELECT 1 FROM public.users WHERE id = $1 AND status = 'active');

@@ -15,6 +15,7 @@
   ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
   ["images", "TestR04_PostgreSQL_Integration"],
   ["versions", "TestVersionAPIIntegration"],
+  ["platform/httpserver", "TestMCPPostgreSQLIntegration"],
   ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
   ["planning", "TestIntegrationPlanningRecoversExpiredLeases"],
   ["planning", "TestIntegrationDirectionsLifecycleAndOwnership"],

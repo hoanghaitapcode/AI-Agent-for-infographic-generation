@@ -103,6 +103,17 @@ type Job struct {
 	ErrorCode          pgtype.Text        `json:"error_code"`
 }
 
+type McpRequest struct {
+	ID             pgtype.UUID `json:"id"`
+	OwnerID        pgtype.UUID `json:"owner_id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	Fingerprint    []byte      `json:"fingerprint"`
+	ArtifactID     pgtype.UUID `json:"artifact_id"`
+	TargetID       string      `json:"target_id"`
+	BaseRevision   int32       `json:"base_revision"`
+}
+
 type PlanningAnalysis struct {
 	ID         pgtype.UUID `json:"id"`
 	ProjectID  pgtype.UUID `json:"project_id"`
