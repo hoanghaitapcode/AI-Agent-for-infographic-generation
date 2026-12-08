@@ -81,11 +81,13 @@ try {
       if (containerName) step(name, "docker", ["exec", containerName, "psql", "-U", "r14_test", "-d", "r14_test", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/r14-seed.sql"]);
       else step(name, process.env.PSQL_BIN || "psql", ["--no-psqlrc", "-v", "ON_ERROR_STOP=1", "-f", "db/seed.sql"], { PGDATABASE: url });
     }
-    const go = execute("go", ["test", "-count=1", "-json", "./..."], { TEST_DATABASE_URL: url, RUN_BROWSER_TESTS: "" });
+    // Packages share this disposable DB and its job queue. Keep their workers from claiming each other's fixtures.
+    const goArgs = ["test", "-p=1", "-count=1", "-json", "./..."];
+    const go = execute("go", goArgs, { TEST_DATABASE_URL: url, RUN_BROWSER_TESTS: "" });
     report.steps.push({ name: "go-test", status: go.status === 0 && !go.error ? "pass" : "fail", exit_code: go.status });
     const inventory = execute(process.execPath, [fileURLToPath(new URL("./go-inventory.mjs", import.meta.url)), "--go-exit", String(go.status ?? 1), "--commit", commit], {}, go.stdout || "");
     const steps = report.steps;
-    Object.assign(report, JSON.parse(inventory.stdout), { steps });
+    Object.assign(report, JSON.parse(inventory.stdout), { steps, command: `go ${goArgs.join(" ")}` });
     delete report.reason;
     report.steps.push({ name: "inventory", status: inventory.status === 0 ? "pass" : "fail", exit_code: inventory.status });
     // Replayable JSON events without auth headers, output bodies or raw logs.

@@ -17,6 +17,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/mock"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/dbgen"
@@ -65,8 +66,10 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	}
-	router, _ := NewRouterWithWorker(pool, webAuth, cfg, Adapters{
+	const fixture = "../../../testdata/placeholder.png"
+	router, worker := NewRouterWithWorker(pool, webAuth, cfg, Adapters{
 		MCPTokens: tokens, AssetStore: store, StagingStore: images.NewFileStagingStore(t.TempDir()),
+		ImageAdapter: mock.NewMockAdapter(fixture),
 	})
 	server := httptest.NewServer(router)
 	defer server.Close()
@@ -145,31 +148,24 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		t.Fatalf("expected account isolation: %v %v", denied, err)
 	}
 
-	// Publish a fixture for the reserved job. Existing R04 tests exercise the worker.
-	data, err := os.ReadFile("../../../testdata/placeholder.png")
+	data, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	path, err := store.Save(ctx, project.String(), hash, "image/png", data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := dbgen.New(pool)
-	var asset pgtype.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO assets(project_id,storage_path,mime_type,size_bytes,content_hash,source)
-		VALUES($1,$2,'image/png',$3,$4,'generated') RETURNING id`, project, path, len(data), hash).Scan(&asset); err != nil {
-		t.Fatal(err)
-	}
-	var job pgtype.UUID
-	_ = job.Scan(jobID)
-	if _, err = q.UpdateJobStatus(ctx, dbgen.UpdateJobStatusParams{ID: job, Status: "succeeded", ResultAssetID: asset}); err != nil {
-		t.Fatal(err)
+	if processed, err := worker.ProcessOne(ctx); err != nil || !processed {
+		t.Fatalf("image worker did not finish the MCP job: processed=%v err=%v", processed, err)
 	}
 	finished, err := call(a, "get_infographic_job", jobArgs)
-	if err != nil || finished.IsError || finished.StructuredContent.(map[string]any)["resultAssetId"] != asset.String() {
+	if err != nil || finished.IsError || finished.StructuredContent.(map[string]any)["status"] != "succeeded" {
 		t.Fatalf("expected successful result: %v %v", finished, err)
 	}
+	var asset, job pgtype.UUID
+	assetID, _ := finished.StructuredContent.(map[string]any)["resultAssetId"].(string)
+	if err := asset.Scan(assetID); err != nil || !asset.Valid {
+		t.Fatalf("expected a valid result asset, got %q", assetID)
+	}
+	_ = job.Scan(jobID)
+	q := dbgen.New(pool)
 	versionID, _ := finished.StructuredContent.(map[string]any)["versionId"].(string)
 	if versionID == "" {
 		t.Fatal("successful MCP job must expose its stored image version")

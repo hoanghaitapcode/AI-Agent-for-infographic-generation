@@ -120,7 +120,7 @@ Integration tests cần `TEST_DATABASE_URL` trỏ đến **DB test riêng** (kh�
 
 ```powershell
 $env:TEST_DATABASE_URL = '<PostgreSQL test DB connection string>'
-go test ./... -v
+go test -p=1 ./... -v
 ```
 
 Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qua với `t.Skip`.
