@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	CheckImageVersionScope(ctx context.Context, arg CheckImageVersionScopeParams) (pgtype.UUID, error)
 	CheckPlanningArtifact(ctx context.Context, arg CheckPlanningArtifactParams) (pgtype.UUID, error)
 	CheckpointPlanningAnalysis(ctx context.Context, arg CheckpointPlanningAnalysisParams) (int64, error)
 	CheckpointPlanningOutline(ctx context.Context, arg CheckpointPlanningOutlineParams) (int64, error)
@@ -44,6 +45,8 @@ type Querier interface {
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)
 	GetGenerationBatch(ctx context.Context, arg GetGenerationBatchParams) (GenerationBatch, error)
 	GetGenerationBatchByKey(ctx context.Context, arg GetGenerationBatchByKeyParams) (GenerationBatch, error)
+	GetImageVersion(ctx context.Context, arg GetImageVersionParams) (ImageVersion, error)
+	GetImageVersionIDByJob(ctx context.Context, jobID pgtype.UUID) (pgtype.UUID, error)
 	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
 	GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwnerParams) (Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
@@ -82,6 +85,7 @@ type Querier interface {
 	// image request in flight, and active batches waiting on an unknown outcome.
 	ListGenerationBatchWork(ctx context.Context) ([]ListGenerationBatchWorkRow, error)
 	ListGenerationBatches(ctx context.Context, arg ListGenerationBatchesParams) ([]GenerationBatch, error)
+	ListImageVersions(ctx context.Context, arg ListImageVersionsParams) ([]ImageVersion, error)
 	ListPlanningJobs(ctx context.Context, arg ListPlanningJobsParams) ([]PlanningJob, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	LockDocumentByID(ctx context.Context, arg LockDocumentByIDParams) (LockDocumentByIDRow, error)

@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/dbgen"
+	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/testutil"
 )
 
@@ -55,7 +57,15 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 	cfg.RequireOrigin = true
 	cfg.ImageProviderMode = config.ProviderModeMock
 	store := images.NewFileStore(t.TempDir(), infomcp.AssetPrefix)
-	router, _ := NewRouterWithWorker(pool, nil, cfg, Adapters{
+	webAuth := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "Bearer test-a" {
+				r = r.WithContext(identity.WithUserID(r.Context(), owner))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	router, _ := NewRouterWithWorker(pool, webAuth, cfg, Adapters{
 		MCPTokens: tokens, AssetStore: store, StagingStore: images.NewFileStagingStore(t.TempDir()),
 	})
 	server := httptest.NewServer(router)
@@ -160,6 +170,31 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 	if err != nil || finished.IsError || finished.StructuredContent.(map[string]any)["resultAssetId"] != asset.String() {
 		t.Fatalf("expected successful result: %v %v", finished, err)
 	}
+	versionID, _ := finished.StructuredContent.(map[string]any)["versionId"].(string)
+	if versionID == "" {
+		t.Fatal("successful MCP job must expose its stored image version")
+	}
+	if _, err := q.UpdateJobStatus(ctx, dbgen.UpdateJobStatusParams{ID: job, Status: "succeeded", ResultAssetID: asset}); err != nil {
+		t.Fatal(err)
+	}
+	webPath := fmt.Sprintf("/api/v1/projects/%s/artifacts/%s/image-versions", project, artifactID)
+	webReq, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+webPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	webReq.Header.Set("Authorization", "Bearer test-a")
+	webRes, err := http.DefaultClient.Do(webReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer webRes.Body.Close()
+	var history struct {
+		Items []images.ImageVersion `json:"items"`
+	}
+	if err := json.NewDecoder(webRes.Body).Decode(&history); err != nil || webRes.StatusCode != http.StatusOK ||
+		len(history.Items) != 1 || history.Items[0].VersionID != versionID || history.Items[0].AssetID != asset.String() {
+		t.Fatalf("web history must list the MCP version exactly once: status=%d history=%+v err=%v", webRes.StatusCode, history, err)
+	}
 	for _, tc := range []struct {
 		token, origin string
 		code          int
@@ -186,9 +221,8 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 	}
 
 	t.Run("pending handoffs", func(t *testing.T) {
-		var credential, version pgtype.UUID
+		var credential pgtype.UUID
 		_ = credential.Scan("6c75aa42-5918-46d4-9431-e310d7bb5891")
-		_ = version.Scan("6c75aa42-5918-46d4-9431-e310d7bb5892")
 		var mockedJob pgtype.UUID
 		router, _ := NewRouterWithWorker(pool, nil, cfg, Adapters{
 			AssetStore: store, StagingStore: images.NewFileStagingStore(t.TempDir()),
@@ -204,12 +238,6 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 						return nil, fmt.Errorf("unexpected mock billing request")
 					}
 					return service.GenerateImageAdvanced(ctx, params)
-				},
-				VersionForJob: func(_ context.Context, requestedOwner, job pgtype.UUID) (pgtype.UUID, error) {
-					if requestedOwner == owner && job == mockedJob {
-						return version, nil
-					}
-					return pgtype.UUID{}, nil
 				},
 			},
 		})
@@ -232,7 +260,8 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		completed, err := call(client, "get_infographic_job", args)
-		if err != nil || completed.IsError || completed.StructuredContent.(map[string]any)["versionId"] != version.String() {
+		version, versionErr := q.GetImageVersionIDByJob(ctx, mockedJob)
+		if err != nil || versionErr != nil || completed.IsError || completed.StructuredContent.(map[string]any)["versionId"] != version.String() {
 			t.Fatalf("completed mock job must include versionId: %v %v", completed, err)
 		}
 		input["imageBilling"] = map[string]string{"source": "user", "provider": "openai", "credentialId": credential.String()}

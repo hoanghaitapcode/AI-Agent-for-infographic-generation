@@ -45,8 +45,6 @@ type Integrations struct {
 	// VerifyBearer returns a zero UUID and nil for an invalid token, or an error if verification is unavailable.
 	VerifyBearer     func(context.Context, string) (pgtype.UUID, error)
 	GeneratePersonal func(context.Context, *images.Service, images.GenerateImageParams, BillingSelection) (*images.Job, error)
-	// VersionForJob receives an owner and a job whose ownership has already been verified.
-	VersionForJob func(context.Context, pgtype.UUID, pgtype.UUID) (pgtype.UUID, error)
 }
 
 type BillingSelection struct {
@@ -98,6 +96,7 @@ func result(job *images.Job) jobResult {
 	if job.Status == "succeeded" && job.ResultAssetID != nil {
 		out.ResultAssetID = job.ResultAssetID
 		out.AssetPath = AssetPrefix + *job.ResultAssetID
+		out.VersionID = job.VersionID
 	}
 	return out
 }
@@ -150,13 +149,6 @@ func (s *service) status(ctx context.Context, _ *sdk.CallToolRequest, in jobInpu
 	}
 	out := result(job)
 	if out.AssetPath != "" {
-		if s.integrations.VersionForJob != nil {
-			version, err := s.integrations.VersionForJob(ctx, owner, id)
-			if err != nil {
-				return nil, jobResult{}, toolError(err)
-			}
-			out.VersionID = version.String()
-		}
 		asset, data, readErr := s.images.GetAssetData(ctx, owner.String(), *out.ResultAssetID)
 		if readErr == nil && len(data) <= 1024*1024 {
 			return &sdk.CallToolResult{Content: []sdk.Content{

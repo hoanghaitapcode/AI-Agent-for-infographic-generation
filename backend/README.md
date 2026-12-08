@@ -157,11 +157,10 @@ Kiểm thử tích hợp MCP nằm trong bộ PostgreSQL của repo. Ca này dù
 
 ### Ghép OAuth, BYOK và lịch sử ảnh
 
-Các đầu nối ở `httpserver.Adapters.MCPIntegrations`. `TestMCPPostgreSQLIntegration/pending_handoffs` dùng bản giả cho cả ba và kiểm tra chúng qua client MCP. Bản giả chỉ nằm trong bài kiểm thử.
+`get_infographic_job` trả `versionId` do lịch sử ảnh tạo khi job thành công. `TestMCPPostgreSQLIntegration` xác nhận cùng phiên bản xuất hiện đúng một lần trong API lịch sử của artifact. Hai đầu nối còn lại ở `httpserver.Adapters.MCPIntegrations` và được kiểm tra bằng bản giả trong `TestMCPPostgreSQLIntegration/pending_handoffs`.
 
 | Đầu nối | Phần cần bàn giao |
 | --- | --- |
 | `VerifyBearer` | Xác minh token OAuth dành cho MCP rồi trả UUID tài khoản InfoCraft. Trả UUID rỗng khi token không hợp lệ. Khi nối thật, bổ sung metadata discovery và OAuth challenge cho client. Middleware hiện kiểm tra thêm tài khoản còn hoạt động. |
 | `GeneratePersonal` | Truyền `BillingSelection` vào dịch vụ tạo ảnh dùng chung của TV2, giữ nguyên khóa chống trùng và ID trong `GenerateImageParams`. Dịch vụ chung kiểm tra quyền trên khóa cá nhân và thực hiện dispatch. |
-| `VersionForJob` | Tra phiên bản của job đã được kiểm quyền theo `owner` và `jobID`. Trả UUID rỗng khi chưa có phiên bản. `get_infographic_job` chỉ tra khi job có ảnh thành công. |
 
