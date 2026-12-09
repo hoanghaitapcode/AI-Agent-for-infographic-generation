@@ -14,6 +14,8 @@
   ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],
   ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
   ["images", "TestR04_PostgreSQL_Integration"],
+  ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
+  ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["versions", "TestVersionAPIIntegration"],
   ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
   ["planning", "TestIntegrationPlanningRecoversExpiredLeases"],
