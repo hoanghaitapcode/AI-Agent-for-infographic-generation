@@ -39,7 +39,10 @@ async function studioAPI(page: Page) {
       }
       return route.fulfill({ json: state.document });
     }
-    if (path === `${artifact}/jobs/latest`) return route.fulfill({ json: { job: state.job } });
+    if (path === `${artifact}/jobs/latest`) {
+      const kind = new URL(request.url()).searchParams.get("kind");
+      return route.fulfill({ json: { job: kind === "edit_image" ? null : state.job } });
+    }
     if (path === `${artifact}/image-versions`) {
       const before = new URL(request.url()).searchParams.get("before");
       const versions = state.versions.filter(item => before === null || item.versionNumber < Number(before)).toReversed();

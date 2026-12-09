@@ -156,12 +156,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
 		defer cancelExec()
 
-		execRes, execErr := w.executor.Execute(execCtx, GenerateRequest{
-			Prompt:         job.Prompt,
-			IdempotencyKey: job.ProviderRequestKey,
-			Size:           job.Size,
-			Quality:        job.Quality,
-		}, job.ProviderRequestKey)
+		execRes, execErr := w.executeJob(execCtx, job)
 
 		if execErr != nil {
 			var cErr *ClassifiedError
@@ -246,6 +241,29 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 	}
 
 	return nil
+}
+
+func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
+	req := GenerateRequest{Prompt: job.Prompt, IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
+	if job.Kind != JobKindEdit {
+		return w.executor.Execute(ctx, req, job.ProviderRequestKey)
+	}
+	editor, ok := w.executor.(EditExecutor)
+	if !ok {
+		return ImageResult{}, &ClassifiedError{Code: "provider_unavailable", Message: "Image editing is currently unavailable."}
+	}
+	asset, data, err := w.service.GetAssetData(ctx, "", job.SourceAssetID)
+	if err != nil || asset.ProjectID != job.ProjectID {
+		return ImageResult{}, &ClassifiedError{Code: "source_image_unavailable", Message: "The source image could not be loaded."}
+	}
+	if len(data) > maxEditSourceBytes {
+		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image exceeds 8 MiB."}
+	}
+	validated, err := w.validator.ValidateImage(ctx, data)
+	if err != nil {
+		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image is invalid."}
+	}
+	return editor.Edit(ctx, req, job.ProviderRequestKey, validated.Bytes, validated.MIME)
 }
 
 // Run bắt đầu worker loop với app lifecycle context.

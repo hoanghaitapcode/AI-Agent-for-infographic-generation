@@ -79,3 +79,7 @@ func (m *MockAdapter) Execute(ctx context.Context, req images.GenerateRequest, p
 
 // Đảm bảo MockAdapter tuân thủ interface images.ImageAdapter
 var _ images.ImageAdapter = (*MockAdapter)(nil)
+
+func (m *MockAdapter) Edit(ctx context.Context, req images.GenerateRequest, providerKey string, _ []byte, _ string) (images.ImageResult, error) {
+	return m.Execute(ctx, req, providerKey)
+}

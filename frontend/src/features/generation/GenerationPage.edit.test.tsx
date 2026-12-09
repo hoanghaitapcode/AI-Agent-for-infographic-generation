@@ -1,0 +1,142 @@
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/i18n/testing";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { fixture } from "@/features/editor/tests/fixture";
+import type { EditImageRequest, ImageEditJob, ImageVersion } from "@/features/images/api";
+import { GenerationPage } from "./GenerationPage";
+
+const router = { push: vi.fn(), replace: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+const projectId = "11111111-1111-4111-8111-111111111111";
+const artifactId = "22222222-2222-4222-8222-222222222222";
+const jobId = "33333333-3333-4333-8333-333333333333";
+const uploadedId = "44444444-4444-4444-8444-444444444444";
+const path = `/api/v1/projects/${projectId}/artifacts/${artifactId}`;
+const version = (versionNumber: number, parentVersionId: string | null = null): ImageVersion => ({
+  versionId: `version-${versionNumber}`, versionNumber, parentVersionId,
+  operation: parentVersionId ? "edit" : "generate", assetId: `image-${versionNumber}`,
+  assetUrl: `/api/v1/assets/image-${versionNumber}`, createdAt: "2026-01-01T00:00:00Z",
+});
+
+type Incoming = { path: string; method: string; body: unknown };
+
+function stubWorkspace(handle: (request: Incoming) => Response | Promise<Response>) {
+  const calls: Incoming[] = [];
+  vi.stubGlobal("fetch", async (url: RequestInfo | URL, options?: RequestInit) => {
+    const request = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body };
+    calls.push(request);
+    if (request.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
+    if (request.path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
+    if (request.path === `${path}/document` && request.method === "GET") return Response.json({ ...fixture(), documentId: artifactId, elements: [] });
+    if (request.path === path) return Response.json({ artifact: { id: artifactId, prompt: "" } });
+    if (request.path === `${path}/jobs/latest`) return Response.json({ job: null });
+    if (request.path === "/api/v1/capabilities") return Response.json({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" } });
+    if (request.path.startsWith("/api/v1/assets/") && request.method === "GET") return new Response(new Blob(["test"], { type: "image/png" }));
+    return handle(request);
+  });
+  return calls;
+}
+
+const tick = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const mount = async () => {
+  const page = render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded />);
+  await tick();
+  return page;
+};
+const inputPrompt = (value: string) => fireEvent.change(screen.getByLabelText("Bạn muốn thay đổi điều gì?"), { target: { value } });
+const submit = () => fireEvent.click(screen.getByRole("button", { name: "Chỉnh ảnh" }));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  sessionStorage.clear();
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:mock-image"; }
+    static revokeObjectURL() { /* no real URL was created */ }
+  });
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it("edits a selected version, respects the version viewed during processing, and can edit the new result", async () => {
+  const first = version(1);
+  const second = version(2);
+  const third = version(3, first.versionId);
+  let latest: ImageEditJob | null = null;
+  let complete = false;
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: complete ? [third, second, first] : [second, first], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: latest });
+    if (request.path === `${path}/images/edit`) {
+      const input = request.body as EditImageRequest;
+      latest = { ...input, kind: "edit_image", jobId, projectId, artifactId, status: "queued" };
+      return Response.json(latest, { status: 202 });
+    }
+    if (request.path === `/api/v1/jobs/${jobId}`) return Response.json(complete ? { ...latest, status: "succeeded", resultAssetId: third.assetId, versionId: third.versionId } : latest);
+    return new Response("", { status: 404 });
+  });
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Phiên bản 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền sang xanh");
+  submit();
+  submit();
+  await tick();
+
+  const posts = () => calls.filter(call => call.path === `${path}/images/edit`);
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0].body).toEqual({ prompt: "Đổi nền sang xanh", idempotencyKey: expect.any(String), sourceVersionId: first.versionId });
+  fireEvent.click(screen.getByRole("button", { name: "Phiên bản 2" }));
+  complete = true;
+  await tick(1500);
+  expect(screen.getByRole("button", { name: "Phiên bản 2" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Phiên bản 3" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Xem ảnh đã chỉnh" }));
+  expect(screen.getByRole("button", { name: "Phiên bản 3" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Áp dụng vào tài liệu" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Làm ảnh sáng hơn");
+  submit();
+  await tick();
+  expect(posts()).toHaveLength(2);
+  expect(posts()[1].body).toEqual({ prompt: "Làm ảnh sáng hơn", idempotencyKey: expect.any(String), sourceVersionId: third.versionId });
+  expect(calls.some(call => call.path === `${path}/document` && call.method !== "GET")).toBe(false);
+});
+
+it("reuses the same uploaded source and key after a timeout and resumes an accepted edit with GET after reload", async () => {
+  let posts = 0;
+  let latest: ImageEditJob | null = null;
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: latest });
+    if (request.path === "/api/v1/assets/upload") return Response.json({ projectId, assetId: uploadedId });
+    if (request.path === `${path}/images/edit`) {
+      if (++posts === 1) return new Promise<Response>(() => {});
+      const input = request.body as EditImageRequest;
+      latest = { ...input, kind: "edit_image", jobId, projectId, artifactId, status: "queued" };
+      return Response.json(latest, { status: 202 });
+    }
+    if (request.path === `/api/v1/jobs/${jobId}`) return Response.json(latest);
+    return new Response("", { status: 404 });
+  });
+  const mounted = await mount();
+  fireEvent.change(screen.getByLabelText("Tải ảnh nguồn"), { target: { files: [new File(["test"], "source.png", { type: "image/png" })] } });
+  inputPrompt("Đổi nền sang xanh");
+  submit();
+  await tick(15000);
+  expect(posts).toBe(1);
+  mounted.unmount();
+  const resumed = await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Thử lại yêu cầu chỉnh cũ" }));
+  await tick();
+  const requests = calls.filter(call => call.path === `${path}/images/edit`);
+  expect(requests).toHaveLength(2);
+  expect(requests[1].body).toEqual(requests[0].body);
+  expect(requests[0].body).toEqual({ prompt: "Đổi nền sang xanh", idempotencyKey: expect.any(String), sourceAssetId: uploadedId });
+  expect(calls.filter(call => call.path === "/api/v1/assets/upload")).toHaveLength(1);
+  resumed.unmount();
+  const reads = calls.filter(call => call.path === `/api/v1/jobs/${jobId}`).length;
+  await mount();
+  expect(posts).toBe(2);
+  expect(calls.filter(call => call.path === `/api/v1/jobs/${jobId}`)).toHaveLength(reads + 1);
+});

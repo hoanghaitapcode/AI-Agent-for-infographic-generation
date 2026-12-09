@@ -1,0 +1,199 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditImageRequest, type ImageEditJob, type ImageEditSource } from "@/features/images/api";
+import { boundedImageRequest } from "@/features/images/request-lifetime";
+import { defaultDeadlines } from "@/features/images/workflow";
+import { APIError } from "@/lib/api/client";
+import { PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
+
+export type EditDraftSource = ImageEditSource | { file: File };
+
+type Attempt = { request: EditImageRequest; jobId?: string };
+type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "statusFailed";
+type EditState = {
+  busy: "checking" | "uploading" | "submitting" | null;
+  job: ImageEditJob | null;
+  attempt: Attempt | null;
+  error: EditError | null;
+};
+
+const initialState: EditState = { busy: "checking", job: null, attempt: null, error: null };
+
+function readAttempt(key: string): Attempt | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    const req = saved?.request;
+    if (!req || typeof req.prompt !== "string" || !req.prompt.trim() || req.prompt.length > PROMPT_MAX_LENGTH ||
+      typeof req.idempotencyKey !== "string" || !req.idempotencyKey ||
+      (saved.jobId !== undefined && (typeof saved.jobId !== "string" || !saved.jobId))) return null;
+    const sourceAssetId = typeof req.sourceAssetId === "string" ? req.sourceAssetId : "";
+    const sourceVersionId = typeof req.sourceVersionId === "string" ? req.sourceVersionId : "";
+    if (Boolean(sourceAssetId) === Boolean(sourceVersionId)) return null;
+    const source = sourceVersionId ? { sourceVersionId } : { sourceAssetId };
+    return { request: { ...source, prompt: req.prompt, idempotencyKey: req.idempotencyKey }, jobId: saved.jobId };
+  } catch { return null; }
+}
+
+function saveAttempt(key: string, attempt: Attempt | null) {
+  try {
+    if (attempt) sessionStorage.setItem(key, JSON.stringify(attempt));
+    else sessionStorage.removeItem(key);
+  } catch { /* The latest-job endpoint can still recover an accepted edit. */ }
+}
+
+function isPending(job: ImageEditJob) {
+  return job.status === "queued" || job.status === "running";
+}
+
+function checkJob(job: ImageEditJob, projectId: string, artifactId: string, expected?: { jobId?: string; idempotencyKey?: string }) {
+  if (!job || job.kind !== "edit_image" || !job.jobId || job.projectId !== projectId || job.artifactId !== artifactId ||
+    !["queued", "running", "succeeded", "failed", "cancelled"].includes(job.status) ||
+    (expected?.jobId && job.jobId !== expected.jobId) ||
+    (expected?.idempotencyKey && job.idempotencyKey !== expected.idempotencyKey)) {
+    throw new Error("Unexpected image edit job response");
+  }
+}
+
+export function useImageEdit(projectId: string, artifactId: string | undefined, sessionScope: number | null) {
+  const scope = JSON.stringify([projectId, artifactId, sessionScope]);
+  const [stateScope, setStateScope] = useState(scope);
+  const [state, setState] = useState(initialState);
+  const [lookup, setLookup] = useState(0);
+  const [poll, setPoll] = useState(0);
+  const context = useRef<{ key: string; controller: AbortController } | null>(null);
+  const sending = useRef<AbortController | null>(null);
+
+  if (stateScope !== scope) {
+    setStateScope(scope);
+    setState(initialState);
+  }
+
+  useEffect(() => {
+    if (!artifactId || sessionScope === null) return;
+    const { userId } = sessionIdentity.getSnapshot();
+    if (!userId) return;
+    const controller = new AbortController();
+    const key = `infocraft:image-edit:${JSON.stringify([userId, projectId, artifactId])}`;
+    context.current = { key, controller };
+    const active = () => !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
+
+    void Promise.resolve().then(async () => {
+      if (!active()) return;
+      const attempt = readAttempt(key);
+      if (attempt?.jobId) {
+        setState({ ...initialState, busy: null, attempt });
+        return;
+      }
+      try {
+        const { job: latest } = await boundedImageRequest(defaultDeadlines.pollMs, signal => getLatestImageEdit(projectId, artifactId, signal), controller.signal);
+        if (!active()) return;
+        const job = attempt && latest?.idempotencyKey !== attempt.request.idempotencyKey ? null : latest;
+        if (job) checkJob(job, projectId, artifactId);
+        const nextAttempt = attempt && job ? { ...attempt, jobId: job.jobId } : attempt;
+        if (job && nextAttempt) saveAttempt(key, isPending(job) ? nextAttempt : null);
+        setState({ busy: null, job, attempt: nextAttempt, error: nextAttempt && !job ? "unconfirmed" : null });
+      } catch {
+        if (active()) setState({ busy: null, job: null, attempt, error: attempt ? "unconfirmed" : "lookupFailed" });
+      }
+    });
+
+    return () => {
+      controller.abort("scope_changed");
+      if (context.current?.controller === controller) context.current = null;
+      if (sending.current === controller) sending.current = null;
+    };
+  }, [artifactId, lookup, projectId, sessionScope]);
+
+  const pollJobId = state.job && isPending(state.job) ? state.job.jobId : !state.job ? state.attempt?.jobId : undefined;
+  const pending = Boolean(pollJobId);
+  const pollRequestKey = state.attempt?.request.idempotencyKey;
+
+  useEffect(() => {
+    if (!artifactId || sessionScope === null || !pollJobId) return;
+    const current = context.current;
+    if (!current) return;
+    const activeJobId = pollJobId;
+    const activeArtifactId = artifactId;
+    const controller = new AbortController();
+    const deadline = Date.now() + defaultDeadlines.budgetMs;
+    let timer: ReturnType<typeof setTimeout>;
+    const active = () => !current.controller.signal.aborted && !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
+
+    async function refresh() {
+      try {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error("Image edit status check timed out");
+        const job = await boundedImageRequest(Math.min(defaultDeadlines.pollMs, remaining), signal => getImageEditStatus(activeJobId, signal), controller.signal);
+        if (!active()) return;
+        checkJob(job, projectId, activeArtifactId, { jobId: activeJobId, idempotencyKey: pollRequestKey });
+        if (!isPending(job)) saveAttempt(current!.key, null);
+        setState(previous => ({ ...previous, job: { ...job, prompt: job.prompt ?? previous.job?.prompt }, error: null }));
+        if (isPending(job)) timer = setTimeout(() => void refresh(), defaultDeadlines.intervalMs);
+      } catch {
+        if (active()) setState(previous => ({ ...previous, error: "statusFailed" }));
+      }
+    }
+
+    void refresh();
+    return () => { clearTimeout(timer); controller.abort("scope_changed"); };
+  }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
+
+  async function submit(source?: EditDraftSource, prompt?: string) {
+    const current = context.current;
+    if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return;
+    const { controller, key } = current;
+    const active = () => !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
+    if (!active()) return;
+    let attempt = state.error === "unconfirmed" ? state.attempt : null;
+    const description = prompt?.trim();
+    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source)) return;
+    sending.current = controller;
+
+    try {
+      if (!attempt && source && description) {
+        let selected: ImageEditSource;
+        if ("file" in source) {
+          setState(previous => ({ ...previous, busy: "uploading", error: null }));
+          const uploaded = await boundedImageRequest(REQUEST_TIMEOUT_MS, signal => imageAPI.uploadAsset(projectId, source.file, undefined, signal), controller.signal);
+          if (!active()) return;
+          if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected source image");
+          selected = { sourceAssetId: uploaded.assetId };
+        } else selected = source;
+        attempt = { request: { ...selected, prompt: description, idempotencyKey: crypto.randomUUID() } };
+      }
+      if (!attempt) return;
+      const request = attempt.request;
+      saveAttempt(key, attempt);
+      setState({ busy: "submitting", job: null, attempt, error: null });
+      const job = await boundedImageRequest(REQUEST_TIMEOUT_MS, signal => editImage(projectId, artifactId, request, signal), controller.signal);
+      if (!active()) return;
+      checkJob(job, projectId, artifactId, { idempotencyKey: request.idempotencyKey });
+      const nextAttempt = { request, jobId: job.jobId };
+      saveAttempt(key, isPending(job) ? nextAttempt : null);
+      setState({ busy: null, job, attempt: nextAttempt, error: null });
+    } catch (error) {
+      if (!active()) return;
+      const rejected = error instanceof APIError && [400, 401, 403, 404, 409, 413, 415, 422].includes(error.status);
+      if (!attempt || rejected) saveAttempt(key, null);
+      setState(previous => ({ ...previous, busy: null, attempt: rejected ? null : attempt,
+        error: !attempt ? "uploadFailed" : rejected ? "submitFailed" : "unconfirmed" }));
+    } finally {
+      if (sending.current === controller) sending.current = null;
+    }
+  }
+
+  return {
+    ...state, pending, submit,
+    retryStatus: () => {
+      if (pollJobId) {
+        setState(previous => ({ ...previous, error: null }));
+        setPoll(previous => previous + 1);
+      } else {
+        setState(initialState);
+        setLookup(previous => previous + 1);
+      }
+    },
+  };
+}

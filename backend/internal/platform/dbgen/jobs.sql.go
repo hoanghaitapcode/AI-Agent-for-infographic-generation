@@ -131,8 +131,8 @@ type CreateJobParams struct {
 	RequestPayload     []byte      `json:"request_payload"`
 	Provider           string      `json:"provider"`
 	ProviderJobID      pgtype.Text `json:"provider_job_id"`
-	TargetID           string      `json:"target_id"`
-	BaseRevision       int32       `json:"base_revision"`
+	TargetID           pgtype.Text `json:"target_id"`
+	BaseRevision       pgtype.Int4 `json:"base_revision"`
 	RequestFingerprint pgtype.Text `json:"request_fingerprint"`
 	ExecutionPhase     string      `json:"execution_phase"`
 	ProviderRequestKey pgtype.Text `json:"provider_request_key"`

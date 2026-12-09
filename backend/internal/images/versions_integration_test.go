@@ -90,6 +90,9 @@ func TestImageVersionsBackfillIntegration(t *testing.T) {
 
 func TestImageVersionsDatabaseIntegration(t *testing.T) {
 	pool := testutil.Database(t)
+	t.Run("StandaloneEditVersionChain", func(t *testing.T) {
+		testStandaloneImageVersionChain(t, pool)
+	})
 	owner := testutil.Owner(t, pool)
 	otherOwner := testutil.Owner(t, pool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -16,13 +16,13 @@ func (r *DBRepository) ArtifactDocument(ctx context.Context, projectID, ownerID,
 	return raw, err
 }
 
-func (r *DBRepository) LatestArtifactJob(ctx context.Context, projectID, ownerID, artifactID string) (*Job, error) {
+func (r *DBRepository) LatestArtifactJob(ctx context.Context, projectID, ownerID, artifactID, kind string) (*Job, error) {
 	if _, err := r.ArtifactDocument(ctx, projectID, ownerID, artifactID); err != nil {
 		return nil, ErrProjectNotFound
 	}
 	var id pgtype.UUID
-	err := r.db.QueryRow(ctx, `SELECT id FROM jobs WHERE project_id=$1::uuid AND document_id=$2::uuid
-		ORDER BY created_at DESC,id DESC LIMIT 1`, projectID, artifactID).Scan(&id)
+	err := r.db.QueryRow(ctx, `SELECT id FROM jobs WHERE project_id=$1::uuid AND document_id=$2::uuid AND kind=$3
+		ORDER BY created_at DESC,id DESC LIMIT 1`, projectID, artifactID, kind).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -33,13 +33,17 @@ func (r *DBRepository) LatestArtifactJob(ctx context.Context, projectID, ownerID
 }
 
 func (s *Service) LatestArtifactJob(ctx context.Context, projectID, ownerID, artifactID string) (*Job, error) {
+	return s.latestArtifactJob(ctx, projectID, ownerID, artifactID, JobKindGenerate)
+}
+
+func (s *Service) latestArtifactJob(ctx context.Context, projectID, ownerID, artifactID, kind string) (*Job, error) {
 	repo, ok := s.repo.(interface {
-		LatestArtifactJob(context.Context, string, string, string) (*Job, error)
+		LatestArtifactJob(context.Context, string, string, string, string) (*Job, error)
 	})
 	if !ok {
 		return nil, ErrProjectNotFound
 	}
-	job, err := repo.LatestArtifactJob(ctx, projectID, ownerID, artifactID)
+	job, err := repo.LatestArtifactJob(ctx, projectID, ownerID, artifactID, kind)
 	if err != nil || job == nil {
 		return job, err
 	}

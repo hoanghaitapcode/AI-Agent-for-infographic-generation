@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { useImageVersions } from "./useImageVersions";
 import styles from "./generation.module.css";
 
-export function ImageVersionStrip({ history, pending }: { history: ReturnType<typeof useImageVersions>; pending: boolean }) {
+export function ImageVersionStrip({ history, pending, onSelect }: { history: ReturnType<typeof useImageVersions>; pending: boolean; onSelect?: () => void }) {
   const t = useTranslations("generation.imageHistory");
   const list = useRef<HTMLUListElement>(null);
   const versionId = history.selected?.versionId;
@@ -42,7 +42,10 @@ export function ImageVersionStrip({ history, pending }: { history: ReturnType<ty
       buttons[next]?.focus();
     }}>
       {history.items.map(item => <li key={item.versionId}>
-        <button type="button" aria-pressed={item.versionId === versionId} aria-label={t("version", { number: item.versionNumber })} onClick={() => history.select(item.versionId, pending)}>
+        <button type="button" aria-pressed={item.versionId === versionId} aria-label={t("version", { number: item.versionNumber })} onClick={() => {
+          onSelect?.();
+          history.select(item.versionId, pending);
+        }}>
           {/* The same authenticated asset URL serves the preview and the native lazy thumbnail. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={item.assetUrl} alt="" loading="lazy" decoding="async" width={68} height={52} />

@@ -66,8 +66,11 @@ type Job struct {
 	ID                 string     `json:"jobId"`
 	ProjectID          string     `json:"projectId"`
 	DocumentID         string     `json:"artifactId,omitempty"`
-	TargetID           string     `json:"targetId"`
-	BaseRevision       int64      `json:"baseRevision"`
+	Kind               string     `json:"kind"`
+	TargetID           string     `json:"targetId,omitempty"`
+	BaseRevision       int64      `json:"baseRevision,omitempty"`
+	SourceAssetID      string     `json:"sourceAssetId,omitempty"`
+	SourceVersionID    string     `json:"sourceVersionId,omitempty"`
 	IdempotencyKey     string     `json:"idempotencyKey"`
 	ProviderJobID      string     `json:"providerJobId"`
 	ProviderMode       string     `json:"providerMode"` // "mock" | "real"
@@ -110,15 +113,18 @@ type GenerationScope struct {
 }
 
 type NormalizedGenerationInput struct {
-	ArtifactID     string
-	TargetID       string
-	BaseRevision   int64
-	Prompt         string
-	IdempotencyKey string
-	Fingerprint    string
-	DocumentSpec   []byte
-	Size           string
-	Quality        string
+	Kind            string
+	ArtifactID      string
+	TargetID        string
+	BaseRevision    int64
+	SourceAssetID   string
+	SourceVersionID string
+	Prompt          string
+	IdempotencyKey  string
+	Fingerprint     string
+	DocumentSpec    []byte
+	Size            string
+	Quality         string
 }
 
 type GenerateImageParams struct {
@@ -233,7 +239,7 @@ func (r *MemoryRepository) GetAssetByIDAndOwner(ctx context.Context, id string, 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	asset, exists := r.assets[id]
-	if !exists {
+	if !exists || !r.verifyProjectOwnerLocked(asset.ProjectID, ownerID) {
 		return nil, ErrAssetNotFound
 	}
 	return asset, nil
@@ -279,7 +285,7 @@ func (r *MemoryRepository) GetJobByIDAndOwner(ctx context.Context, id string, ow
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	job, exists := r.jobs[id]
-	if !exists {
+	if !exists || !r.verifyProjectOwnerLocked(job.ProjectID, ownerID) {
 		return nil, ErrJobNotFound
 	}
 	return job, nil
@@ -405,7 +411,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		return nil, ErrIdempotencyConflict
 	}
 
-	if len(input.DocumentSpec) > 0 {
+	if input.Kind != JobKindEdit && len(input.DocumentSpec) > 0 {
 		if err := validateTargetElementInSpec(input.DocumentSpec, input.TargetID, input.BaseRevision); err != nil {
 			return nil, err
 		}
@@ -413,13 +419,20 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 
 	jobID := newUUID()
 	provReqKey := "req-" + jobID
+	kind := input.Kind
+	if kind == "" {
+		kind = JobKindGenerate
+	}
 
 	job := &Job{
 		ID:                 jobID,
 		ProjectID:          scope.ProjectID,
 		DocumentID:         input.ArtifactID,
+		Kind:               kind,
 		TargetID:           input.TargetID,
 		BaseRevision:       input.BaseRevision,
+		SourceAssetID:      input.SourceAssetID,
+		SourceVersionID:    input.SourceVersionID,
 		IdempotencyKey:     input.IdempotencyKey,
 		ProviderJobID:      "",
 		ProviderMode:       provider.ProviderMode,
@@ -667,6 +680,12 @@ func computeRequestFingerprint(projectID, documentID, targetID string, baseRevis
 }
 
 func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
+	if input.Kind == JobKindEdit {
+		return existing.Kind == JobKindEdit && input.Fingerprint != "" && existing.RequestFingerprint == input.Fingerprint
+	}
+	if existing.Kind == JobKindEdit {
+		return false
+	}
 	if existing.RequestFingerprint != "" && input.Fingerprint != "" {
 		return existing.RequestFingerprint == input.Fingerprint
 	}
@@ -944,20 +963,26 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		}
 	}
 
-	payloadMap := map[string]any{
-		"targetId":     job.TargetID,
-		"baseRevision": job.BaseRevision,
-		"prompt":       job.Prompt,
-		"providerMode": providerMode,
-	}
-	payloadBytes, _ := json.Marshal(payloadMap)
-
 	providerJobID := pgtype.Text{}
 	if job.ProviderJobID != "" {
 		providerJobID = pgtype.Text{String: job.ProviderJobID, Valid: true}
 	}
 
-	kind := "generate_image"
+	kind := job.Kind
+	if kind == "" {
+		kind = JobKindGenerate
+	}
+	payloadMap := map[string]any{"prompt": job.Prompt, "providerMode": providerMode}
+	if kind == JobKindEdit {
+		payloadMap["sourceAssetId"] = job.SourceAssetID
+		if job.SourceVersionID != "" {
+			payloadMap["parentVersionId"] = job.SourceVersionID
+		}
+	} else {
+		payloadMap["targetId"] = job.TargetID
+		payloadMap["baseRevision"] = job.BaseRevision
+	}
+	payloadBytes, _ := json.Marshal(payloadMap)
 	provider := providerMode
 	if provider == "real" {
 		provider = "gpti2"
@@ -986,8 +1011,8 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		RequestPayload:     payloadBytes,
 		Provider:           provider,
 		ProviderJobID:      providerJobID,
-		TargetID:           job.TargetID,
-		BaseRevision:       int32(job.BaseRevision),
+		TargetID:           pgtype.Text{String: job.TargetID, Valid: kind != JobKindEdit},
+		BaseRevision:       pgtype.Int4{Int32: int32(job.BaseRevision), Valid: kind != JobKindEdit},
 		RequestFingerprint: reqFingerprint,
 		ExecutionPhase:     phase,
 		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
@@ -1214,13 +1239,14 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		return nil, fmt.Errorf("failed to lock document: %w", err)
 	}
 
-	if int64(docRow.Revision) != input.BaseRevision {
-		return nil, ErrDocumentChanged
-	}
-
-	if len(docRow.Spec) > 0 {
-		if err := validateTargetElementInSpec(docRow.Spec, input.TargetID, input.BaseRevision); err != nil {
-			return nil, err
+	if input.Kind != JobKindEdit {
+		if int64(docRow.Revision) != input.BaseRevision {
+			return nil, ErrDocumentChanged
+		}
+		if len(docRow.Spec) > 0 {
+			if err := validateTargetElementInSpec(docRow.Spec, input.TargetID, input.BaseRevision); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -1236,11 +1262,19 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		providerName = "gpti2"
 	}
 
-	payloadMap := map[string]any{
-		"targetId":     input.TargetID,
-		"baseRevision": input.BaseRevision,
-		"prompt":       input.Prompt,
-		"providerMode": provider.ProviderMode,
+	kind := input.Kind
+	if kind == "" {
+		kind = JobKindGenerate
+	}
+	payloadMap := map[string]any{"prompt": input.Prompt, "providerMode": provider.ProviderMode}
+	if kind == JobKindEdit {
+		payloadMap["sourceAssetId"] = input.SourceAssetID
+		if input.SourceVersionID != "" {
+			payloadMap["parentVersionId"] = input.SourceVersionID
+		}
+	} else {
+		payloadMap["targetId"] = input.TargetID
+		payloadMap["baseRevision"] = input.BaseRevision
 	}
 	if input.Size != "" {
 		payloadMap["size"] = input.Size
@@ -1256,14 +1290,14 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		ID:                 jobUUID,
 		ProjectID:          projUUID,
 		DocumentID:         docUUID,
-		Kind:               "generate_image",
+		Kind:               kind,
 		Status:             "queued",
 		IdempotencyKey:     input.IdempotencyKey,
 		RequestPayload:     payloadBytes,
 		Provider:           providerName,
 		ProviderJobID:      pgtype.Text{Valid: false},
-		TargetID:           input.TargetID,
-		BaseRevision:       int32(input.BaseRevision),
+		TargetID:           pgtype.Text{String: input.TargetID, Valid: kind != JobKindEdit},
+		BaseRevision:       pgtype.Int4{Int32: int32(input.BaseRevision), Valid: kind != JobKindEdit},
 		RequestFingerprint: pgtype.Text{String: input.Fingerprint, Valid: true},
 		ExecutionPhase:     "reserved",
 		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
@@ -1522,7 +1556,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 	var promptStr string
 	var sizeStr string
-	var qualityStr string
+	var qualityStr, sourceAssetID, sourceVersionID string
 	providerMode := row.Provider
 	if providerMode == "gpti2" {
 		providerMode = "real"
@@ -1539,6 +1573,8 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 			if q, ok := payload["quality"].(string); ok {
 				qualityStr = q
 			}
+			sourceAssetID, _ = payload["sourceAssetId"].(string)
+			sourceVersionID, _ = payload["parentVersionId"].(string)
 			if pm, ok := payload["providerMode"].(string); ok && pm != "" {
 				providerMode = pm
 			}
@@ -1591,8 +1627,11 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		ID:                 idStr,
 		ProjectID:          projStr,
 		DocumentID:         uuidToString(row.DocumentID),
-		TargetID:           row.TargetID,
-		BaseRevision:       int64(row.BaseRevision),
+		Kind:               row.Kind,
+		TargetID:           row.TargetID.String,
+		BaseRevision:       int64(row.BaseRevision.Int32),
+		SourceAssetID:      sourceAssetID,
+		SourceVersionID:    sourceVersionID,
 		IdempotencyKey:     row.IdempotencyKey,
 		ProviderJobID:      providerJobID,
 		ProviderMode:       providerMode,
@@ -2111,7 +2150,7 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 	s.mu.Unlock()
 
 	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
-	if !hasWorker && (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
+	if job.Kind != JobKindEdit && !hasWorker && (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {

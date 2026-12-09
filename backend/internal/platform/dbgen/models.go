@@ -98,8 +98,8 @@ type Job struct {
 	RequestPayload     []byte             `json:"request_payload"`
 	Provider           string             `json:"provider"`
 	ProviderJobID      pgtype.Text        `json:"provider_job_id"`
-	TargetID           string             `json:"target_id"`
-	BaseRevision       int32              `json:"base_revision"`
+	TargetID           pgtype.Text        `json:"target_id"`
+	BaseRevision       pgtype.Int4        `json:"base_revision"`
 	ResultAssetID      pgtype.UUID        `json:"result_asset_id"`
 	ErrorMessage       pgtype.Text        `json:"error_message"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
