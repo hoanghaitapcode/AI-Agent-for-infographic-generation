@@ -140,3 +140,59 @@ it("reuses the same uploaded source and key after a timeout and resumes an accep
   expect(posts).toBe(2);
   expect(calls.filter(call => call.path === `/api/v1/jobs/${jobId}`)).toHaveLength(reads + 1);
 });
+
+it("only checks the known job after an unknown provider outcome until a new charge is acknowledged", async () => {
+  const source = version(1);
+  const newJobId = "55555555-5555-4555-8555-555555555555";
+  let latest: ImageEditJob | null = null;
+  const requests: EditImageRequest[] = [];
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [source], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: latest });
+    if (request.path === `${path}/images/edit` && request.method === "POST") {
+      const input = request.body as EditImageRequest;
+      requests.push(input);
+      latest = { ...input, kind: "edit_image", jobId: requests.length === 1 ? jobId : newJobId, projectId, artifactId, status: "queued" };
+      return Response.json(latest, { status: 202 });
+    }
+    if (request.path === `/api/v1/jobs/${jobId}`) {
+      if (!latest) throw new Error("Expected the original request to have been accepted");
+      latest = { ...latest, status: "failed", errorCode: "provider_outcome_unknown" };
+      return Response.json(latest);
+    }
+    if (request.path === `/api/v1/jobs/${newJobId}`) return Response.json(latest);
+    return new Response("", { status: 404 });
+  });
+  const mounted = await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền sang xanh");
+  submit();
+  await tick();
+  expect(requests).toHaveLength(1);
+
+  const newEditButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Bắt đầu lượt chỉnh mới" });
+  expect(newEditButton().disabled).toBe(true);
+  fireEvent.click(newEditButton());
+  fireEvent.submit(newEditButton().closest("form")!);
+  await tick();
+  expect(requests).toHaveLength(1);
+
+  const reads = calls.filter(call => call.path === `/api/v1/jobs/${jobId}` && call.method === "GET").length;
+  fireEvent.click(screen.getByRole("button", { name: "Kiểm tra trạng thái chỉnh ảnh" }));
+  await tick();
+  expect(calls.filter(call => call.path === `/api/v1/jobs/${jobId}` && call.method === "GET")).toHaveLength(reads + 1);
+  expect(requests).toHaveLength(1);
+  expect(newEditButton().disabled).toBe(true);
+
+  mounted.unmount();
+  await mount();
+  expect(newEditButton().disabled).toBe(true);
+  expect(requests).toHaveLength(1);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Tôi hiểu lượt chỉnh mới có thể bị tính thêm phí." }));
+  expect(newEditButton().disabled).toBe(false);
+  fireEvent.click(newEditButton());
+  await tick();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual({ ...requests[0], idempotencyKey: expect.any(String) });
+  expect(requests[1].idempotencyKey).not.toBe(requests[0].idempotencyKey);
+});

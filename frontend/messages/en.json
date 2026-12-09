@@ -727,7 +727,9 @@
       "submitFailed": "Could not submit the edit. Check the source image and instructions.",
       "statusFailed": "Checking the edit status was interrupted.",
       "checkStatus": "Check edit status",
-      "outcomeUnknown": "The provider has not confirmed the edit outcome.",
+      "outcomeUnknown": "The provider has not confirmed the previous edit. It may still complete and be charged. Checking its status does not send another edit request.",
+      "confirmNewCharge": "I understand that a new edit may incur another charge.",
+      "submitNewEdit": "Start a new edit",
       "editFailed": "The edit did not complete. You can try again."
     },
     "imageHistory": {

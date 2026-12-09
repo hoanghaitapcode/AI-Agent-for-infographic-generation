@@ -24,6 +24,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
   const [pickedPrompt, setPickedPrompt] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<string>();
   const [fileError, setFileError] = useState<"fileTooLarge" | "invalidFile" | null>(null);
+  const [confirmedNewEditForJob, setConfirmedNewEditForJob] = useState<string>();
 
   useEffect(() => () => {
     if (filePreview) URL.revokeObjectURL(filePreview);
@@ -42,15 +43,24 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
     (source && "sourceVersionId" in source && edit.job?.sourceVersionId === source.sourceVersionId ? edit.job?.sourceAssetId : undefined);
   const previewUrl = file ? filePreview : previewAssetId ? `/api/v1/assets/${encodeURIComponent(previewAssetId)}` : undefined;
   const retrying = edit.error === "unconfirmed";
+  const uncertainJobId = edit.unknownJob?.jobId;
+  const startsAnotherPaidEdit = Boolean(uncertainJobId && !retrying);
   const locked = Boolean(edit.busy || edit.pending || retrying);
   const canSubmit = !disabled && !edit.busy && !edit.pending && !fileError &&
+    (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
     (retrying || (source && prompt.trim() && prompt.length <= PROMPT_MAX_LENGTH));
   const progress = edit.busy === "checking" ? undefined : edit.busy ??
     (edit.pending && edit.error !== "statusFailed" ? "running" : undefined);
 
   return <section className={styles.imageEdit} aria-labelledby="image-edit-heading">
     <div className={styles.historyHeader}><h3 id="image-edit-heading">{t("title")}</h3><span className={styles.fieldHelp}>{t("defaultProvider")}</span></div>
-    <form onSubmit={event => { event.preventDefault(); if (canSubmit) void edit.submit(source, prompt); }}>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!canSubmit) return;
+      const confirmation = confirmedNewEditForJob;
+      setConfirmedNewEditForJob(undefined);
+      void edit.submit(source, prompt, confirmation);
+    }}>
       <div className={styles.imageEditActions}>
         <label htmlFor="image-edit-file" className={styles.inputLabel}><Upload size={14} />{t("upload")}</label>
         <input id="image-edit-file" type="file" accept="image/png,image/jpeg" aria-describedby="image-edit-file-help" disabled={disabled || locked} onChange={event => {
@@ -83,12 +93,23 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
         <textarea id="image-edit-prompt" rows={3} maxLength={PROMPT_MAX_LENGTH} placeholder={t("promptPlaceholder")} value={prompt}
           disabled={disabled || locked} onChange={event => setPickedPrompt(event.target.value)} />
       </div>}
-      {(source || retrying) && <Button type="submit" size="sm" disabled={!canSubmit}>{retrying ? t("retryRequest") : t("submit")}</Button>}
       {progress && <p className={styles.fieldHelp} role="status"><LoaderCircle size={15} className="inline animate-spin motion-reduce:animate-none" /> {t(progress)}</p>}
       {edit.error && <p className={styles.error} role="alert">{t(edit.error)}</p>}
-      {(edit.error === "statusFailed" || edit.error === "lookupFailed") && <Button type="button" size="sm" variant="outline" onClick={edit.retryStatus}>{t("checkStatus")}</Button>}
+      {(startsAnotherPaidEdit || edit.error === "statusFailed" || edit.error === "lookupFailed") &&
+        <Button type="button" size="sm" variant="outline" disabled={Boolean(edit.busy)} onClick={() => {
+          setConfirmedNewEditForJob(undefined);
+          void edit.retryStatus();
+        }}>{t("checkStatus")}</Button>}
       {(edit.job?.status === "failed" || edit.job?.status === "cancelled") &&
         <p className={styles.error} role="alert">{t(edit.job.errorCode === "provider_outcome_unknown" ? "outcomeUnknown" : "editFailed")}</p>}
+      {startsAnotherPaidEdit && <label className={styles.imageEditActions}>
+        <input type="checkbox" checked={confirmedNewEditForJob === uncertainJobId} disabled={disabled || locked}
+          onChange={event => setConfirmedNewEditForJob(event.target.checked ? uncertainJobId : undefined)} />
+        {t("confirmNewCharge")}
+      </label>}
+      {(source || retrying) && <Button type="submit" size="sm" disabled={!canSubmit}>
+        {retrying ? t("retryRequest") : startsAnotherPaidEdit ? t("submitNewEdit") : t("submit")}
+      </Button>}
       {edit.job?.status === "succeeded" && edit.job.resultAssetId && <div className={styles.imageEditActions}>
         <span className={styles.fieldHelp} role="status">{t("succeeded")}</span>
         <Button type="button" size="sm" variant="outline" onClick={onViewResult}>{t("viewResult")}</Button>

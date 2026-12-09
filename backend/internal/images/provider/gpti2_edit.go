@@ -19,7 +19,6 @@ import (
 
 const (
 	maxGPTi2EditSourceBytes = 8 << 20
-	maxGPTi2EditResultBytes = 16 << 20
 	maxGPTi2EditJSONBytes   = 24 << 20
 )
 
@@ -235,25 +234,28 @@ func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, 
 		return images.ImageResult{}, noImage
 	}
 	item := response.Data[0]
+	// Apply the same output byte/format constraints as the image worker.
+	// Source formats above are the provider's input contract, not this one.
+	maxResultBytes := int(images.DefaultLimits().MaxFileBytes)
 	var edited []byte
 	var err error
 	switch {
 	case item.B64JSON != "":
-		if len(item.B64JSON) > base64.StdEncoding.EncodedLen(maxGPTi2EditResultBytes) {
+		if len(item.B64JSON) > base64.StdEncoding.EncodedLen(maxResultBytes) {
 			return images.ImageResult{}, noImage
 		}
 		edited, err = base64.StdEncoding.DecodeString(item.B64JSON)
 	case item.URL != "":
-		edited, err = downloadGPTi2EditedImage(ctx, client, baseURL, item.URL)
+		edited, err = downloadGPTi2EditedImage(ctx, client, baseURL, item.URL, int64(maxResultBytes))
 	}
 	mime := http.DetectContentType(edited)
-	if _, supported := gpti2EditImageExtension(mime); err != nil || !supported || len(edited) > maxGPTi2EditResultBytes {
+	if err != nil || (mime != "image/png" && mime != "image/jpeg") || len(edited) > maxResultBytes {
 		return images.ImageResult{}, noImage
 	}
 	return images.ImageResult{ProviderJobID: response.ID, ImageBytes: edited, MIMEType: mime, PriceVND: response.PriceVND}, nil
 }
 
-func downloadGPTi2EditedImage(ctx context.Context, client *http.Client, baseURL, assetURL string) ([]byte, error) {
+func downloadGPTi2EditedImage(ctx context.Context, client *http.Client, baseURL, assetURL string, maxResultBytes int64) ([]byte, error) {
 	rejectedDownload := &images.ClassifiedError{Code: "invalid_image_data", Message: "GPTi2's edited image could not be downloaded."}
 	base, err := url.Parse(baseURL)
 	if err != nil {
@@ -275,5 +277,5 @@ func downloadGPTi2EditedImage(ctx context.Context, client *http.Client, baseURL,
 	if response.StatusCode != http.StatusOK {
 		return nil, rejectedDownload
 	}
-	return io.ReadAll(io.LimitReader(response.Body, maxGPTi2EditResultBytes+1))
+	return io.ReadAll(io.LimitReader(response.Body, maxResultBytes+1))
 }

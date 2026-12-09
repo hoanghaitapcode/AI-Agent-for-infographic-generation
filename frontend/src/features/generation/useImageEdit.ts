@@ -109,6 +109,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
   const pollJobId = state.job && isPending(state.job) ? state.job.jobId : !state.job ? state.attempt?.jobId : undefined;
   const pending = Boolean(pollJobId);
   const pollRequestKey = state.attempt?.request.idempotencyKey;
+  const unknownJob = state.job?.errorCode === "provider_outcome_unknown" ? state.job : null;
 
   useEffect(() => {
     if (!artifactId || sessionScope === null || !pollJobId) return;
@@ -140,13 +141,16 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source?: EditDraftSource, prompt?: string) {
+  async function submit(source?: EditDraftSource, prompt?: string, confirmedNewEditForJob?: string) {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return;
     const { controller, key } = current;
     const active = () => !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
     if (!active()) return;
     let attempt = state.error === "unconfirmed" ? state.attempt : null;
+    // A lost POST response can replay its original key. A terminal job with
+    // an unknown paid outcome is different: a new key may incur a new charge.
+    if (!attempt && unknownJob && confirmedNewEditForJob !== unknownJob.jobId) return;
     const description = prompt?.trim();
     if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source)) return;
     sending.current = controller;
@@ -166,7 +170,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
       if (!attempt) return;
       const request = attempt.request;
       saveAttempt(key, attempt);
-      setState({ busy: "submitting", job: null, attempt, error: null });
+      setState({ busy: "submitting", job: unknownJob, attempt, error: null });
       const job = await boundedImageRequest(REQUEST_TIMEOUT_MS, signal => editImage(projectId, artifactId, request, signal), controller.signal);
       if (!active()) return;
       checkJob(job, projectId, artifactId, { idempotencyKey: request.idempotencyKey });
@@ -184,16 +188,37 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     }
   }
 
-  return {
-    ...state, pending, submit,
-    retryStatus: () => {
-      if (pollJobId) {
-        setState(previous => ({ ...previous, error: null }));
-        setPoll(previous => previous + 1);
-      } else {
-        setState(initialState);
-        setLookup(previous => previous + 1);
+  async function retryStatus() {
+    if (state.busy || sending.current) return;
+    if (pollJobId) {
+      setState(previous => ({ ...previous, error: null }));
+      setPoll(previous => previous + 1);
+      return;
+    }
+    if (unknownJob) {
+      const current = context.current;
+      if (!current || !artifactId || sessionScope === null || state.error === "unconfirmed") return;
+      const { controller } = current;
+      const active = () => !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
+      if (!active()) return;
+      sending.current = controller;
+      setState(previous => ({ ...previous, busy: "checking", error: null }));
+      try {
+        // Read this exact job; never submit a provider request to check it.
+        const job = await boundedImageRequest(defaultDeadlines.pollMs, signal => getImageEditStatus(unknownJob.jobId, signal), controller.signal);
+        if (!active()) return;
+        checkJob(job, projectId, artifactId, { jobId: unknownJob.jobId, idempotencyKey: unknownJob.idempotencyKey });
+        setState(previous => ({ ...previous, busy: null, job: { ...job, prompt: job.prompt ?? previous.job?.prompt } }));
+      } catch {
+        if (active()) setState(previous => ({ ...previous, busy: null, error: "statusFailed" }));
+      } finally {
+        if (sending.current === controller) sending.current = null;
       }
-    },
-  };
+      return;
+    }
+    setState(initialState);
+    setLookup(previous => previous + 1);
+  }
+
+  return { ...state, pending, submit, retryStatus, unknownJob };
 }
