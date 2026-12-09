@@ -297,7 +297,7 @@ test("studio: personal OpenAI edit works with the platform off and saves a separ
   await page.getByLabel("What would you like to change?").fill("Change the background to blue");
   const edit = page.getByRole("button", { name: "Edit image", exact: true });
   await expect(edit).toBeDisabled();
-  await page.getByLabel("Edit billing source").selectOption("openai");
+  await page.getByRole("combobox", { name: "Edit billing source", exact: true }).selectOption("openai");
   await expect(edit).toBeDisabled();
   await page.getByLabel("Personal API key").selectOption("openai-fixture");
   await edit.click();
