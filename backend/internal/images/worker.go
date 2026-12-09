@@ -156,14 +156,37 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
 		defer cancelExec()
 
-		execRes, execErr := w.executor.Execute(execCtx, GenerateRequest{
+		req := GenerateRequest{
 			Prompt:         job.Prompt,
 			IdempotencyKey: job.ProviderRequestKey,
 			Size:           job.Size,
 			Quality:        job.Quality,
-		}, job.ProviderRequestKey)
+		}
+		var execRes ImageResult
+		var execErr error
+		private := job.isBYOK()
+		switch {
+		case private && w.service != nil:
+			execRes, execErr = w.service.executeBYOK(execCtx, job, req)
+		case private || w.executor == nil:
+			execErr = safeBYOKFailure("provider_unavailable")
+		default:
+			execRes, execErr = w.executor.Execute(execCtx, req, job.ProviderRequestKey)
+		}
 
 		if execErr != nil {
+			if private {
+				// Execution-time failures are sanitized before storage.
+				// Finalize as terminal; ambiguous outcomes are not enqueued again.
+				var e *ClassifiedError
+				code := "provider_outcome_unknown"
+				if errors.As(execErr, &e) && e != nil {
+					code = e.Code
+				}
+				safe := safeBYOKFailure(code)
+				_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, safe.Code, safe.Message)
+				return finishErr
+			}
 			var cErr *ClassifiedError
 			code := "provider_error"
 			if errors.As(execErr, &cErr) {
