@@ -14,7 +14,7 @@ button or changing the account's existing navigation.
   state and invalidate cached or in-flight results on an account/session switch.
   Key `ImageCredentialsPanel` with that same account/session boundary using
   `accountScopeKey`. Keep the panel outside the studio form. When opening it
-  through `onManageCredentials(provider)`, preserve the studio prompt.
+  through `onManageCredentials(provider, trigger)`, preserve the studio prompt.
 - Pass an error mapped by the caller to safe, localized copy, not the body of a
   provider or vault response. Keep the selected source and prompt after an error;
   do not change the billing source to recover.

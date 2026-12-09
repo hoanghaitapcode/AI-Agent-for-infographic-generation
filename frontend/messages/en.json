@@ -915,6 +915,7 @@
     "loading": "Checking image mode...",
     "loadFailed": "Could not check the image mode.",
     "retry": "Retry",
+    "retryStudio": "Reload image settings",
     "unavailableLock": "Image generation is currently unavailable. New requests are disabled; existing results are kept.",
     "mode": {
       "mock": "mock",

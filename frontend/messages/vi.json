@@ -915,6 +915,7 @@
     "loading": "Đang kiểm tra chế độ sinh ảnh...",
     "loadFailed": "Không thể kiểm tra chế độ sinh ảnh.",
     "retry": "Thử lại",
+    "retryStudio": "Tải lại cấu hình ảnh",
     "unavailableLock": "Hệ thống sinh ảnh hiện không khả dụng. Không thể tạo yêu cầu mới; các kết quả trước đó vẫn được giữ.",
     "mode": {
       "mock": "mock",

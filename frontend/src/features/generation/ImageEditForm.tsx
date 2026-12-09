@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
-import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
+import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageBillingSelectProps, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
 import type { ImageVersion } from "@/features/images/api";
 import type { EditDraftSource, useImageEdit } from "./useImageEdit";
 import styles from "./generation.module.css";
@@ -30,7 +30,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
   platformAvailable: boolean;
   providers: readonly ImageProvider[];
   credentials: ImageCredentialsState;
-  onManageCredentials?: (provider: ImageProvider) => void;
+  onManageCredentials?: ImageBillingSelectProps["onManageCredentials"];
   onRetryCredentials: () => void;
   onViewResult: () => void;
 }) {

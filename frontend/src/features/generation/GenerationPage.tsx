@@ -95,6 +95,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const keyManagerId = useId();
   const billingBlock = useRef<HTMLDivElement>(null);
   const keyManager = useRef<HTMLDivElement>(null);
+  const keyManagerOpener = useRef<HTMLButtonElement | null>(null);
   const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt, { project: initialProject, artifact: initialArtifact, document: initialDocument });
   const capability = useCapability();
   const { job, attempt, busy, pollError, loading, loadError } = generation;
@@ -134,8 +135,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     if (managerProvider) keyManager.current?.focus();
   }, [managerProvider]);
 
-  function manageKeys(provider: ImageProvider) {
-    if (accountScope && canManage) setManager({ scope: accountScope, provider });
+  function manageKeys(provider: ImageProvider, trigger: HTMLButtonElement) {
+    if (!accountScope || !canManage) return;
+    keyManagerOpener.current = trigger;
+    setManager({ scope: accountScope, provider });
   }
 
   function refreshBilling() {
@@ -151,8 +154,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   }
 
   function closeKeyManager() {
+    const trigger = keyManagerOpener.current;
+    keyManagerOpener.current = null;
     setManager(null);
-    billingBlock.current?.focus();
+    // Either billing form can open the shared panel. Restore its own trigger.
+    if (trigger?.isConnected && !trigger.matches(":disabled")) {
+      trigger.focus();
+    } else {
+      billingBlock.current?.focus();
+    }
   }
   const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
@@ -290,7 +300,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     {displayedBilling.source === "platform" && canSelectPrivate && <div>
                       <Button type="button" variant="ghost" size="sm" aria-controls={keyManagerId}
                         aria-expanded={Boolean(managerProvider)}
-                        onClick={() => manageKeys(privateProviders[0]!)}>{labels.manageCredentials}</Button>
+                        onClick={event => manageKeys(privateProviders[0]!, event.currentTarget)}>{labels.manageCredentials}</Button>
                     </div>}
                   </div>}
                   {!showBilling && hasPrivateProviders && credentials.probe !== "unsupported" && <>
@@ -461,7 +471,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {hasResult && (failed || pollError) && <div className={styles.notice} role="status"><strong>{statusTitle}</strong><p>{statusHelp}</p>{retryStatus}</div>}
                 <div className={styles.resultNote}><Info size={16} /><p>{t(isEditedResult ? "imageEdit.resultHelp" : "resultHelp")}</p></div>
                 {capability.status === "loading" && <p className={styles.notice}>{tc("loading")}</p>}
-                {capability.status === "error" && <p role="alert" className={styles.notice}>{tc("loadFailed")}</p>}
+                {capability.status === "error" && <div className={styles.notice}>
+                  <p role="alert">{tc("loadFailed")}</p>
+                  <Button type="button" variant="ghost" size="sm" onClick={capability.retry}>{tc("retryStudio")}</Button>
+                </div>}
                 {capability.status === "ready" && <p className={styles.notice}>{tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}</p>}
                 {generationLocked && !unresolved && <p role="status" className={styles.notice}>{tc("unavailableLock")}</p>}
                 {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}
