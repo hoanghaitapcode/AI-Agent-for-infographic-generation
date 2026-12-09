@@ -1,25 +1,42 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
 import type { ImageVersion } from "@/features/images/api";
 import type { EditDraftSource, useImageEdit } from "./useImageEdit";
 import styles from "./generation.module.css";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabled, onViewResult }: {
+const PLATFORM = { source: "platform" } as const;
+const failureMessages = {
+  provider_outcome_unknown: "outcomeUnknown",
+  image_credential_not_found: "credentialUnavailable",
+  invalid_api_key: "credentialRejected",
+  provider_unavailable: "providerUnavailable",
+  insufficient_balance: "insufficientBalance",
+  rate_limit_exceeded: "rateLimit",
+} as const;
+
+export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult }: {
   edit: ReturnType<typeof useImageEdit>;
   selectedVersion?: ImageVersion;
   versions: ImageVersion[];
   assetId?: string;
-  disabled: boolean;
+  platformAvailable: boolean;
+  providers: readonly ImageProvider[];
+  credentials: ImageCredentialsState;
+  onManageCredentials?: (provider: ImageProvider) => void;
+  onRetryCredentials: () => void;
   onViewResult: () => void;
 }) {
   const t = useTranslations("generation.imageEdit");
+  const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const [choice, setChoice] = useState<ImageBillingSelection>(PLATFORM);
   const [pickedSource, setPickedSource] = useState<EditDraftSource>();
   const [pickedPrompt, setPickedPrompt] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<string>();
@@ -46,20 +63,32 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
   const uncertainJobId = edit.unknownJob?.jobId;
   const startsAnotherPaidEdit = Boolean(uncertainJobId && !retrying);
   const locked = Boolean(edit.busy || edit.pending || retrying);
-  const canSubmit = !disabled && !edit.busy && !edit.pending && !fileError &&
-    (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
-    (retrying || (source && prompt.trim() && prompt.length <= PROMPT_MAX_LENGTH));
+  const billing = resolveImageBilling(choice, credentials, platformAvailable).billing;
+  const billingAvailable = billing !== null && (billing.source === "platform" || providers.includes(billing.provider));
+  const disabled = !platformAvailable && providers.length === 0;
+  const displayed = locked && frozen ? frozen.imageBilling ?? PLATFORM : choice;
+  // A job recovered by status alone does not expose the payer. Do not
+  // present the next-edit default as the payer of that running job.
+  const showBilling = (!locked || Boolean(frozen) || edit.busy === "uploading") &&
+    (providers.length > 0 || displayed.source === "user");
+  const canSubmit = !edit.busy && !edit.pending && (retrying ||
+    (!fileError && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
+      source && prompt.trim() && prompt.length <= PROMPT_MAX_LENGTH));
+  const failure = edit.job?.errorCode;
+  const failureMessage = failure && Object.hasOwn(failureMessages, failure)
+    ? failureMessages[failure as keyof typeof failureMessages] : "editFailed";
   const progress = edit.busy === "checking" ? undefined : edit.busy ??
     (edit.pending && edit.error !== "statusFailed" ? "running" : undefined);
 
   return <section className={styles.imageEdit} aria-labelledby="image-edit-heading">
-    <div className={styles.historyHeader}><h3 id="image-edit-heading">{t("title")}</h3><span className={styles.fieldHelp}>{t("defaultProvider")}</span></div>
+    <div className={styles.historyHeader}><h3 id="image-edit-heading">{t("title")}</h3>
+      {!locked && !showBilling && <span className={styles.fieldHelp}>{t(disabled ? "providerUnavailable" : "defaultProvider")}</span>}</div>
     <form onSubmit={event => {
       event.preventDefault();
       if (!canSubmit) return;
       const confirmation = confirmedNewEditForJob;
       setConfirmedNewEditForJob(undefined);
-      void edit.submit(source, prompt, confirmation);
+      void edit.submit(source, prompt, billingAvailable ? billing : null, confirmation);
     }}>
       <div className={styles.imageEditActions}>
         <label htmlFor="image-edit-file" className={styles.inputLabel}><Upload size={14} />{t("upload")}</label>
@@ -93,6 +122,11 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
         <textarea id="image-edit-prompt" rows={3} maxLength={PROMPT_MAX_LENGTH} placeholder={t("promptPlaceholder")} value={prompt}
           disabled={disabled || locked} onChange={event => setPickedPrompt(event.target.value)} />
       </div>}
+      {showBilling && <ImageBillingSelect value={displayed} onChange={setChoice}
+        credentials={credentials} platformAvailable={platformAvailable} availableProviders={providers}
+        providerUnavailable={t("providerUnavailable")} disabled={locked}
+        onManageCredentials={onManageCredentials} onRetryCredentials={onRetryCredentials}
+        labels={{ ...labels, source: t("billingSource") }} />}
       {progress && <p className={styles.fieldHelp} role="status"><LoaderCircle size={15} className="inline animate-spin motion-reduce:animate-none" /> {t(progress)}</p>}
       {edit.error && <p className={styles.error} role="alert">{t(edit.error)}</p>}
       {(startsAnotherPaidEdit || edit.error === "statusFailed" || edit.error === "lookupFailed") &&
@@ -101,7 +135,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
           void edit.retryStatus();
         }}>{t("checkStatus")}</Button>}
       {(edit.job?.status === "failed" || edit.job?.status === "cancelled") &&
-        <p className={styles.error} role="alert">{t(edit.job.errorCode === "provider_outcome_unknown" ? "outcomeUnknown" : "editFailed")}</p>}
+        <p className={styles.error} role="alert">{t(failureMessage)}</p>}
       {startsAnotherPaidEdit && <label className={styles.imageEditActions}>
         <input type="checkbox" checked={confirmedNewEditForJob === uncertainJobId} disabled={disabled || locked}
           onChange={event => setConfirmedNewEditForJob(event.target.checked ? uncertainJobId : undefined)} />

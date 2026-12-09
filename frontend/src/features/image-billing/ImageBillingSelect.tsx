@@ -29,7 +29,7 @@ export type ImageBillingSelectProps = {
   labels?: ImageBillingLabels;
 };
 
-/** Place beside Generate. The parent retains the prompt and owns job submission. */
+/** The parent owns each action’s selection and job submission. */
 export function ImageBillingSelect({
   value,
   onChange,

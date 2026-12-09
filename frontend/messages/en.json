@@ -701,6 +701,12 @@
     "appliedToast": "The illustration has been applied and saved.",
     "resultHelp": "Review the result before applying it. Your document changes only when you confirm.",
     "imageEdit": {
+      "billingSource": "Edit billing source",
+      "credentialUnavailable": "The selected edit key is no longer available. Choose an active key.",
+      "credentialRejected": "The provider rejected the selected edit key. Check or replace the key.",
+      "providerUnavailable": "The selected image editor is unavailable. Check the billing source and try again.",
+      "insufficientBalance": "The selected provider account has insufficient balance.",
+      "rateLimit": "The selected provider rejected the edit due to a rate limit.",
       "title": "Edit an image",
       "defaultProvider": "Default GPTi2",
       "upload": "Upload source image",

@@ -9,11 +9,12 @@ const assetId = "33333333-3333-4333-8333-333333333333";
 const project = { id: projectId, name: "Project", createdAt: "2026-10-25T00:00:00Z", updatedAt: "2026-10-25T00:00:00Z" };
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
 
-async function studioAPI(page: Page) {
+async function studioAPI(page: Page, privateEdit = false) {
   const item = { ...project, id: artifactId, projectId, name: "Artifact", prompt: "", revision: 1 };
   const state = { document: { ...structuredClone(source as DocumentSpec), documentId: artifactId, elements: [] } as DocumentSpec,
     submissions: [] as Record<string, unknown>[], writeAttempts: 0, commits: 0, statusReads: 0,
     job: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
+    edit: null as Record<string, unknown> | null, editRequests: [] as Record<string, unknown>[],
     versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, releaseResult: Promise.resolve() };
   const base = `/api/v1/projects/${projectId}`;
   const artifact = `${base}/artifacts/${artifactId}`;
@@ -41,7 +42,7 @@ async function studioAPI(page: Page) {
     }
     if (path === `${artifact}/jobs/latest`) {
       const kind = new URL(request.url()).searchParams.get("kind");
-      return route.fulfill({ json: { job: kind === "edit_image" ? null : state.job } });
+      return route.fulfill({ json: { job: kind === "edit_image" ? state.edit : state.job } });
     }
     if (path === `${artifact}/image-versions`) {
       const before = new URL(request.url()).searchParams.get("before");
@@ -60,6 +61,21 @@ async function studioAPI(page: Page) {
       return route.fulfill({ json: state.document });
     }
     if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({ json: { enhancedPrompt: "A refined illustration of a coastal town" } });
+    if (privateEdit && path === "/api/v1/me/image-credentials") return route.fulfill({ json: { credentials: [
+      { id: "openai-fixture", provider: "openai", label: "Personal keys", status: "active" },
+    ] } });
+    if (privateEdit && path === `${artifact}/images/edit`) {
+      const input = request.postDataJSON();
+      state.editRequests.push(input);
+      const versionId = crypto.randomUUID();
+      const resultAssetId = "33333333-3333-4333-8333-333333333334";
+      state.edit = { kind: "edit_image", jobId: crypto.randomUUID(), idempotencyKey: input.idempotencyKey, projectId, artifactId,
+        prompt: input.prompt, sourceVersionId: input.sourceVersionId, status: "succeeded", resultAssetId, versionId };
+      state.versions.push({ versionId, versionNumber: 2, operation: "edit", parentVersionId: input.sourceVersionId,
+        assetId: resultAssetId, assetUrl: `/api/v1/assets/${resultAssetId}`, createdAt: project.createdAt });
+      return route.fulfill({ status: 202, json: { ...state.edit, status: "queued" } });
+    }
+    if (state.edit && path === `/api/v1/jobs/${state.edit.jobId}`) return route.fulfill({ json: state.edit });
     if (path === `${artifact}/images/generate`) {
       const body = request.postDataJSON(); state.submissions.push(body);
       const job: Record<string, unknown> = { ...body, projectId, artifactId, jobId: crypto.randomUUID(), status: "succeeded", resultAssetId: assetId, providerMode: "mock" };
@@ -84,7 +100,10 @@ async function studioAPI(page: Page) {
       return route.fulfill({ json: job });
     }
     if (path === `/api/v1/assets/${assetId}` || state.versions.some(version => path === version.assetUrl)) return route.fulfill({ contentType: "image/png", body: png });
-    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: privateEdit
+      ? { providerMode: "unavailable", imageGeneration: { available: false, providerMode: "unavailable" },
+        imageEdit: { available: false, providerMode: "unavailable", byokProviders: ["openai"] } }
+      : { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     return route.fallback();
   });
   return state;
@@ -265,3 +284,31 @@ for (const locale of ["vi", "en"]) for (const theme of ["light", "dark"]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("studio: personal OpenAI edit works with the platform off and saves a separate version", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await studioAPI(page, true);
+  const original = { versionId: "source-version", versionNumber: 1, parentVersionId: null, operation: "generate" as const,
+    assetId, assetUrl: `/api/v1/assets/${assetId}`, createdAt: project.createdAt };
+  state.versions.push(original);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByRole("button", { name: "Edit from this image", exact: true }).click();
+  await page.getByLabel("What would you like to change?").fill("Change the background to blue");
+  const edit = page.getByRole("button", { name: "Edit image", exact: true });
+  await expect(edit).toBeDisabled();
+  await page.getByLabel("Edit billing source").selectOption("openai");
+  await expect(edit).toBeDisabled();
+  await page.getByLabel("Personal API key").selectOption("openai-fixture");
+  await edit.click();
+  await page.getByRole("button", { name: "View edited image", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Version 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(state.editRequests).toEqual([{ sourceVersionId: original.versionId, prompt: "Change the background to blue",
+    idempotencyKey: expect.any(String), imageBilling: { source: "user", provider: "openai", credentialId: "openai-fixture" } }]);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Version 2" })).toBeVisible();
+  expect(state.editRequests).toHaveLength(1);
+  expect(state.submissions).toHaveLength(0);
+  expect(state.versionApplies).toHaveLength(0);
+  expect(state.commits).toBe(0);
+});

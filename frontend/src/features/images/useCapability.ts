@@ -14,6 +14,7 @@ export type CapabilityState = {
   /** Never defaulted: only set when the server answered with a known mode. */
   providerMode?: CapabilityMode;
   byokProviders?: readonly ImageProvider[];
+  imageEdit?: CapabilitiesResponse["imageEdit"];
   retry: () => void;
 };
 
@@ -27,6 +28,7 @@ type CapabilitySnapshot = {
   status: "loading" | "error" | "ready";
   providerMode?: CapabilityMode;
   byokProviders?: readonly ImageProvider[];
+  imageEdit?: CapabilitiesResponse["imageEdit"];
 };
 
 const capabilities = new SessionReadCache<CapabilitiesResponse>(30_000, 32);
@@ -68,14 +70,19 @@ export function useCapability(
         if (mode === "mock" || mode === "real" || mode === "unavailable") {
           const advertised = res.imageGeneration?.byokProviders;
           const byokProviders = Array.isArray(advertised) ? advertised.filter(isImageProvider) : undefined;
-          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders }));
+          const edits = res.imageEdit;
+          const imageEdit = typeof edits?.available === "boolean" ? {
+            available: edits.available,
+            byokProviders: Array.isArray(edits.byokProviders) ? edits.byokProviders.filter(isImageProvider) : undefined,
+          } : undefined;
+          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders, imageEdit }));
         } else {
-          setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined }));
+          setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined }));
         }
       })
       .catch((err: unknown) => {
         if (!alive || (err instanceof Error && err.name === "AbortError")) return;
-        setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined }));
+        setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined }));
       });
     return () => {
       alive = false;
@@ -91,10 +98,11 @@ export function useCapability(
         status: "loading",
         providerMode: undefined,
         byokProviders: undefined,
+        imageEdit: undefined,
       }));
     },
     []
   );
 
-  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, retry };
+  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, imageEdit: state.imageEdit, retry };
 }

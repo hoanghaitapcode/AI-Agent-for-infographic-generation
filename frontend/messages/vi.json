@@ -701,6 +701,12 @@
     "appliedToast": "Đã áp dụng hình minh họa và lưu tài liệu.",
     "resultHelp": "Xem lại kết quả trước khi áp dụng. Tài liệu chỉ thay đổi khi bạn xác nhận.",
     "imageEdit": {
+      "billingSource": "Nguồn thanh toán chỉnh ảnh",
+      "credentialUnavailable": "Khoá chỉnh ảnh đã chọn không còn khả dụng. Hãy chọn khoá đang hoạt động.",
+      "credentialRejected": "Nhà cung cấp đã từ chối khoá chỉnh ảnh. Hãy kiểm tra hoặc đổi khoá.",
+      "providerUnavailable": "Nguồn chỉnh ảnh hiện không khả dụng. Hãy kiểm tra nguồn thanh toán rồi thử lại.",
+      "insufficientBalance": "Tài khoản tại nhà cung cấp không đủ số dư.",
+      "rateLimit": "Nhà cung cấp từ chối lượt chỉnh ảnh do giới hạn tần suất.",
       "title": "Chỉnh sửa ảnh",
       "defaultProvider": "GPTi2 mặc định",
       "upload": "Tải ảnh nguồn",

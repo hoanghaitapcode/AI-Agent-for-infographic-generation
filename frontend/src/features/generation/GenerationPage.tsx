@@ -105,7 +105,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const [manager, setManager] = useState<{ scope: string; provider: ImageProvider } | null>(null);
   const privateProviders = capability.byokProviders ?? NO_PERSONAL_PROVIDERS;
   const hasPrivateProviders = privateProviders.length > 0;
-  const credentials = useImageCredentials(accountScope, hasPrivateProviders);
+  const editProviders = capability.imageEdit?.byokProviders ?? NO_PERSONAL_PROVIDERS;
+  const credentials = useImageCredentials(accountScope, hasPrivateProviders || editProviders.length > 0);
   const selected = choice && choice.scope === accountScope ? choice.value : PLATFORM_BILLING;
   const displayedBilling = waiting || unresolved ? attempt?.imageBilling ?? PLATFORM_BILLING : selected;
   const platformAvailable = !(capability.status === "ready" && capability.providerMode === "unavailable");
@@ -119,7 +120,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const useGpti2Settings = displayedBilling.source === "platform" || displayedBilling.provider === "gpti2";
   // The existing formula is InfoCraft's GPTi2 estimate, not a quote for a personal account.
   const showEstimate = displayedBilling.source === "platform" && platformAvailable;
-  const managerProvider = manager && manager.scope === accountScope && canSelectPrivate ? manager.provider : null;
+  const canManage = credentials.visible && (hasPrivateProviders || editProviders.length > 0);
+  const managerProvider = manager && manager.scope === accountScope && canManage ? manager.provider : null;
   const generationLocked = !platformAvailable && !showBilling;
   const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
   const billingInlineError =
@@ -133,7 +135,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   }, [managerProvider]);
 
   function manageKeys(provider: ImageProvider) {
-    if (accountScope && canSelectPrivate) setManager({ scope: accountScope, provider });
+    if (accountScope && canManage) setManager({ scope: accountScope, provider });
   }
 
   function refreshBilling() {
@@ -445,7 +447,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {artifactId && generation.sessionReady && <>
                   <ImageVersionStrip history={history} pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />
                   <ImageEditForm key={generation.sessionScope} edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
-                    disabled={!platformAvailable} onViewResult={() => {
+                    platformAvailable={capability.status === "ready" && (capability.imageEdit?.available ?? platformAvailable)}
+                    providers={editProviders} credentials={credentials.state}
+                    onManageCredentials={canManage ? manageKeys : undefined} onRetryCredentials={credentials.retry}
+                    onViewResult={() => {
                       if (!editedJob?.resultAssetId) return;
                       if (editedJob.versionId) history.select(editedJob.versionId, true);
                       if (editedJob.versionId && history.items.some(version => version.versionId === editedJob.versionId)) {
