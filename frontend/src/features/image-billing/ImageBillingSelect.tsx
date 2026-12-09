@@ -18,11 +18,14 @@ export type ImageBillingSelectProps = {
   onChange: (value: ImageBillingSelection) => void;
   credentials: ImageCredentialsState;
   platformAvailable: boolean;
+  availableProviders?: readonly ImageProvider[];
+  providerUnavailable?: string;
   disabled?: boolean;
   /** Localized, user-safe job error. Do not pass provider response bodies. */
   error?: string;
-  onManageCredentials: (provider: ImageProvider) => void;
+  onManageCredentials?: (provider: ImageProvider) => void;
   onRetryCredentials?: () => void;
+  retryLabel?: string;
   labels?: ImageBillingLabels;
 };
 
@@ -32,10 +35,13 @@ export function ImageBillingSelect({
   onChange,
   credentials,
   platformAvailable,
+  availableProviders,
+  providerUnavailable,
   disabled,
   error,
   onManageCredentials,
   onRetryCredentials,
+  retryLabel,
   labels = imageBillingCopy.vi,
 }: ImageBillingSelectProps) {
   const id = useId();
@@ -50,6 +56,7 @@ export function ImageBillingSelect({
   const showUnavailableKey = credentials.status === "ready" && resolution.issue === "unavailableCredential";
   const describedBy = `${id}-billing-note${error ? ` ${id}-billing-error` : ""}`;
   const personalSource = source === "platform" ? null : source;
+  const unavailable = personalSource !== null && availableProviders !== undefined && !availableProviders.includes(personalSource);
   const belongsToKey = value.source === "user" && error !== undefined;
 
   return (
@@ -61,12 +68,14 @@ export function ImageBillingSelect({
           id={`${id}-source`}
           value={source}
           aria-describedby={describedBy}
-          aria-invalid={value.source === "platform" && Boolean(error || resolution.issue) || undefined}
+          aria-invalid={(value.source === "platform" && Boolean(error || resolution.issue)) || unavailable || undefined}
           onChange={event => onChange(selectImageBillingSource(event.currentTarget.value as ImageBillingSource))}
         >
           <option value="platform" disabled={!platformAvailable}>{labels.platform}</option>
           {imageProviders.map(provider => (
-            <option key={provider} value={provider}>{labels.providers[provider]}</option>
+            <option key={provider} value={provider} disabled={availableProviders !== undefined && !availableProviders.includes(provider)}>
+              {labels.providers[provider]}
+            </option>
           ))}
         </select>
       </div>
@@ -77,7 +86,7 @@ export function ImageBillingSelect({
             className={styles.control}
             id={`${id}-credential`}
             value={selectedKey?.id ?? ""}
-            disabled={activeCredentials.length === 0}
+            disabled={unavailable || activeCredentials.length === 0}
             aria-describedby={describedBy}
             aria-invalid={belongsToKey || showUnavailableKey || undefined}
             onChange={event => onChange({
@@ -92,19 +101,20 @@ export function ImageBillingSelect({
         </div>
       )}
       <p className={styles.summary} id={`${id}-billing-note`} role="status">
-        {resolution.issue ? labels.issues[resolution.issue]
+        {unavailable && providerUnavailable ? providerUnavailable
+          : resolution.issue ? labels.issues[resolution.issue]
           : selectedKey && personalSource ? labels.personalBilling(labels.providers[personalSource], selectedKey.label)
           : labels.platformBilling}
       </p>
       {error && <p className={styles.error} id={`${id}-billing-error`} role="alert">{error}</p>}
-      {personalSource && (
+      {((personalSource && onManageCredentials) || ((error || credentials.status === "error") && onRetryCredentials)) && (
         <div className={styles.actions}>
-          <button className={styles.action} type="button" onClick={() => onManageCredentials(personalSource)}>
+          {personalSource && onManageCredentials && <button className={styles.action} type="button" onClick={() => onManageCredentials(personalSource)}>
             {credentials.status === "ready" && activeCredentials.length === 0
               ? labels.addCredential : labels.manageCredentials}
-          </button>
-          {credentials.status === "error" && onRetryCredentials && (
-            <button className={styles.action} type="button" onClick={onRetryCredentials}>{labels.retry}</button>
+          </button>}
+          {(error || credentials.status === "error") && onRetryCredentials && (
+            <button className={styles.action} type="button" onClick={onRetryCredentials}>{retryLabel ?? labels.retry}</button>
           )}
         </div>
       )}

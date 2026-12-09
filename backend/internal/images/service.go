@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -63,20 +64,20 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
-	ID                 string    `json:"jobId"`
-	ProjectID          string    `json:"projectId"`
-	DocumentID         string    `json:"artifactId,omitempty"`
-	TargetID           string    `json:"targetId"`
-	BaseRevision       int64     `json:"baseRevision"`
-	IdempotencyKey     string    `json:"idempotencyKey"`
-	ProviderJobID      string    `json:"providerJobId"`
-	ProviderMode       string    `json:"providerMode"` // "mock" | "real"
-	Status             string    `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
-	ResultAssetID      *string   `json:"resultAssetId,omitempty"`
-	ErrorMessage       string    `json:"error,omitempty"`
-	Prompt             string    `json:"prompt,omitempty"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
+	ID                 string     `json:"jobId"`
+	ProjectID          string     `json:"projectId"`
+	DocumentID         string     `json:"artifactId,omitempty"`
+	TargetID           string     `json:"targetId"`
+	BaseRevision       int64      `json:"baseRevision"`
+	IdempotencyKey     string     `json:"idempotencyKey"`
+	ProviderJobID      string     `json:"providerJobId"`
+	ProviderMode       string     `json:"providerMode"` // "mock" | "real"
+	Status             string     `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ResultAssetID      *string    `json:"resultAssetId,omitempty"`
+	ErrorMessage       string     `json:"error,omitempty"`
+	Prompt             string     `json:"prompt,omitempty"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	UpdatedAt          time.Time  `json:"updatedAt"`
 	RequestFingerprint string     `json:"requestFingerprint,omitempty"`
 	ExecutionPhase     string     `json:"executionPhase,omitempty"`
 	ProviderRequestKey string     `json:"providerRequestKey,omitempty"`
@@ -88,6 +89,10 @@ type Job struct {
 	Retryable          bool       `json:"retryable,omitempty"`
 	Size               string     `json:"size,omitempty"`
 	Quality            string     `json:"quality,omitempty"`
+
+	billing        imagebilling.Selection // intentionally not serialized to API clients
+	billingOwnerID string
+	billingInvalid bool
 }
 
 type CommitOutcome string
@@ -118,6 +123,10 @@ type NormalizedGenerationInput struct {
 	DocumentSpec   []byte
 	Size           string
 	Quality        string
+
+	billing           imagebilling.Selection
+	billingOwnerID    string
+	legacyFingerprint string
 }
 
 type GenerateImageParams struct {
@@ -130,6 +139,7 @@ type GenerateImageParams struct {
 	ArtifactID     string
 	Size           string
 	Quality        string
+	ImageBilling   *imagebilling.Selection
 }
 
 type ProviderInfo struct {
@@ -431,6 +441,8 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		RequestFingerprint: input.Fingerprint,
 		ExecutionPhase:     "reserved",
 		ProviderRequestKey: provReqKey,
+		billing:            input.billing,
+		billingOwnerID:     input.billingOwnerID,
 	}
 
 	r.jobs[job.ID] = job
@@ -666,7 +678,30 @@ func computeRequestFingerprint(projectID, documentID, targetID string, baseRevis
 }
 
 func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
-	if existing.RequestFingerprint != "" && input.Fingerprint != "" {
+	if existing.isBYOK() {
+		if existing.billingInvalid || input.billing.Source != imagebilling.User || input.billing != existing.billing ||
+			input.billingOwnerID == "" || input.billingOwnerID != existing.billingOwnerID ||
+			!strings.HasPrefix(existing.RequestFingerprint, generationFingerprintPrefix) {
+			return false
+		}
+	} else if input.billing.Source == imagebilling.User {
+		return false
+	}
+	if strings.HasPrefix(existing.RequestFingerprint, generationFingerprintPrefix) {
+		return existing.RequestFingerprint == input.Fingerprint
+	}
+
+	if strings.HasPrefix(input.Fingerprint, generationFingerprintPrefix) {
+		// Old platform rows did not hash image options. Compare stored values
+		// as well, and use their original hash rather than treating them as v2.
+		if existing.Size != input.Size || existing.Quality != input.Quality {
+			return false
+		}
+		if existing.RequestFingerprint != "" {
+			return existing.RequestFingerprint == input.legacyFingerprint
+		}
+	}
+	if existing.RequestFingerprint != "" && input.Fingerprint != "" && !strings.HasPrefix(input.Fingerprint, generationFingerprintPrefix) {
 		return existing.RequestFingerprint == input.Fingerprint
 	}
 	if existing.DocumentID != input.ArtifactID && input.ArtifactID != "" && existing.DocumentID != "" {
@@ -713,8 +748,6 @@ func validateTargetElementInSpec(specBytes []byte, targetID string, baseRevision
 	}
 	return nil
 }
-
-
 
 // DB là interface kết nối DB hỗ trợ cả Queries lẫn Transaction.
 type DB interface {
@@ -951,6 +984,19 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		"prompt":       job.Prompt,
 		"providerMode": providerMode,
 	}
+	if job.Size != "" {
+		payloadMap["size"] = job.Size
+	}
+	if job.Quality != "" {
+		payloadMap["quality"] = job.Quality
+	}
+	if job.isBYOK() {
+		if job.billingInvalid || job.billing.Source != imagebilling.User || job.billingOwnerID == "" {
+			return ErrProviderUnavailable
+		}
+		payloadMap["imageBilling"] = job.billing
+		payloadMap["imageBillingOwnerId"] = job.billingOwnerID
+	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
 	providerJobID := pgtype.Text{}
@@ -962,6 +1008,9 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	provider := providerMode
 	if provider == "real" {
 		provider = "gpti2"
+	}
+	if job.isBYOK() {
+		provider = privateProviderPrefix + string(job.billing.Provider)
 	}
 
 	phase := job.ExecutionPhase
@@ -1236,6 +1285,9 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	if provider.ProviderMode == "real" {
 		providerName = "gpti2"
 	}
+	if input.billing.Source == imagebilling.User {
+		providerName = privateProviderPrefix + string(input.billing.Provider)
+	}
 
 	payloadMap := map[string]any{
 		"targetId":     input.TargetID,
@@ -1248,6 +1300,10 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	}
 	if input.Quality != "" {
 		payloadMap["quality"] = input.Quality
+	}
+	if input.billing.Source == imagebilling.User {
+		payloadMap["imageBilling"] = input.billing
+		payloadMap["imageBillingOwnerId"] = input.billingOwnerID
 	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
@@ -1521,27 +1577,35 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		errMsg = row.ErrorMessage.String
 	}
 
-	var promptStr string
-	var sizeStr string
-	var qualityStr string
+	var promptStr, sizeStr, qualityStr, billingOwnerID string
+	var billing imagebilling.Selection
+	privateProvider := strings.HasPrefix(row.Provider, privateProviderPrefix)
+	billingInvalid := privateProvider
 	providerMode := row.Provider
-	if providerMode == "gpti2" {
+	if providerMode == "gpti2" || privateProvider {
 		providerMode = "real"
 	}
 	if len(row.RequestPayload) > 0 {
-		var payload map[string]any
+		var payload struct {
+			Prompt       string          `json:"prompt"`
+			Size         string          `json:"size"`
+			Quality      string          `json:"quality"`
+			ProviderMode string          `json:"providerMode"`
+			Billing      json.RawMessage `json:"imageBilling"`
+			BillingOwner string          `json:"imageBillingOwnerId"`
+		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
-			if p, ok := payload["prompt"].(string); ok {
-				promptStr = p
+			promptStr, sizeStr, qualityStr = payload.Prompt, payload.Size, payload.Quality
+			if payload.ProviderMode != "" && !privateProvider {
+				providerMode = payload.ProviderMode
 			}
-			if s, ok := payload["size"].(string); ok {
-				sizeStr = s
-			}
-			if q, ok := payload["quality"].(string); ok {
-				qualityStr = q
-			}
-			if pm, ok := payload["providerMode"].(string); ok && pm != "" {
-				providerMode = pm
+			if len(payload.Billing) != 0 || payload.BillingOwner != "" {
+				billingOwnerID = payload.BillingOwner
+				billingInvalid = true
+				if json.Unmarshal(payload.Billing, &billing) == nil && billing.Source == imagebilling.User &&
+					billingOwnerID != "" && row.Provider == privateProviderPrefix+string(billing.Provider) {
+					billingInvalid = false
+				}
 			}
 		}
 	}
@@ -1614,6 +1678,9 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		StagedResultRef:    stagedRef,
 		ErrorCode:          errorCode,
 		Retryable:          retryable,
+		billing:            billing,
+		billingOwnerID:     billingOwnerID,
+		billingInvalid:     billingInvalid,
 	}
 }
 
@@ -1635,6 +1702,7 @@ type Service struct {
 	validator             *ImageValidator
 	providerMode          string
 	worker                *JobWorker
+	imageBilling          imageBillingConfig
 	mu                    sync.Mutex
 	reconciliationRecords []ReconciliationRecord
 }
@@ -1900,8 +1968,12 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 
 // GenerateImageAdvanced tạo job sinh ảnh minh họa có hỗ trợ kích thước (size) và chất lượng (quality).
 func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImageParams) (*Job, error) {
-	if s.ProviderMode() == "unavailable" || s.adapter == nil {
-		return nil, ErrProviderUnavailable
+	billing, err := imagebilling.Normalize(params.ImageBilling)
+	if err != nil {
+		return nil, err
+	}
+	if billing.Source == imagebilling.User && params.OwnerID == "" {
+		return nil, ErrProjectNotFound
 	}
 
 	if params.ProjectID == "" {
@@ -1957,20 +2029,35 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		}
 	}
 
-	// 2. Compute canonical request fingerprint
-	fingerprint := computeRequestFingerprint(params.ProjectID, resolvedDocID, params.TargetID, params.BaseRevision, params.Prompt)
+	// 2. Freeze the normalized options and billing identity, but no key.
+	scope := GenerationScope{
+		OwnerID:   params.OwnerID,
+		ProjectID: params.ProjectID,
+	}
+	input := NormalizedGenerationInput{
+		ArtifactID:        resolvedDocID,
+		TargetID:          params.TargetID,
+		BaseRevision:      params.BaseRevision,
+		Prompt:            params.Prompt,
+		IdempotencyKey:    idempotencyKey,
+		DocumentSpec:      docSpec,
+		Size:              params.Size,
+		Quality:           params.Quality,
+		billing:           billing,
+		legacyFingerprint: computeRequestFingerprint(params.ProjectID, resolvedDocID, params.TargetID, params.BaseRevision, params.Prompt),
+	}
+	if billing.Source == imagebilling.User {
+		input.billingOwnerID = params.OwnerID
+	}
+	input.Fingerprint = computeGenerationFingerprint(params.ProjectID, input)
 
-	// 3. Fast lookup for existing key: replay if same fingerprint, 409 if different
-	// Spec: "Tìm existing key. Nếu có: compare immutable fingerprint rồi replay response;
-	// không đòi revision hiện tại còn bằng base cũ của request đã được nhận trước đó."
+	// 3. Replay precedes live availability, current revision and revocation
+	// checks. A retry never becomes a new provider call.
 	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, params.ProjectID, idempotencyKey); err == nil && existing != nil {
-		if matchFingerprint(existing, NormalizedGenerationInput{
-			ArtifactID:   resolvedDocID,
-			TargetID:     params.TargetID,
-			BaseRevision: params.BaseRevision,
-			Prompt:       params.Prompt,
-			Fingerprint:  fingerprint,
-		}) {
+		if existing.isBYOK() && existing.billingOwnerID != params.OwnerID {
+			return nil, ErrProjectNotFound
+		}
+		if matchFingerprint(existing, input) {
 			return existing, nil
 		}
 		return nil, ErrIdempotencyConflict
@@ -1978,32 +2065,23 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return nil, fmt.Errorf("failed to lookup job by idempotency key: %w", err)
 	}
 
-	// 4. Validate document spec if present for NEW request before reserving
+	// 4. Validate current document and selected billing only for new jobs.
 	if len(docSpec) > 0 {
 		if err := validateTargetElementInSpec(docSpec, params.TargetID, params.BaseRevision); err != nil {
 			return nil, err
 		}
 	}
+	if err := s.validateNewBilling(ctx, params.OwnerID, billing); err != nil {
+		return nil, err
+	}
 
-	// 5. Reserve Generation in atomic short transaction
-	scope := GenerationScope{
-		OwnerID:   params.OwnerID,
-		ProjectID: params.ProjectID,
-	}
-	input := NormalizedGenerationInput{
-		ArtifactID:     resolvedDocID,
-		TargetID:       params.TargetID,
-		BaseRevision:   params.BaseRevision,
-		Prompt:         params.Prompt,
-		IdempotencyKey: idempotencyKey,
-		Fingerprint:    fingerprint,
-		DocumentSpec:   docSpec,
-		Size:           params.Size,
-		Quality:        params.Quality,
-	}
+	// 5. Reserve generation in an atomic short transaction.
 	providerInfo := ProviderInfo{
 		ProviderName: s.providerName(),
 		ProviderMode: s.ProviderMode(),
+	}
+	if billing.Source == imagebilling.User {
+		providerInfo = ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
 	}
 
 	res, err := s.repo.ReserveGeneration(ctx, scope, input, providerInfo)
@@ -2024,6 +2102,12 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	s.mu.Unlock()
 	if w != nil {
 		w.Notify()
+		return job, nil
+	}
+
+	// A worker can disappear after reservation during shutdown. Preserve the
+	// reserved private job for a later worker; never use the platform adapter.
+	if job.isBYOK() || billing.Source == imagebilling.User {
 		return job, nil
 	}
 
@@ -2080,14 +2164,16 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 		return nil, "", fmt.Errorf("failed to query job status: %w", err)
 	}
 
-	log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s phase=%s providerJobID=%q", job.ID, job.Status, job.ExecutionPhase, job.ProviderJobID)
+	if !job.isBYOK() {
+		log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s phase=%s providerJobID=%q", job.ID, job.Status, job.ExecutionPhase, job.ProviderJobID)
+	}
 
 	s.mu.Lock()
 	hasWorker := (s.worker != nil)
 	s.mu.Unlock()
 
 	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
-	if !hasWorker && (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
+	if !hasWorker && !job.isBYOK() && s.adapter != nil && (job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {

@@ -16,6 +16,7 @@ import (
 	"infocraft.local/api/internal/auth"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
 	"infocraft.local/api/internal/planning"
@@ -315,8 +316,9 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			Model:  cfg.GeminiModel,
 		}))
 	}
+	billingVault := configureImageBilling(pool, cfg, imageService)
 	var worker *images.JobWorker = adapters.JobWorker
-	if worker == nil && imgAdapter != nil && enableWorker {
+	if worker == nil && (imgAdapter != nil || billingVault != nil) && enableWorker {
 		var executor images.Executor = adapters.ImageExecutor
 		if executor == nil {
 			if ex, ok := imgAdapter.(images.Executor); ok {
@@ -343,6 +345,9 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		}
 		r.Use(httpapi.RequireUser)
 		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
+		if billingVault != nil && worker != nil {
+			credentials.NewHandler(billingVault).Routes(r)
+		}
 		projects.NewHandler(projects.NewService(pool)).Routes(r)
 		artifacts.NewHandler(artifacts.NewService(pool)).Routes(r)
 		editingService := editing.NewService(pool)
