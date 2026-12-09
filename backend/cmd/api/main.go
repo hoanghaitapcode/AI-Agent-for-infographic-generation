@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"infocraft.local/api/internal/auth"
+	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/database"
@@ -40,6 +41,10 @@ func run() error {
 	cfg, err := config.LoadRuntimeConfig(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("configuration error: %w", err)
+	}
+	mcpTokens, err := infomcp.ParseTokens(os.Getenv("INFOCRAFT_MCP_TOKENS"))
+	if err != nil {
+		return err
 	}
 
 	address := cfg.APIAddr
@@ -72,7 +77,7 @@ func run() error {
 	}()
 	authService := auth.NewService(dbPool)
 	router, worker := httpserver.NewRouterWithWorker(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
-		TextProvider: provider, PlanningService: planningService,
+		TextProvider: provider, PlanningService: planningService, MCPTokens: mcpTokens,
 	})
 	// The router connects batches to the image workflow, so the coordinator starts after it.
 	background.Go(func() { planningService.RunBatchCoordinator(workerCtx) })

@@ -120,9 +120,47 @@ Integration tests cần `TEST_DATABASE_URL` trỏ đến **DB test riêng** (kh�
 
 ```powershell
 $env:TEST_DATABASE_URL = '<PostgreSQL test DB connection string>'
-go test ./... -v
+go test -p=1 ./... -v
 ```
 
 Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qua với `t.Skip`.
 Đây **không** được tính là đã kiểm tra DB — cần evidence thật khi nghiệm thu.
+
+## Thử MCP trên staging
+
+1. Áp dụng migration `00011_mcp_requests.sql` bằng Goose. Dùng tài khoản InfoCraft đang hoạt động và chuẩn bị `projectId`. Có thể chọn thêm `artifactId` của một artifact có đúng một khung ảnh mở khóa.
+2. Tạo token ngẫu nhiên bằng `openssl rand -hex 32`, lấy SHA-256 của chuỗi token nguyên văn và đặt `INFOCRAFT_MCP_TOKENS` trong cấu hình bí mật của API trước khi khởi động. Mỗi token dành cho một tài khoản thử và có thời hạn. Ví dụ cấu trúc (thay cả ba giá trị):
+
+   ```json
+   [{"userId":"<UUID tài khoản>","sha256":"<64 ký tự hex>","expiresAt":"<RFC 3339>"}]
+   ```
+
+   Token gốc chỉ dùng ở client. Để thu hồi token thử, xóa binding và khởi động lại API. Endpoint dùng bearer staging. OAuth từ xa cần phần tích hợp riêng.
+
+3. Cấu hình VS Code MCP với URL HTTPS của staging và dùng một input bí mật:
+
+   ```json
+   {
+     "inputs": [{"type":"promptString","id":"infocraft-token","description":"InfoCraft MCP token","password":true}],
+     "servers": {"infocraft":{"type":"http","url":"https://staging.example.com/api/mcp","headers":{"Authorization":"Bearer ${input:infocraft-token}"}}}
+   }
+   ```
+
+4. Bật GPTi2 bằng khóa thử của hệ thống để demo ảnh thật. Với `USE_MOCK_IMAGE_ADAPTER=true`, luồng dùng ảnh fixture. Gọi `generate_infographic` với prompt tiếng Việt, `projectId` và một `idempotencyKey` mới. Hiện tool dùng phí `platform`. Khi thiếu `artifactId`, API tạo artifact và khung ảnh trong project.
+5. Dùng `get_infographic_job` với `jobId` đã nhận. Khi hoàn tất, ảnh nhỏ có thể hiển thị ngay trong MCP client. Để tải ảnh gốc, nối `assetPath` với origin của endpoint và gửi cùng bearer qua HTTP GET. Đường tải yêu cầu token của chủ ảnh.
+
+### Chỉ dẫn mẫu cho agent MCP
+
+> Hỏi người dùng project và prompt. Giữ một `idempotencyKey` ổn định cho cùng yêu cầu, kể cả khi phản hồi bị gián đoạn. Sau khi tạo, giữ `jobId` và dùng tool tra trạng thái với khoảng nghỉ giữa các lần gọi. Khi thành công, hiển thị ảnh nếu có hoặc trả đường tải đã xác thực. Khi lỗi hoặc `provider_outcome_unknown`, báo trạng thái và mã lỗi của job đó.
+
+Kiểm thử tích hợp MCP nằm trong bộ PostgreSQL của repo. Ca này dùng client Go qua Streamable HTTP, dữ liệu thử và ảnh fixture.
+
+### Ghép OAuth, BYOK và lịch sử ảnh
+
+`get_infographic_job` trả `versionId` do lịch sử ảnh tạo khi job thành công. `TestMCPPostgreSQLIntegration` xác nhận cùng phiên bản xuất hiện đúng một lần trong API lịch sử của artifact. Hai đầu nối còn lại ở `httpserver.Adapters.MCPIntegrations` và được kiểm tra bằng bản giả trong `TestMCPPostgreSQLIntegration/pending_handoffs`.
+
+| Đầu nối | Phần cần bàn giao |
+| --- | --- |
+| `VerifyBearer` | Xác minh token OAuth dành cho MCP rồi trả UUID tài khoản InfoCraft. Trả UUID rỗng khi token không hợp lệ. Khi nối thật, bổ sung metadata discovery và OAuth challenge cho client. Middleware hiện kiểm tra thêm tài khoản còn hoạt động. |
+| `GeneratePersonal` | Truyền `BillingSelection` vào dịch vụ tạo ảnh dùng chung của TV2, giữ nguyên khóa chống trùng và ID trong `GenerateImageParams`. Dịch vụ chung kiểm tra quyền trên khóa cá nhân và thực hiện dispatch. |
 

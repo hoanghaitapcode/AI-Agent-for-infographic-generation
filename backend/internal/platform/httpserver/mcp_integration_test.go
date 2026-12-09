@@ -1,0 +1,269 @@
+package httpserver
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/mock"
+	infomcp "infocraft.local/api/internal/mcp"
+	"infocraft.local/api/internal/platform/config"
+	"infocraft.local/api/internal/platform/dbgen"
+	"infocraft.local/api/internal/platform/identity"
+	"infocraft.local/api/internal/testutil"
+)
+
+type bearerTransport string
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	request := r.Clone(r.Context())
+	request.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(request)
+}
+
+func TestMCPPostgreSQLIntegration(t *testing.T) {
+	pool := testutil.Database(t)
+	owner, other := testutil.Owner(t, pool), testutil.Owner(t, pool)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if _, err := pool.Exec(ctx, "UPDATE users SET status='active' WHERE id IN ($1,$2)", owner, other); err != nil {
+		t.Fatal(err)
+	}
+	var project pgtype.UUID
+	if err := pool.QueryRow(ctx, "INSERT INTO projects(owner_id,name) VALUES($1,'MCP Test') RETURNING id", owner).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := infomcp.ParseTokens(fmt.Sprintf(
+		`[{"userId":"%s","sha256":"%x","expiresAt":"%s"},{"userId":"%s","sha256":"%x","expiresAt":"%s"},{"userId":"%s","sha256":"%x","expiresAt":"%s"}]`,
+		owner, sha256.Sum256([]byte("test-a")), time.Now().Add(time.Hour).Format(time.RFC3339),
+		other, sha256.Sum256([]byte("test-b")), time.Now().Add(time.Hour).Format(time.RFC3339),
+		owner, sha256.Sum256([]byte("expired")), time.Now().Add(-time.Hour).Format(time.RFC3339),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DefaultRuntimeConfig()
+	cfg.RequireOrigin = true
+	cfg.ImageProviderMode = config.ProviderModeMock
+	store := images.NewFileStore(t.TempDir(), infomcp.AssetPrefix)
+	webAuth := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "Bearer test-a" {
+				r = r.WithContext(identity.WithUserID(r.Context(), owner))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	const fixture = "../../../testdata/placeholder.png"
+	router, worker := NewRouterWithWorker(pool, webAuth, cfg, Adapters{
+		MCPTokens: tokens, AssetStore: store, StagingStore: images.NewFileStagingStore(t.TempDir()),
+		ImageAdapter: mock.NewMockAdapter(fixture),
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+	connect := func(endpoint, token string) *sdk.ClientSession {
+		t.Helper()
+		client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+		session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
+			Endpoint: endpoint + infomcp.Path, HTTPClient: &http.Client{Transport: bearerTransport(token)},
+			DisableStandaloneSSE: true, MaxRetries: -1,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		return session
+	}
+	a, b := connect(server.URL, "test-a"), connect(server.URL, "test-b")
+	tools, err := a.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 2 {
+		t.Fatalf("tools=%v err=%v", tools, err)
+	}
+
+	call := func(s *sdk.ClientSession, name string, args map[string]any) (*sdk.CallToolResult, error) {
+		return s.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+	}
+	input := map[string]any{"projectId": project.String(), "prompt": "Lợi ích của trà", "idempotencyKey": "one"}
+	type response struct {
+		data *sdk.CallToolResult
+		err  error
+	}
+	responses := make(chan response, 2)
+	for range 2 {
+		go func() {
+			data, err := call(a, "generate_infographic", input)
+			responses <- response{data, err}
+		}()
+	}
+	var jobID, artifactID string
+	for range 2 {
+		answer := <-responses
+		if answer.err != nil || answer.data.IsError {
+			t.Fatalf("generate: %+v", answer)
+		}
+		result := answer.data.StructuredContent.(map[string]any)
+		if jobID == "" {
+			jobID, artifactID = result["jobId"].(string), result["artifactId"].(string)
+		} else if jobID != result["jobId"] || artifactID != result["artifactId"] {
+			t.Fatalf("duplicate allocation: %v", result)
+		}
+	}
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM documents WHERE project_id=$1", project).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("artifact count=%d err=%v", count, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE documents SET revision=revision+1,
+		spec=jsonb_set(spec, '{revision}', to_jsonb(revision+1)) WHERE id=$1`, artifactID); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := call(a, "generate_infographic", input)
+	if err != nil || replay.IsError || replay.StructuredContent.(map[string]any)["jobId"] != jobID {
+		t.Fatalf("expected original job after revision change: %v %v", replay, err)
+	}
+	newInput := map[string]any{"projectId": project.String(), "artifactId": artifactID, "prompt": "Dùng lại khung ảnh", "idempotencyKey": "existing"}
+	existing, err := call(a, "generate_infographic", newInput)
+	if err != nil || existing.IsError || existing.StructuredContent.(map[string]any)["artifactId"] != artifactID {
+		t.Fatalf("expected generation on supplied artifact: %v %v", existing, err)
+	}
+	input["prompt"] = "Đổi yêu cầu"
+	conflict, err := call(a, "generate_infographic", input)
+	if err != nil || !conflict.IsError || !strings.Contains(conflict.Content[0].(*sdk.TextContent).Text, "idempotency_conflict") {
+		t.Fatalf("expected conflict: %v %v", conflict, err)
+	}
+	jobArgs := map[string]any{"jobId": jobID}
+	denied, err := call(b, "get_infographic_job", jobArgs)
+	if err != nil || !denied.IsError || !strings.Contains(denied.Content[0].(*sdk.TextContent).Text, "not_found") {
+		t.Fatalf("expected account isolation: %v %v", denied, err)
+	}
+
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if processed, err := worker.ProcessOne(ctx); err != nil || !processed {
+		t.Fatalf("image worker did not finish the MCP job: processed=%v err=%v", processed, err)
+	}
+	finished, err := call(a, "get_infographic_job", jobArgs)
+	if err != nil || finished.IsError || finished.StructuredContent.(map[string]any)["status"] != "succeeded" {
+		t.Fatalf("expected successful result: %v %v", finished, err)
+	}
+	var asset, job pgtype.UUID
+	assetID, _ := finished.StructuredContent.(map[string]any)["resultAssetId"].(string)
+	if err := asset.Scan(assetID); err != nil || !asset.Valid {
+		t.Fatalf("expected a valid result asset, got %q", assetID)
+	}
+	_ = job.Scan(jobID)
+	q := dbgen.New(pool)
+	versionID, _ := finished.StructuredContent.(map[string]any)["versionId"].(string)
+	if versionID == "" {
+		t.Fatal("successful MCP job must expose its stored image version")
+	}
+	if _, err := q.UpdateJobStatus(ctx, dbgen.UpdateJobStatusParams{ID: job, Status: "succeeded", ResultAssetID: asset}); err != nil {
+		t.Fatal(err)
+	}
+	webPath := fmt.Sprintf("/api/v1/projects/%s/artifacts/%s/image-versions", project, artifactID)
+	webReq, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+webPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	webReq.Header.Set("Authorization", "Bearer test-a")
+	webRes, err := http.DefaultClient.Do(webReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer webRes.Body.Close()
+	var history struct {
+		Items []images.ImageVersion `json:"items"`
+	}
+	if err := json.NewDecoder(webRes.Body).Decode(&history); err != nil || webRes.StatusCode != http.StatusOK ||
+		len(history.Items) != 1 || history.Items[0].VersionID != versionID || history.Items[0].AssetID != asset.String() {
+		t.Fatalf("web history must list the MCP version exactly once: status=%d history=%+v err=%v", webRes.StatusCode, history, err)
+	}
+	for _, tc := range []struct {
+		token, origin string
+		code          int
+	}{
+		{"test-a", "", 200}, {"test-b", "", 404}, {"expired", "", 401},
+		{"bad", "", 401}, {"", "", 401}, {"test-a", "https://invalid.example", 403},
+	} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+infomcp.AssetPrefix+asset.String(), nil)
+		if tc.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != tc.code || (tc.code == 200 && string(body) != string(data)) {
+			t.Fatalf("download status=%d want=%d err=%v", res.StatusCode, tc.code, err)
+		}
+	}
+
+	t.Run("pending handoffs", func(t *testing.T) {
+		var credential pgtype.UUID
+		_ = credential.Scan("6c75aa42-5918-46d4-9431-e310d7bb5891")
+		var mockedJob pgtype.UUID
+		router, _ := NewRouterWithWorker(pool, nil, cfg, Adapters{
+			AssetStore: store, StagingStore: images.NewFileStagingStore(t.TempDir()),
+			MCPIntegrations: infomcp.Integrations{
+				VerifyBearer: func(_ context.Context, token string) (pgtype.UUID, error) {
+					if token == "mock-oauth" {
+						return owner, nil
+					}
+					return pgtype.UUID{}, nil
+				},
+				GeneratePersonal: func(ctx context.Context, service *images.Service, params images.GenerateImageParams, billing infomcp.BillingSelection) (*images.Job, error) {
+					if params.OwnerID != owner.String() || billing.Provider != "gemini" || billing.CredentialID != credential.String() {
+						return nil, fmt.Errorf("unexpected mock billing request")
+					}
+					return service.GenerateImageAdvanced(ctx, params)
+				},
+			},
+		})
+		mockServer := httptest.NewServer(router)
+		defer mockServer.Close()
+		client := connect(mockServer.URL, "mock-oauth")
+		input := map[string]any{"projectId": project.String(), "prompt": "Thử đầu nối BYOK", "idempotencyKey": "mock-personal",
+			"imageBilling": map[string]string{"source": "user", "provider": "gemini", "credentialId": credential.String()}}
+		created, err := call(client, "generate_infographic", input)
+		if err != nil || created.IsError {
+			t.Fatalf("mock personal generation: %v %v", created, err)
+		}
+		_ = mockedJob.Scan(created.StructuredContent.(map[string]any)["jobId"].(string))
+		args := map[string]any{"jobId": mockedJob.String()}
+		queued, err := call(client, "get_infographic_job", args)
+		if err != nil || queued.IsError || queued.StructuredContent.(map[string]any)["versionId"] != nil {
+			t.Fatalf("queued mock job must omit versionId: %v %v", queued, err)
+		}
+		if _, err := q.UpdateJobStatus(ctx, dbgen.UpdateJobStatusParams{ID: mockedJob, Status: "succeeded", ResultAssetID: asset}); err != nil {
+			t.Fatal(err)
+		}
+		completed, err := call(client, "get_infographic_job", args)
+		version, versionErr := q.GetImageVersionIDByJob(ctx, mockedJob)
+		if err != nil || versionErr != nil || completed.IsError || completed.StructuredContent.(map[string]any)["versionId"] != version.String() {
+			t.Fatalf("completed mock job must include versionId: %v %v", completed, err)
+		}
+		input["imageBilling"] = map[string]string{"source": "user", "provider": "openai", "credentialId": credential.String()}
+		changed, err := call(client, "generate_infographic", input)
+		if err != nil || !changed.IsError || !strings.Contains(changed.Content[0].(*sdk.TextContent).Text, "idempotency_conflict") {
+			t.Fatalf("expected conflict when billing changes: %v %v", changed, err)
+		}
+	})
+}

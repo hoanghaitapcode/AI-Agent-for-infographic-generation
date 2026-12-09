@@ -17,6 +17,7 @@
   ["images", "TestImageVersionsBackfillIntegration"],
   ["images", "TestImageVersionsDatabaseIntegration"],
   ["versions", "TestVersionAPIIntegration"],
+  ["platform/httpserver", "TestMCPPostgreSQLIntegration"],
   ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
   ["planning", "TestIntegrationPlanningRecoversExpiredLeases"],
   ["planning", "TestIntegrationDirectionsLifecycleAndOwnership"],

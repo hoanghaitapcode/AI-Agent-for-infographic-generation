@@ -18,8 +18,10 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
+	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
+	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
@@ -158,6 +160,8 @@ type Adapters struct {
 	StagingStore    images.StagingStore
 	ImageExecutor   images.Executor
 	JobWorker       *images.JobWorker
+	MCPTokens       []infomcp.Token
+	MCPIntegrations infomcp.Integrations
 
 	// ApprovedOutlines is the S4-06 handoff for generation batches. While it is
 	// nil, batch routes report the feature as unavailable.
@@ -215,7 +219,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 
 	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	router.Use(middleware.Timeout(60 * time.Second))
-	router.Use(auth.CSRFProtectionWithConfig(allowedOrigins, cfg.RequireOrigin))
+	webCSRF := auth.CSRFProtectionWithConfig(allowedOrigins, cfg.RequireOrigin)
 
 	// Liveness probe (/api/healthz, /healthz): pure in-process check — never queries DB/provider.
 	healthHandler := func(w http.ResponseWriter, r *http.Request) {
@@ -245,12 +249,12 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	})
 
 	// Register auth feature routes
-	router.Post("/api/v1/auth/register", authHandler.RegisterHandler)
-	router.Post("/api/v1/auth/login", authHandler.LoginHandler)
-	router.Post("/api/v1/auth/logout", authHandler.LogoutHandler)
+	router.With(webCSRF).Post("/api/v1/auth/register", authHandler.RegisterHandler)
+	router.With(webCSRF).Post("/api/v1/auth/login", authHandler.LoginHandler)
+	router.With(webCSRF).Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	router.Get("/api/v1/auth/google", authHandler.GoogleLoginHandler)
 	router.Get("/api/v1/auth/google/callback", authHandler.GoogleCallbackHandler)
-	router.Post("/api/v1/auth/google", authHandler.GoogleTokenHandler)
+	router.With(webCSRF).Post("/api/v1/auth/google", authHandler.GoogleTokenHandler)
 	router.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(authService))
 		r.Get("/api/v1/auth/me", authHandler.MeHandler)
@@ -335,9 +339,18 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	}
 
 	imageHandler := images.NewHandler(imageService)
+	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
+		router.Group(func(r chi.Router) {
+			r.Use(infomcp.Authenticate(dbgen.New(pool), adapters.MCPTokens, allowedOrigins, adapters.MCPIntegrations))
+			r.Use(httpapi.RequireUser)
+			r.Handle(infomcp.Path, infomcp.Handler(pool, imageService, adapters.MCPIntegrations))
+			r.Get(infomcp.AssetPrefix+"{id}", imageHandler.GetAssetHandler)
+		})
+	}
 
 	// Tất cả feature routes dùng cùng cơ chế xác thực và identity context.
 	router.Route("/api/v1", func(r chi.Router) {
+		r.Use(webCSRF)
 		if authenticate != nil {
 			r.Use(authenticate)
 		}
