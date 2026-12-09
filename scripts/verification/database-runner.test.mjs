@@ -22,7 +22,7 @@ test("R14-T05: missing database is explicitly not_run in optional local mode", (
   const result = run();
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
-  assert.equal(result.report.required.not_run, 24);
+  assert.equal(result.report.required.not_run, 26);
   assert.equal(result.report.steps.length, 0);
 });
 

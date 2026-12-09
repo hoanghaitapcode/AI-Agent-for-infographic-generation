@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "../fixtures";
 import source from "../../../docs/contracts/fixtures/document-example.json";
 import type { DocumentSpec } from "../../src/features/editor/types";
+import type { ImageVersion } from "../../src/features/images/api";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
@@ -12,7 +13,8 @@ async function studioAPI(page: Page) {
   const item = { ...project, id: artifactId, projectId, name: "Artifact", prompt: "", revision: 1 };
   const state = { document: { ...structuredClone(source as DocumentSpec), documentId: artifactId, elements: [] } as DocumentSpec,
     submissions: [] as Record<string, unknown>[], writeAttempts: 0, commits: 0, statusReads: 0,
-    job: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200 };
+    job: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
+    versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, releaseResult: Promise.resolve() };
   const base = `/api/v1/projects/${projectId}`;
   const artifact = `${base}/artifacts/${artifactId}`;
   await page.route("**/api/v1/**", async route => {
@@ -38,19 +40,96 @@ async function studioAPI(page: Page) {
       return route.fulfill({ json: state.document });
     }
     if (path === `${artifact}/jobs/latest`) return route.fulfill({ json: { job: state.job } });
+    if (path === `${artifact}/image-versions`) {
+      const before = new URL(request.url()).searchParams.get("before");
+      const versions = state.versions.filter(item => before === null || item.versionNumber < Number(before)).toReversed();
+      return route.fulfill({ json: { items: versions.slice(0, 2), nextBefore: versions.length > 2 ? versions[1].versionNumber : null } });
+    }
+    if (path.startsWith(`${artifact}/image-versions/`) && path.endsWith("/apply")) {
+      const versionId = path.split("/").at(-2);
+      const version = state.versions.find(item => item.versionId === versionId)!;
+      const { targetId, baseRevision } = request.postDataJSON();
+      state.versionApplies.push(version.versionId);
+      if (baseRevision !== state.document.revision) return route.fulfill({ status: 409, json: { error: { code: "revision_conflict" } } });
+      state.document = { ...state.document, revision: baseRevision + 1, elements: state.document.elements.map(element =>
+        element.kind === "image" && element.id === targetId ? { ...element, assetId: version.assetId } : element) };
+      item.revision = state.document.revision;
+      return route.fulfill({ json: state.document });
+    }
     if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({ json: { enhancedPrompt: "A refined illustration of a coastal town" } });
     if (path === `${artifact}/images/generate`) {
       const body = request.postDataJSON(); state.submissions.push(body);
-      state.job = { ...body, projectId, artifactId, jobId: crypto.randomUUID(), status: "succeeded", resultAssetId: assetId, providerMode: "mock" };
-      return route.fulfill({ status: 202, json: { ...state.job, status: "queued" } });
+      const job: Record<string, unknown> = { ...body, projectId, artifactId, jobId: crypto.randomUUID(), status: "succeeded", resultAssetId: assetId, providerMode: "mock" };
+      if (state.versioned) {
+        const versionNumber = state.versions.length + 1;
+        job.versionId = crypto.randomUUID();
+        job.resultAssetId = `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
+      }
+      state.job = job;
+      return route.fulfill({ status: 202, json: { ...job, status: "queued" } });
     }
-    if (state.job && path === `/api/v1/jobs/${state.job.jobId}`) { state.statusReads++; return route.fulfill(state.statusCode === 200 ? { json: state.job } : { status: state.statusCode, json: { error: { code: "dependency_unavailable" } } }); }
-    if (path === `/api/v1/assets/${assetId}`) return route.fulfill({ contentType: "image/png", body: png });
+    const job = state.job;
+    if (job && path === `/api/v1/jobs/${job.jobId}`) {
+      state.statusReads++;
+      await state.releaseResult;
+      if (state.statusCode !== 200) return route.fulfill({ status: state.statusCode, json: { error: { code: "dependency_unavailable" } } });
+      if (state.versioned && !state.versions.some(item => item.versionId === job.versionId)) {
+        state.versions.push({ versionId: String(job.versionId), versionNumber: state.versions.length + 1,
+          assetId: String(job.resultAssetId), assetUrl: `/api/v1/assets/${job.resultAssetId}`,
+          parentVersionId: null, operation: "generate", createdAt: project.createdAt });
+      }
+      return route.fulfill({ json: job });
+    }
+    if (path === `/api/v1/assets/${assetId}` || state.versions.some(version => path === version.assetUrl)) return route.fulfill({ contentType: "image/png", body: png });
     if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     return route.fallback();
   });
   return state;
 }
+
+test("studio: pin an older image during generation, reload history, and apply an older version at the current revision", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await studioAPI(page);
+  state.versioned = true;
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByLabel("What would you like to create?").fill("Three views of the coast");
+  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  const version = (number: number) => page.getByRole("button", { name: `Version ${number}`, exact: true });
+  await expect(version(1)).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+
+  const result = Promise.withResolvers<void>();
+  state.releaseResult = result.promise;
+  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await version(2).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(version(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  result.resolve();
+  await expect(version(3)).toBeVisible();
+  await expect(version(1)).toHaveAttribute("aria-pressed", "true");
+  expect(state.document.elements.every(element => element.kind !== "image" || element.assetId === null)).toBe(true);
+
+  await page.reload();
+  await expect(version(3)).toHaveAttribute("aria-pressed", "true");
+  await expect(version(1)).toHaveCount(0);
+  await page.getByRole("button", { name: "Load older" }).click();
+  await expect(version(1)).toHaveCount(1);
+  await expect(version(2)).toHaveCount(1);
+  await version(2).click();
+  await page.getByRole("button", { name: "Apply to document", exact: true }).click();
+  state.document.revision++;
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await page.getByRole("button", { name: "Reload document", exact: true }).click();
+  await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Apply to document", exact: true }).click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  expect(state.versionApplies).toEqual([state.versions[1].versionId, state.versions[1].versionId]);
+  expect(state.document.elements).toMatchObject([{ assetId: state.versions[1].assetId }]);
+});
 
 test("studio: artifact prompt, refinement, download, confirm apply and reload complete without adding an editor", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);

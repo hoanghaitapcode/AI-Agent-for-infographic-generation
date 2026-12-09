@@ -8,8 +8,9 @@ import { Modal } from "@/components/common/Modal";
 import { useToast } from "@/components/ui/toast";
 import { createTimedRequest } from "@/lib/api/request";
 
-export function GeneratedResult({ assetId, applied, canApply, busy, applyError, onApply }: {
+export function GeneratedResult({ assetId, applied, canApply, busy, applyError, onApply, onReloadDocument }: {
   assetId: string; applied: boolean; canApply: boolean; busy: boolean; applyError?: string; onApply: () => Promise<boolean>;
+  onReloadDocument?: () => Promise<boolean>;
 }) {
   const t = useTranslations("generation");
   const notify = useToast();
@@ -41,7 +42,7 @@ export function GeneratedResult({ assetId, applied, canApply, busy, applyError, 
       finally { request.finish(); }
     }
     void loadImage();
-    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    return () => { active = false; request.cancel(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [assetId, retry]);
 
   return <div className="space-y-4">
@@ -60,7 +61,10 @@ export function GeneratedResult({ assetId, applied, canApply, busy, applyError, 
     <Modal open={confirmOpen} onOpenChange={setConfirmOpen} title={t("confirmTitle")} description={t("confirmDescription")} busy={busy}>
       {applyError && <p role="alert" className="mt-4 text-sm text-destructive">{applyError}</p>}
       <div className="mt-6 flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(false)}>{t("cancel")}</Button>
-        <Button disabled={busy} onClick={async () => { if (await onApply()) setConfirmOpen(false); }}>{busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{busy ? t("applying") : t("confirmApply")}</Button></div>
+        {onReloadDocument
+          ? <Button disabled={busy} onClick={async () => { if (await onReloadDocument()) setConfirmOpen(false); }}>{t("imageHistory.reloadDocument")}</Button>
+          : <Button disabled={busy} onClick={async () => { if (await onApply()) setConfirmOpen(false); }}>{busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{busy ? t("applying") : t("confirmApply")}</Button>}
+      </div>
     </Modal>
     {!canApply && !applied && <p className="text-xs leading-6 text-muted-foreground">{t("reselectTarget")}</p>}
   </div>;

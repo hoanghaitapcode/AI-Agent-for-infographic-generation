@@ -348,7 +348,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpapi.JSON(w, http.StatusAccepted, map[string]any{
+	resp := map[string]any{
 		"jobId":          job.ID,
 		"status":         job.Status,
 		"projectId":      job.ProjectID,
@@ -358,7 +358,14 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		"providerJobId":  job.ProviderJobID,
 		"providerMode":   job.ProviderMode,
 		"idempotencyKey": job.IdempotencyKey,
-	})
+	}
+	if job.ResultAssetID != nil {
+		resp["resultAssetId"] = *job.ResultAssetID
+	}
+	if job.VersionID != "" {
+		resp["versionId"] = job.VersionID
+	}
+	httpapi.JSON(w, http.StatusAccepted, resp)
 }
 
 // GetJobHandler (GET /api/v1/jobs/{jobId})
@@ -397,6 +404,9 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	if job.ResultAssetID != nil {
 		resp["resultAssetId"] = *job.ResultAssetID
 		resp["assetUrl"] = assetURL
+	}
+	if job.VersionID != "" {
+		resp["versionId"] = job.VersionID
 	}
 	if job.ErrorMessage != "" {
 		resp["error"] = job.ErrorMessage

@@ -10,7 +10,7 @@ import type { Project } from "@/features/projects/types";
 import type { Artifact } from "@/features/artifacts/types";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
-import { createImageAPI, imageAPI, type JobStatusResponse } from "@/features/images/api";
+import { applyImageVersion, createImageAPI, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
 import { apiClient } from "@/lib/api/client";
 import { useToast } from "@/components/ui/toast";
@@ -378,7 +378,7 @@ export function useImageGeneration(
     return () => { active = false; clearTimeout(timer); };
   }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry, sessionReady]);
 
-  async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string) {
+  async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string, conflictMessage = "documentChanged") {
     if (!mounted.current || operation.current || loading || !sessionReady) return false;
     const currentVersion = version.current;
     const identitySnapshot = sessionIdentity.getSnapshot();
@@ -399,8 +399,9 @@ export function useImageGeneration(
     } catch (error) {
       if (!isCurrent()) return false;
       const key = errorKey(error, fallback);
-      setActionError(key);
-      notify({ id: `generation:${projectId}`, kind: "error", message: `generation.${key}` });
+      const message = key === "documentChanged" ? conflictMessage : key;
+      setActionError(message);
+      notify({ id: `generation:${projectId}`, kind: "error", message: `generation.${message}` });
       return false;
     } finally {
       window.clearTimeout(timeout);
@@ -528,7 +529,17 @@ export function useImageGeneration(
     }, "enhanceFailed");
   }
 
-  async function apply() {
+  async function apply(selectedVersion?: ImageVersion) {
+    if (selectedVersion && artifactId && document && targetId) {
+      return run("apply", async (signal, isCurrent, onCommitted) => {
+        const saved = await applyImageVersion(projectId, artifactId, selectedVersion.versionId, targetId, document.revision, signal);
+        if (!isCurrent()) return;
+        signal.throwIfAborted();
+        onCommitted(document, saved);
+        setDocument(saved);
+        notify({ id: `generation:${projectId}`, kind: "success", message: "generation.appliedToast" });
+      }, "applyFailed", "imageHistory.conflict");
+    }
     const context = currentAttempt.current;
     if (!context?.jobId || !job?.resultAssetId || job.status !== "succeeded" || targetId !== context.targetId) return false;
     return run("apply", async (signal, isCurrent) => {
@@ -548,6 +559,13 @@ export function useImageGeneration(
     }, "applyFailed");
   }
 
+  function reloadDocument() {
+    return run("apply", async (signal, isCurrent) => {
+      const latest = await clients.document.load(projectId, signal);
+      if (isCurrent() && !signal.aborted) setDocument(latest);
+    }, "loadFailed");
+  }
+
   const retryPolling = useCallback(() => {
     const frozen = currentAttempt.current;
     if (!frozen?.jobId) return;
@@ -559,12 +577,12 @@ export function useImageGeneration(
     });
   }, [workflow, projectId, artifactId]);
 
-  return { project, document, sessionReady, loading, loadError, refresh: () => setReload(value => value + 1),
+  return { project, document, sessionReady, sessionScope: sessionReady ? identity.epoch : null, loading, loadError, refresh: () => setReload(value => value + 1),
     promptDirty: Boolean(artifactId && prompt !== savedPrompt), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
     prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
     attempt, job, busy, polling, pollError, retryPolling, actionError,
     applied: Boolean(job && (appliedJob === job.jobId || document?.elements.some(element =>
       element.id === job.targetId && element.kind === "image" && element.assetId === job.resultAssetId))),
-    generate, enhance, apply };
+    generate, enhance, apply, reloadDocument };
 }
