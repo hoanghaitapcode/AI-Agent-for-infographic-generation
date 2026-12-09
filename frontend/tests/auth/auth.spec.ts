@@ -98,7 +98,7 @@ for (const failure of ["invalid_credentials", "account_disabled", "offline", "se
     await page.goto("/login");
     await fill(page);
     await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-    const alert = page.getByRole("region", { name: "Thông báo kết quả thao tác", exact: true }).getByRole("alert");
+    const alert = page.locator("form").getByRole("alert");
     await expect(alert).toContainText({ invalid_credentials: "không chính xác", account_disabled: "vô hiệu hóa", offline: "Không kết nối", server: "gián đoạn" }[failure]);
     await expect(alert).toBeVisible();
     await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveValue("Infocraft123!");

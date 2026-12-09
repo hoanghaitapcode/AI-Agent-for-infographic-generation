@@ -1,5 +1,5 @@
 import { FolderPlus, SearchX } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { PROJECT_SKELETONS } from "../constants";
 import styles from "../dashboard.module.css";
@@ -13,13 +13,17 @@ export function ProjectGridSkeleton() {
   </div>;
 }
 
-export function ProjectEmptyState({ filtered, onCreate }: { filtered: boolean; onCreate: () => void }) {
+export function ProjectEmptyState({ filtered, onCreate, onClearFilters }: { filtered: boolean; onCreate: () => void; onClearFilters?: () => void }) {
   const t = useTranslations("projects");
+  const locale = useLocale();
   const Icon = filtered ? SearchX : FolderPlus;
   return <div className={styles.emptyState}>
-    <span className="mb-4 flex size-16 items-center justify-center rounded-2xl bg-secondary text-primary"><Icon size={28} strokeWidth={1.5} /></span>
+    <Icon aria-hidden="true" className="mb-3 text-muted-foreground" size={26} strokeWidth={1.5} />
     <h2 className="text-lg font-semibold">{t(filtered ? "dashboard.noMatches" : "noProjects")}</h2>
     <p className="mt-2 max-w-md text-sm leading-7 text-muted-foreground">{t(filtered ? "dashboard.noMatchesHelp" : "noProjectsDesc")}</p>
-    {!filtered && <Button className="mt-6" onClick={onCreate}>{t("createNew")}</Button>}
+    {!filtered && <Button className="mt-5" onClick={onCreate}>{t("createNew")}</Button>}
+    {onClearFilters && <Button className="mt-5" variant="outline" onClick={onClearFilters}>
+      {locale === "vi" ? "Xóa tìm kiếm và bộ lọc" : "Clear search and filters"}
+    </Button>}
   </div>;
 }

@@ -7,9 +7,9 @@ import styles from "./dashboard.module.css";
 
 export function ProjectsDashboard() {
   const t = useTranslations("projects.dashboard");
-  const { query } = useHomeContext();
+  const { query, setQuery } = useHomeContext();
   return <main id="dashboard-main" className={styles.main}>
-    <div className={styles.welcome}><p>{t("eyebrow")}</p><h1>{t("title")}</h1><span>{t("description")}</span></div>
-    <ProjectList query={query} />
+    <header className={styles.welcome}><h1>{t("title")}</h1><p>{t("description")}</p></header>
+    <ProjectList query={query} onClearQuery={() => setQuery("")} />
   </main>;
 }

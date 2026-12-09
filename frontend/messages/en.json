@@ -255,7 +255,7 @@
         "you": "You",
         "kept": "Choose a frame. Keep the layout.",
         "changed": "Frame 2 updated · Frames 1 and 3 kept",
-        "caption": "Interactive illustration · Select the message to see a sample change."
+        "caption": "Interactive preview · Use the button above to try changing the image."
       },
       "features": {
         "label": "Create with InfoCraft",

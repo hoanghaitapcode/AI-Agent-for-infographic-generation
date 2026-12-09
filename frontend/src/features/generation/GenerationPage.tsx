@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowUpRight, Check, Coins, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowUpRight, Check, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -200,10 +200,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       {loading ? <main className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</main>
         : loadError ? <main className={styles.loading}><p role="alert" className="text-destructive">{t(loadError)}</p><Button onClick={generation.refresh}>{t("retry")}</Button><Link href="/projects">{t("backProjects")}</Link></main>
           : <main id="generation-main" className={styles.main}>
-            <div className={styles.pageHeading}><span className={styles.eyebrow}><Sparkles size={13} />{s("eyebrow")}</span><h1>{s("title")}</h1><p>{s("description")}</p></div>
+            <div className={styles.pageHeading}><h1>{s("title")}</h1><p>{s("description")}</p></div>
             <div className={styles.body}>
               <section className={styles.promptPanel} aria-labelledby="prompt-heading">
-                <div className={styles.panelHeading}><span className={styles.panelIcon}><WandSparkles size={17} /></span><div><h2 id="prompt-heading">{s("promptHeading")}</h2><p>{s("promptDescription")}</p></div></div>
+                <div className={styles.panelHeading}><h2 id="prompt-heading">{s("promptHeading")}</h2><p>{s("promptDescription")}</p></div>
                 <form onSubmit={event => {
                   event.preventDefault();
                   if (!canGenerate) return;
@@ -221,7 +221,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 }}>
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
-                    <textarea id="generation-prompt" rows={9} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
+                    <textarea id="generation-prompt" rows={6} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
                       onChange={event => generation.setPrompt(event.target.value)} />
                     <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{generation.prompt.length.toLocaleString("en-US")} / 2,000</span></div>
                   </div>
@@ -282,7 +282,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                         <label className={styles.optionLabel} htmlFor="generation-aspect-ratio">
                           {t("aspectRatio")}
                         </label>
-                        <span className={styles.optionValueBadge}>{aspectRatio}</span>
+
                       </div>
                       <select
                         id="generation-aspect-ratio"
@@ -302,7 +302,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     <div className={styles.optionGroup}>
                       <div className={styles.optionGroupHeader}>
                         <span className={styles.optionLabel}>{t("resolution")}</span>
-                        <span className={styles.optionValueBadge}>{currentSize}</span>
+
                       </div>
                       <div className={styles.optionPills}>
                         {RESOLUTION_TIERS.map(res => {
@@ -313,6 +313,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               type="button"
                               className={styles.optionPill}
                               data-selected={resolution === res.id}
+                              aria-pressed={resolution === res.id}
                               disabled={locked}
                               onClick={() => setResolution(res.id)}
                             >
@@ -326,38 +327,27 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     <div className={styles.optionGroup}>
                       <div className={styles.optionGroupHeader}>
                         <span className={styles.optionLabel}>{t("quality")}</span>
-                        <span className={styles.optionValueBadge}>{quality.toUpperCase()}</span>
+
                       </div>
                       <div className={styles.optionPills}>
                         {QUALITY_OPTIONS.map(q => {
-                          const price = getImagePriceVnd(currentSize, q.id);
                           return (
                             <button
                               key={q.id}
                               type="button"
                               className={styles.optionPill}
                               data-selected={quality === q.id}
+                              aria-pressed={quality === q.id}
                               disabled={locked}
                               onClick={() => setQuality(q.id)}
                               title={showEstimate ? q.detailVi : undefined}
                             >
                               <span>{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
-                              {showEstimate && <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>}
                             </button>
                           );
                         })}
                       </div>
                     </div>
-
-                    {showEstimate && <div className={styles.priceEstimateRow}>
-                      <div className={styles.priceEstimateLabel}>
-                        <Coins size={15} />
-                        <span>{t("estimatedPrice")}</span>
-                      </div>
-                      <span className={styles.priceEstimateValue}>
-                        {formatPriceVnd(getImagePriceVnd(currentSize, quality))}
-                      </span>
-                    </div>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
 
                   {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}
@@ -365,15 +355,19 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
                   <div className={styles.submitArea}>
+                    {showEstimate && <p id="generation-estimate" className={styles.priceEstimateRow}>
+                      <span>{t("estimatedPrice")}</span>
+                      <strong>{formatPriceVnd(getImagePriceVnd(currentSize, quality))}</strong>
+                    </p>}
                     <Button
                       type="submit"
                       disabled={!canGenerate}
                       className={styles.generateButton}
+                      aria-describedby={showEstimate ? "generation-estimate" : undefined}
                       aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}
                     >
                       {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
                       <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</span>
-                      {showEstimate && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>}
                     </Button>
                     <span><Check size={12} />{s("oneImage")}</span>
                   </div>
@@ -399,7 +393,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 <div className={styles.resultHeading}><h2 id="result-heading">{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {hasResult ? <GeneratedResult assetId={resultAsset!} applied={generation.applied || !job} canApply={Boolean(job && generation.targetId === job.targetId)} busy={busy !== null} applyError={generation.actionError ? t(generation.actionError) : undefined} onApply={generation.apply} />
                   : <div className={styles.previewStage}>
-                    <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
+                    <div className={styles.previewArt} aria-hidden="true">{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={28} /> : <ImagePlus size={32} strokeWidth={1.5} />}</div>
                     {(() => {
                       const failedCode = (job?.status === "failed" || job?.status === "cancelled") && job?.errorCode
                         ? knownGenerationErrorCodes.find(c => c === job.errorCode)
@@ -416,7 +410,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       </>;
                     })()}
                     {(pollError || job?.errorCode === "provider_outcome_unknown") && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>}
-                    {!pending && !pollError && job?.errorCode !== "provider_outcome_unknown" && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}
                 <div className={styles.resultNote}><Info size={16} /><p>{t("resultHelp")}</p></div>
                 {capability.status === "loading" && <p className={styles.notice}>{tc("loading")}</p>}
@@ -424,7 +417,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {capability.status === "ready" && <p className={styles.notice}>{tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}</p>}
                 {generationLocked && !unresolved && <p role="status" className={styles.notice}>{tc("unavailableLock")}</p>}
                 {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}
-                <div className={styles.previewCaption}><Sparkles size={12} />{s("poweredBy")}</div>
               </section>
             </div>
           </main>}

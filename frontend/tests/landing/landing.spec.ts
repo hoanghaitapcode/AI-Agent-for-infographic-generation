@@ -58,3 +58,21 @@ test("mobile menu supports navigation, dismissal and focus restoration", async (
   await page.getByRole("navigation", { name: "Điều hướng mobile" }).getByRole("link", { name: "Đăng nhập" }).click();
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test("preview change stays accessible on narrow screens and preserves other frames", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await page.goto("/");
+  await expect(page.getByText("Mô tả hình ảnh bạn muốn tạo", { exact: true })).toBeVisible();
+  const change = page.getByRole("button", { name: "Đổi hình khung 2 thành xe đạp", exact: true });
+  await change.focus();
+  await expect(change).toBeFocused();
+  await page.keyboard.press("Enter");
+  const reset = page.getByRole("button", { name: "Xem lại hình ban đầu", exact: true });
+  await expect(reset).toHaveAttribute("aria-pressed", "true");
+  await expect(reset).toBeFocused();
+  await expect(page.getByText("Đạp xe, thêm một khoảng xanh", { exact: true })).toBeVisible();
+  await expect(page.getByText("Nhìn vào những con số", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cùng tạo nên thay đổi", { exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(change).toHaveAttribute("aria-pressed", "false");
+});

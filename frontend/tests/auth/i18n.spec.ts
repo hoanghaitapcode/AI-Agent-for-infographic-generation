@@ -114,7 +114,7 @@ test("English auth localizes backend errors and keeps the project/logout flow wo
   await page.getByLabel("Email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill("Infocraft123!");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Action notifications", exact: true }).getByRole("alert")).toContainText("Incorrect email or password.");
+  await expect(page.locator("form").getByRole("alert")).toContainText("Incorrect email or password.");
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue(user.email);
   fail = false;
   await page.getByRole("button", { name: "Log in", exact: true }).click();

@@ -251,13 +251,13 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   }
 
   const locked = pending || navigationState.busy;
-  function artifactList() {
+  function artifactList(includeHeading = true) {
     return <>
-      <div className={styles.sideHeading}><h2>{t("listTitle")}</h2><span>{items.length}</span></div>
+      {includeHeading && <div className={styles.sideHeading}><h2>{t("listTitle")}</h2><span>{items.length}</span></div>}
       <Button disabled={locked || loading || !project} onClick={() => guard(() => openName({ kind: "create" }))}><Plus size={16} />{t("create")}</Button>
       <nav aria-label={t("listTitle")} className={styles.list}>
         {items.map(item => <div key={item.id} className={styles.item} data-selected={item.id === artifactId}>
-          <button className={styles.select} disabled={locked} aria-current={item.id === artifactId ? "page" : undefined} onClick={() => navigate(artifactRoute(projectId, item.id))}><FileImage size={17} /><span>{item.name}</span></button>
+          <button className={styles.select} disabled={locked} aria-current={item.id === artifactId ? "page" : undefined} onClick={() => navigate(artifactRoute(projectId, item.id))}><FileImage size={17} aria-hidden="true" /><span title={item.name}>{item.name}</span></button>
           <Button size="icon" variant="ghost" disabled={locked} aria-label={t("renameNamed", { name: item.name })} onClick={() => openName({ kind: "rename", artifact: item })}><Pencil size={15} /></Button>
           <Button size="icon" variant="ghost" disabled={locked} aria-label={t("deleteNamed", { name: item.name })} onClick={() => guard(() => { setMobileOpen(false); setDeleteTarget(item); })}><Trash2 size={15} /></Button>
         </div>)}
@@ -269,15 +269,16 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     <aside className={styles.sidebar}><Link href="/projects" className={styles.back}><ArrowLeft size={16} />{t("backProjects")}</Link><p className={styles.projectName}>{project?.name ?? t("workspace")}</p>{artifactList()}</aside>
     <div className={styles.workspace}>
       <header className={styles.header}>
-        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="outline" size="icon" className={styles.mobileMenu} aria-label={t("openSidebar")}><Menu /></Button></SheetTrigger>
-          <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects">{t("backProjects")}</Link>{artifactList()}</SheetContent>
+        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="outline" className={styles.mobileMenu} aria-label={t("openSidebar")}><Menu aria-hidden="true" />{t("listTitle")}</Button></SheetTrigger>
+          <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects">{t("backProjects")}</Link>{artifactList(false)}</SheetContent>
         </Sheet>
         <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
         {selected && (planningEnabledFor === selected.id || mode === "analysis") && <nav className={styles.tabs} aria-label={t("contentTabs")}>
           {(["generate", "analysis"] as const).map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
-        <div role="status" className={styles.notice}>
-          {navigationState.busy && <span>{t("waitForSave")}</span>}
+        <div className={styles.notice} data-busy={navigationState.busy}>
+          <span aria-hidden="true" className={styles.noticeMeasure}>{t("waitForSave")}</span>
+          <span role="status">{navigationState.busy ? t("waitForSave") : ""}</span>
         </div>
       </header>
       {loadFailed && <div role="alert" className={styles.error}><p>{t("loadFailed")}</p><Button variant="outline" onClick={() => { if (!project) { setLoading(true); setRetry(value => value + 1); } else void reloadArtifacts(); }}>{t("retry")}</Button></div>}
