@@ -9,7 +9,7 @@ function mergeVersions(current: ImageVersion[], incoming: ImageVersion[]) {
   return Array.from(items.values()).sort((a, b) => a.versionNumber - b.versionNumber);
 }
 
-export function useImageVersions(projectId: string, artifactId: string | undefined, sessionScope: number | null, completedVersionId?: string) {
+export function useImageVersions(projectId: string, artifactId: string | undefined, sessionScope: number | null, completedVersionId?: string, completedEditVersionId?: string) {
   const scope = JSON.stringify([projectId, artifactId, sessionScope]);
   const [stateScope, setStateScope] = useState(scope);
   const [items, setItems] = useState<ImageVersion[]>([]);
@@ -19,7 +19,7 @@ export function useImageVersions(projectId: string, artifactId: string | undefin
   const [loadingOlder, setLoadingOlder] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ key: string; page: "latest" | "older" } | null>(null);
   const [retry, setRetry] = useState(0);
-  const latestKey = JSON.stringify([scope, completedVersionId, retry]);
+  const latestKey = JSON.stringify([scope, completedVersionId, completedEditVersionId, retry]);
   const request = useRef<AbortController | null>(null);
 
   if (stateScope !== scope) {

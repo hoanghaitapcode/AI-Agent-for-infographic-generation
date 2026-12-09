@@ -13,7 +13,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
@@ -90,6 +92,15 @@ func TestImageVersionsBackfillIntegration(t *testing.T) {
 
 func TestImageVersionsDatabaseIntegration(t *testing.T) {
 	pool := testutil.Database(t)
+	t.Run("StandaloneEditVersionChain", func(t *testing.T) {
+		testStandaloneImageVersionChain(t, pool)
+	})
+	t.Run("StandaloneEditMigrationRollback", func(t *testing.T) {
+		testStandaloneEditMigrationRollback(t, pool)
+	})
+	t.Run("PlatformEditAndBYOKGenerateStaySeparate", func(t *testing.T) {
+		testPlatformEditAndBYOKGenerateStaySeparate(t, pool)
+	})
 	owner := testutil.Owner(t, pool)
 	otherOwner := testutil.Owner(t, pool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -245,5 +256,119 @@ func TestImageVersionsDatabaseIntegration(t *testing.T) {
 	out := request(owner, http.MethodPost, applyPath, `{"targetId":"frame","baseRevision":2}`)
 	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &document) != nil || document.Revision != 3 || document.Elements[0]["assetId"] != asset1.ID {
 		t.Fatalf("failed to apply older image: %d %s", out.Code, out.Body)
+	}
+}
+
+func testStandaloneEditMigrationRollback(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Verify the actual migration against temporary tables with the previous
+	// constraints and the version-to-job link, not shared integration data.
+	exec(`
+		CREATE TEMP TABLE jobs (
+			id text PRIMARY KEY,
+			kind text NOT NULL,
+			status text NOT NULL,
+			target_id text NOT NULL CHECK (char_length(btrim(target_id)) > 0),
+			base_revision integer NOT NULL CHECK (base_revision >= 1),
+			result_asset_id text
+		);
+		CREATE TEMP TABLE image_versions (
+			job_id text PRIMARY KEY REFERENCES pg_temp.jobs(id) ON DELETE CASCADE,
+			asset_id text NOT NULL
+		);
+		INSERT INTO pg_temp.jobs VALUES
+			('generate', 'generate_image', 'succeeded', 'frame', 7, 'original-asset'),
+			('old-edit', 'edit_image', 'succeeded', 'other-frame', 8, 'legacy-asset');
+	`)
+	migration, err := os.ReadFile("../../db/migrations/00013_standalone_image_edits.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(strings.ReplaceAll(string(migration), "public.jobs", "pg_temp.jobs"), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing down migration")
+	}
+	exec(up)
+	exec(`
+		INSERT INTO pg_temp.jobs VALUES
+			('finished', 'edit_image', 'succeeded', NULL, NULL, 'edited-asset'),
+			('in-flight', 'edit_image', 'queued', NULL, NULL, NULL);
+		INSERT INTO pg_temp.image_versions VALUES ('finished', 'edited-asset');
+	`)
+
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, downErr := savepoint.Exec(ctx, down)
+	if err := savepoint.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(downErr, &pgErr) || pgErr.Code != "55000" {
+		t.Fatalf("rollback should refuse active edits: %v", downErr)
+	}
+	exec(`UPDATE pg_temp.jobs SET status = 'failed' WHERE id = 'in-flight'`)
+	exec(down)
+
+	var target, asset, versionAsset string
+	var revision int
+	if err := tx.QueryRow(ctx, `
+		SELECT j.target_id, j.base_revision, j.result_asset_id, v.asset_id
+		FROM pg_temp.jobs j JOIN pg_temp.image_versions v ON v.job_id = j.id
+		WHERE j.id = 'finished' AND j.kind = 'edit_image' AND j.status = 'succeeded'
+	`).Scan(&target, &revision, &asset, &versionAsset); err != nil ||
+		target != "!standalone-image-edit" || revision != 1 || asset != "edited-asset" || versionAsset != "edited-asset" {
+		t.Fatalf("rollback changed the edit result or lost its compatibility fields: %q %d %q %q (%v)", target, revision, asset, versionAsset, err)
+	}
+	var mandatoryColumns int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_attribute
+		WHERE attrelid = 'pg_temp.jobs'::regclass AND attname IN ('target_id', 'base_revision') AND attnotnull`).Scan(&mandatoryColumns); err != nil || mandatoryColumns != 2 {
+		t.Fatalf("rollback did not restore previous NOT NULL constraints: %d (%v)", mandatoryColumns, err)
+	}
+
+	exec(up)
+	rows, err := tx.Query(ctx, "SELECT id, target_id, base_revision FROM pg_temp.jobs ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := make(map[string]struct {
+		target   pgtype.Text
+		revision pgtype.Int4
+	})
+	for rows.Next() {
+		var id string
+		var target pgtype.Text
+		var revision pgtype.Int4
+		if err := rows.Scan(&id, &target, &revision); err != nil {
+			t.Fatal(err)
+		}
+		got[id] = struct {
+			target   pgtype.Text
+			revision pgtype.Int4
+		}{target, revision}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got["finished"].target.Valid || got["finished"].revision.Valid ||
+		got["in-flight"].target.Valid || got["in-flight"].revision.Valid ||
+		got["generate"].target.String != "frame" || got["generate"].revision.Int32 != 7 ||
+		got["old-edit"].target.String != "other-frame" || got["old-edit"].revision.Int32 != 8 {
+		t.Fatalf("reapplying did not recover standalone edits and preserve real frames: %+v", got)
 	}
 }

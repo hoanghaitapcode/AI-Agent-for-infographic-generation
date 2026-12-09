@@ -98,6 +98,8 @@ it("allows a configured OpenAI key when platform is off and sends no GPTi2 optio
   expect(submit().disabled).toBe(true);
   expect(screen.getByRole<HTMLOptionElement>("option", { name: labels.providers.gemini }).disabled).toBe(true);
   selectPersonal();
+  // Personal Generate remains available without implicitly enabling platform Edit.
+  expect(screen.getByLabelText<HTMLInputElement>("Tải ảnh nguồn").disabled).toBe(true);
   expect(screen.getByText(/Dùng khóa “Cá nhân”. Chi phí do OpenAI API tính./)).toBeTruthy();
   expect(submit().textContent).not.toContain("₫");
   fireEvent.click(submit());

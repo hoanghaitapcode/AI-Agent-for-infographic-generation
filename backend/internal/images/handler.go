@@ -367,6 +367,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 
 	resp := map[string]any{
 		"jobId":          job.ID,
+		"kind":           job.Kind,
 		"status":         job.Status,
 		"projectId":      job.ProjectID,
 		"artifactId":     job.DocumentID,
@@ -404,23 +405,39 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	resp := jobResponse(job)
+	if job.ResultAssetID != nil {
+		resp["assetUrl"] = assetURL
+	}
+	httpapi.JSON(w, http.StatusOK, resp)
+}
+
+func jobResponse(job *Job) map[string]any {
 	resp := map[string]any{
 		"jobId":          job.ID,
+		"kind":           job.Kind,
 		"status":         job.Status,
 		"projectId":      job.ProjectID,
 		"artifactId":     job.DocumentID,
-		"targetId":       job.TargetID,
-		"baseRevision":   job.BaseRevision,
+		"idempotencyKey": job.IdempotencyKey,
 		"providerMode":   job.ProviderMode,
 		"executionPhase": job.ExecutionPhase,
 		"retryable":      job.Retryable,
 		"createdAt":      job.CreatedAt,
 		"updatedAt":      job.UpdatedAt,
 	}
+	if job.Kind == JobKindEdit {
+		resp["sourceAssetId"] = job.SourceAssetID
+		if job.SourceVersionID != "" {
+			resp["sourceVersionId"] = job.SourceVersionID
+		}
+	} else {
+		resp["targetId"] = job.TargetID
+		resp["baseRevision"] = job.BaseRevision
+	}
 
 	if job.ResultAssetID != nil {
 		resp["resultAssetId"] = *job.ResultAssetID
-		resp["assetUrl"] = assetURL
 	}
 	if job.VersionID != "" {
 		resp["versionId"] = job.VersionID
@@ -432,7 +449,7 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 		resp["errorCode"] = *job.ErrorCode
 	}
 
-	httpapi.JSON(w, http.StatusOK, resp)
+	return resp
 }
 
 type CapabilitiesResponse struct {
@@ -472,7 +489,15 @@ func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	job, err := h.service.LatestArtifactJob(r.Context(), project.String(), ownerIDFromContext(r), artifact.String())
+	kind := r.URL.Query().Get("kind")
+	if kind == "" {
+		kind = JobKindGenerate
+	}
+	if kind != JobKindGenerate && kind != JobKindEdit {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unknown image job kind.")
+		return
+	}
+	job, err := h.service.latestArtifactJob(r.Context(), project.String(), ownerIDFromContext(r), artifact.String(), kind)
 	if err != nil {
 		if errors.Is(err, ErrProjectNotFound) {
 			httpapi.Error(w, 404, "not_found", "Artifact not found.")
@@ -481,7 +506,13 @@ func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Reques
 		}
 		return
 	}
-	httpapi.JSON(w, 200, map[string]any{"job": job})
+	if job != nil && kind == JobKindEdit {
+		resp := jobResponse(job)
+		resp["prompt"] = job.Prompt
+		httpapi.JSON(w, http.StatusOK, map[string]any{"job": resp})
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"job": job})
 }
 
 type EnhancePromptReq struct {

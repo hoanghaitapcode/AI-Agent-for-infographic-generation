@@ -39,6 +39,11 @@ type Executor interface {
 	Execute(ctx context.Context, req GenerateRequest, providerKey string) (ImageResult, error)
 }
 
+// EditExecutor sends one source image and an edit prompt to the provider.
+type EditExecutor interface {
+	Edit(ctx context.Context, req GenerateRequest, providerKey string, source []byte, sourceMIME string) (ImageResult, error)
+}
+
 // AdapterExecutor biến ImageAdapter cũ thành Executor
 type AdapterExecutor struct {
 	adapter      ImageAdapter

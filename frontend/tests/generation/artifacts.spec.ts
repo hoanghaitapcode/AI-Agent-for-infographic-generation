@@ -47,7 +47,10 @@ async function workspaceAPI(page: Page) {
         if (method === "PUT") { const doc = { ...req.postDataJSON().spec, revision: docs.get(id)!.revision + 1 }; docs.set(id, doc); artifact.revision = doc.revision; }
         return route.fulfill({ json: docs.get(id) });
       }
-      if (endpoint === "jobs/latest") return route.fulfill({ json: { job: jobs.get(id) ?? null } });
+      if (endpoint === "jobs/latest") {
+        const kind = new URL(req.url()).searchParams.get("kind");
+        return route.fulfill({ json: { job: kind === "edit_image" ? null : jobs.get(id) ?? null } });
+      }
       if (endpoint === "image-versions") return route.fulfill({ json: { items: [], nextBefore: null } });
       if (endpoint === "images/generate") {
         const body = req.postDataJSON(); generationRequests.push({ ...body, artifactId: id });

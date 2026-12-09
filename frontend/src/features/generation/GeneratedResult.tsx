@@ -8,8 +8,9 @@ import { Modal } from "@/components/common/Modal";
 import { useToast } from "@/components/ui/toast";
 import { createTimedRequest } from "@/lib/api/request";
 
-export function GeneratedResult({ assetId, applied, canApply, busy, applyError, onApply, onReloadDocument }: {
+export function GeneratedResult({ assetId, applied, canApply, showApply = true, busy, applyError, onApply, onReloadDocument }: {
   assetId: string; applied: boolean; canApply: boolean; busy: boolean; applyError?: string; onApply: () => Promise<boolean>;
+  showApply?: boolean;
   onReloadDocument?: () => Promise<boolean>;
 }) {
   const t = useTranslations("generation");
@@ -56,9 +57,9 @@ export function GeneratedResult({ assetId, applied, canApply, busy, applyError, 
     <div className="flex flex-wrap gap-2">
       {imageReady && preview && !failed && <Button asChild variant="outline" size="sm"><a href={preview.url} download={`infocraft-${assetId}.${preview.extension}`}
         onClick={() => notify({ id: "generation-download", kind: "success", message: "generation.downloadStarted" })}><Download />{t("download")}</a></Button>}
-      <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={busy || applied || !canApply || !imageReady || failed}>{applied ? <Check /> : <ArrowRight />}{applied ? t("applied") : t("apply")}</Button>
+      {showApply && <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={busy || applied || !canApply || !imageReady || failed}>{applied ? <Check /> : <ArrowRight />}{applied ? t("applied") : t("apply")}</Button>}
     </div>
-    <Modal open={confirmOpen} onOpenChange={setConfirmOpen} title={t("confirmTitle")} description={t("confirmDescription")} busy={busy}>
+    <Modal open={showApply && confirmOpen} onOpenChange={setConfirmOpen} title={t("confirmTitle")} description={t("confirmDescription")} busy={busy}>
       {applyError && <p role="alert" className="mt-4 text-sm text-destructive">{applyError}</p>}
       <div className="mt-6 flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(false)}>{t("cancel")}</Button>
         {onReloadDocument
@@ -66,6 +67,6 @@ export function GeneratedResult({ assetId, applied, canApply, busy, applyError, 
           : <Button disabled={busy} onClick={async () => { if (await onApply()) setConfirmOpen(false); }}>{busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}{busy ? t("applying") : t("confirmApply")}</Button>}
       </div>
     </Modal>
-    {!canApply && !applied && <p className="text-xs leading-6 text-muted-foreground">{t("reselectTarget")}</p>}
+    {showApply && !canApply && !applied && <p className="text-xs leading-6 text-muted-foreground">{t("reselectTarget")}</p>}
   </div>;
 }

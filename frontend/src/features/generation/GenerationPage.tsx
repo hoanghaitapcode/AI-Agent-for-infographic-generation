@@ -11,6 +11,8 @@ import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
 import { useImageVersions } from "./useImageVersions";
 import { ImageVersionStrip } from "./ImageVersionStrip";
+import { ImageEditForm } from "./ImageEditForm";
+import { useImageEdit } from "./useImageEdit";
 import { useCapability } from "@/features/images/useCapability";
 import {
   ImageBillingSelect,
@@ -152,8 +154,14 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   }
   const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
-  const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId);
+  const edit = useImageEdit(projectId, artifactId, generation.sessionScope);
+  const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
+  const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId, editedJob?.versionId);
   const selectedVersion = history.selected;
+  const [openedEdit, setOpenedEdit] = useState<{ editJobId: string; sessionScope: number | null; generationJobId?: string } | null>(null);
+  const openedEditAsset = openedEdit?.sessionScope === generation.sessionScope && openedEdit?.generationJobId === job?.jobId &&
+    openedEdit?.editJobId === editedJob?.jobId ? editedJob?.resultAssetId : undefined;
+  const visibleVersion = openedEditAsset ? history.items.find(version => version.versionId === editedJob?.versionId) : selectedVersion;
   const target = images.find(image => image.id === generation.targetId);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
   const [resolution, setResolution] = useState<ResolutionTier>("1k");
@@ -161,7 +169,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const currentSize = getImageDimensions(aspectRatio, resolution);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const fallbackAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
-  const resultAsset = generation.sessionReady ? selectedVersion?.assetId ?? fallbackAsset : undefined;
+  const editFallback = !job || job.status !== "succeeded" ? editedJob?.resultAssetId : undefined;
+  const resultAsset = generation.sessionReady ? openedEditAsset ?? visibleVersion?.assetId ?? editFallback ?? fallbackAsset : undefined;
+  const isEditedResult = Boolean(openedEditAsset || visibleVersion?.operation === "edit" || (!visibleVersion && editFallback));
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
   const canGenerate = generation.sessionReady && !busy && !waiting && !pollError &&
@@ -177,7 +187,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const statusTitle = pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : unknownOutcome ? t("providerOutcomeUnknownTitle") : failed ? failureTitle : s("emptyTitle");
   const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : failed ? failureDetail : s("emptyHelp");
   const retryStatus = (pollError || unknownOutcome) && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>;
-  const versionConflict = selectedVersion && generation.actionError === "imageHistory.conflict";
+  const versionConflict = visibleVersion && generation.actionError === "imageHistory.conflict";
   useEffect(() => {
     onNavigationStateChange?.({ dirty: generation.promptDirty, busy: Boolean(busy || generation.savingPrompt) });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
@@ -415,13 +425,14 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading">{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {resultAsset ? <GeneratedResult
-                  key={selectedVersion?.versionId ?? resultAsset}
+                  key={visibleVersion?.versionId ?? resultAsset}
                   assetId={resultAsset}
-                  applied={selectedVersion ? target?.assetId === selectedVersion.assetId : generation.applied || !job}
-                  canApply={selectedVersion ? Boolean(target && !target.locks.content) : Boolean(job && generation.targetId === job.targetId)}
+                  applied={visibleVersion ? target?.assetId === visibleVersion.assetId : generation.applied || !job}
+                  canApply={visibleVersion ? Boolean(target && !target.locks.content) : Boolean(!isEditedResult && job && generation.targetId === job.targetId)}
+                  showApply={!isEditedResult || Boolean(visibleVersion && target && !target.locks.content)}
                   busy={busy !== null || pending}
                   applyError={generation.actionError ? t(generation.actionError) : undefined}
-                  onApply={() => generation.apply(selectedVersion)}
+                  onApply={() => generation.apply(visibleVersion)}
                   onReloadDocument={versionConflict ? generation.reloadDocument : undefined}
                 />
                   : <div className={styles.previewStage}>
@@ -431,9 +442,19 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     {retryStatus}
                     {!pending && !pollError && !unknownOutcome && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}
-                {artifactId && generation.sessionReady && <ImageVersionStrip history={history} pending={pending} />}
+                {artifactId && generation.sessionReady && <>
+                  <ImageVersionStrip history={history} pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />
+                  <ImageEditForm key={generation.sessionScope} edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                    disabled={!platformAvailable} onViewResult={() => {
+                      if (!editedJob?.resultAssetId) return;
+                      if (editedJob.versionId) history.select(editedJob.versionId, true);
+                      if (editedJob.versionId && history.items.some(version => version.versionId === editedJob.versionId)) {
+                        setOpenedEdit(null);
+                      } else setOpenedEdit({ editJobId: editedJob.jobId, sessionScope: generation.sessionScope, generationJobId: job?.jobId });
+                    }} />
+                </>}
                 {hasResult && (failed || pollError) && <div className={styles.notice} role="status"><strong>{statusTitle}</strong><p>{statusHelp}</p>{retryStatus}</div>}
-                <div className={styles.resultNote}><Info size={16} /><p>{t("resultHelp")}</p></div>
+                <div className={styles.resultNote}><Info size={16} /><p>{t(isEditedResult ? "imageEdit.resultHelp" : "resultHelp")}</p></div>
                 {capability.status === "loading" && <p className={styles.notice}>{tc("loading")}</p>}
                 {capability.status === "error" && <p role="alert" className={styles.notice}>{tc("loadFailed")}</p>}
                 {capability.status === "ready" && <p className={styles.notice}>{tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}</p>}

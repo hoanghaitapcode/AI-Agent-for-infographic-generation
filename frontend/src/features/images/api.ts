@@ -22,6 +22,47 @@ export type GenerateJobRequest = {
   imageBilling?: ImageBilling;
 };
 
+export type ImageEditSource =
+  | { sourceAssetId: string; sourceVersionId?: never }
+  | { sourceVersionId: string; sourceAssetId?: never };
+
+export type EditImageRequest = ImageEditSource & { prompt: string; idempotencyKey: string };
+
+export type ImageEditJob = {
+  kind: "edit_image";
+  jobId: string;
+  projectId: string;
+  artifactId: string;
+  status: JobResponse["status"];
+  idempotencyKey?: string;
+  prompt?: string;
+  sourceAssetId?: string;
+  sourceVersionId?: string;
+  resultAssetId?: string;
+  versionId?: string;
+  errorCode?: string;
+};
+
+function artifactPath(projectId: string, artifactId: string) {
+  return `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
+}
+
+export function editImage(projectId: string, artifactId: string, request: EditImageRequest, signal: AbortSignal) {
+  return apiClient<ImageEditJob>(`${artifactPath(projectId, artifactId)}/images/edit`, {
+    method: "POST", body: JSON.stringify(request), signal,
+  });
+}
+
+export function getLatestImageEdit(projectId: string, artifactId: string, signal: AbortSignal) {
+  return apiClient<{ job: ImageEditJob | null }>(`${artifactPath(projectId, artifactId)}/jobs/latest?kind=edit_image`, {
+    signal, cache: "no-store",
+  });
+}
+
+export function getImageEditStatus(jobId: string, signal: AbortSignal) {
+  return apiClient<ImageEditJob>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { signal, cache: "no-store" });
+}
+
 export type JobResponse = {
   jobId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
@@ -71,7 +112,7 @@ export type ImageVersion = {
 type ImageVersionPage = { items: ImageVersion[]; nextBefore: number | null };
 
 function imageVersionsPath(projectId: string, artifactId: string) {
-  return `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}/image-versions`;
+  return `${artifactPath(projectId, artifactId)}/image-versions`;
 }
 
 export function listImageVersions(projectId: string, artifactId: string, before: number | null, signal: AbortSignal) {

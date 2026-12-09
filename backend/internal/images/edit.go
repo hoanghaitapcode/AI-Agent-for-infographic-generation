@@ -1,0 +1,181 @@
+package images
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/platform/httpapi"
+	"infocraft.local/api/internal/platform/identity"
+)
+
+const (
+	JobKindGenerate    = "generate_image"
+	JobKindEdit        = "edit_image"
+	maxEditSourceBytes = 8 << 20
+)
+
+var errInvalidEdit = errors.New("invalid image edit request")
+
+type EditImageParams struct {
+	OwnerID         pgtype.UUID
+	ProjectID       pgtype.UUID
+	ArtifactID      pgtype.UUID
+	SourceAssetID   pgtype.UUID
+	SourceVersionID pgtype.UUID
+	Prompt          string
+	IdempotencyKey  string
+}
+
+type editImageRequest struct {
+	SourceAssetID   string          `json:"sourceAssetId"`
+	SourceVersionID string          `json:"sourceVersionId"`
+	Prompt          string          `json:"prompt"`
+	IdempotencyKey  string          `json:"idempotencyKey"`
+	ImageBilling    json.RawMessage `json:"imageBilling"`
+}
+
+func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
+	project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	artifact, ok := httpapi.UUID(w, chi.URLParam(r, "artifactId"))
+	if !ok {
+		return
+	}
+	owner, ok := identity.UserID(r.Context())
+	if !ok {
+		httpapi.Error(w, http.StatusUnauthorized, "unauthorized", "Sign in to edit an image.")
+		return
+	}
+	var req editImageRequest
+	if !httpapi.Decode(w, r, &req) {
+		return
+	}
+	if (req.SourceAssetID == "") == (req.SourceVersionID == "") {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Provide exactly one image source.")
+		return
+	}
+	if len(req.ImageBilling) > 0 {
+		var billing imagebilling.Selection
+		if err := json.Unmarshal(req.ImageBilling, &billing); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid image billing selection.")
+			return
+		}
+		if billing.Source != imagebilling.Platform {
+			httpapi.Error(w, http.StatusBadRequest, "billing_unsupported", "Use platform billing for image editing.")
+			return
+		}
+	}
+	params := EditImageParams{OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
+	if req.SourceAssetID != "" {
+		params.SourceAssetID, ok = httpapi.UUID(w, req.SourceAssetID)
+	} else {
+		params.SourceVersionID, ok = httpapi.UUID(w, req.SourceVersionID)
+	}
+	if !ok {
+		return
+	}
+	job, err := h.service.EditImage(r.Context(), params)
+	switch {
+	case err == nil:
+		httpapi.JSON(w, http.StatusAccepted, jobResponse(job))
+	case errors.Is(err, errInvalidEdit):
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Enter a prompt and a valid request key.")
+	case errors.Is(err, ErrProjectNotFound), errors.Is(err, ErrAssetNotFound):
+		httpapi.Error(w, http.StatusNotFound, "not_found", "Artifact or source image not found.")
+	case errors.Is(err, ErrInvalidMediaType):
+		httpapi.Error(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Use a PNG or JPEG source image.")
+	case errors.Is(err, ErrFileTooLarge):
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "file_too_large", "The source image exceeds 8 MiB.")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
+	case errors.Is(err, ErrProviderUnavailable):
+		httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "Image editing is currently unavailable.")
+	default:
+		httpapi.ServiceError(w, r, err)
+	}
+}
+
+// EditImage reserves a standalone edit. The source is fixed in the job so a
+// later selection, document save, or worker restart cannot change it.
+func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, error) {
+	key := strings.TrimSpace(params.IdempotencyKey)
+	if strings.TrimSpace(params.Prompt) == "" || (params.SourceAssetID.Valid == params.SourceVersionID.Valid) ||
+		(params.IdempotencyKey != "" && (key == "" || len(params.IdempotencyKey) > 200)) {
+		return nil, errInvalidEdit
+	}
+	if !params.OwnerID.Valid || !params.ProjectID.Valid || !params.ArtifactID.Valid {
+		return nil, ErrProjectNotFound
+	}
+	if key == "" {
+		key = newUUID()
+	}
+	owner, project, artifact := params.OwnerID.String(), params.ProjectID.String(), params.ArtifactID.String()
+	if _, _, err := s.repo.ResolveProjectDocument(ctx, project, owner, artifact); err != nil {
+		return nil, err
+	}
+	// Hash the public request before resolving the source or checking current
+	// provider availability so an accepted edit can always be replayed.
+	raw, _ := json.Marshal([]string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(imagebilling.Platform)})
+	fingerprint := sha256.Sum256(raw)
+	input := NormalizedGenerationInput{Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, Fingerprint: hex.EncodeToString(fingerprint[:])}
+	if job, err := s.repo.GetJobByIdempotencyKey(ctx, project, key); err == nil {
+		if !matchFingerprint(job, input) {
+			return nil, ErrIdempotencyConflict
+		}
+		return job, s.attachImageVersion(ctx, job)
+	} else if !errors.Is(err, ErrJobNotFound) {
+		return nil, err
+	}
+	s.mu.Lock()
+	worker := s.worker
+	s.mu.Unlock()
+	if worker == nil || s.ProviderMode() == "unavailable" {
+		return nil, ErrProviderUnavailable
+	}
+	if _, ok := worker.executor.(EditExecutor); !ok {
+		return nil, ErrProviderUnavailable
+	}
+	input.SourceAssetID = params.SourceAssetID.String()
+	if params.SourceVersionID.Valid {
+		version, err := s.ResolveSourceVersion(ctx, params.OwnerID, params.ProjectID, params.ArtifactID, params.SourceVersionID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrAssetNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		input.SourceAssetID, input.SourceVersionID = version.AssetID, version.VersionID
+	}
+	asset, err := s.repo.GetAssetByIDAndOwner(ctx, input.SourceAssetID, owner)
+	if err != nil {
+		return nil, err
+	}
+	if asset.ProjectID != project {
+		return nil, ErrAssetNotFound
+	}
+	if !isSupportedImageMIME(asset.MIMEType) {
+		return nil, ErrInvalidMediaType
+	}
+	if asset.SizeBytes > maxEditSourceBytes {
+		return nil, ErrFileTooLarge
+	}
+	result, err := s.repo.ReserveGeneration(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, input, ProviderInfo{ProviderName: s.providerName(), ProviderMode: s.ProviderMode()})
+	if err != nil {
+		return nil, err
+	}
+	if result.Created {
+		worker.Notify()
+	}
+	return result.Job, s.attachImageVersion(ctx, result.Job)
+}
