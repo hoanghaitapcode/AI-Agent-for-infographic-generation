@@ -700,6 +700,16 @@
     "enhancedToast": "Your description has been refined.",
     "appliedToast": "The illustration has been applied and saved.",
     "resultHelp": "Review the result before applying it. Your document changes only when you confirm.",
+    "imageHistory": {
+      "title": "Image versions",
+      "version": "Version {number}",
+      "older": "Load older",
+      "loading": "Loading image versions…",
+      "loadFailed": "Could not load image versions.",
+      "retry": "Retry",
+      "conflict": "The document has changed. Reload it before applying this version.",
+      "reloadDocument": "Reload document"
+    },
     "resultAlt": "Generated illustration",
     "imageLoadFailed": "Cannot load this illustration. Try again.",
     "loadingImage": "Loading illustration…",

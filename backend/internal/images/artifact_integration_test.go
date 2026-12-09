@@ -12,10 +12,16 @@ import (
 	"infocraft.local/api/internal/testutil"
 )
 
-type artifactResultAdapter struct{ calls int }
+type artifactResultAdapter struct {
+	calls     int
+	immediate bool
+}
 
 func (a *artifactResultAdapter) Submit(context.Context, images.GenerateRequest) (images.GenerateResult, error) {
 	a.calls++
+	if a.immediate {
+		return images.GenerateResult{Status: "succeeded", ImageBytes: pngBytes}, nil
+	}
 	return images.GenerateResult{ProviderJobID: "isolated-test-provider", Status: "queued"}, nil
 }
 func (*artifactResultAdapter) Poll(context.Context, string) (images.GenerateResult, error) {
@@ -64,7 +70,7 @@ func TestArtifactGenerationDatabaseIntegration(t *testing.T) {
 		t.Fatal("job attached to wrong document")
 	}
 	latest, err := imagesService.LatestArtifactJob(ctx, projectID, ownerID, artifactID)
-	if err != nil || latest == nil || latest.Status != "succeeded" || latest.ResultAssetID == nil {
+	if err != nil || latest == nil || latest.Status != "succeeded" || latest.ResultAssetID == nil || latest.VersionID == "" {
 		t.Fatalf("latest artifact job missing: %+v %v", latest, err)
 	}
 	otherLatest, err := imagesService.LatestArtifactJob(ctx, projectID, ownerID, testutil.ID(legacy.DocumentID))
@@ -76,6 +82,12 @@ func TestArtifactGenerationDatabaseIntegration(t *testing.T) {
 	}
 	if adapter.calls != 1 {
 		t.Fatal("retry submitted a duplicate provider request")
+	}
+	adapter.immediate = true
+	immediate, err := imagesService.GenerateImage(ctx, ownerID, projectID, "target-image", 2, "A synchronous result", "artifact-synchronous-key", artifactID)
+	if err != nil || immediate.Status != "succeeded" || immediate.VersionID == "" || immediate.VersionID == latest.VersionID ||
+		immediate.ResultAssetID == nil || *immediate.ResultAssetID != *latest.ResultAssetID {
+		t.Fatalf("synchronous result did not create a separate version for the shared image: %+v %v", immediate, err)
 	}
 	if err := service.Delete(ctx, owner, created.Project.ID, child.Artifact.ID); err != nil {
 		t.Fatal(err)

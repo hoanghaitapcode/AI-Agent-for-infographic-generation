@@ -32,6 +32,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Put("/projects/{id}/artifacts/{artifactId}/document", h.save)
 	r.Post("/projects/{id}/artifacts/{artifactId}/edit-operations", h.applyOperations)
 	r.Post("/projects/{id}/artifacts/{artifactId}/edit-proposals", h.proposeEdit)
+	r.Post("/projects/{id}/artifacts/{artifactId}/image-versions/{versionId}/apply", h.applyImageVersion)
 }
 
 func (h *Handler) scope(w http.ResponseWriter, r *http.Request) (*Service, pgtype.UUID, bool) {
