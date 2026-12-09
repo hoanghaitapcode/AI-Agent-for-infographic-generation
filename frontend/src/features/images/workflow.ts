@@ -1,6 +1,8 @@
 "use client";
 
 import type { GenerateJobRequest, JobResponse, JobStatusResponse } from "@/features/images/api";
+import type { ImageBilling } from "@/features/image-billing/model";
+import { immutableImageBilling } from "@/features/image-billing/payload";
 
 export type ImageWorkflowClock = {
   now: () => number;
@@ -96,6 +98,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 const isTerminal = (status: string) => status === "succeeded" || status === "failed" || status === "cancelled";
 const DEFINITIVE_STATUSES = [400, 403, 404, 409, 422];
+
+export function isDefinitiveImageSubmitError(status: number | undefined, code: string | undefined): boolean {
+  // The API uses this exact code only when no reservation has been made.
+  return status !== undefined && (DEFINITIVE_STATUSES.includes(status) ||
+    (status === 503 && code === "provider_unavailable"));
+}
 
 const systemClock: ImageWorkflowClock = {
   now: () => Date.now(),
@@ -238,7 +246,7 @@ export class ImageGenerationWorkflow {
   }
 
   private rememberAttempt(attempt: FrozenAttempt) {
-    this.emit({ attempt: Object.freeze({ ...attempt }) });
+    this.emit({ attempt: Object.freeze({ ...attempt, imageBilling: immutableImageBilling(attempt.imageBilling) }) });
   }
 
   clearAttempt() {
@@ -273,7 +281,7 @@ export class ImageGenerationWorkflow {
    * Submit a generation job (or retry an uncertain frozen attempt).
    * Definitive HTTP rejections clear the attempt; uncertain failures keep it.
    */
-  async start(input: { prompt: string; targetId?: string; size?: string; quality?: string }): Promise<void> {
+  async start(input: { prompt: string; targetId?: string; size?: string; quality?: string; imageBilling?: ImageBilling }): Promise<void> {
     if (this.disposed || !this.scope || this.operation) return;
     // A tracked job that has not settled owns the request slot: a fresh submit
     // must never shadow it, or one click sequence could mint a second key and
@@ -307,6 +315,7 @@ export class ImageGenerationWorkflow {
           artifactId: scope.artifactId ?? null,
           size: input.size,
           quality: input.quality,
+          imageBilling: immutableImageBilling(input.imageBilling),
         };
 
     if (!request.targetId) {
@@ -327,10 +336,11 @@ export class ImageGenerationWorkflow {
             idempotencyKey: request.idempotencyKey,
             size: request.size,
             quality: request.quality,
+            ...(request.imageBilling ? { imageBilling: request.imageBilling } : {}),
           }, AbortSignal.any([controller.signal, signal])), controller.signal);
       } catch (error) {
         const status = statusOf(error);
-        if (this.isCurrent(token, scope) && !controller.signal.aborted && typeof status === "number" && DEFINITIVE_STATUSES.includes(status)) {
+        if (this.isCurrent(token, scope) && !controller.signal.aborted && isDefinitiveImageSubmitError(status, codeOf(error))) {
           this.emit({ attempt: null, phase: "idle", error: { kind: "submit", code: codeOf(error) ?? "submit_failed", status } });
           return;
         }

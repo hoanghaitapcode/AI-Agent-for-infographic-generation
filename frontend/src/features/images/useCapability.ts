@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { imageAPI, type CapabilitiesResponse } from "./api";
 import { SessionReadCache } from "@/lib/api/session-read-cache";
 import { sessionIdentity } from "@/features/auth/session-identity";
+import type { ImageProvider } from "@/features/image-billing/model";
+import { isImageProvider } from "@/features/image-billing/payload";
 
 export type CapabilityMode = "mock" | "real" | "unavailable";
 
@@ -11,6 +13,7 @@ export type CapabilityState = {
   status: "loading" | "error" | "ready";
   /** Never defaulted: only set when the server answered with a known mode. */
   providerMode?: CapabilityMode;
+  byokProviders?: readonly ImageProvider[];
   retry: () => void;
 };
 
@@ -23,6 +26,7 @@ type CapabilitySnapshot = {
   nonce: number;
   status: "loading" | "error" | "ready";
   providerMode?: CapabilityMode;
+  byokProviders?: readonly ImageProvider[];
 };
 
 const capabilities = new SessionReadCache<CapabilitiesResponse>(30_000, 32);
@@ -62,14 +66,16 @@ export function useCapability(
         if (!alive) return;
         const mode = res.providerMode ?? res.imageGeneration?.providerMode;
         if (mode === "mock" || mode === "real" || mode === "unavailable") {
-          setState((prev) => ({ ...prev, status: "ready", providerMode: mode }));
+          const advertised = res.imageGeneration?.byokProviders;
+          const byokProviders = Array.isArray(advertised) ? advertised.filter(isImageProvider) : undefined;
+          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders }));
         } else {
-          setState((prev) => ({ ...prev, status: "error", providerMode: undefined }));
+          setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined }));
         }
       })
       .catch((err: unknown) => {
         if (!alive || (err instanceof Error && err.name === "AbortError")) return;
-        setState((prev) => ({ ...prev, status: "error", providerMode: undefined }));
+        setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined }));
       });
     return () => {
       alive = false;
@@ -84,10 +90,11 @@ export function useCapability(
         nonce: prev.nonce + 1,
         status: "loading",
         providerMode: undefined,
+        byokProviders: undefined,
       }));
     },
     []
   );
 
-  return { status: state.status, providerMode: state.providerMode, retry };
+  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, retry };
 }

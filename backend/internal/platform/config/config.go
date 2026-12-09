@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -45,19 +47,24 @@ type RuntimeConfig struct {
 	AllowDBFallback     bool     // Whether to allow startup if DB is down (rejected in production)
 
 	// Asset and Provider settings
-	AssetStorageDir     string
-	GPTI2APIKey         string
-	GPTI2BaseURL        string
-	GPTI2Model          string
-	GPTI2Quality        string
-	GPTI2Size           string
-	TextProvider        string
-	GeminiAPIKey        string
-	GeminiModel         string
-	CloudinaryCloudName string
-	CloudinaryAPIKey    string
-	CloudinaryAPISecret string
-	CloudinaryFolder    string
+	AssetStorageDir           string
+	GPTI2APIKey               string
+	GPTI2BaseURL              string
+	GPTI2Model                string
+	GPTI2Quality              string
+	GPTI2Size                 string
+	TextProvider              string
+	GeminiAPIKey              string
+	GeminiModel               string
+	ImageBYOKEnabled          bool // admit new personal jobs only; existing jobs still drain
+	ImageCredentialKeyVersion string
+	ImageCredentialKeys       map[string]string
+	OpenAIImageModel          string
+	GeminiImageModel          string
+	CloudinaryCloudName       string
+	CloudinaryAPIKey          string
+	CloudinaryAPISecret       string
+	CloudinaryFolder          string
 
 	// Google OAuth settings
 	GoogleClientID     string
@@ -331,6 +338,31 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 
 	cfg.GeminiAPIKey = strings.TrimSpace(env("GEMINI_API_KEY"))
 	cfg.GeminiModel = strings.TrimSpace(env("GEMINI_MODEL"))
+	cfg.OpenAIImageModel = strings.TrimSpace(env("OPENAI_IMAGE_MODEL"))
+	cfg.GeminiImageModel = strings.TrimSpace(env("GEMINI_IMAGE_MODEL"))
+	cfg.ImageBYOKEnabled, err = ParseBool("IMAGE_BYOK_ENABLED", env("IMAGE_BYOK_ENABLED"), false)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.ImageCredentialKeyVersion = strings.TrimSpace(env("IMAGE_CREDENTIAL_KEY_VERSION"))
+	keyring := strings.TrimSpace(env("IMAGE_CREDENTIAL_KEYS"))
+	if keyring != "" || cfg.ImageCredentialKeyVersion != "" {
+		if cfg.ImageCredentialKeyVersion == "" || json.Unmarshal([]byte(keyring), &cfg.ImageCredentialKeys) != nil {
+			return cfg, &ValidationError{Field: "IMAGE_CREDENTIAL_KEYS", Message: "configure a versioned JSON keyring and active key version"}
+		}
+		if _, ok := cfg.ImageCredentialKeys[cfg.ImageCredentialKeyVersion]; !ok {
+			return cfg, &ValidationError{Field: "IMAGE_CREDENTIAL_KEYS", Message: "active key version is missing"}
+		}
+		for _, key := range cfg.ImageCredentialKeys {
+			raw, err := base64.StdEncoding.Strict().DecodeString(key)
+			if err != nil {
+				raw, err = base64.RawStdEncoding.Strict().DecodeString(key)
+			}
+			if err != nil || len(raw) != 32 {
+				return cfg, &ValidationError{Field: "IMAGE_CREDENTIAL_KEYS", Message: "keys must be 32-byte standard-base64 values"}
+			}
+		}
+	}
 
 	cfg.CloudinaryCloudName = strings.TrimSpace(env("CLOUDINARY_CLOUD_NAME"))
 	cfg.CloudinaryAPIKey = strings.TrimSpace(env("CLOUDINARY_API_KEY"))

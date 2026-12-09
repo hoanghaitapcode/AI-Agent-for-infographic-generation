@@ -2,6 +2,7 @@ package images
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -253,14 +255,15 @@ func (h *Handler) GetAssetHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type GenerateImageReq struct {
-	TargetID        string `json:"targetId"`
-	TargetElementID string `json:"targetElementId"`
-	BaseRevision    int64  `json:"baseRevision"`
-	Prompt          string `json:"prompt"`
-	IdempotencyKey  string `json:"idempotencyKey"`
-	ArtifactID      string `json:"artifactId,omitempty"`
-	Size            string `json:"size,omitempty"`
-	Quality         string `json:"quality,omitempty"`
+	TargetID        string          `json:"targetId"`
+	TargetElementID string          `json:"targetElementId"`
+	BaseRevision    int64           `json:"baseRevision"`
+	Prompt          string          `json:"prompt"`
+	IdempotencyKey  string          `json:"idempotencyKey"`
+	ArtifactID      string          `json:"artifactId,omitempty"`
+	Size            string          `json:"size,omitempty"`
+	Quality         string          `json:"quality,omitempty"`
+	ImageBilling    json.RawMessage `json:"imageBilling,omitempty"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
@@ -274,6 +277,15 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	var req GenerateImageReq
 	if !httpapi.Decode(w, r, &req) {
 		return
+	}
+	var billing *imagebilling.Selection
+	if len(req.ImageBilling) != 0 {
+		var selected imagebilling.Selection
+		if err := json.Unmarshal(req.ImageBilling, &selected); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
+			return
+		}
+		billing = &selected
 	}
 
 	if req.TargetID != "" && req.TargetElementID != "" && req.TargetID != req.TargetElementID {
@@ -328,10 +340,15 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		ArtifactID:     artifactID,
 		Size:           req.Size,
 		Quality:        req.Quality,
+		ImageBilling:   billing,
 	})
 	if err != nil {
-		if errors.Is(err, ErrProviderUnavailable) {
-			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "Image generation provider is currently unavailable.")
+		if errors.Is(err, imagebilling.ErrInvalidSelection) {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
+		} else if errors.Is(err, ErrImageCredentialNotFound) {
+			httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
+		} else if errors.Is(err, ErrProviderUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "The selected image generation provider is currently unavailable.")
 		} else if errors.Is(err, ErrIdempotencyConflict) {
 			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
 		} else if errors.Is(err, ErrProjectNotFound) {
@@ -424,8 +441,9 @@ type CapabilitiesResponse struct {
 }
 
 type ImageCapability struct {
-	Available    bool   `json:"available"`
-	ProviderMode string `json:"providerMode"`
+	Available     bool                    `json:"available"`
+	ProviderMode  string                  `json:"providerMode"`
+	BYOKProviders []imagebilling.Provider `json:"byokProviders,omitempty"`
 }
 
 // CapabilitiesHandler (GET /api/v1/capabilities)
@@ -437,8 +455,9 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
-			Available:    available,
-			ProviderMode: mode,
+			Available:     available,
+			ProviderMode:  mode,
+			BYOKProviders: h.service.ImageBillingProviders(),
 		},
 	})
 }

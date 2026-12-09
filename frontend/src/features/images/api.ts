@@ -1,6 +1,8 @@
 import { apiClient } from "@/lib/api/client";
 import type { DocumentSpec } from "@/features/editor/types";
 
+import type { ImageBilling, ImageProvider } from "@/features/image-billing/model";
+
 export type AssetResponse = {
   assetId: string;
   projectId: string;
@@ -17,6 +19,7 @@ export type GenerateJobRequest = {
   idempotencyKey?: string;
   size?: string;
   quality?: string;
+  imageBilling?: ImageBilling;
 };
 
 export type JobResponse = {
@@ -89,6 +92,7 @@ export type CapabilitiesResponse = {
   providerMode: "mock" | "real" | "unavailable";
   imageGeneration: {
     available: boolean;
+    byokProviders?: ImageProvider[];
     providerMode: "mock" | "real" | "unavailable";
   };
 };
