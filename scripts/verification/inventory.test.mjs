@@ -15,6 +15,7 @@ const dbCases = [
   ["images", "TestArtifactGenerationDatabaseIntegration"], ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],
   ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
   ["images", "TestR04_PostgreSQL_Integration"],
+  ["images", "TestImageVersionsBackfillIntegration"], ["images", "TestImageVersionsDatabaseIntegration"],
   ["versions", "TestVersionAPIIntegration"], ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
   ["planning", "TestIntegrationPlanningRecoversExpiredLeases"],
   ["planning", "TestIntegrationDirectionsLifecycleAndOwnership"],
@@ -44,6 +45,15 @@ test("R04 PostgreSQL coverage is required rather than silently omitted", () => {
   assert.ok(result.report.tests.some(value => value.test === "TestR04_PostgreSQL_Integration" && value.status === "not_run"));
 });
 
+test("required DB mode rejects skipped image version tests", () => {
+  const imageVersionTests = ["TestImageVersionsBackfillIntegration", "TestImageVersionsDatabaseIntegration"];
+  const result = inventory(healthy().map(value => value.Action === "pass" && imageVersionTests.includes(value.Test)
+    ? { ...value, Action: "skip" }
+    : value));
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.report.tests.filter(value => value.status === "skip").map(value => value.test), imageVersionTests);
+});
+
 test("R14-T06: the old prefix-selected test cannot stand in for all required DB tests", () => {
   const result = inventory([
     event("TestIntegrationWeek2CrossTrackAcceptance", "run"),
@@ -52,7 +62,7 @@ test("R14-T06: the old prefix-selected test cannot stand in for all required DB 
   assert.equal(result.status, 1);
   assert.equal(result.report?.status, "fail");
   assert.equal(result.report.required.pass, 1);
-  assert.equal(result.report.required.not_run, 23);
+  assert.equal(result.report.required.not_run, 25);
   assert.ok(result.report.tests.some(value => value.test === "TestArtifactAPIIntegration" && value.status === "not_run"));
 });
 
@@ -76,7 +86,7 @@ test("healthy required inventory passes while the optional Go browser skip remai
   const result = inventory([...healthy(), event("TestEditorBrowserIntegration", "run"), event("TestEditorBrowserIntegration", "skip")]);
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "pass");
-  assert.deepEqual(result.report.required, { executed: 24, pass: 24, fail: 0, skip: 0, not_run: 0 });
+  assert.deepEqual(result.report.required, { executed: 26, pass: 26, fail: 0, skip: 0, not_run: 0 });
   assert.equal(result.report.all.skip, 1);
   assert.equal(result.report.optional[0].status, "skip");
 });
@@ -86,7 +96,7 @@ test("R14-T05: absent DB explicitly reports not_run, never a DB pass", () => {
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
   assert.equal(result.report.reason, "TEST_DATABASE_URL_absent");
-  assert.equal(result.report.required.not_run, 24);
+  assert.equal(result.report.required.not_run, 26);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.commit, "fixture-commit");
 });
@@ -115,7 +125,7 @@ test("absent-DB mode accepts explicit DB skips from a fast-lane transcript, not 
   const result = inventory([...skipped, event("TestUnit", "run"), event("TestUnit", "pass")], ["--database", "absent"]);
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
-  assert.equal(result.report.required.skip, 24);
+  assert.equal(result.report.required.skip, 26);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.all.pass, 1);
 });

@@ -700,6 +700,16 @@
     "enhancedToast": "Đã tinh chỉnh mô tả của bạn.",
     "appliedToast": "Đã áp dụng hình minh họa và lưu tài liệu.",
     "resultHelp": "Xem lại kết quả trước khi áp dụng. Tài liệu chỉ thay đổi khi bạn xác nhận.",
+    "imageHistory": {
+      "title": "Phiên bản ảnh",
+      "version": "Phiên bản {number}",
+      "older": "Tải ảnh cũ hơn",
+      "loading": "Đang tải phiên bản ảnh…",
+      "loadFailed": "Không tải được phiên bản ảnh.",
+      "retry": "Thử lại",
+      "conflict": "Tài liệu đã thay đổi. Hãy tải lại tài liệu trước khi áp dụng phiên bản này.",
+      "reloadDocument": "Tải lại tài liệu"
+    },
     "resultAlt": "Hình minh họa được tạo",
     "imageLoadFailed": "Chưa tải được hình minh họa. Vui lòng thử lại.",
     "loadingImage": "Đang tải hình minh họa…",

@@ -77,6 +77,17 @@ type GenerationBatchPage struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ImageVersion struct {
+	ID              pgtype.UUID        `json:"id"`
+	DocumentID      pgtype.UUID        `json:"document_id"`
+	JobID           pgtype.UUID        `json:"job_id"`
+	AssetID         pgtype.UUID        `json:"asset_id"`
+	VersionNumber   int32              `json:"version_number"`
+	Operation       string             `json:"operation"`
+	ParentVersionID pgtype.UUID        `json:"parent_version_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type Job struct {
 	ID                 pgtype.UUID        `json:"id"`
 	ProjectID          pgtype.UUID        `json:"project_id"`

@@ -26,6 +26,7 @@ WHERE project_id = $1 AND idempotency_key = $2;
 UPDATE jobs
 SET status = $2, provider_job_id = COALESCE($3, provider_job_id), result_asset_id = COALESCE($4, result_asset_id), error_message = COALESCE($5, error_message), execution_phase = CASE WHEN $2 = 'succeeded' THEN 'completed' WHEN $2 IN ('failed', 'cancelled') THEN 'failed' ELSE execution_phase END, updated_at = statement_timestamp()
 WHERE id = $1
+  AND (status IN ('queued', 'running') OR (status = 'succeeded' AND $2 = 'succeeded' AND result_asset_id = $4))
 RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code;
 
 -- name: ClaimJobDispatch :one
@@ -103,6 +104,7 @@ SET status = 'succeeded',
     error_code = NULL,
     updated_at = statement_timestamp()
 WHERE id = $1 AND lease_token = $2 AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+  AND (status IN ('queued', 'running') OR (status = 'succeeded' AND result_asset_id = $3))
 RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code;
 
 -- name: FinalizeJobFailure :one
@@ -113,6 +115,7 @@ SET status = 'failed',
     error_message = $4,
     updated_at = statement_timestamp()
 WHERE id = $1 AND lease_token = $2 AND (lease_expires_at IS NULL OR lease_expires_at > statement_timestamp())
+  AND status IN ('queued', 'running')
 RETURNING id, project_id, document_id, kind, status, idempotency_key, request_payload, provider, provider_job_id, target_id, base_revision, result_asset_id, error_message, created_at, updated_at, request_fingerprint, execution_phase, provider_request_key, lease_token, lease_expires_at, dispatched_at, staged_result_ref, error_code;
 
 -- name: ReconcileExpiredDispatchingJobs :many

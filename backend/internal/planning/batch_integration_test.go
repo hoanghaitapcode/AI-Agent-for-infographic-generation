@@ -329,6 +329,11 @@ func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
 	if output, _ = h.document(page.OutputArtifactID); output.Revision != 2 || output.Elements[0].AssetID != nil {
 		t.Fatal("the image was saved before the user confirmed it")
 	}
+	if h.count(`SELECT count(*) FROM image_versions WHERE document_id=$1 AND job_id=$2 AND asset_id=$3 AND version_number=1`,
+		page.OutputArtifactID, *page.ImageJobID, *page.AssetID) != 1 ||
+		h.count(`SELECT count(*) FROM image_versions WHERE document_id=$1`, h.sc.artifact.String()) != 0 {
+		t.Fatal("batch image version must belong only to the output artifact before apply")
+	}
 
 	key := newID()
 	var applied struct {
