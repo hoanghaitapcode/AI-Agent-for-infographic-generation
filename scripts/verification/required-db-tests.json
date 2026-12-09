@@ -16,6 +16,8 @@
   ["images", "TestR04_PostgreSQL_Integration"],
   ["images", "TestImageVersionsBackfillIntegration"],
   ["images", "TestImageVersionsDatabaseIntegration"],
+  ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
+  ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["versions", "TestVersionAPIIntegration"],
   ["platform/httpserver", "TestMCPPostgreSQLIntegration"],
   ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],

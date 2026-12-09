@@ -90,6 +90,27 @@ describe("ImageGenerationWorkflow", () => {
     expect(workflow.getState().attempt).toBeNull();
   });
 
+  it("freezes a personal billing payload and replays it instead of using a new source", async () => {
+    const generate = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error("lost response"), { kind: "network" }))
+      .mockRejectedValueOnce({ status: 404, code: "image_credential_not_found" });
+    const workflow = createImageGenerationWorkflow({
+      api: { generateImage: generate, getJobStatus: vi.fn() },
+      commit: { apply: async () => ({ success: true, assetId: assetUuid }) },
+    });
+    workflow.setScope({ projectId: "p1", targetId: "img-1", baseRevision: 3, sessionEpoch: 1 });
+    const source = { source: "user" as const, provider: "openai" as const, credentialId: "old-key" };
+    await workflow.start({ prompt: "mountain", imageBilling: source });
+    source.credentialId = "new-key";
+    expect(Object.isFrozen(workflow.getState().attempt?.imageBilling)).toBe(true);
+
+    await workflow.start({ prompt: "new input", imageBilling: { source: "platform" } });
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate.mock.calls[0]?.[1].imageBilling).toEqual({ ...source, credentialId: "old-key" });
+    expect(generate.mock.calls[1]?.[1]).toEqual(generate.mock.calls[0]?.[1]);
+    expect(workflow.getState().attempt).toBeNull();
+  });
+
   it("scope change fences late poll results (R13-T06)", async () => {
     let resolveStatus: (job: JobStatusResponse) => void = () => {};
     const workflow = createImageGenerationWorkflow({

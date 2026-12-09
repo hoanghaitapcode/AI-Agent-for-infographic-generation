@@ -98,6 +98,9 @@ func TestImageVersionsDatabaseIntegration(t *testing.T) {
 	t.Run("StandaloneEditMigrationRollback", func(t *testing.T) {
 		testStandaloneEditMigrationRollback(t, pool)
 	})
+	t.Run("PlatformEditAndBYOKGenerateStaySeparate", func(t *testing.T) {
+		testPlatformEditAndBYOKGenerateStaySeparate(t, pool)
+	})
 	owner := testutil.Owner(t, pool)
 	otherOwner := testutil.Owner(t, pool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

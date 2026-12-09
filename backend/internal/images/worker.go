@@ -156,9 +156,22 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
 		defer cancelExec()
 
+		private := job.isBYOK()
 		execRes, execErr := w.executeJob(execCtx, job)
 
 		if execErr != nil {
+			if private {
+				// Execution-time failures are sanitized before storage.
+				// Finalize as terminal; ambiguous outcomes are not enqueued again.
+				var e *ClassifiedError
+				code := "provider_outcome_unknown"
+				if errors.As(execErr, &e) && e != nil {
+					code = e.Code
+				}
+				safe := safeBYOKFailure(code)
+				_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, safe.Code, safe.Message)
+				return finishErr
+			}
 			var cErr *ClassifiedError
 			code := "provider_error"
 			if errors.As(execErr, &cErr) {
@@ -245,11 +258,22 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 
 func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
 	req := GenerateRequest{Prompt: job.Prompt, IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
+	if job.isBYOK() {
+		// Private billing is supported by Generate only. Never let a private
+		// record (including a malformed edit) fall through to the platform.
+		if w.service == nil || (job.Kind != "" && job.Kind != JobKindGenerate) {
+			return ImageResult{}, safeBYOKFailure("provider_unavailable")
+		}
+		return w.service.executeBYOK(ctx, job, req)
+	}
 	if job.Kind != JobKindEdit {
+		if w.executor == nil {
+			return ImageResult{}, safeBYOKFailure("provider_unavailable")
+		}
 		return w.executor.Execute(ctx, req, job.ProviderRequestKey)
 	}
 	editor, ok := w.executor.(EditExecutor)
-	if !ok {
+	if !ok || w.service == nil {
 		return ImageResult{}, &ClassifiedError{Code: "provider_unavailable", Message: "Image editing is currently unavailable."}
 	}
 	asset, data, err := w.service.GetAssetData(ctx, "", job.SourceAssetID)

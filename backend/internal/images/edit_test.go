@@ -3,6 +3,7 @@ package images_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/credentials"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/projects"
 	"infocraft.local/api/internal/testutil"
@@ -231,5 +234,112 @@ func testStandaloneImageVersionChain(t *testing.T, pool *pgxpool.Pool) {
 	var latestGeneration struct{ Job *images.Job }
 	if err := json.Unmarshal(latest.Body.Bytes(), &latestGeneration); err != nil || latestGeneration.Job != nil {
 		t.Fatalf("latest generation returned a standalone edit: %s (%v)", latest.Body.String(), err)
+	}
+}
+
+func testPlatformEditAndBYOKGenerateStaySeparate(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	owner := testutil.Owner(t, pool)
+	var project, artifact pgtype.UUID
+	if err := pool.QueryRow(ctx, "INSERT INTO projects(owner_id,name) VALUES ($1,'Mixed image jobs') RETURNING id", owner).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	spec := []byte(`{"revision":1,"elements":[{"id":"target","kind":"image","locks":{"content":false}}]}`)
+	if err := pool.QueryRow(ctx, "INSERT INTO documents(project_id,spec) VALUES ($1,$2) RETURNING id", project, spec).Scan(&artifact); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := credentials.NewVault(credentials.NewPostgresStore(pool), "test", map[string]string{
+		"test": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fakeKey = "fixture-only-personal-key"
+	key, err := vault.Add(ctx, owner.String(), credentials.ProviderOpenAI, "Fixture", fakeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	personalResult := createValidPNG(12, 12)
+	platform := &recordingImageEditor{result: createValidPNG(11, 11)}
+	var privateCalls int
+	executors := map[imagebilling.Provider]images.BYOKExecutor{
+		imagebilling.OpenAI: func(_ context.Context, apiKey string, req images.GenerateRequest, dedupe string) (images.ImageResult, error) {
+			privateCalls++
+			if apiKey != fakeKey || req.Prompt != "Generate with personal billing" || dedupe == "" || req.IdempotencyKey != dedupe {
+				t.Fatal("private generation lost its frozen execution identity")
+			}
+			return images.ImageResult{ImageBytes: personalResult, MIMEType: "image/png"}, nil
+		},
+	}
+	store := images.NewFileStore(t.TempDir(), "/api/v1/assets/")
+	create := func(acceptNew bool) (*images.Service, *images.JobWorker) {
+		repo := images.NewDBRepository(pool)
+		service := images.NewService(store, nil, repo)
+		service.SetProviderMode("mock")
+		worker := images.NewJobWorker(service, repo, platform, store, images.NewFileStagingStore(t.TempDir()), images.DefaultWorkerConfig())
+		service.SetImageBilling(vault, executors, acceptNew)
+		return service, worker
+	}
+
+	svc, _ := create(true)
+	generate := images.GenerateImageParams{
+		OwnerID: owner.String(), ProjectID: project.String(), ArtifactID: artifact.String(), TargetID: "target", BaseRevision: 1,
+		Prompt: "Generate with personal billing", IdempotencyKey: "mixed-generate",
+		ImageBilling: &imagebilling.Selection{Source: imagebilling.User, Provider: imagebilling.OpenAI, CredentialID: key.ID},
+	}
+	generated, err := svc.GenerateImageAdvanced(ctx, generate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := editTestUpload(t, svc, owner, project, createValidPNG(10, 10))
+	edit := images.EditImageParams{
+		OwnerID: owner, ProjectID: project, ArtifactID: artifact, SourceAssetID: editTestUUID(t, source),
+		Prompt: "Edit on the platform", IdempotencyKey: generate.IdempotencyKey,
+	}
+	if _, err := svc.EditImage(ctx, edit); !errors.Is(err, images.ErrIdempotencyConflict) {
+		t.Fatalf("edit matched the Generate job's key: %v", err)
+	}
+	svc, worker := create(false) // queue survives restart and a pause on new private jobs
+	if replay, err := svc.GenerateImageAdvanced(ctx, generate); err != nil || replay.ID != generated.ID {
+		t.Fatalf("private replay changed after restart: %+v (%v)", replay, err)
+	}
+	if done, err := worker.ProcessOne(ctx); !done || err != nil {
+		t.Fatalf("process private generation: %v %v", done, err)
+	}
+	result, _, err := svc.GetJobStatus(ctx, owner.String(), generated.ID)
+	if err != nil || result.Status != "succeeded" || result.VersionID == "" || privateCalls != 1 || len(platform.calls) != 0 {
+		t.Fatalf("private generation did not complete exclusively via its own provider: %+v (%v)", result, err)
+	}
+
+	edit.SourceAssetID = pgtype.UUID{}
+	edit.SourceVersionID = editTestUUID(t, result.VersionID)
+	edit.IdempotencyKey = "mixed-edit"
+	edited, err := svc.EditImage(ctx, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generate.IdempotencyKey = edit.IdempotencyKey
+	if _, err := svc.GenerateImageAdvanced(ctx, generate); !errors.Is(err, images.ErrIdempotencyConflict) {
+		t.Fatalf("Generate matched the Edit job's key: %v", err)
+	}
+	svc, worker = create(false)
+	if done, err := worker.ProcessOne(ctx); !done || err != nil {
+		t.Fatalf("process platform edit after restart: %v %v", done, err)
+	}
+	afterEdit, _, err := svc.GetJobStatus(ctx, owner.String(), edited.ID)
+	if err != nil || afterEdit.Status != "succeeded" || afterEdit.SourceVersionID != result.VersionID ||
+		afterEdit.VersionID == "" || afterEdit.TargetID != "" || afterEdit.BaseRevision != 0 ||
+		privateCalls != 1 || len(platform.calls) != 1 || !bytes.Equal(platform.calls[0].source, personalResult) {
+		t.Fatalf("standalone edit did not consume its frozen source via the platform: %+v (%v)", afterEdit, err)
+	}
+	version, err := svc.ResolveSourceVersion(ctx, owner, project, artifact, editTestUUID(t, afterEdit.VersionID))
+	if err != nil || version.Operation != "edit" || version.ParentVersionID == nil || *version.ParentVersionID != result.VersionID {
+		t.Fatalf("edit lost version ancestry: %+v (%v)", version, err)
+	}
+	latestGenerate, err := svc.LatestArtifactJob(ctx, project.String(), owner.String(), artifact.String())
+	if err != nil || latestGenerate == nil || latestGenerate.ID != generated.ID {
+		t.Fatalf("standalone edit displaced the latest generation: %+v (%v)", latestGenerate, err)
 	}
 }

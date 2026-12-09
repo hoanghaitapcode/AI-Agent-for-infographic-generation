@@ -1,0 +1,143 @@
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/i18n/testing";
+import { GenerationPage } from "@/features/generation/GenerationPage";
+import { fixture } from "@/features/editor/tests/fixture";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { imageBillingCopy } from "./copy";
+import type { ImageProvider } from "./model";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
+const push = vi.fn();
+const replace = vi.fn();
+const projectId = "11111111-1111-4111-8111-111111111111";
+const artifactId = "44444444-4444-4444-8444-444444444444";
+const keyId = "55555555-5555-4555-8555-555555555555";
+const labels = imageBillingCopy.vi;
+const imageBilling = { source: "user", provider: "openai", credentialId: keyId } as const;
+
+type Setup = {
+  platform?: "real" | "unavailable";
+  providers?: ImageProvider[];
+  keyStatus?: "active" | "revoked";
+  credentialStatus?: number;
+  enqueue?: (body: Record<string, unknown>) => Promise<Response>;
+};
+
+async function loadStudio({
+  platform = "real", providers, keyStatus = "active", credentialStatus = 200, enqueue,
+}: Setup) {
+  const posts: Record<string, unknown>[] = [];
+  const credentialRequests: string[] = [];
+  let prompt = "";
+  const fetcher: typeof fetch = async (url, options) => {
+    const path = String(url);
+    const method = options?.method ?? "GET";
+    const body = typeof options?.body === "string" ? JSON.parse(options.body) : undefined;
+    if (path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "User", email: "demo@example.com" } });
+    if (path.endsWith("/capabilities")) return Response.json({
+      providerMode: platform, imageGeneration: {
+        providerMode: platform, available: platform === "real", byokProviders: providers,
+      },
+    });
+    if (path.endsWith("/me/image-credentials")) {
+      credentialRequests.push(method);
+      if (credentialStatus !== 200) return new Response(null, { status: credentialStatus });
+      return Response.json({ credentials: [{ id: keyId, provider: "openai", label: "Cá nhân", status: keyStatus }] });
+    }
+    if (path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
+    if (path.endsWith("/document")) return Response.json({ ...fixture(), documentId: artifactId });
+    if (path.endsWith(`/artifacts/${artifactId}`)) {
+      if (method === "PATCH") prompt = body.prompt;
+      return Response.json({ artifact: { id: artifactId, prompt } });
+    }
+    if (path.endsWith("/jobs/latest")) return Response.json({ job: null });
+    if (path.endsWith("/images/generate")) {
+      posts.push(body);
+      return enqueue ? enqueue(body) : new Promise<Response>(() => {});
+    }
+    return new Response(null, { status: 404 });
+  };
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded />); });
+  return { posts, credentialRequests };
+}
+
+const tick = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const promptInput = () => screen.getByLabelText<HTMLTextAreaElement>("Bạn muốn tạo hình ảnh gì?");
+const source = () => screen.getByRole<HTMLSelectElement>("combobox", { name: labels.source });
+const submit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Tạo hình minh họa" });
+const fillPrompt = () => fireEvent.change(promptInput(), { target: { value: "Minh họa vùng biển" } });
+const selectPersonal = () => {
+  fireEvent.change(source(), { target: { value: "openai" } });
+  fireEvent.change(screen.getByRole("combobox", { name: labels.credential }), { target: { value: keyId } });
+};
+
+beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("keeps old platform requests free of imageBilling when the credential API is absent", async () => {
+  const view = await loadStudio({ providers: ["openai"], credentialStatus: 404 });
+  await tick();
+  expect(screen.queryByRole("combobox", { name: labels.source })).toBeNull();
+  expect(view.credentialRequests).toEqual(["GET"]);
+  fillPrompt();
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts).toHaveLength(1);
+  expect(view.posts[0]).not.toHaveProperty("imageBilling");
+  expect(view.posts[0]).toHaveProperty("size");
+});
+
+it("allows a configured OpenAI key when platform is off and sends no GPTi2 options", async () => {
+  const view = await loadStudio({ providers: ["openai"], platform: "unavailable", enqueue: async () =>
+    Response.json({ error: { code: "image_credential_not_found", message: "DO NOT DISPLAY" } }, { status: 404 }),
+  });
+  await tick();
+  fillPrompt();
+  expect(submit().disabled).toBe(true);
+  expect(screen.getByRole<HTMLOptionElement>("option", { name: labels.providers.gemini }).disabled).toBe(true);
+  selectPersonal();
+  // Personal Generate remains available without implicitly enabling platform Edit.
+  expect(screen.getByLabelText<HTMLInputElement>("Tải ảnh nguồn").disabled).toBe(true);
+  expect(screen.getByText(/Dùng khóa “Cá nhân”. Chi phí do OpenAI API tính./)).toBeTruthy();
+  expect(submit().textContent).not.toContain("₫");
+  fireEvent.click(submit());
+  await tick();
+
+  expect(view.posts).toHaveLength(1);
+  expect(view.posts[0].imageBilling).toEqual(imageBilling);
+  expect(view.posts[0]).not.toHaveProperty("size");
+  expect(view.posts[0]).not.toHaveProperty("quality");
+  expect(promptInput().value).toBe("Minh họa vùng biển");
+  expect(screen.getByText(/Khóa đã chọn không dùng được/)).toBeTruthy();
+  expect(screen.queryByText("DO NOT DISPLAY")).toBeNull();
+  expect(source().value).toBe("openai");
+});
+
+it("recovers a lost response after reload with the exact personal binding, even when revoked", async () => {
+  const first = await loadStudio({ providers: ["openai"] });
+  await tick();
+  fillPrompt();
+  selectPersonal();
+  fireEvent.click(submit());
+  await tick();
+  await tick(15000);
+  expect(first.posts).toHaveLength(1);
+  expect(first.posts[0].imageBilling).toEqual(imageBilling);
+
+  cleanup();
+  const afterReload = await loadStudio({ providers: ["openai"], platform: "unavailable", keyStatus: "revoked",
+    enqueue: async () => Response.json({ error: { code: "image_credential_not_found" } }, { status: 404 }),
+  });
+  await tick();
+  expect(afterReload.posts).toHaveLength(0);
+  const retry = screen.getByRole<HTMLButtonElement>("button", { name: "Thử lại yêu cầu cũ" });
+  expect(retry.disabled).toBe(false);
+  fireEvent.click(retry);
+  await tick();
+  expect(afterReload.posts).toEqual(first.posts);
+  expect(source().value).toBe("openai");
+  expect(submit().disabled).toBe(true);
+  expect(promptInput().value).toBe("Minh họa vùng biển");
+});
