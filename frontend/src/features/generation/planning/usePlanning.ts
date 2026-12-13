@@ -92,7 +92,8 @@ function mutationExpired(createdAt: number | undefined) {
 
 function validDirections(set: DirectionSet, workspace: Workspace, analysis: Analysis | null) {
   return set.projectId === workspace.projectId && set.artifactId === workspace.artifactId &&
-    set.analysisId === workspace.analysisId && set.briefId === workspace.briefId && set.catalogVersion === "s4-r1" &&
+    set.analysisId === workspace.analysisId && set.briefId === workspace.briefId &&
+    (set.catalogVersion === "s4-r1" || set.catalogVersion === "s4-r2") &&
     Array.isArray(set.options) && set.options.length > 0 && set.options.length <= 3 &&
     set.options.every(option => option.supportingUnitIds.length > 0 &&
       option.supportingUnitIds.every(id => analysis?.units.some(unit => unit.id === id))) &&

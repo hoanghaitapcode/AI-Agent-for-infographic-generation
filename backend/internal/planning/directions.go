@@ -9,11 +9,14 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"infocraft.local/api/internal/layouts"
 )
 
-const DirectionCatalogVersion = "s4-r1"
+const DirectionCatalogVersion = "s4-r2"
 
 type Direction struct {
+	LayoutID          string   `json:"layoutId,omitempty"`
 	ID                string   `json:"id"`
 	Format            string   `json:"format"`
 	Style             string   `json:"style"`
@@ -128,7 +131,8 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 	for _, format := range ranking {
 		if selected[format] {
 			result.Options = append(result.Options, Direction{
-				ID: format, Format: format, Style: style, Palette: "green",
+				LayoutID: layouts.ForFormat(format).ID,
+				ID:       format, Format: format, Style: style, Palette: "green",
 				Reason: reasons[format], SupportingUnitIDs: support[format],
 			})
 		}

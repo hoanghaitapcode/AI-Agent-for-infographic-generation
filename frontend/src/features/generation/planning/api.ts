@@ -41,6 +41,7 @@ export type Analysis = Snapshot & {
   };
 };
 export type Direction = {
+  layoutId?: string;
   id: string;
   format: "list" | "process" | "timeline" | "comparison" | "statistics";
   style: "minimal" | "friendly" | "editorial";
@@ -51,7 +52,7 @@ export type Direction = {
 export type DirectionSet = Snapshot & {
   analysisId: string;
   briefId: string;
-  catalogVersion: "s4-r1";
+  catalogVersion: "s4-r1" | "s4-r2";
   options: Direction[];
   unavailable: { format: Direction["format"]; reason: string }[];
 };
