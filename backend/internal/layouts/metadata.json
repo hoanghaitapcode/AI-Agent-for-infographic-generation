@@ -1,0 +1,180 @@
+{
+  "layouts": [
+    {
+      "id": "bento-grid",
+      "vi": "Lưới thẻ",
+      "en": "Bento grid",
+      "instruction": "Chia nội dung thành các thẻ trên lưới, mỗi nhóm một thẻ, đọc từ trái sang phải rồi xuống dưới."
+    },
+    {
+      "id": "linear-progression",
+      "vi": "Quy trình tuần tự",
+      "en": "Linear progression",
+      "instruction": "Xếp các bước theo thứ tự trên một trục, đánh số và nối các bước liên tiếp bằng mũi tên."
+    },
+    {
+      "id": "winding-roadmap",
+      "vi": "Lộ trình",
+      "en": "Winding roadmap",
+      "instruction": "Đặt từng mốc theo thứ tự trên một đường uốn lượn, ghi nhãn ngay cạnh mốc."
+    },
+    {
+      "id": "binary-comparison",
+      "vi": "So sánh hai bên",
+      "en": "Side-by-side comparison",
+      "instruction": "Chia hai cột cân đối, đặt mỗi đối tượng một bên và căn các tiêu chí tương ứng cùng hàng."
+    },
+    {
+      "id": "dashboard",
+      "vi": "Bảng số liệu",
+      "en": "Dashboard",
+      "instruction": "Đặt các số liệu chính trong ô lớn kèm nhãn, đơn vị và ngữ cảnh gốc. Không tự suy ra tỷ lệ."
+    },
+    {
+      "id": "comparison-matrix",
+      "vi": "Ma trận so sánh",
+      "en": "Comparison matrix",
+      "instruction": "Dùng bảng, mỗi cột một đối tượng, mỗi hàng một tiêu chí. Chỉ điền dữ liệu có trong nguồn."
+    },
+    {
+      "id": "hierarchical-layers",
+      "vi": "Phân tầng",
+      "en": "Hierarchical layers",
+      "instruction": "Xếp các cấp thành tầng, cấp cao nhất ở trên, ghi nhãn từng tầng."
+    },
+    {
+      "id": "tree-branching",
+      "vi": "Sơ đồ cây",
+      "en": "Branching tree",
+      "instruction": "Đặt chủ đề ở gốc, nối các nhánh con theo quan hệ phân loại."
+    },
+    {
+      "id": "hub-spoke",
+      "vi": "Tỏa nhánh",
+      "en": "Hub and spoke",
+      "instruction": "Đặt chủ đề chính ở giữa, các ý liên quan bao quanh và nối vào tâm."
+    },
+    {
+      "id": "structural-breakdown",
+      "vi": "Phân rã cấu trúc",
+      "en": "Structural breakdown",
+      "instruction": "Minh họa từng bộ phận của tổng thể bằng hình tách lớp và đường dẫn nhãn."
+    },
+    {
+      "id": "iceberg",
+      "vi": "Tảng băng",
+      "en": "Iceberg",
+      "instruction": "Chia hình thành phần nổi và phần chìm để phân biệt biểu hiện và yếu tố ẩn."
+    },
+    {
+      "id": "bridge",
+      "vi": "Cầu nối",
+      "en": "Bridge",
+      "instruction": "Đặt vấn đề và đích đến ở hai đầu, các bước giải quyết trên cầu nối."
+    },
+    {
+      "id": "funnel",
+      "vi": "Phễu",
+      "en": "Funnel",
+      "instruction": "Xếp các giai đoạn lọc từ rộng đến hẹp, giữ đúng thứ tự và giá trị gốc."
+    },
+    {
+      "id": "isometric-map",
+      "vi": "Bản đồ đẳng cự",
+      "en": "Isometric map",
+      "instruction": "Trình bày các khu vực theo phối cảnh đẳng cự, ghi nhãn cạnh từng khu vực."
+    },
+    {
+      "id": "periodic-table",
+      "vi": "Bảng phân nhóm",
+      "en": "Periodic table",
+      "instruction": "Xếp các mục thành lưới ô đều, nhóm theo loại và dùng màu phân biệt nhóm."
+    },
+    {
+      "id": "comic-strip",
+      "vi": "Khung truyện",
+      "en": "Comic strip",
+      "instruction": "Chia thành các khung truyện liên tiếp theo trình tự sự kiện, giữ lời dẫn ngắn gọn."
+    },
+    {
+      "id": "story-mountain",
+      "vi": "Diễn biến câu chuyện",
+      "en": "Story mountain",
+      "instruction": "Sắp các sự kiện trên đường dốc tăng đến cao trào rồi hạ xuống kết thúc."
+    },
+    {
+      "id": "jigsaw",
+      "vi": "Mảnh ghép",
+      "en": "Jigsaw",
+      "instruction": "Đặt mỗi thành phần trên một mảnh ghép, nối các phần thành tổng thể."
+    },
+    {
+      "id": "venn-diagram",
+      "vi": "Biểu đồ Venn",
+      "en": "Venn diagram",
+      "instruction": "Dùng các vòng tròn giao nhau, đặt đặc điểm chung vào vùng giao và đặc điểm riêng ở ngoài vùng giao."
+    },
+    {
+      "id": "circular-flow",
+      "vi": "Chu trình",
+      "en": "Circular flow",
+      "instruction": "Xếp các giai đoạn quanh vòng tròn, nối theo chiều mũi tên và quay về điểm đầu."
+    },
+    {
+      "id": "dense-modules",
+      "vi": "Các nhóm chi tiết",
+      "en": "Dense modules",
+      "instruction": "Chia thành các cụm thông tin nhỏ có tiêu đề rõ, căn lưới và giữ khoảng cách dễ đọc."
+    }
+  ],
+  "variants": {
+    "timeline": {
+      "vi": "Dòng thời gian",
+      "instruction": "Xếp các mốc theo thời gian trên một trục, ghi ngày cạnh từng sự kiện."
+    },
+    "process": {
+      "vi": "Các bước thực hiện",
+      "instruction": "Đánh số các bước, nối theo thứ tự bằng mũi tên, mỗi bước có biểu tượng hành động."
+    },
+    "before-after": {
+      "vi": "Trước và sau",
+      "instruction": "Chia đôi, bên trái là trước, bên phải là sau, dùng mũi tên thể hiện thay đổi."
+    },
+    "a-vs-b": {
+      "vi": "A và B",
+      "instruction": "Đặt A bên trái, B bên phải, căn các tiêu chí tương ứng cùng hàng."
+    },
+    "pro-con": {
+      "vi": "Ưu và nhược điểm",
+      "instruction": "Chia hai cột cân đối, ưu điểm bên trái, nhược điểm bên phải, dùng dấu cộng và trừ."
+    },
+    "pyramid": {
+      "vi": "Kim tự tháp",
+      "instruction": "Xếp các tầng thành kim tự tháp thẳng đứng, cấp cao nhất ở đỉnh."
+    },
+    "concentric": {
+      "vi": "Vòng đồng tâm",
+      "instruction": "Vẽ các vòng đồng tâm, từ lõi ra ngoài theo mức độ ảnh hưởng."
+    },
+    "exploded": {
+      "vi": "Tách rời bộ phận",
+      "instruction": "Tách các bộ phận ra quanh vật thể, nối nhãn và thể hiện vị trí lắp ghép."
+    },
+    "cross-section": {
+      "vi": "Mặt cắt",
+      "instruction": "Vẽ mặt cắt qua vật thể, ghi nhãn các lớp và thành phần bên trong."
+    },
+    "coordinate-labeled": {
+      "vi": "Đánh dấu tọa độ",
+      "instruction": "Gắn mã tọa độ cho từng cụm, dùng thước và vạch trục để định vị."
+    },
+    "grid-cell": {
+      "vi": "Lưới ô cố định",
+      "instruction": "Chia cụm thành các ô chữ nhật căn thẳng, phân cách bằng nét đậm."
+    },
+    "free-flowing": {
+      "vi": "Bố cục tự do",
+      "instruction": "Sắp các cụm lớn nhỏ như trang tạp chí, dùng khung chấm và mũi tên liên kết."
+    }
+  }
+}
