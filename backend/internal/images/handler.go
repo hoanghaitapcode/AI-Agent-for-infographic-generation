@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -458,6 +459,7 @@ type CapabilitiesResponse struct {
 }
 
 type ImageCapability struct {
+	Layouts       []layouts.Layout        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
 	ProviderMode  string                  `json:"providerMode"`
 	BYOKProviders []imagebilling.Provider `json:"byokProviders,omitempty"`
@@ -472,6 +474,7 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
+			Layouts:       layouts.Catalog,
 			Available:     available,
 			ProviderMode:  mode,
 			BYOKProviders: h.service.ImageBillingProviders(),

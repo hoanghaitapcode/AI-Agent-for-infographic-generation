@@ -129,11 +129,14 @@ export function applyImageVersion(projectId: string, artifactId: string, version
   });
 }
 
+export type ImageLayout = { id: string; vi: string; en: string; instruction: string };
+
 export type CapabilitiesResponse = {
   providerMode: "mock" | "real" | "unavailable";
   imageGeneration: {
     available: boolean;
     byokProviders?: ImageProvider[];
+    layouts?: ImageLayout[];
     providerMode: "mock" | "real" | "unavailable";
   };
 };

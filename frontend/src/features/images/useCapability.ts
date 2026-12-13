@@ -10,6 +10,7 @@ import { isImageProvider } from "@/features/image-billing/payload";
 export type CapabilityMode = "mock" | "real" | "unavailable";
 
 export type CapabilityState = {
+  layouts?: CapabilitiesResponse["imageGeneration"]["layouts"];
   status: "loading" | "error" | "ready";
   /** Never defaulted: only set when the server answered with a known mode. */
   providerMode?: CapabilityMode;
@@ -22,6 +23,7 @@ export type CapabilityFetcher = (
 ) => Promise<CapabilitiesResponse>;
 
 type CapabilitySnapshot = {
+  layouts?: CapabilitiesResponse["imageGeneration"]["layouts"];
   epoch: number;
   nonce: number;
   status: "loading" | "error" | "ready";
@@ -68,7 +70,8 @@ export function useCapability(
         if (mode === "mock" || mode === "real" || mode === "unavailable") {
           const advertised = res.imageGeneration?.byokProviders;
           const byokProviders = Array.isArray(advertised) ? advertised.filter(isImageProvider) : undefined;
-          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders }));
+          const layouts = res.imageGeneration?.layouts;
+          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders, layouts }));
         } else {
           setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined }));
         }
@@ -96,5 +99,5 @@ export function useCapability(
     []
   );
 
-  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, retry };
+  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, layouts: state.layouts, retry };
 }
