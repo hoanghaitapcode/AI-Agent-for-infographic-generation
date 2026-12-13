@@ -17,6 +17,7 @@ const labels = imageBillingCopy.vi;
 const imageBilling = { source: "user", provider: "openai", credentialId: keyId } as const;
 
 type Setup = {
+  analyze?: (prompt: string) => Response;
   platform?: "real" | "unavailable";
   providers?: ImageProvider[];
   keyStatus?: "active" | "revoked";
@@ -25,7 +26,7 @@ type Setup = {
 };
 
 async function loadStudio({
-  platform = "real", providers, keyStatus = "active", credentialStatus = 200, enqueue,
+  analyze, platform = "real", providers, keyStatus = "active", credentialStatus = 200, enqueue,
 }: Setup) {
   const posts: Record<string, unknown>[] = [];
   const credentialRequests: string[] = [];
@@ -56,6 +57,7 @@ async function loadStudio({
       return Response.json({ artifact: { id: artifactId, prompt } });
     }
     if (path.endsWith("/jobs/latest")) return Response.json({ job: null });
+    if (path.endsWith("/images/suggest-layouts") && analyze) return analyze(body.prompt);
     if (path.endsWith("/images/generate")) {
       posts.push(body);
       return enqueue ? enqueue(body) : new Promise<Response>(() => {});
@@ -80,17 +82,38 @@ const selectPersonal = () => {
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("uses the inferred topic and explanation for untitled prose", async () => {
+  const analyze = vi.fn(() => Response.json({
+    topic: "Tái chế nhựa", kind: "Quy trình", summary: "Nhựa được xử lý thành hạt.",
+    sections: ["Thu gom", "Tạo hạt"],
+    recommendations: [{ layoutId: "bento-grid", reason: "Mỗi công đoạn có một thẻ." }],
+  }));
+  const view = await loadStudio({ analyze });
+  await tick();
+  const text = "Nhựa được thu gom, sau đó nung để tạo hạt.";
+  fireEvent.change(promptInput(), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  await tick();
+  expect(analyze).toHaveBeenCalledWith(text);
+  expect(screen.getByText("Tái chế nhựa")).toBeTruthy();
+  expect(screen.getByText("Nhựa được xử lý thành hạt.")).toBeTruthy();
+  expect(screen.getByText("Mỗi công đoạn có một thẻ.")).toBeTruthy();
+  expect(view.posts).toHaveLength(0);
+});
+
 it("keeps suggestions closed after clearing and replacing the prompt", async () => {
   await loadStudio({});
   await tick();
   fillPrompt();
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  await tick();
   expect(screen.getByRole("button", { name: "Ẩn gợi ý" })).toBeTruthy();
   fireEvent.change(promptInput(), { target: { value: "" } });
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý bố cục" }).disabled).toBe(true);
   fireEvent.change(promptInput(), { target: { value: "8 kỹ năng thời đại số" } });
   expect(screen.queryByRole("button", { name: /Tỏa nhánh/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  await tick();
   expect(screen.getByRole("button", { name: /Tỏa nhánh/ })).toBeTruthy();
 });
 
@@ -99,11 +122,13 @@ it("summarizes the current prompt before suggestions and closes on edits", async
   await tick();
   fireEvent.change(promptInput(), { target: { value: 'Tạo infographic về "Kỹ năng số"\n1. Học tập\n2. Giao tiếp' } });
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  await tick();
   expect(screen.getByText("Chủ đề chính và các ý liên quan · 2 mục")).toBeTruthy();
   expect(screen.getByText("Kỹ năng số").compareDocumentPosition(screen.getByText("Bố cục đề xuất")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(promptInput(), { target: { value: "So sánh hai phương án" } });
   expect(screen.queryByText("Tóm tắt nội dung")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  await tick();
   expect(screen.getByText("So sánh, đối chiếu")).toBeTruthy();
 });
 
@@ -114,6 +139,7 @@ it("suggests a hub for skills and applies it only after selection", async () => 
   expect(suggest.disabled).toBe(true);
   fireEvent.change(promptInput(), { target: { value: "8 kỹ năng thời đại số" } });
   fireEvent.click(suggest);
+  await tick();
   expect(view.posts).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: /Tỏa nhánh/ }));
   expect(screen.getByLabelText<HTMLSelectElement>("Bố cục infographic").value).toBe("hub-spoke");

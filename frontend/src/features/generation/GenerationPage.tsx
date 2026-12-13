@@ -257,7 +257,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
-                  <LayoutPicker allowSuggestions layouts={capability.layouts} prompt={generation.prompt} disabled={locked} onChange={generation.setPrompt} />
+                  <LayoutPicker projectId={projectId} layouts={capability.layouts} prompt={generation.prompt} disabled={locked} onChange={generation.setPrompt} />
 
                   <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`) + layoutPrompt.suffix)}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 
