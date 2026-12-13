@@ -40,6 +40,10 @@ async function loadStudio({
       providerMode: platform, imageGeneration: {
         providerMode: platform, available: platform === "real", byokProviders: providers,
         layouts: [
+          { id: "linear-progression", vi: "Tuần tự", en: "Linear", instruction: "Trục.", variants: [
+            { id: "process", vi: "Các bước", en: "Process", instruction: "Đánh số." },
+            { id: "timeline", vi: "Thời gian", en: "Timeline", instruction: "Ghi ngày." },
+          ] },
           { id: "bento-grid", vi: "Lưới", en: "Grid", instruction: "Dùng lưới." },
           { id: "hub-spoke", vi: "Tỏa nhánh", en: "Hub", instruction: "Nối vào tâm." },
         ],
@@ -230,4 +234,22 @@ it("recovers a lost response after reload with the exact personal binding, even 
   expect(source().value).toBe("openai");
   expect(submit().disabled).toBe(true);
   expect(promptInput().value).toBe("Minh họa vùng biển");
+});
+
+it("replaces the suggested variant before generating", async () => {
+  const view = await loadStudio({ analyze: () => Response.json({
+    topic: "Tái chế", kind: "Quy trình", summary: "Xử lý nhựa.", sections: [],
+    recommendations: [{ layoutId: "linear-progression", variantId: "process", reason: "Có thứ tự." }],
+  }) });
+  await tick();
+  fireEvent.change(promptInput(), { target: { value: "Tái chế nhựa" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: /Tuần tự · Các bước/ }));
+  const variant = screen.getByLabelText<HTMLSelectElement>("Biến thể bố cục");
+  expect(variant.value).toBe("process");
+  fireEvent.change(variant, { target: { value: "timeline" } });
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0].prompt).toBe("Tái chế nhựa\n\n[Layout: linear-progression] [Variant: timeline] Ghi ngày.");
 });

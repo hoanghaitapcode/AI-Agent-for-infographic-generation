@@ -129,7 +129,8 @@ export function applyImageVersion(projectId: string, artifactId: string, version
   });
 }
 
-export type ImageLayout = { id: string; vi: string; en: string; instruction: string };
+export type ImageLayout = ImageVariant & { variants?: ImageVariant[] };
+export type ImageVariant = { id: string; vi: string; en: string; instruction: string };
 
 export type CapabilitiesResponse = {
   providerMode: "mock" | "real" | "unavailable";
@@ -302,4 +303,3 @@ export type EnhancePromptResponse = {
 };
 
 export const imageAPI = createImageAPI();
-
