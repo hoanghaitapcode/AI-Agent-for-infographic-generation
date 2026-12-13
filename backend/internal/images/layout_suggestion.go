@@ -38,7 +38,7 @@ Write all descriptions in the requested locale. Give up to 12 ordered section la
 ranked recommendations with reasons specific to this source. Available layouts:
 `)
 	for _, layout := range layouts.Catalog {
-		prompt.WriteString(layout.ID + " — " + layout.Instruction + "\n")
+		prompt.WriteString(layout.ID + " — " + layout.Instruction + "\nBest for:\n" + layouts.BestFor(layout.ID) + "\n")
 	}
 	return prompt.String()
 }

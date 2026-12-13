@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -2176,7 +2177,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 
 	// 7. Submit to external adapter using derived provider request key
 	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
-		Prompt:         job.Prompt,
+		Prompt:         layouts.Expand(job.Prompt),
 		IdempotencyKey: job.ProviderRequestKey,
 		Size:           job.Size,
 		Quality:        job.Quality,
