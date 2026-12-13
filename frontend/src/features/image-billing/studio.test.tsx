@@ -94,6 +94,19 @@ it("keeps suggestions closed after clearing and replacing the prompt", async () 
   expect(screen.getByRole("button", { name: /Tỏa nhánh/ })).toBeTruthy();
 });
 
+it("summarizes the current prompt before suggestions and closes on edits", async () => {
+  await loadStudio({});
+  await tick();
+  fireEvent.change(promptInput(), { target: { value: 'Tạo infographic về "Kỹ năng số"\n1. Học tập\n2. Giao tiếp' } });
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  expect(screen.getByText("Chủ đề chính và các ý liên quan · 2 mục")).toBeTruthy();
+  expect(screen.getByText("Kỹ năng số").compareDocumentPosition(screen.getByText("Bố cục đề xuất")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(promptInput(), { target: { value: "So sánh hai phương án" } });
+  expect(screen.queryByText("Tóm tắt nội dung")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  expect(screen.getByText("So sánh, đối chiếu")).toBeTruthy();
+});
+
 it("suggests a hub for skills and applies it only after selection", async () => {
   const view = await loadStudio({});
   await tick();

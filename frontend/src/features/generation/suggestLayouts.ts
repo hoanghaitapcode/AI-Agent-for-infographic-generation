@@ -26,6 +26,44 @@ const rules: Rule[] = [
   ["bento-grid", /./, "Tách các ý thành thẻ dễ đọc.", "Separate ideas into readable cards."],
 ];
 
+const structures: Record<string, [string, string]> = {
+  "comparison-matrix": ["So sánh theo nhiều tiêu chí", "Multi-criteria comparison"],
+  "venn-diagram": ["Điểm chung và khác biệt", "Similarities and differences"],
+  "binary-comparison": ["So sánh, đối chiếu", "Comparison"],
+  "circular-flow": ["Quá trình lặp lại", "Recurring process"],
+  funnel: ["Các giai đoạn sàng lọc", "Filtering stages"],
+  "winding-roadmap": ["Các mốc thời gian", "Chronological events"],
+  "linear-progression": ["Quy trình theo bước", "Step-by-step process"],
+  dashboard: ["Tổng hợp số liệu", "Metrics overview"],
+  "tree-branching": ["Phân loại theo nhóm", "Categories and subcategories"],
+  "hierarchical-layers": ["Thông tin phân cấp", "Hierarchy"],
+  "structural-breakdown": ["Cấu tạo và thành phần", "Parts of a whole"],
+  iceberg: ["Biểu hiện và yếu tố ẩn", "Visible and hidden factors"],
+  bridge: ["Vấn đề và giải pháp", "Problem and solution"],
+  "isometric-map": ["Quan hệ không gian", "Spatial relationships"],
+  "periodic-table": ["Danh mục theo nhóm", "Grouped collection"],
+  "comic-strip": ["Câu chuyện theo trình tự", "Sequential narrative"],
+  "story-mountain": ["Diễn biến và cao trào", "Narrative arc"],
+  jigsaw: ["Các thành phần liên kết", "Interconnected parts"],
+  "hub-spoke": ["Chủ đề chính và các ý liên quan", "Central topic and related ideas"],
+  "dense-modules": ["Tài liệu nhiều chi tiết", "Detailed reference"],
+};
+
+export function summarizeContent(text: string, vi: boolean) {
+  const lines = text.normalize("NFC").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const items = lines.filter(line => /^(?:[-•*]|\d+[.)]|(?:bước|step)\s+\d+[:.)]?)\s+/i.test(line));
+  const first = lines[0] ?? "";
+  const quoted = text.match(/["“]([^"”\n]{3,140})["”]/u)?.[1];
+  const heading = first.replace(/^(?:(?:hãy )?tạo|create|generate) (?:an? )?infographic\b.*?(?:chủ đề|về|about|on\b|:|$)\s*/i, "");
+  const topic = quoted || heading || lines[1] || first;
+  const content = lines.join("\n").toLowerCase();
+  const match = rules.find(([id, pattern]) => id !== "bento-grid" && pattern.test(content));
+  const fallback = items.length > 1 ? ["Danh sách", "List"] : ["Mô tả tổng quan", "Overview"];
+  const kind = (match ? structures[match[0]] : fallback)[vi ? 0 : 1];
+  const count = items.length > 1 ? ` · ${items.length} ${vi ? "mục" : "items"}` : "";
+  return { kind: kind + count, topic: topic.length > 110 ? topic.slice(0, 107) + "…" : topic };
+}
+
 export function suggestLayouts(text: string, layouts: ImageLayout[], vi: boolean) {
   const content = text.trim().normalize("NFC").toLowerCase();
   const suggestions = [];
