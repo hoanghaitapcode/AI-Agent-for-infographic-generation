@@ -38,6 +38,7 @@ async function loadStudio({
     if (path.endsWith("/capabilities")) return Response.json({
       providerMode: platform, imageGeneration: {
         providerMode: platform, available: platform === "real", byokProviders: providers,
+        layouts: [{ id: "bento-grid", vi: "Lưới", en: "Grid", instruction: "Dùng lưới." }],
       },
     });
     if (path.endsWith("/me/image-credentials")) {
@@ -75,6 +76,24 @@ const selectPersonal = () => {
 
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it.each(["platform", "user"])("sends the chosen layout once with %s billing", async billing => {
+  const view = await loadStudio({ providers: ["openai"] });
+  await tick();
+  const picker = screen.getByRole("combobox", { name: "Bố cục infographic" });
+  fireEvent.change(picker, { target: { value: "bento-grid" } });
+  expect(submit().disabled).toBe(true);
+  fillPrompt();
+  fireEvent.change(picker, { target: { value: "" } });
+  expect(promptInput().value).toBe("Minh họa vùng biển");
+  fireEvent.change(picker, { target: { value: "bento-grid" } });
+  if (billing === "user") selectPersonal();
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts).toHaveLength(1);
+  expect(view.posts[0].prompt).toBe("Minh họa vùng biển\n\n[Layout: bento-grid] Dùng lưới.");
+  expect(view.posts[0].imageBilling).toEqual(billing === "user" ? imageBilling : undefined);
+});
 
 it("keeps old platform requests free of imageBilling when the credential API is absent", async () => {
   const view = await loadStudio({ providers: ["openai"], credentialStatus: 404 });
