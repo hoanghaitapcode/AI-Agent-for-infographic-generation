@@ -449,6 +449,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {artifactId && generation.sessionReady && <>
                   <ImageVersionStrip history={history} pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />
                   <ImageEditForm key={generation.sessionScope} edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                    layouts={capability.layouts} generatedAssetId={job?.resultAssetId} generatedPrompt={attempt?.prompt}
                     disabled={!platformAvailable} onViewResult={() => {
                       if (!editedJob?.resultAssetId) return;
                       if (editedJob.versionId) history.select(editedJob.versionId, true);

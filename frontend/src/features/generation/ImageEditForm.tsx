@@ -5,13 +5,18 @@ import { useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
-import type { ImageVersion } from "@/features/images/api";
+import type { ImageLayout, ImageVersion } from "@/features/images/api";
+import { LayoutPicker } from "./LayoutPicker";
+import { splitLayout } from "./layoutPrompt";
 import type { EditDraftSource, useImageEdit } from "./useImageEdit";
 import styles from "./generation.module.css";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabled, onViewResult }: {
+export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabled, onViewResult, layouts, generatedAssetId, generatedPrompt }: {
+  layouts?: ImageLayout[];
+  generatedAssetId?: string | null;
+  generatedPrompt?: string;
   edit: ReturnType<typeof useImageEdit>;
   selectedVersion?: ImageVersion;
   versions: ImageVersion[];
@@ -35,7 +40,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
   const sourceAssetId = frozen?.sourceAssetId ?? edit.job?.sourceAssetId;
   const source: EditDraftSource | undefined = (edit.pending || edit.error === "unconfirmed" ? undefined : pickedSource) ??
     (sourceVersionId ? { sourceVersionId } : sourceAssetId ? { sourceAssetId } : undefined);
-  const prompt = (edit.pending || edit.error === "unconfirmed" ? frozen?.prompt ?? edit.job?.prompt : pickedPrompt) ??
+  const draft = (edit.pending || edit.error === "unconfirmed" ? frozen?.prompt ?? edit.job?.prompt : pickedPrompt) ??
     frozen?.prompt ?? edit.job?.prompt ?? "";
   const file = source && "file" in source ? source.file : undefined;
   const sourceVersion = source && "sourceVersionId" in source ? versions.find(version => version.versionId === source.sourceVersionId) : undefined;
@@ -43,12 +48,16 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
     (source && "sourceVersionId" in source && edit.job?.sourceVersionId === source.sourceVersionId ? edit.job?.sourceAssetId : undefined);
   const previewUrl = file ? filePreview : previewAssetId ? `/api/v1/assets/${encodeURIComponent(previewAssetId)}` : undefined;
   const retrying = edit.error === "unconfirmed";
+  const inherit = !draft && pickedPrompt === null && !retrying && !edit.pending &&
+    previewAssetId && previewAssetId === generatedAssetId;
+  const prompt = inherit ? splitLayout(generatedPrompt ?? "").suffix : draft;
+  const layoutPrompt = splitLayout(prompt);
   const uncertainJobId = edit.unknownJob?.jobId;
   const startsAnotherPaidEdit = Boolean(uncertainJobId && !retrying);
   const locked = Boolean(edit.busy || edit.pending || retrying);
   const canSubmit = !disabled && !edit.busy && !edit.pending && !fileError &&
     (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
-    (retrying || (source && prompt.trim() && prompt.length <= PROMPT_MAX_LENGTH));
+    (retrying || (source && layoutPrompt.text.trim() && prompt.length <= PROMPT_MAX_LENGTH));
   const progress = edit.busy === "checking" ? undefined : edit.busy ??
     (edit.pending && edit.error !== "statusFailed" ? "running" : undefined);
 
@@ -90,8 +99,9 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, disabl
       </div>}
       {source && <div className={styles.imageEditPrompt}>
         <label htmlFor="image-edit-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
-        <textarea id="image-edit-prompt" rows={3} maxLength={PROMPT_MAX_LENGTH} placeholder={t("promptPlaceholder")} value={prompt}
-          disabled={disabled || locked} onChange={event => setPickedPrompt(event.target.value)} />
+        <textarea id="image-edit-prompt" rows={3} maxLength={PROMPT_MAX_LENGTH - layoutPrompt.suffix.length} placeholder={t("promptPlaceholder")} value={layoutPrompt.text}
+          disabled={disabled || locked} onChange={event => setPickedPrompt(event.target.value + layoutPrompt.suffix)} />
+        <LayoutPicker layouts={layouts} prompt={prompt} disabled={disabled || locked} onChange={setPickedPrompt} />
       </div>}
       {progress && <p className={styles.fieldHelp} role="status"><LoaderCircle size={15} className="inline animate-spin motion-reduce:animate-none" /> {t(progress)}</p>}
       {edit.error && <p className={styles.error} role="alert">{t(edit.error)}</p>}
