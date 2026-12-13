@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { splitLayout } from "./layoutPrompt";
 import { getMe } from "@/features/auth/api";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { versionCache } from "@/features/data-versions/cache";
@@ -436,7 +437,7 @@ export function useImageGeneration(
 
   async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling }) {
     const replaying = currentAttempt.current !== null && !currentAttempt.current.jobId;
-    if ((!replaying && (!prompt.trim() || prompt.length > 2000)) || loading || polling || pollError) return;
+    if ((!replaying && (!splitLayout(prompt).text.trim() || prompt.length > 2000)) || loading || polling || pollError) return;
     // A tracked job that has not settled owns the request slot. Checked against
     // the workflow store (not React state) so a rapid double-click or stale
     // render can never mint a second idempotency key next to a live job.
@@ -542,16 +543,17 @@ export function useImageGeneration(
   }
 
   async function enhance() {
-    if (!prompt.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
+    const { text, suffix } = splitLayout(prompt);
+    if (!text.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
     await run("enhance", async (signal, isCurrent) => {
-      const response = await boundedImageRequest(15000, requestSignal => clients.image.enhancePrompt(projectId, prompt.trim(), requestSignal), signal);
+      const response = await boundedImageRequest(15000, requestSignal => clients.image.enhancePrompt(projectId, text.trim(), requestSignal), signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
-      if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length > 2000) {
+      if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length + suffix.length > 2000) {
         throw new Error("Unexpected enhancement response");
       }
       setOriginalPrompt(prompt);
-      setPrompt(response.enhancedPrompt);
+      setPrompt(response.enhancedPrompt + suffix);
       notify({ id: `generation:${projectId}`, kind: "success", message: "generation.enhancedToast" });
     }, "enhanceFailed");
   }

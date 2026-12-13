@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
+import { LayoutPicker } from "./LayoutPicker";
+import { splitLayout } from "./layoutPrompt";
 import { useImageVersions } from "./useImageVersions";
 import { ImageVersionStrip } from "./ImageVersionStrip";
 import { ImageEditForm } from "./ImageEditForm";
@@ -97,6 +99,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const keyManager = useRef<HTMLDivElement>(null);
   const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt, { project: initialProject, artifact: initialArtifact, document: initialDocument });
   const capability = useCapability();
+  const layoutPrompt = splitLayout(generation.prompt);
   const { job, attempt, busy, pollError, loading, loadError } = generation;
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
@@ -175,7 +178,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
   const canGenerate = generation.sessionReady && !busy && !waiting && !pollError &&
-    (unresolved || (Boolean(generation.prompt.trim()) && generation.prompt.length <= 2000 && selectedAvailable && !generation.billingError));
+    (unresolved || (Boolean(layoutPrompt.text.trim()) && generation.prompt.length <= 2000 && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
   const failedCode = failed && knownGenerationErrorCodes.find(code => code === job.errorCode) || undefined;
@@ -248,14 +251,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 }}>
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
-                    <textarea id="generation-prompt" rows={9} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
-                      onChange={event => generation.setPrompt(event.target.value)} />
-                    <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{generation.prompt.length.toLocaleString("en-US")} / 2,000</span></div>
+                    <textarea id="generation-prompt" rows={9} value={layoutPrompt.text} maxLength={2000 - layoutPrompt.suffix.length} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
+                      onChange={event => generation.setPrompt(event.target.value + layoutPrompt.suffix)} />
+                    <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !layoutPrompt.text.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{generation.prompt.length.toLocaleString("en-US")} / 2,000</span></div>
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
+                  <LayoutPicker layouts={capability.layouts} prompt={generation.prompt} disabled={locked} onChange={generation.setPrompt} />
 
-                  <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
+                  <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`) + layoutPrompt.suffix)}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 
                   <div className={styles.destination}><label htmlFor="generation-target"><FileImage size={15} />{t("target")}</label>
                     <select id="generation-target" value={generation.targetId} disabled={locked} aria-describedby="destination-help" onChange={event => generation.setTargetId(event.target.value)}>
