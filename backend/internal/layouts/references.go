@@ -38,7 +38,7 @@ func Expand(prompt string) string {
 	if !found || strings.Contains(last, "\n") {
 		return prompt
 	}
-	id, _, ok := strings.Cut(last, "] ")
+	id, body, ok := strings.Cut(last, "] ")
 	guide := sections[id]
 	if !ok || guide == nil {
 		return prompt
@@ -46,7 +46,20 @@ func Expand(prompt string) string {
 	const intro = "\nLayout guidance only. Keep the requested language and style. Use only supplied facts.\n"
 	remaining := 2000 - utf8.RuneCountInString(prompt+intro)
 	var details strings.Builder
-	for _, key := range []string{"Structure", "Text Placement", "Visual Elements", "Variants", "Information Density Rules", "Module Archetypes"} {
+	// Generic guidance can contradict the selected geometry (e.g. vertical vs radial).
+	if rest, selected := strings.CutPrefix(body, "[Variant: "); selected {
+		variantID, _, complete := strings.Cut(rest, "] ")
+		variant, valid := FindVariant(id, variantID)
+		if !complete || !valid {
+			return prompt
+		}
+		focus := "Visual emphasis: " + variant.Focus
+		if utf8.RuneCountInString(focus) > remaining {
+			return prompt
+		}
+		return prompt + intro + focus
+	}
+	for _, key := range []string{"Structure", "Text Placement", "Visual Elements", "Information Density Rules", "Module Archetypes"} {
 		if guide[key] == "" {
 			continue
 		}
