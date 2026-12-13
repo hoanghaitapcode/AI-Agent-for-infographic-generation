@@ -4,8 +4,7 @@ import { Check, Sparkles } from "lucide-react";
 import { suggestLayouts, summarizeContent } from "./suggestLayouts";
 import { useLocale } from "next-intl";
 import type { ImageLayout } from "@/features/images/api";
-import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
-import { layoutSuffix, splitLayout } from "./layoutPrompt";
+import type { ImageDraft } from "./layoutPrompt";
 import styles from "./generation.module.css";
 
 type Review = {
@@ -16,19 +15,19 @@ type Review = {
   recommendations: { layoutId: string; variantId?: string; reason: string }[];
 };
 
-export function LayoutPicker({ layouts, prompt, disabled, onChange, projectId }: {
+export function LayoutPicker({ layouts, draft, disabled, onChange, projectId }: {
   projectId?: string;
   layouts?: ImageLayout[];
-  prompt: string;
+  draft: ImageDraft;
   disabled: boolean;
-  onChange: (prompt: string) => void;
+  onChange: (draft: ImageDraft) => void;
 }) {
   const vi = useLocale() === "vi";
   const fieldId = useId();
   const [request, setRequest] = useState<{
     text: string; projectId: string; vi: boolean; controller: AbortController; result?: Review | null;
   } | null>(null);
-  const { text, id, variantId } = splitLayout(prompt);
+  const { prompt: text, layoutId: id = "", variantId } = draft;
   if (request && (request.text !== text || request.projectId !== projectId || request.vi !== vi)) setRequest(null);
   const controller = request?.controller;
   useEffect(() => () => controller?.abort(), [controller]);
@@ -60,10 +59,7 @@ export function LayoutPicker({ layouts, prompt, disabled, onChange, projectId }:
   }
   if (!layouts?.length && !id) return null;
   const available = layouts ?? [];
-  const remaining = PROMPT_MAX_LENGTH - text.length;
   const selected = available.find(item => item.id === id);
-  const limited = available.some(item => layoutSuffix(item).length > remaining ||
-    item.variants?.some(v => layoutSuffix(item, v).length > remaining));
   const review = request?.result;
   const suggestions = review ? review.recommendations.flatMap(rec => {
     const layout = available.find(item => item.id === rec.layoutId);
@@ -100,8 +96,8 @@ export function LayoutPicker({ layouts, prompt, disabled, onChange, projectId }:
       {suggestions.map(({ layout, variant, reason }) =>
         <button key={layout.id} type="button" aria-pressed={layout.id === id && variant?.id === variantId}
           className="rounded-lg border border-input p-3 text-left hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary/10 disabled:opacity-50"
-          disabled={disabled || layoutSuffix(layout, variant).length > remaining}
-          onClick={() => onChange(text + layoutSuffix(layout, variant))}>
+          disabled={disabled}
+          onClick={() => onChange({ prompt: text, layoutId: layout.id, variantId: variant?.id })}>
           <span className="flex items-center justify-between text-sm font-semibold">
             <span>{vi ? layout.vi : layout.en}{variant && ` · ${vi ? variant.vi : variant.en}`}</span>
             {layout.id === id && variant?.id === variantId && <Check size={16} aria-hidden="true" />}
@@ -111,27 +107,23 @@ export function LayoutPicker({ layouts, prompt, disabled, onChange, projectId }:
     </div>}
       <select id={fieldId} value={id} disabled={disabled} onChange={event => {
         const layout = available.find(item => item.id === event.target.value);
-        onChange(layout ? text + layoutSuffix(layout) : text);
+        onChange({ prompt: text, layoutId: layout?.id });
       }}>
         <option value="">{vi ? "Tự do" : "Freeform"}</option>
         {id && !available.some(item => item.id === id) && <option value={id}>{id}</option>}
-        {available.map(item => <option key={item.id} value={item.id}
-          disabled={layoutSuffix(item).length > remaining}>{vi ? item.vi : item.en}</option>)}
+        {available.map(item => <option key={item.id} value={item.id}>{vi ? item.vi : item.en}</option>)}
       </select>
     {!!selected?.variants?.length && <div className="mt-3 grid gap-2">
       <label htmlFor={fieldId + "-variant"}>{vi ? "Biến thể bố cục" : "Layout variant"}</label>
       <select id={fieldId + "-variant"} value={variantId ?? ""} disabled={disabled}
         onChange={event => {
           const variant = selected.variants?.find(v => v.id === event.target.value);
-          onChange(text + layoutSuffix(selected, variant));
+          onChange({ prompt: text, layoutId: selected.id, variantId: variant?.id });
         }}>
-        <option value="" disabled={layoutSuffix(selected).length > remaining}>{vi ? "Mặc định" : "Default"}</option>
-        {selected.variants.map(v => <option key={v.id} value={v.id}
-          disabled={layoutSuffix(selected, v).length > remaining}>{vi ? v.vi : v.en}</option>)}
+        <option value="">{vi ? "Mặc định" : "Default"}</option>
+        {selected.variants.map(v => <option key={v.id} value={v.id}>{vi ? v.vi : v.en}</option>)}
       </select>
     </div>}
-    {limited && <p className={styles.fieldHelp}>{vi
-      ? "Rút ngắn mô tả để chọn thêm bố cục trong giới hạn 2.000 ký tự."
-      : "Shorten the prompt to fit more layouts within 2,000 characters."}</p>}
+
   </div>;
 }

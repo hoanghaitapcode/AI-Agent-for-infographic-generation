@@ -31,6 +31,7 @@ async function loadStudio({
   const posts: Record<string, unknown>[] = [];
   const credentialRequests: string[] = [];
   let prompt = "";
+  const drafts: Record<string, unknown>[] = [];
   const fetcher: typeof fetch = async (url, options) => {
     const path = String(url);
     const method = options?.method ?? "GET";
@@ -57,7 +58,7 @@ async function loadStudio({
     if (path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
     if (path.endsWith("/document")) return Response.json({ ...fixture(), documentId: artifactId });
     if (path.endsWith(`/artifacts/${artifactId}`)) {
-      if (method === "PATCH") prompt = body.prompt;
+      if (method === "PATCH") { prompt = body.prompt; drafts.push(body); }
       return Response.json({ artifact: { id: artifactId, prompt } });
     }
     if (path.endsWith("/jobs/latest")) return Response.json({ job: null });
@@ -70,7 +71,7 @@ async function loadStudio({
   };
   vi.stubGlobal("fetch", fetcher);
   await act(async () => { render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded />); });
-  return { posts, credentialRequests };
+  return { posts, credentialRequests, drafts };
 }
 
 const tick = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -149,7 +150,7 @@ it("suggests a hub for skills and applies it only after selection", async () => 
   expect(screen.getByLabelText<HTMLSelectElement>("Bố cục infographic").value).toBe("hub-spoke");
   fireEvent.click(submit());
   await tick();
-  expect(view.posts[0].prompt).toBe("8 kỹ năng thời đại số\n\n[Layout: hub-spoke] Nối vào tâm.");
+  expect(view.posts[0]).toMatchObject({ prompt: "8 kỹ năng thời đại số", layoutId: "hub-spoke" });
 });
 
 it.each(["platform", "user"])("sends the chosen layout once with %s billing", async billing => {
@@ -166,7 +167,7 @@ it.each(["platform", "user"])("sends the chosen layout once with %s billing", as
   fireEvent.click(submit());
   await tick();
   expect(view.posts).toHaveLength(1);
-  expect(view.posts[0].prompt).toBe("Minh họa vùng biển\n\n[Layout: bento-grid] Dùng lưới.");
+  expect(view.posts[0]).toMatchObject({ prompt: "Minh họa vùng biển", layoutId: "bento-grid" });
   expect(view.posts[0].imageBilling).toEqual(billing === "user" ? imageBilling : undefined);
 });
 
@@ -251,5 +252,21 @@ it("replaces the suggested variant before generating", async () => {
   fireEvent.change(variant, { target: { value: "timeline" } });
   fireEvent.click(submit());
   await tick();
-  expect(view.posts[0].prompt).toBe("Tái chế nhựa\n\n[Layout: linear-progression] [Variant: timeline] Ghi ngày.");
+  expect(view.posts[0]).toMatchObject({ prompt: "Tái chế nhựa", layoutId: "linear-progression", variantId: "timeline" });
+});
+
+it("saves and generates a full Unicode prompt independently of layout and variant", async () => {
+  const view = await loadStudio({});
+  await tick();
+  const prompt = "ạ".repeat(9999) + "🌱";
+  fireEvent.change(promptInput(), { target: { value: prompt + "x" } });
+  fireEvent.change(screen.getByLabelText("Bố cục infographic"), { target: { value: "linear-progression" } });
+  fireEvent.change(screen.getByLabelText("Biến thể bố cục"), { target: { value: "process" } });
+  await tick(650);
+  const draft = { prompt, layoutId: "linear-progression", variantId: "process" };
+  expect(promptInput().value).toBe(prompt);
+  expect(view.drafts.at(-1)).toEqual(draft);
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0]).toMatchObject(draft);
 });

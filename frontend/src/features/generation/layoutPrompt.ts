@@ -1,14 +1,18 @@
-import type { ImageLayout, ImageVariant } from "@/features/images/api";
+import type { LayoutSelection } from "@/features/images/api";
 
-// Persist the instruction in the existing prompt draft and frozen job payload.
-// Only interpret a complete final line, leaving ordinary user text intact.
-export function splitLayout(prompt: string) {
-  const match = /\n\n\[Layout: ([a-z]+(?:-[a-z]+)*)\] (?:\[Variant: ([a-z0-9-]+)\] )?[^\r\n]+$/u.exec(prompt);
-  if (!match) return { text: prompt, id: "", suffix: "" };
-  return { text: prompt.slice(0, match.index), id: match[1], variantId: match[2], suffix: match[0] };
+export type ImageDraft = LayoutSelection & { prompt: string };
+
+export function selectionOf(value: LayoutSelection): LayoutSelection {
+  return { layoutId: value.layoutId, variantId: value.variantId };
 }
 
-export function layoutSuffix(layout: ImageLayout, variant?: ImageVariant) {
-  if (variant) return `\n\n[Layout: ${layout.id}] [Variant: ${variant.id}] ${variant.instruction}`;
-  return `\n\n[Layout: ${layout.id}] ${layout.instruction}`;
+// Existing drafts used a final inline instruction. Only decode on hydration,
+// never while the user types or when replaying a frozen request.
+export function readImageDraft(value: ImageDraft): ImageDraft {
+  const { prompt, layoutId, variantId } = value;
+  if (layoutId) return { prompt, layoutId, variantId };
+  const match = /\n\n\[Layout: ([a-z]+(?:-[a-z]+)*)\] (?:\[Variant: ([a-z0-9-]+)\] )?[^\r\n]+$/u.exec(prompt);
+  return match
+    ? { prompt: prompt.slice(0, match.index), layoutId: match[1], variantId: match[2] }
+    : { prompt };
 }

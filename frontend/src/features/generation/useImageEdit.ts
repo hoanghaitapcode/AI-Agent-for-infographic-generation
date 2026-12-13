@@ -6,7 +6,9 @@ import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditI
 import { boundedImageRequest } from "@/features/images/request-lifetime";
 import { defaultDeadlines } from "@/features/images/workflow";
 import { APIError } from "@/lib/api/client";
-import { PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
+import { selectionOf } from "./layoutPrompt";
+import type { LayoutSelection } from "@/features/images/api";
+import { promptLength, PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 
 export type EditDraftSource = ImageEditSource | { file: File };
 
@@ -25,14 +27,14 @@ function readAttempt(key: string): Attempt | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
     const req = saved?.request;
-    if (!req || typeof req.prompt !== "string" || !req.prompt.trim() || req.prompt.length > PROMPT_MAX_LENGTH ||
+    if (!req || typeof req.prompt !== "string" || !req.prompt.trim() || promptLength(req.prompt) > PROMPT_MAX_LENGTH ||
       typeof req.idempotencyKey !== "string" || !req.idempotencyKey ||
       (saved.jobId !== undefined && (typeof saved.jobId !== "string" || !saved.jobId))) return null;
     const sourceAssetId = typeof req.sourceAssetId === "string" ? req.sourceAssetId : "";
     const sourceVersionId = typeof req.sourceVersionId === "string" ? req.sourceVersionId : "";
     if (Boolean(sourceAssetId) === Boolean(sourceVersionId)) return null;
     const source = sourceVersionId ? { sourceVersionId } : { sourceAssetId };
-    return { request: { ...source, prompt: req.prompt, idempotencyKey: req.idempotencyKey }, jobId: saved.jobId };
+    return { request: { ...source, ...selectionOf(req), prompt: req.prompt, idempotencyKey: req.idempotencyKey }, jobId: saved.jobId };
   } catch { return null; }
 }
 
@@ -130,7 +132,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         if (!active()) return;
         checkJob(job, projectId, activeArtifactId, { jobId: activeJobId, idempotencyKey: pollRequestKey });
         if (!isPending(job)) saveAttempt(current!.key, null);
-        setState(previous => ({ ...previous, job: { ...job, prompt: job.prompt ?? previous.job?.prompt }, error: null }));
+        setState(previous => ({ ...previous, job: { ...selectionOf(previous.job ?? {}), ...job, prompt: job.prompt ?? previous.job?.prompt }, error: null }));
         if (isPending(job)) timer = setTimeout(() => void refresh(), defaultDeadlines.intervalMs);
       } catch {
         if (active()) setState(previous => ({ ...previous, error: "statusFailed" }));
@@ -141,7 +143,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source?: EditDraftSource, prompt?: string, confirmedNewEditForJob?: string) {
+  async function submit(source?: EditDraftSource, prompt?: string, confirmedNewEditForJob?: string, selection: LayoutSelection = {}) {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return;
     const { controller, key } = current;
@@ -152,7 +154,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     // an unknown paid outcome is different: a new key may incur a new charge.
     if (!attempt && unknownJob && confirmedNewEditForJob !== unknownJob.jobId) return;
     const description = prompt?.trim();
-    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source)) return;
+    if (!attempt && (!description || promptLength(description) > PROMPT_MAX_LENGTH || !source)) return;
     sending.current = controller;
 
     try {
@@ -165,7 +167,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
           if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected source image");
           selected = { sourceAssetId: uploaded.assetId };
         } else selected = source;
-        attempt = { request: { ...selected, prompt: description, idempotencyKey: crypto.randomUUID() } };
+        attempt = { request: { ...selected, ...selection, prompt: description, idempotencyKey: crypto.randomUUID() } };
       }
       if (!attempt) return;
       const request = attempt.request;
@@ -208,7 +210,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         const job = await boundedImageRequest(defaultDeadlines.pollMs, signal => getImageEditStatus(unknownJob.jobId, signal), controller.signal);
         if (!active()) return;
         checkJob(job, projectId, artifactId, { jobId: unknownJob.jobId, idempotencyKey: unknownJob.idempotencyKey });
-        setState(previous => ({ ...previous, busy: null, job: { ...job, prompt: job.prompt ?? previous.job?.prompt } }));
+        setState(previous => ({ ...previous, busy: null, job: { ...selectionOf(previous.job ?? {}), ...job, prompt: job.prompt ?? previous.job?.prompt } }));
       } catch {
         if (active()) setState(previous => ({ ...previous, busy: null, error: "statusFailed" }));
       } finally {

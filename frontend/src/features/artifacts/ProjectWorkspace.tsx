@@ -138,8 +138,8 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     routerRef.current.replace(artifactRoute(projectId, firstArtifactId));
   }, [projectId, artifactId, firstArtifactId, loading, loadFailed]);
 
-  const updateArtifactState = useCallback((id: string, change: { revision: number; prompt: string }) => {
-    setItems(previous => previous.map(item => item.id === id && (item.revision !== change.revision || item.prompt !== change.prompt)
+  const updateArtifactState = useCallback((id: string, change: Pick<Artifact, "revision" | "prompt" | "layoutId" | "variantId">) => {
+    setItems(previous => previous.map(item => item.id === id && (item.revision !== change.revision || item.prompt !== change.prompt || item.layoutId !== change.layoutId || item.variantId !== change.variantId)
       ? { ...item, ...change } : item));
     setCreatedDocument(current => current?.documentId === id ? null : current);
   }, []);

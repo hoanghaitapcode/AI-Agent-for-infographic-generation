@@ -100,7 +100,7 @@ test("an uncertain request survives reload and retries without changing the prom
   expect(api.saves).toHaveLength(1);
 });
 
-test("refinement is explicit, undoable, and the entire 2000-character prompt remains usable", async ({ page, context, baseURL }) => {
+test("refinement is explicit, undoable, and the entire 10000-character prompt remains usable", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const api = await mockAPI(page);
   await page.goto(`/projects/${projectId}/generate`);
@@ -110,7 +110,7 @@ test("refinement is explicit, undoable, and the entire 2000-character prompt rem
   await expect(input).toHaveValue("A vibrant illustrated garden with soft light");
   await page.getByRole("button", { name: "Undo refinement", exact: true }).click();
   await expect(input).toHaveValue("An illustrated garden");
-  const prompt = "a".repeat(2000);
+  const prompt = "a".repeat(10000);
   await input.fill(prompt);
   await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
