@@ -109,7 +109,7 @@ func (h *Handler) SuggestLayouts(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	if !validLabel(req.Prompt, 2000) || (req.Locale != "vi" && req.Locale != "en") {
+	if !validLabel(req.Prompt, layouts.MaxPromptChars) || (req.Locale != "vi" && req.Locale != "en") {
 		httpapi.Error(w, 400, "invalid_request", "Invalid prompt or locale.")
 		return
 	}

@@ -9,8 +9,6 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-
-	"infocraft.local/api/internal/layouts"
 )
 
 type WorkerConfig struct {
@@ -259,7 +257,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 }
 
 func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
-	req := GenerateRequest{Prompt: layouts.Expand(job.Prompt), IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
+	req := GenerateRequest{Prompt: job.ProviderPrompt(job.Prompt), IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
 	if job.isBYOK() {
 		// Private billing is supported by Generate only. Never let a private
 		// record (including a malformed edit) fall through to the platform.

@@ -65,6 +65,7 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
+	layouts.Selection
 	ID                 string     `json:"jobId"`
 	ProjectID          string     `json:"projectId"`
 	DocumentID         string     `json:"artifactId,omitempty"`
@@ -100,6 +101,15 @@ type Job struct {
 	billingInvalid bool
 }
 
+func (j *Job) addSelection(data map[string]any) {
+	if j.LayoutID != "" {
+		data["layoutId"] = j.LayoutID
+	}
+	if j.VariantID != "" {
+		data["variantId"] = j.VariantID
+	}
+}
+
 type CommitOutcome string
 
 const (
@@ -119,6 +129,7 @@ type GenerationScope struct {
 }
 
 type NormalizedGenerationInput struct {
+	layouts.Selection
 	Kind            string
 	ArtifactID      string
 	TargetID        string
@@ -138,6 +149,7 @@ type NormalizedGenerationInput struct {
 }
 
 type GenerateImageParams struct {
+	layouts.Selection
 	OwnerID        string
 	ProjectID      string
 	TargetID       string
@@ -448,6 +460,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		ProviderJobID:      "",
 		ProviderMode:       provider.ProviderMode,
 		Status:             "queued",
+		Selection:          input.Selection,
 		Prompt:             input.Prompt,
 		Size:               input.Size,
 		Quality:            input.Quality,
@@ -705,6 +718,9 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 			return false
 		}
 	default:
+		return false
+	}
+	if existing.Selection != input.Selection {
 		return false
 	}
 	if existing.isBYOK() {
@@ -1017,6 +1033,7 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		kind = JobKindGenerate
 	}
 	payloadMap := map[string]any{"prompt": job.Prompt, "providerMode": providerMode}
+	job.addSelection(payloadMap)
 	if kind == JobKindEdit {
 		payloadMap["sourceAssetId"] = job.SourceAssetID
 		if job.SourceVersionID != "" {
@@ -1330,6 +1347,10 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		kind = JobKindGenerate
 	}
 	payloadMap := map[string]any{"prompt": input.Prompt, "providerMode": provider.ProviderMode}
+	if input.LayoutID != "" {
+		payloadMap["layoutId"] = input.LayoutID
+		payloadMap["variantId"] = input.VariantID
+	}
 	if kind == JobKindEdit {
 		payloadMap["sourceAssetId"] = input.SourceAssetID
 		if input.SourceVersionID != "" {
@@ -1621,6 +1642,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		errMsg = row.ErrorMessage.String
 	}
 
+	var selection layouts.Selection
 	var promptStr, sizeStr, qualityStr, billingOwnerID string
 	var sourceAssetID, sourceVersionID string
 	var billing imagebilling.Selection
@@ -1632,6 +1654,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 	if len(row.RequestPayload) > 0 {
 		var payload struct {
+			layouts.Selection
 			Prompt        string          `json:"prompt"`
 			Size          string          `json:"size"`
 			Quality       string          `json:"quality"`
@@ -1642,6 +1665,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 			ParentVersion string          `json:"parentVersionId"`
 		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
+			selection = payload.Selection
 			promptStr, sizeStr, qualityStr = payload.Prompt, payload.Size, payload.Quality
 			if payload.ProviderMode != "" && !privateProvider {
 				providerMode = payload.ProviderMode
@@ -1718,6 +1742,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		Status:             row.Status,
 		ResultAssetID:      resultAssetID,
 		ErrorMessage:       errMsg,
+		Selection:          selection,
 		Prompt:             promptStr,
 		Size:               sizeStr,
 		Quality:            qualityStr,
@@ -2092,6 +2117,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		ArtifactID:        resolvedDocID,
 		TargetID:          params.TargetID,
 		BaseRevision:      params.BaseRevision,
+		Selection:         params.Selection,
 		Prompt:            params.Prompt,
 		IdempotencyKey:    idempotencyKey,
 		DocumentSpec:      docSpec,
@@ -2177,7 +2203,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 
 	// 7. Submit to external adapter using derived provider request key
 	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
-		Prompt:         layouts.Expand(job.Prompt),
+		Prompt:         job.ProviderPrompt(job.Prompt),
 		IdempotencyKey: job.ProviderRequestKey,
 		Size:           job.Size,
 		Quality:        job.Quality,
