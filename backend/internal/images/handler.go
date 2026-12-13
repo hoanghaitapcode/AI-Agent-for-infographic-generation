@@ -459,7 +459,7 @@ type CapabilitiesResponse struct {
 }
 
 type ImageCapability struct {
-	Layouts       []layouts.Layout        `json:"layouts,omitempty"`
+	Layouts       []layouts.Option        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
 	ProviderMode  string                  `json:"providerMode"`
 	BYOKProviders []imagebilling.Provider `json:"byokProviders,omitempty"`
@@ -474,7 +474,7 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
-			Layouts:       layouts.Catalog,
+			Layouts:       layouts.Options(),
 			Available:     available,
 			ProviderMode:  mode,
 			BYOKProviders: h.service.ImageBillingProviders(),
