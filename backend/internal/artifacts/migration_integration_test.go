@@ -96,3 +96,49 @@ func TestMigrationIntegration(t *testing.T) {
 		t.Fatalf("reapplying migration lost metadata: %q %q %v", name, prompt, err)
 	}
 }
+
+func TestImagePromptMigration(t *testing.T) {
+	ctx := context.Background()
+	tx, err := database(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	raw, err := os.ReadFile("../../db/migrations/00015_image_prompt.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(strings.ReplaceAll(string(raw), "public.", "pg_temp."), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing down migration")
+	}
+	run := func(sql string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reject := func(sql string) {
+		t.Helper()
+		run("SAVEPOINT before_invalid")
+		if _, err := tx.Exec(ctx, sql); err == nil {
+			t.Fatal("unexpected success", sql)
+		}
+		run("ROLLBACK TO SAVEPOINT before_invalid")
+	}
+	run("CREATE TEMP TABLE documents(last_prompt text NOT NULL CHECK (char_length(last_prompt)<=2000)); INSERT INTO documents VALUES ('saved')")
+	run(up)
+	var saved string
+	if err := tx.QueryRow(ctx, "SELECT last_prompt||last_layout_id||last_variant_id FROM pg_temp.documents").Scan(&saved); err != nil || saved != "saved" {
+		t.Fatal(saved, err)
+	}
+	run("UPDATE pg_temp.documents SET last_prompt=repeat('ạ',10000)")
+	reject("UPDATE pg_temp.documents SET last_prompt=repeat('ạ',10001)")
+	reject(down)
+	run("UPDATE pg_temp.documents SET last_prompt='saved', last_layout_id='hub-spoke'")
+	reject(down)
+	run("UPDATE pg_temp.documents SET last_layout_id=''")
+	run(down)
+	reject("UPDATE pg_temp.documents SET last_prompt=repeat('x',2001)")
+	run(up)
+}

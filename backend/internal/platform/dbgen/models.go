@@ -22,13 +22,15 @@ type Asset struct {
 }
 
 type Document struct {
-	ID         pgtype.UUID        `json:"id"`
-	ProjectID  pgtype.UUID        `json:"project_id"`
-	Revision   int32              `json:"revision"`
-	Spec       []byte             `json:"spec"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	LastPrompt string             `json:"last_prompt"`
+	ID            pgtype.UUID        `json:"id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	Revision      int32              `json:"revision"`
+	Spec          []byte             `json:"spec"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	LastPrompt    string             `json:"last_prompt"`
+	LastLayoutID  string             `json:"last_layout_id"`
+	LastVariantID string             `json:"last_variant_id"`
 }
 
 type DocumentVersion struct {
