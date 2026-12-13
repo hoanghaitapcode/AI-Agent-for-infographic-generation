@@ -12,7 +12,7 @@ func Expand(prompt string) string {
 		return prompt
 	}
 	id, body, ok := strings.Cut(last, "] ")
-	guide := sections[id]
+	guide := current.sections[id]
 	if !ok || guide == nil {
 		return prompt
 	}

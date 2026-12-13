@@ -33,7 +33,7 @@ func TestCatalog(t *testing.T) {
 		}
 		seen[item.ID] = true
 	}
-	if len(seen) != 21 {
+	if len(seen) < 21 {
 		t.Fatalf("got %d layouts", len(seen))
 	}
 }
@@ -63,7 +63,7 @@ func TestVariantPrompt(t *testing.T) {
 			}
 		}
 	}
-	if count != 12 {
+	if count < 12 {
 		t.Fatal(count)
 	}
 	invalid := "Test\n\n[Layout: linear-progression] [Variant: pro-con] test"

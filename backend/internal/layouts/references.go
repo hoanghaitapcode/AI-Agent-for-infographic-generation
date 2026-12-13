@@ -1,34 +1,12 @@
 package layouts
 
 import (
-	"embed"
 	"fmt"
 	"strings"
 )
 
-//go:embed references/*.md
-var references embed.FS
-
-var sections = loadSections()
-
-func loadSections() map[string]map[string]string {
-	result := make(map[string]map[string]string)
-	for _, layout := range Catalog {
-		raw, err := references.ReadFile("references/" + layout.ID + ".md")
-		if err != nil {
-			panic(err)
-		}
-		parts, err := parseReference(layout.ID, string(raw))
-		if err != nil {
-			panic(err)
-		}
-		result[layout.ID] = parts
-	}
-	return result
-}
-
 func BestFor(id string) string {
-	return sections[id]["Best For"]
+	return current.sections[id]["Best For"]
 }
 
 func parseReference(id, source string) (map[string]string, error) {

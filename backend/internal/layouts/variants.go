@@ -1,6 +1,9 @@
 package layouts
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type Variant struct {
 	ID          string `json:"id"`
@@ -15,35 +18,37 @@ type Option struct {
 	Variants []Variant `json:"variants,omitempty"`
 }
 
-// Keep explicit placement guidance short enough to survive the prompt limit.
-var options = buildOptions()
-
-func buildOptions() []Option {
-	var result []Option
-	for _, layout := range Catalog {
-		option := Option{Layout: layout}
-		for _, row := range strings.Split(sections[layout.ID]["Variants"], "\n") {
-			cells := strings.Split(row, "|")
-			if len(cells) != 5 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "**") {
-				continue
-			}
-			name := strings.Trim(cells[1], " *")
-			id := strings.ReplaceAll(strings.ToLower(name), " ", "-")
-			label, ok := labels.Variants[id]
-			if !ok {
-				panic("missing layout variant: " + id)
-			}
-			option.Variants = append(option.Variants, Variant{ID: id, VI: label.VI, EN: name, Instruction: label.Instruction, Focus: strings.TrimSpace(cells[2]) + " — " + strings.TrimSpace(cells[3])})
-		}
-		result = append(result, option)
+func parseVariants(table string, labels metadata) ([]Variant, error) {
+	if table == "" {
+		return nil, nil
 	}
-	return result
+	var result []Variant
+	seen := map[string]bool{}
+	for i, row := range strings.Split(table, "\n") {
+		if i < 2 || strings.TrimSpace(row) == "" {
+			continue
+		}
+		cells := strings.Split(row, "|")
+		if len(cells) != 5 || strings.TrimSpace(cells[2]) == "" || strings.TrimSpace(cells[3]) == "" {
+			return nil, fmt.Errorf("invalid variant row %q", row)
+		}
+		name := strings.Trim(cells[1], " *")
+		id := strings.Join(strings.Fields(strings.ToLower(name)), "-")
+		label, ok := labels.Variants[id]
+		if !ok || seen[id] || strings.TrimSpace(label.VI) == "" || strings.TrimSpace(label.Instruction) == "" {
+			return nil, fmt.Errorf("missing or duplicate variant metadata: %q", id)
+		}
+		seen[id] = true
+		result = append(result, Variant{ID: id, VI: label.VI, EN: name, Instruction: label.Instruction, Focus: strings.TrimSpace(cells[2]) + " — " + strings.TrimSpace(cells[3])})
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("empty variants table")
+	}
+	return result, nil
 }
 
-func Options() []Option { return options }
-
 func FindVariant(layoutID, variantID string) (Variant, bool) {
-	for _, option := range options {
+	for _, option := range Options() {
 		if option.ID != layoutID {
 			continue
 		}
