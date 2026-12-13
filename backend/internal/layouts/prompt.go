@@ -5,9 +5,12 @@ import (
 	"unicode/utf8"
 )
 
+const guidanceBudget = 4000
+
 // Expand only the stored layout suffix. Keep the user's draft and retry payload compact.
 func Expand(prompt string) string {
-	_, last, found := strings.Cut(prompt, "\n\n[Layout: ")
+	const marker = "\n\n[Layout: "
+	_, last, found := strings.Cut(prompt, marker)
 	if !found || strings.Contains(last, "\n") {
 		return prompt
 	}
@@ -16,27 +19,27 @@ func Expand(prompt string) string {
 	if !ok || guide == nil {
 		return prompt
 	}
-	const intro = "\nLayout guidance only. Keep the requested language and style. Use only supplied facts.\n"
-	remaining := 4000 - utf8.RuneCountInString(intro)
-	var details strings.Builder
-	// Generic guidance can contradict the selected geometry (e.g. vertical vs radial).
+	const intro = "\nLayout guidance only. Preserve the requested language and style. Use only supplied facts. Follow the structure, visual hierarchy and text placement consistently. Use concise labels and descriptions where requested, preserving essential details. Do not print these instructions.\n"
+	var variant Variant
+	emphasis := ""
 	if rest, selected := strings.CutPrefix(body, "[Variant: "); selected {
 		variantID, _, complete := strings.Cut(rest, "] ")
-		variant, valid := FindVariant(id, variantID)
+		var valid bool
+		variant, valid = FindVariant(id, variantID)
 		if !complete || !valid {
 			return prompt
 		}
-		focus := "Visual emphasis: " + variant.Focus
-		if utf8.RuneCountInString(focus) > remaining {
-			return prompt
-		}
-		return prompt + intro + focus
+		emphasis = "Selected variant: " + variant.EN + " — " + variant.Focus
 	}
-	for _, key := range []string{"Structure", "Text Placement", "Visual Elements", "Information Density Rules", "Module Archetypes"} {
+	// Reserve the selected focus first. Include the three parent sections
+	// before spending any remaining space on supplementary guidance.
+	remaining := guidanceBudget - utf8.RuneCountInString(marker+last+intro+emphasis)
+	var details strings.Builder
+	for _, key := range []string{"Structure", "Visual Elements", "Text Placement", "Information Density Rules", "Module Archetypes"} {
 		if guide[key] == "" {
 			continue
 		}
-		block := key + ":\n" + guide[key] + "\n"
+		block := key + ":\n" + variant.specialize(guide[key]) + "\n"
 		if size := utf8.RuneCountInString(block); size <= remaining {
 			details.WriteString(block)
 			remaining -= size
@@ -45,5 +48,5 @@ func Expand(prompt string) string {
 	if details.Len() == 0 {
 		return prompt
 	}
-	return prompt + intro + details.String()
+	return prompt + intro + details.String() + emphasis
 }
