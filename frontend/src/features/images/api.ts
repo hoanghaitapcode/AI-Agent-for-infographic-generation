@@ -12,7 +12,9 @@ export type AssetResponse = {
   createdAt: string;
 };
 
-export type GenerateJobRequest = {
+export type LayoutSelection = { layoutId?: string; variantId?: string };
+
+export type GenerateJobRequest = LayoutSelection & {
   targetId: string;
   baseRevision: number;
   prompt: string;
@@ -26,9 +28,9 @@ export type ImageEditSource =
   | { sourceAssetId: string; sourceVersionId?: never }
   | { sourceVersionId: string; sourceAssetId?: never };
 
-export type EditImageRequest = ImageEditSource & { prompt: string; idempotencyKey: string };
+export type EditImageRequest = ImageEditSource & LayoutSelection & { prompt: string; idempotencyKey: string };
 
-export type ImageEditJob = {
+export type ImageEditJob = LayoutSelection & {
   kind: "edit_image";
   jobId: string;
   projectId: string;

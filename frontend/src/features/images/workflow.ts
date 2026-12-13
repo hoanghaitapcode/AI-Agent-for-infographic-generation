@@ -1,6 +1,7 @@
 "use client";
 
-import type { GenerateJobRequest, JobResponse, JobStatusResponse } from "@/features/images/api";
+import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import type { LayoutSelection, GenerateJobRequest, JobResponse, JobStatusResponse } from "@/features/images/api";
 import type { ImageBilling } from "@/features/image-billing/model";
 import { immutableImageBilling } from "@/features/image-billing/payload";
 
@@ -281,7 +282,7 @@ export class ImageGenerationWorkflow {
    * Submit a generation job (or retry an uncertain frozen attempt).
    * Definitive HTTP rejections clear the attempt; uncertain failures keep it.
    */
-  async start(input: { prompt: string; targetId?: string; size?: string; quality?: string; imageBilling?: ImageBilling }): Promise<void> {
+  async start(input: LayoutSelection & { prompt: string; targetId?: string; size?: string; quality?: string; imageBilling?: ImageBilling }): Promise<void> {
     if (this.disposed || !this.scope || this.operation) return;
     // A tracked job that has not settled owns the request slot: a fresh submit
     // must never shadow it, or one click sequence could mint a second key and
@@ -296,7 +297,7 @@ export class ImageGenerationWorkflow {
 
     const frozenUncertain = this.state.attempt && !this.state.attempt.jobId ? this.state.attempt : null;
     const prompt = input.prompt.trim();
-    if (!frozenUncertain && (!prompt || prompt.length > 2000)) {
+    if (!frozenUncertain && (!prompt || promptLength(prompt) > PROMPT_MAX_LENGTH)) {
       this.operation = null;
       this.emit({ phase: "idle" });
       return;
@@ -311,6 +312,8 @@ export class ImageGenerationWorkflow {
           targetId: input.targetId ?? scope.targetId,
           baseRevision: scope.baseRevision,
           prompt,
+          layoutId: input.layoutId,
+          variantId: input.variantId,
           idempotencyKey: crypto.randomUUID(),
           artifactId: scope.artifactId ?? null,
           size: input.size,
@@ -333,6 +336,7 @@ export class ImageGenerationWorkflow {
             targetId: request.targetId,
             baseRevision: request.baseRevision,
             prompt: request.prompt,
+            layoutId: request.layoutId, variantId: request.variantId,
             idempotencyKey: request.idempotencyKey,
             size: request.size,
             quality: request.quality,
@@ -594,7 +598,7 @@ export class ImageGenerationWorkflow {
       const response = await this.withDeadline(this.deadlines.enqueueMs, signal =>
         this.api.enhancePrompt!(projectId, prompt, AbortSignal.any([controller.signal, signal])), controller.signal);
       if (this.disposed || token !== this.epoch) return null;
-      if (typeof response?.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length > 2000) {
+      if (typeof response?.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || promptLength(response.enhancedPrompt) > PROMPT_MAX_LENGTH) {
         this.emit({ phase: "idle", error: { kind: "enhance", code: "invalid_response" } });
         return null;
       }

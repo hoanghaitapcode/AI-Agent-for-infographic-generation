@@ -1,5 +1,7 @@
 "use client";
 
+import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { Modal } from "@/components/common/Modal";
@@ -177,7 +179,7 @@ function ImageGenerationSession({
   const isContentLocked = targetElement.locks?.content ?? false;
 
   const handleGenerate = async () => {
-    if (!available || !isCurrent() || (!attemptView && (!prompt.trim() || prompt.length > 2000)) || workflowState.phase === "polling" || workflowState.phase === "submitting" || mutationPending.current || isContentLocked) return;
+    if (!available || !isCurrent() || (!attemptView && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || workflowState.phase === "polling" || workflowState.phase === "submitting" || mutationPending.current || isContentLocked) return;
     mutationPending.current = true;
 
     setSubmitting(true);
@@ -234,7 +236,7 @@ function ImageGenerationSession({
   };
 
   const handleEnhance = async () => {
-    if (!available || !isCurrent() || !prompt.trim() || prompt.length > 2000 || mutationPending.current || polling || attemptView || isContentLocked) return;
+    if (!available || !isCurrent() || !prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH || mutationPending.current || polling || attemptView || isContentLocked) return;
     mutationPending.current = true;
 
     setEnhancing(true);
@@ -245,7 +247,7 @@ function ImageGenerationSession({
       }
       const res = await boundedImageRequest(15000, signal => api.enhancePrompt!(projectId, prompt.trim(), signal), lifetime.current.signal);
       if (!isCurrent()) return;
-      if (typeof res.enhancedPrompt !== "string" || !res.enhancedPrompt.trim() || res.enhancedPrompt.length > 2000) throw new Error("Invalid prompt response");
+      if (typeof res.enhancedPrompt !== "string" || !res.enhancedPrompt.trim() || promptLength(res.enhancedPrompt) > PROMPT_MAX_LENGTH) throw new Error("Invalid prompt response");
       setOriginalPromptBackup(prompt);
       setPrompt(res.enhancedPrompt);
     } catch (err: unknown) {
@@ -357,8 +359,8 @@ function ImageGenerationSession({
       <button type="button" className={button} disabled={busy || applied || isContentLocked} onClick={() => void handleApply(uploadedAsset.assetId, uploadedAsset.revision, uploadedAsset.documentId)}>{t("applyUpload")}</button>
     </div>}
     <label className="block space-y-1 text-xs">{t("prompt")}
-      <textarea value={prompt} rows={3} maxLength={2000} placeholder={t("placeholder")} disabled={busy || polling || isContentLocked}
-        className="block w-full min-w-0 rounded-lg border border-input bg-background p-2 text-foreground" onChange={event => setPrompt(event.target.value)} />
+      <textarea value={prompt} rows={3} placeholder={t("placeholder")} disabled={busy || polling || isContentLocked}
+        className="block w-full min-w-0 rounded-lg border border-input bg-background p-2 text-foreground" onChange={event => setPrompt(limitPrompt(event.target.value))} />
     </label>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={button} onClick={handleEnhance} disabled={!prompt.trim() || busy || polling || Boolean(attemptView) || isContentLocked}>{t("enhance")}</button>

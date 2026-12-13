@@ -1,6 +1,8 @@
 import type { DocumentSpec } from "@/features/editor/types";
 
-export interface Artifact {
+import type { LayoutSelection } from "@/features/images/api";
+
+export interface Artifact extends LayoutSelection {
   id: string;
   projectId: string;
   name: string;
@@ -13,7 +15,7 @@ export interface Artifact {
 export interface ArtifactListResponse { items: Artifact[] }
 export interface ArtifactResponse { artifact: Artifact }
 export interface CreateArtifactResponse extends ArtifactResponse { document: DocumentSpec }
-export interface UpdateArtifactInput { name?: string; prompt?: string }
+export interface UpdateArtifactInput extends LayoutSelection { name?: string; prompt?: string }
 export type WorkspaceMode = "generate" | "analysis";
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
