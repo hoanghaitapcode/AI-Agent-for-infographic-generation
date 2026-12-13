@@ -38,7 +38,10 @@ async function loadStudio({
     if (path.endsWith("/capabilities")) return Response.json({
       providerMode: platform, imageGeneration: {
         providerMode: platform, available: platform === "real", byokProviders: providers,
-        layouts: [{ id: "bento-grid", vi: "Lưới", en: "Grid", instruction: "Dùng lưới." }],
+        layouts: [
+          { id: "bento-grid", vi: "Lưới", en: "Grid", instruction: "Dùng lưới." },
+          { id: "hub-spoke", vi: "Tỏa nhánh", en: "Hub", instruction: "Nối vào tâm." },
+        ],
       },
     });
     if (path.endsWith("/me/image-credentials")) {
@@ -76,6 +79,21 @@ const selectPersonal = () => {
 
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("suggests a hub for skills and applies it only after selection", async () => {
+  const view = await loadStudio({});
+  await tick();
+  const suggest = screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý bố cục" });
+  expect(suggest.disabled).toBe(true);
+  fireEvent.change(promptInput(), { target: { value: "8 kỹ năng thời đại số" } });
+  fireEvent.click(suggest);
+  expect(view.posts).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: /Tỏa nhánh/ }));
+  expect(screen.getByLabelText<HTMLSelectElement>("Bố cục infographic").value).toBe("hub-spoke");
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0].prompt).toBe("8 kỹ năng thời đại số\n\n[Layout: hub-spoke] Nối vào tâm.");
+});
 
 it.each(["platform", "user"])("sends the chosen layout once with %s billing", async billing => {
   const view = await loadStudio({ providers: ["openai"] });
