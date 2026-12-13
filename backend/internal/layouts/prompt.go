@@ -17,7 +17,7 @@ func Expand(prompt string) string {
 		return prompt
 	}
 	const intro = "\nLayout guidance only. Keep the requested language and style. Use only supplied facts.\n"
-	remaining := 2000 - utf8.RuneCountInString(prompt+intro)
+	remaining := 4000 - utf8.RuneCountInString(intro)
 	var details strings.Builder
 	// Generic guidance can contradict the selected geometry (e.g. vertical vs radial).
 	if rest, selected := strings.CutPrefix(body, "[Variant: "); selected {

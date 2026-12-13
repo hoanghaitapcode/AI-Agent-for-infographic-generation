@@ -3,7 +3,6 @@ package layouts
 import (
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestReferenceGuidance(t *testing.T) {
@@ -18,8 +17,8 @@ func TestReferenceGuidance(t *testing.T) {
 				t.Errorf("%s missing %s", item.ID, section)
 			}
 		}
-		long := strings.Repeat("ạ", 2000-utf8.RuneCountInString(prompt)) + prompt
-		if Expand(long) != long || utf8.RuneCountInString(full) > 2000 {
+		long := strings.Repeat("ạ", MaxPromptChars) + prompt
+		if Expand(long) != strings.Repeat("ạ", MaxPromptChars)+full {
 			t.Errorf("%s exceeds budget", item.ID)
 		}
 	}
@@ -57,8 +56,8 @@ func TestVariantPrompt(t *testing.T) {
 					t.Fatal(other.ID)
 				}
 			}
-			long := strings.Repeat("ạ", 2000-utf8.RuneCountInString(prompt)) + prompt
-			if Expand(long) != long {
+			long := strings.Repeat("ạ", MaxPromptChars) + prompt
+			if Expand(long) != strings.Repeat("ạ", MaxPromptChars)+full {
 				t.Fatal("overflow", v.ID)
 			}
 		}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -25,6 +26,7 @@ type Service struct{ db DB }
 func NewService(db DB) *Service { return &Service{db: db} }
 
 type Metadata struct {
+	layouts.Selection
 	ID             pgtype.UUID  `json:"id"`
 	ProjectID      pgtype.UUID  `json:"projectId"`
 	Name           string       `json:"name"`
@@ -43,17 +45,21 @@ type Result struct {
 // Input fields are optional on create; PATCH requires at least one field.
 // Prompt is a draft and never changes the document revision or version history.
 type Input struct {
+	layouts.Selection
 	Name   *string `json:"name,omitempty"`
 	Prompt *string `json:"prompt,omitempty"`
 }
 
 var (
 	ErrInvalidName   = errors.New("artifact name must contain 1-120 characters")
-	ErrInvalidPrompt = errors.New("artifact prompt must contain at most 2000 characters")
+	ErrInvalidPrompt = errors.New("artifact prompt must contain at most 10000 characters")
 	ErrEmptyPatch    = errors.New("provide name or prompt")
 )
 
 func validate(input Input) (Input, error) {
+	if input.Prompt == nil && input.Selection != (layouts.Selection{}) {
+		return input, ErrInvalidPrompt
+	}
 	if input.Name != nil {
 		name := strings.TrimSpace(*input.Name)
 		if !utf8.ValidString(name) || strings.ContainsRune(name, 0) || utf8.RuneCountInString(name) < 1 || utf8.RuneCountInString(name) > 120 {
@@ -61,19 +67,19 @@ func validate(input Input) (Input, error) {
 		}
 		input.Name = &name
 	}
-	if input.Prompt != nil && (!utf8.ValidString(*input.Prompt) || strings.ContainsRune(*input.Prompt, 0) || utf8.RuneCountInString(*input.Prompt) > 2000) {
+	if input.Prompt != nil && (!utf8.ValidString(*input.Prompt) || strings.ContainsRune(*input.Prompt, 0) || !input.Accepts(*input.Prompt)) {
 		return input, ErrInvalidPrompt
 	}
 	return input, nil
 }
 
 // Explicit projections keep this package independent of generated document models.
-const columns = `d.id, d.project_id, d.name, d.last_prompt, d.revision, d.created_at, d.updated_at, d.spec`
+const columns = `d.id, d.project_id, d.name, d.last_prompt, d.last_layout_id, d.last_variant_id, d.revision, d.created_at, d.updated_at, d.spec`
 
 func scan(row interface{ Scan(...any) error }) (Result, error) {
 	var result Result
 	m := &result.Artifact
-	err := row.Scan(&m.ID, &m.ProjectID, &m.Name, &m.Prompt, &m.Revision, &m.CreatedAt, &m.UpdatedAt, &result.Document)
+	err := row.Scan(&m.ID, &m.ProjectID, &m.Name, &m.Prompt, &m.LayoutID, &m.VariantID, &m.Revision, &m.CreatedAt, &m.UpdatedAt, &result.Document)
 	if err != nil {
 		return Result{}, err
 	}
@@ -186,7 +192,7 @@ func CreateTx(ctx context.Context, tx pgx.Tx, project pgtype.UUID, input Input) 
 	if err != nil {
 		return Result{}, err
 	}
-	result, err := scan(tx.QueryRow(ctx, `INSERT INTO public.documents AS d (id,project_id,name,last_prompt,spec) VALUES ($1,$2,$3,$4,$5) RETURNING `+columns, id, project, name, prompt, spec))
+	result, err := scan(tx.QueryRow(ctx, `INSERT INTO public.documents AS d (id,project_id,name,last_prompt,spec,last_layout_id,last_variant_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+columns, id, project, name, prompt, spec, input.LayoutID, input.VariantID))
 	if err != nil {
 		return Result{}, err
 	}
@@ -209,7 +215,7 @@ func (s *Service) Update(ctx context.Context, owner, project, artifact pgtype.UU
 		return Metadata{}, err
 	}
 	defer tx.Rollback(context.Background())
-	result, err := scan(tx.QueryRow(ctx, `UPDATE public.documents AS d SET name=COALESCE($3,name), last_prompt=COALESCE($4,last_prompt), updated_at=clock_timestamp() WHERE project_id=$1 AND id=$2 RETURNING `+columns, project, artifact, input.Name, input.Prompt))
+	result, err := scan(tx.QueryRow(ctx, `UPDATE public.documents AS d SET name=COALESCE($3,name), last_prompt=COALESCE($4,last_prompt), last_layout_id=CASE WHEN $4::text IS NULL THEN last_layout_id ELSE $5 END, last_variant_id=CASE WHEN $4::text IS NULL THEN last_variant_id ELSE $6 END, updated_at=clock_timestamp() WHERE project_id=$1 AND id=$2 RETURNING `+columns, project, artifact, input.Name, input.Prompt, input.LayoutID, input.VariantID))
 	if err != nil {
 		return Metadata{}, err
 	}
