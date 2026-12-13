@@ -25,8 +25,9 @@ type Layout struct {
 type metadata struct {
 	Layouts  []Layout `json:"layouts"`
 	Variants map[string]struct {
-		VI          string `json:"vi"`
-		Instruction string `json:"instruction"`
+		Rules       map[string]string `json:"rules"`
+		VI          string            `json:"vi"`
+		Instruction string            `json:"instruction"`
 	} `json:"variants"`
 }
 

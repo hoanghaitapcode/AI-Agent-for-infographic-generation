@@ -11,6 +11,7 @@ type Variant struct {
 	EN          string `json:"en"`
 	Instruction string `json:"instruction"`
 	Focus       string `json:"-"`
+	rules       map[string]string
 }
 
 type Option struct {
@@ -39,7 +40,7 @@ func parseVariants(table string, labels metadata) ([]Variant, error) {
 			return nil, fmt.Errorf("missing or duplicate variant metadata: %q", id)
 		}
 		seen[id] = true
-		result = append(result, Variant{ID: id, VI: label.VI, EN: name, Instruction: label.Instruction, Focus: strings.TrimSpace(cells[2]) + " — " + strings.TrimSpace(cells[3])})
+		result = append(result, Variant{rules: label.Rules, ID: id, VI: label.VI, EN: name, Instruction: label.Instruction, Focus: strings.TrimSpace(cells[2]) + " — " + strings.TrimSpace(cells[3])})
 	}
 	if len(result) == 0 {
 		return nil, fmt.Errorf("empty variants table")
@@ -59,4 +60,25 @@ func FindVariant(layoutID, variantID string) (Variant, bool) {
 		}
 	}
 	return Variant{}, false
+}
+
+// Match complete Markdown bullets only. An empty replacement removes a
+// variant-specific rule; unlisted lines retain their wording and order.
+func (v Variant) specialize(section string) string {
+	if len(v.rules) == 0 {
+		return section
+	}
+	lines := strings.Split(section, "\n")
+	out := lines[:0]
+	for _, line := range lines {
+		rule, bullet := strings.CutPrefix(strings.TrimSpace(line), "- ")
+		if replacement, ok := v.rules[rule]; bullet && ok {
+			if replacement == "" {
+				continue
+			}
+			line = "- " + replacement
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
 }

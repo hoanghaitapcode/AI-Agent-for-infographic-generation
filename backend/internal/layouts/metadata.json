@@ -130,51 +130,111 @@
   "variants": {
     "timeline": {
       "vi": "Dòng thời gian",
-      "instruction": "Xếp các mốc theo thời gian trên một trục, ghi ngày cạnh từng sự kiện."
+      "instruction": "Xếp các mốc theo thời gian trên một trục, ghi ngày cạnh từng sự kiện.",
+      "rules": {
+        "Numbered steps or date markers": "Date markers",
+        "Icons representing each step/event": "Icons representing each event",
+        "Step/event titles at each node": "Event titles at each node",
+        "Dates or numbers clearly visible": "Dates clearly visible"
+      }
     },
     "process": {
       "vi": "Các bước thực hiện",
-      "instruction": "Đánh số các bước, nối theo thứ tự bằng mũi tên, mỗi bước có biểu tượng hành động."
+      "instruction": "Đánh số các bước, nối theo thứ tự bằng mũi tên, mỗi bước có biểu tượng hành động.",
+      "rules": {
+        "Numbered steps or date markers": "Numbered steps",
+        "Icons representing each step/event": "Icons representing each step",
+        "Step/event titles at each node": "Step titles at each node",
+        "Dates or numbers clearly visible": "Step numbers clearly visible"
+      }
     },
     "before-after": {
       "vi": "Trước và sau",
-      "instruction": "Chia đôi, bên trái là trước, bên phải là sau, dùng mũi tên thể hiện thay đổi."
+      "instruction": "Chia đôi, bên trái là trước, bên phải là sau, dùng mũi tên thể hiện thay đổi.",
+      "rules": {
+        "Left side: Item A / Before / Pro": "Left side: Before",
+        "Right side: Item B / After / Con": "Right side: After",
+        "Side labels (A/B, Before/After)": "Side labels (Before/After)",
+        "VS symbol or divider decoration": "Divider decoration"
+      }
     },
     "a-vs-b": {
       "vi": "A và B",
-      "instruction": "Đặt A bên trái, B bên phải, căn các tiêu chí tương ứng cùng hàng."
+      "instruction": "Đặt A bên trái, B bên phải, căn các tiêu chí tương ứng cùng hàng.",
+      "rules": {
+        "Left side: Item A / Before / Pro": "Left side: Item A",
+        "Right side: Item B / After / Con": "Right side: Item B",
+        "Side labels (A/B, Before/After)": "Side labels (A/B)",
+        "Transformation arrow for before-after": ""
+      }
     },
     "pro-con": {
       "vi": "Ưu và nhược điểm",
-      "instruction": "Chia hai cột cân đối, ưu điểm bên trái, nhược điểm bên phải, dùng dấu cộng và trừ."
+      "instruction": "Chia hai cột cân đối, ưu điểm bên trái, nhược điểm bên phải, dùng dấu cộng và trừ.",
+      "rules": {
+        "Left side: Item A / Before / Pro": "Left side: Pro",
+        "Right side: Item B / After / Con": "Right side: Con",
+        "Side labels (A/B, Before/After)": "Side labels (Pros/Cons)",
+        "VS symbol or divider decoration": "Divider decoration",
+        "Transformation arrow for before-after": ""
+      }
     },
     "pyramid": {
       "vi": "Kim tự tháp",
-      "instruction": "Xếp các tầng thành kim tự tháp thẳng đứng, cấp cao nhất ở đỉnh."
+      "instruction": "Xếp các tầng thành kim tự tháp thẳng đứng, cấp cao nhất ở đỉnh.",
+      "rules": {
+        "Core/top: most important/central": "Top: most important",
+        "Outer/bottom: decreasing importance": "Bottom: decreasing importance",
+        "Decorative apex/center element": "Decorative apex element",
+        "Multiple layers from core to periphery": "Multiple layers from apex to base"
+      }
     },
     "concentric": {
       "vi": "Vòng đồng tâm",
-      "instruction": "Vẽ các vòng đồng tâm, từ lõi ra ngoài theo mức độ ảnh hưởng."
+      "instruction": "Vẽ các vòng đồng tâm, từ lõi ra ngoài theo mức độ ảnh hưởng.",
+      "rules": {
+        "Core/top: most important/central": "Core: most central",
+        "Outer/bottom: decreasing importance": "Outer rings: decreasing importance",
+        "Decorative apex/center element": "Decorative center element"
+      }
     },
     "exploded": {
       "vi": "Tách rời bộ phận",
-      "instruction": "Tách các bộ phận ra quanh vật thể, nối nhãn và thể hiện vị trí lắp ghép."
+      "instruction": "Tách các bộ phận ra quanh vật thể, nối nhãn và thể hiện vị trí lắp ghép.",
+      "rules": {
+        "Exploded or cutaway view": "Exploded view"
+      }
     },
     "cross-section": {
       "vi": "Mặt cắt",
-      "instruction": "Vẽ mặt cắt qua vật thể, ghi nhãn các lớp và thành phần bên trong."
+      "instruction": "Vẽ mặt cắt qua vật thể, ghi nhãn các lớp và thành phần bên trong.",
+      "rules": {
+        "Exploded or cutaway view": "Cutaway view"
+      }
     },
     "coordinate-labeled": {
       "vi": "Đánh dấu tọa độ",
-      "instruction": "Gắn mã tọa độ cho từng cụm, dùng thước và vạch trục để định vị."
+      "instruction": "Gắn mã tọa độ cho từng cụm, dùng thước và vạch trục để định vị.",
+      "rules": {
+        "Module boundary markers (thick lines, dotted frames, or coordinate grids)": "Module boundary markers (coordinate grids)",
+        "Each module identified by coordinate label or section marker (e.g., MOD-1, SEC-A)": "Each module identified by coordinate label"
+      }
     },
     "grid-cell": {
       "vi": "Lưới ô cố định",
-      "instruction": "Chia cụm thành các ô chữ nhật căn thẳng, phân cách bằng nét đậm."
+      "instruction": "Chia cụm thành các ô chữ nhật căn thẳng, phân cách bằng nét đậm.",
+      "rules": {
+        "Module boundary markers (thick lines, dotted frames, or coordinate grids)": "Module boundary markers (thick lines)",
+        "Each module identified by coordinate label or section marker (e.g., MOD-1, SEC-A)": "Each module identified by section marker (e.g., MOD-1, SEC-A)"
+      }
     },
     "free-flowing": {
       "vi": "Bố cục tự do",
-      "instruction": "Sắp các cụm lớn nhỏ như trang tạp chí, dùng khung chấm và mũi tên liên kết."
+      "instruction": "Sắp các cụm lớn nhỏ như trang tạp chí, dùng khung chấm và mũi tên liên kết.",
+      "rules": {
+        "Module boundary markers (thick lines, dotted frames, or coordinate grids)": "Module boundary markers (dotted frames)",
+        "Each module identified by coordinate label or section marker (e.g., MOD-1, SEC-A)": "Each module identified by section marker (e.g., MOD-1, SEC-A)"
+      }
     }
   }
 }
