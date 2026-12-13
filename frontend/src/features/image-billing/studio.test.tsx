@@ -80,6 +80,20 @@ const selectPersonal = () => {
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("keeps suggestions closed after clearing and replacing the prompt", async () => {
+  await loadStudio({});
+  await tick();
+  fillPrompt();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  expect(screen.getByRole("button", { name: "Ẩn gợi ý" })).toBeTruthy();
+  fireEvent.change(promptInput(), { target: { value: "" } });
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý bố cục" }).disabled).toBe(true);
+  fireEvent.change(promptInput(), { target: { value: "8 kỹ năng thời đại số" } });
+  expect(screen.queryByRole("button", { name: /Tỏa nhánh/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  expect(screen.getByRole("button", { name: /Tỏa nhánh/ })).toBeTruthy();
+});
+
 it("suggests a hub for skills and applies it only after selection", async () => {
   const view = await loadStudio({});
   await tick();

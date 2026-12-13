@@ -18,6 +18,7 @@ export function LayoutPicker({ layouts, prompt, disabled, onChange, allowSuggest
   const fieldId = useId();
   const [open, setOpen] = useState(false);
   const { text, id } = splitLayout(prompt);
+  if (open && !text.trim()) setOpen(false);
   if (!layouts?.length && !id) return null;
   const available = layouts ?? [];
   const remaining = PROMPT_MAX_LENGTH - text.length;
