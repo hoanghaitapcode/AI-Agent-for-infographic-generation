@@ -70,13 +70,14 @@ func TestBatchCompilerBuildsOnePromptPerApprovedPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if BatchCompilerVersion != "s4-r1" || len(pages) != 2 || pages[0].PageID != "page-1" || pages[1].PageID != "page-2" {
+	if BatchCompilerVersion != "s4-r2" || len(pages) != 2 || pages[0].PageID != "page-1" || pages[1].PageID != "page-2" {
 		t.Fatalf("unexpected pages: %+v", pages)
 	}
 	first := pages[0].Prompt
 	for _, copy := range []string{
 		"infographic tiếng Việt", "trang 1/2", "Ba bước phân loại và thu gom rác.", "hướng dẫn thực hiện", "Residents",
 		"quy trình theo bước", "thân thiện", "xanh lá", "Tiêu đề: Phân loại rác tại nhà",
+		"[Layout: linear-progression] Xếp các bước",
 		"1. Bước 1 — Phân loại rác tại nhà.", "2. Bước 2 — Lưu trữ riêng các loại rác.",
 		"Giữ nguyên từng dữ kiện: 120 kg | 25%",
 	} {

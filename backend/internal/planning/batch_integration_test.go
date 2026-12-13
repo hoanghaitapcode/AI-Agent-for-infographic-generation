@@ -310,7 +310,7 @@ func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
 		t.Fatalf("start must allocate one artifact and call no provider: submits=%d artifacts=%d", h.adapter.submits(), h.artifactCount())
 	}
 	page := batch.Pages[0]
-	if batch.CompilerVersion != "s4-r1" || batch.ProviderMode != "mock" || page.TargetID != batchFrameID || page.BaseRevision != 2 || page.Attempt != 0 ||
+	if batch.CompilerVersion != "s4-r2" || batch.ProviderMode != "mock" || page.TargetID != batchFrameID || page.BaseRevision != 2 || page.Attempt != 0 ||
 		!strings.Contains(page.Prompt, "Tiêu đề: Trang 1: thu gom rác") || !strings.Contains(page.Prompt, "Giữ nguyên từng dữ kiện: 120 | 25%") {
 		t.Fatalf("unexpected page mapping: %+v", page)
 	}

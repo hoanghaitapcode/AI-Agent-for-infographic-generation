@@ -141,6 +141,7 @@ func (s *Service) compileApproved(ctx context.Context, tx pgx.Tx, q *dbgen.Queri
 	for _, direction := range set.Options {
 		if direction.ID == outline.DirectionID {
 			compile.Format = direction.Format
+			compile.LayoutID = direction.LayoutID
 		}
 	}
 	for _, unit := range analysis.Units {
