@@ -20,8 +20,9 @@ type layoutReview struct {
 	Language        string   `json:"language"`
 	Sections        []string `json:"sections"`
 	Recommendations []struct {
-		LayoutID string `json:"layoutId"`
-		Reason   string `json:"reason"`
+		VariantID string `json:"variantId,omitempty"`
+		LayoutID  string `json:"layoutId"`
+		Reason    string `json:"reason"`
 	} `json:"recommendations"`
 }
 
@@ -33,12 +34,16 @@ Identify the information structure from relationships, not keywords. Distinguish
 chronological milestones, comparisons and ordered transformations (even in ordinary prose).
 Ignore visual styling when identifying sections. Never invent details or a return step for a linear process.
 Return only JSON with this shape:
-{"topic":"short title","summary":"one sentence","kind":"localized structure name","language":"source ISO language code","sections":["short label"],"recommendations":[{"layoutId":"catalog ID","reason":"why this content fits"}]}.
+{"topic":"short title","summary":"one sentence","kind":"localized structure name","language":"source ISO language code","sections":["short label"],"recommendations":[{"layoutId":"catalog ID","variantId":"variant ID if available","reason":"why this content fits"}]}.
 Write all descriptions in the requested locale. Give up to 12 ordered section labels and 1-3 distinct
-ranked recommendations with reasons specific to this source. Available layouts:
+ranked recommendations with reasons specific to this source. For each layout listing variants choose exactly one of its own variant IDs based on the content, and explain the choice. Omit variantId for all other layouts.
+Available layouts:
 `)
-	for _, layout := range layouts.Catalog {
+	for _, layout := range layouts.Options() {
 		prompt.WriteString(layout.ID + " — " + layout.Instruction + "\nBest for:\n" + layouts.BestFor(layout.ID) + "\n")
+		for _, v := range layout.Variants {
+			prompt.WriteString("Variant " + v.ID + ": " + v.Focus + "\n")
+		}
 	}
 	return prompt.String()
 }
@@ -59,11 +64,13 @@ func (review layoutReview) valid() bool {
 		}
 	}
 	available := make(map[string]bool)
-	for _, item := range layouts.Catalog {
-		available[item.ID] = true
+	for _, item := range layouts.Options() {
+		available[item.ID] = len(item.Variants) > 0
 	}
 	for _, rec := range review.Recommendations {
-		if !available[rec.LayoutID] || !validLabel(rec.Reason, 300) {
+		requiresVariant, known := available[rec.LayoutID]
+		_, validVariant := layouts.FindVariant(rec.LayoutID, rec.VariantID)
+		if !known || (requiresVariant || rec.VariantID != "") && !validVariant || !validLabel(rec.Reason, 300) {
 			return false
 		}
 		delete(available, rec.LayoutID)
