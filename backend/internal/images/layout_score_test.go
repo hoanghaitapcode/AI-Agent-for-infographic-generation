@@ -3,13 +3,15 @@ package images
 import (
 	"encoding/json"
 	"flag"
-	"infocraft.local/api/internal/layouts"
 	"os"
 	"sort"
 	"testing"
+
+	"infocraft.local/api/internal/layouts"
 )
 
 type evalScore struct {
+	KindLocalized, KindMatchesReference                       int
 	KindIsLayoutID                                            int
 	Reviewed, TopicCorrect, StructureCorrect, SummaryFaithful int
 	Attempts, Valid, Fallback                                 int
@@ -35,6 +37,15 @@ func scoreTrials(rows []trial) evalScore {
 			continue
 		}
 		s.Valid++
+		if expected, known := localizedKind(c.Kind, c.Locale); known && row.Actual.Kind == expected {
+			s.KindMatchesReference++
+		}
+		for _, kind := range contentKinds {
+			if (c.Locale == "vi" && row.Actual.Kind == kind.vi) || (c.Locale == "en" && row.Actual.Kind == kind.en) {
+				s.KindLocalized++
+				break
+			}
+		}
 		for _, o := range layouts.Options() {
 			if row.Actual.Kind == o.ID {
 				s.KindIsLayoutID++
@@ -123,6 +134,9 @@ func TestReplayLayout(t *testing.T) {
 			t.Log(row.Case.ID, row.Status)
 			continue
 		}
+		if expected, ok := localizedKind(row.Case.Kind, row.Case.Locale); !ok || expected != row.Actual.Kind {
+			t.Logf("%s run %d: expected kind %q, got %q", row.Case.ID, row.Run, expected, row.Actual.Kind)
+		}
 		top := row.Actual.Recommendations[0]
 		if top.LayoutID != row.Case.Layout || top.VariantID != row.Case.Variant {
 			t.Logf("%s run %d: expected %s/%s, got %s/%s", row.Case.ID, row.Run, row.Case.Layout, row.Case.Variant, top.LayoutID, top.VariantID)
@@ -160,5 +174,22 @@ func TestLayoutScores(t *testing.T) {
 	review.Recommendations[0].VariantID = "timeline"
 	if scoreTrials([]trial{a}).CorrectPair != 0 {
 		t.Fatal("wrong variant accepted")
+	}
+}
+
+func TestScoreLocalizedKinds(t *testing.T) {
+	c := evalCase{Kind: "sequence", Locale: "vi", Layout: "linear-progression"}
+	var trials []trial
+	for _, kind := range []string{"Quy trình gồm các bước tuần tự", "Các sự kiện theo thời gian", "Step-by-step process", "linear-progression", "Tổng quan nội dung"} {
+		var review layoutReview
+		if err := json.Unmarshal([]byte(`{"recommendations":[{"layoutId":"linear-progression","variantId":"process"}]}`), &review); err != nil {
+			t.Fatal(err)
+		}
+		review.Kind = kind
+		trials = append(trials, trial{Case: c, Actual: &review})
+	}
+	score := scoreTrials(trials)
+	if score.KindMatchesReference != 1 || score.KindLocalized != 2 || score.KindIsLayoutID != 1 {
+		t.Fatal(score)
 	}
 }
