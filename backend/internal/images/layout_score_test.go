@@ -2,13 +2,27 @@ package images
 
 import (
 	"encoding/json"
-	"flag"
-	"os"
 	"sort"
 	"testing"
 
 	"infocraft.local/api/internal/layouts"
 )
+
+// Review is filled by a human on a copy of the report, never by the model under test.
+type semanticReview struct {
+	TopicCorrect     bool
+	StructureCorrect bool
+	SummaryFaithful  bool
+}
+
+type trial struct {
+	Review    *semanticReview `json:",omitempty"`
+	Case      evalCase
+	Run       int
+	Actual    *layoutReview
+	Status    string
+	LatencyMS int64
+}
 
 type evalScore struct {
 	KindLocalized, KindMatchesReference                       int
@@ -108,41 +122,6 @@ func scoreTrials(rows []trial) evalScore {
 		s.P95MS = times[(len(times)*95-1)/100]
 	}
 	return s
-}
-
-var replayLayout = flag.String("replay-layout", "", "Score a saved report without calling Gemini")
-
-func TestReplayLayout(t *testing.T) {
-	if *replayLayout == "" {
-		t.Skip("provide -replay-layout")
-	}
-	data, err := os.ReadFile(*replayLayout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var report struct{ Trials []trial }
-	if err = json.Unmarshal(data, &report); err != nil || len(report.Trials) == 0 {
-		t.Fatal("empty or malformed report", err)
-	}
-	for _, row := range report.Trials {
-		if row.Case.ID == "" || row.Case.Layout == "" || row.Actual != nil && !row.Actual.valid() {
-			t.Fatal("invalid trial", row.Case.ID)
-		}
-	}
-	for _, row := range report.Trials {
-		if row.Actual == nil {
-			t.Log(row.Case.ID, row.Status)
-			continue
-		}
-		if expected, ok := localizedKind(row.Case.Kind, row.Case.Locale); !ok || expected != row.Actual.Kind {
-			t.Logf("%s run %d: expected kind %q, got %q", row.Case.ID, row.Run, expected, row.Actual.Kind)
-		}
-		top := row.Actual.Recommendations[0]
-		if top.LayoutID != row.Case.Layout || top.VariantID != row.Case.Variant {
-			t.Logf("%s run %d: expected %s/%s, got %s/%s", row.Case.ID, row.Run, row.Case.Layout, row.Case.Variant, top.LayoutID, top.VariantID)
-		}
-	}
-	t.Logf("%+v", scoreTrials(report.Trials))
 }
 
 func TestLayoutScores(t *testing.T) {

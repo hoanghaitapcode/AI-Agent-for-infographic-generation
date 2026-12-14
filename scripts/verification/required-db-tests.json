@@ -6,6 +6,7 @@
   ["artifacts", "TestArtifactAPIIntegration"],
   ["artifacts", "TestCreateRollbackIntegration"],
   ["artifacts", "TestMigrationIntegration"],
+  ["artifacts", "TestImagePromptMigration"],
   ["editing", "TestDocumentSaveIntegration"],
   ["editing", "TestArtifactDocumentIsolationIntegration"],
   ["editing", "TestEditOperationsIntegration"],

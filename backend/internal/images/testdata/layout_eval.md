@@ -5,29 +5,31 @@ Chạy từ thư mục `backend`. Dataset `internal/images/testdata/layout_eval.
 ## Kiểm tra offline
 
 ```powershell
-go test ./internal/images -run 'Test(LayoutDataset|LayoutScores)$' -v
+go test ./internal/images -run 'Test(LayoutDataset|LayoutScores|ScoreLocalizedKinds)$' -v
 ```
 
 ## Chạy có dùng quota
+
+Hai bài đánh giá thủ công (live và replay) cần cờ build `layout_eval`. Các bài kiểm tra dataset và cách tính điểm vẫn chạy mặc định trong CI.
 
 Đặt GEMINI_API_KEY qua môi trường hoặc backend/.env. GEMINI_MODEL tùy chọn. Các lệnh dưới tạo file mới và từ chối ghi đè. Chỉ gửi prompt và locale cho hàm reviewLayout của ứng dụng. Không gửi đáp án, không cần database, không tạo ảnh. Mỗi lượt có timeout 15 giây. Lỗi xác thực, quota, HTTP 400/404 hoặc ba thất bại liên tiếp sẽ dừng bài chạy và giữ kết quả một phần. So sánh Planned với số Trials trước khi diễn giải. Cờ -timeout áp dụng cho toàn bộ tiến trình Go.
 
 Chạy thử 6 câu, mỗi câu 2 lần, tối đa 12 lượt:
 
 ```powershell
-go test ./internal/images -run '^TestLiveLayout$' -v -count=1 -timeout 6m -args '-live-layout=linear-progression-1,linear-progression-2,binary-comparison-2,hub-spoke-3,structural-breakdown-2,dense-modules-3' '-layout-runs=2' '-layout-report=../../../.tmp/gemini-layout-trial.json'
+go test -tags layout_eval ./internal/images -run '^TestLiveLayout$' -v -count=1 -timeout 6m -args '-live-layout=linear-progression-1,linear-progression-2,binary-comparison-2,hub-spoke-3,structural-breakdown-2,dense-modules-3' '-layout-runs=2' '-layout-report=../../../.tmp/gemini-layout-trial.json'
 ```
 
 Dùng đường dẫn mới nếu đã có báo cáo. Đường dẫn tương đối tính từ backend/internal/images. Tạo thư mục .tmp ở gốc repo nếu chưa có. Để chạy đủ 63 câu một lần:
 
 ```powershell
-go test ./internal/images -run '^TestLiveLayout$' -v -count=1 -timeout 20m -args '-live-layout=all' '-layout-report=../../../.tmp/gemini-layout-full.json'
+go test -tags layout_eval ./internal/images -run '^TestLiveLayout$' -v -count=1 -timeout 20m -args '-live-layout=all' '-layout-report=../../../.tmp/gemini-layout-full.json'
 ```
 
 Chấm lại ngoại tuyến từ file đã lưu:
 
 ```powershell
-go test ./internal/images -run '^TestReplayLayout$' -v -count=1 -args '-replay-layout=../../../.tmp/gemini-layout-trial.json'
+go test -tags layout_eval ./internal/images -run '^TestReplayLayout$' -v -count=1 -args '-replay-layout=../../../.tmp/gemini-layout-trial.json'
 ```
 
 ## Cách đọc Score

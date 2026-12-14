@@ -10,6 +10,7 @@ const dbCases = [
   ["auth", "TestAuthPostgreSQLFlow"], ["auth", "TestR06_T08_PostgreSQLIntegration"],
   ["projects", "TestProjectAPIIntegration"], ["projects", "TestProjectCreationRollbackIntegration"],
   ["artifacts", "TestArtifactAPIIntegration"], ["artifacts", "TestCreateRollbackIntegration"], ["artifacts", "TestMigrationIntegration"],
+  ["artifacts", "TestImagePromptMigration"],
   ["editing", "TestDocumentSaveIntegration"], ["editing", "TestArtifactDocumentIsolationIntegration"],
   ["editing", "TestEditOperationsIntegration"], ["editing", "TestEditProposalsIntegration"],
   ["images", "TestArtifactGenerationDatabaseIntegration"], ["images", "TestR02_T08_PostgreSQLTwoModuleInstances"],

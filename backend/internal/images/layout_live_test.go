@@ -1,3 +1,5 @@
+//go:build layout_eval
+
 package images
 
 import (
@@ -17,22 +19,6 @@ import (
 var liveLayout = flag.String("live-layout", "", "Comma-separated case IDs or all (uses Gemini quota)")
 var layoutRuns = flag.Int("layout-runs", 1, "Attempts per case")
 var layoutReport = flag.String("layout-report", "", "New report file path")
-
-// Review is filled by a human on a copy of the report, never by the model under test.
-type semanticReview struct {
-	TopicCorrect     bool
-	StructureCorrect bool
-	SummaryFaithful  bool
-}
-
-type trial struct {
-	Review    *semanticReview `json:",omitempty"`
-	Case      evalCase
-	Run       int
-	Actual    *layoutReview
-	Status    string
-	LatencyMS int64
-}
 
 type captureStatus struct {
 	http.RoundTripper
@@ -133,4 +119,39 @@ func TestLiveLayout(t *testing.T) {
 			}
 		}
 	}
+}
+
+var replayLayout = flag.String("replay-layout", "", "Score a saved report without calling Gemini")
+
+func TestReplayLayout(t *testing.T) {
+	if *replayLayout == "" {
+		t.Skip("provide -replay-layout")
+	}
+	data, err := os.ReadFile(*replayLayout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct{ Trials []trial }
+	if err = json.Unmarshal(data, &report); err != nil || len(report.Trials) == 0 {
+		t.Fatal("empty or malformed report", err)
+	}
+	for _, row := range report.Trials {
+		if row.Case.ID == "" || row.Case.Layout == "" || row.Actual != nil && !row.Actual.valid() {
+			t.Fatal("invalid trial", row.Case.ID)
+		}
+	}
+	for _, row := range report.Trials {
+		if row.Actual == nil {
+			t.Log(row.Case.ID, row.Status)
+			continue
+		}
+		if expected, ok := localizedKind(row.Case.Kind, row.Case.Locale); !ok || expected != row.Actual.Kind {
+			t.Logf("%s run %d: expected kind %q, got %q", row.Case.ID, row.Run, expected, row.Actual.Kind)
+		}
+		top := row.Actual.Recommendations[0]
+		if top.LayoutID != row.Case.Layout || top.VariantID != row.Case.Variant {
+			t.Logf("%s run %d: expected %s/%s, got %s/%s", row.Case.ID, row.Run, row.Case.Layout, row.Case.Variant, top.LayoutID, top.VariantID)
+		}
+	}
+	t.Logf("%+v", scoreTrials(report.Trials))
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../fixtures";
+import { planningCapabilities } from "./planning-capabilities";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "22222222-2222-4222-8222-222222222222";
@@ -73,6 +74,7 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
+    if (method === "GET" && path === "/api/v1/capabilities") return route.fulfill({ json: planningCapabilities });
     if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
     if (path === projectPath) return route.fulfill({ json: { project: { id: projectId, name: "Recycling", createdAt, updatedAt: createdAt } } });
     if (path === `${projectPath}/artifacts`) return route.fulfill({ json: { items: [{ id: artifactId, projectId, name: "Article", prompt: "", revision: 1, updatedAt: createdAt }] } });

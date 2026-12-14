@@ -3,6 +3,7 @@ package planning
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -298,6 +299,29 @@ func (h *batchHarness) expect(batch GenerationBatch, want string) {
 	}
 }
 
+// The stored, hashed page is the compact draft. Only the provider gets the
+// layout guidance, exactly once, without changing the approved copy.
+func assertProcessPagePrompt(t *testing.T, page BatchPage, sent string) {
+	t.Helper()
+	const marker = "\n\n[Layout: linear-progression] "
+	const intro = "\nLayout guidance only."
+	if strings.Count(page.Prompt, marker) != 1 || strings.Contains(page.Prompt, intro) {
+		t.Fatalf("page %s: expected one compact process layout", page.PageID)
+	}
+	if page.PromptHash != fmt.Sprintf("%x", sha256.Sum256([]byte(page.Prompt))) {
+		t.Fatalf("page %s: hash does not match the stored prompt", page.PageID)
+	}
+	guidance, ok := strings.CutPrefix(sent, page.Prompt)
+	if !ok || !strings.HasPrefix(guidance, intro) || strings.Count(guidance, intro) != 1 || strings.Contains(guidance, marker) {
+		t.Fatalf("page %s: provider must receive the stored prompt followed by one layout expansion", page.PageID)
+	}
+	for _, section := range []string{"Structure:\n- Linear arrangement", "Visual Elements:\n- Numbered steps", "Text Placement:\n- Title at top"} {
+		if !strings.Contains(guidance, section) {
+			t.Fatalf("page %s: missing process guidance %q", page.PageID, section)
+		}
+	}
+}
+
 // S4-07-T01, T02, T09: pages are generated in order into new artifacts and an
 // image reaches a document only through an explicit, idempotent apply.
 func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
@@ -323,9 +347,10 @@ func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
 	batch = h.advance(h.service, batch.ID)
 	h.expect(batch, "completed:succeeded")
 	page = batch.Pages[0]
-	if page.AssetID == nil || page.ImageJobID == nil || page.Attempt != 1 || page.Application != "none" || h.adapter.prompts[0] != page.Prompt {
+	if page.AssetID == nil || page.ImageJobID == nil || page.Attempt != 1 || page.Application != "none" {
 		t.Fatalf("page result is incomplete: %+v", page)
 	}
+	assertProcessPagePrompt(t, page, h.adapter.prompts[0])
 	if output, _ = h.document(page.OutputArtifactID); output.Revision != 2 || output.Elements[0].AssetID != nil {
 		t.Fatal("the image was saved before the user confirmed it")
 	}
@@ -364,7 +389,8 @@ func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
 	h.expect(batch, "completed:succeeded,succeeded,succeeded,succeeded,succeeded")
 	assets := map[string]bool{}
 	for i, page := range batch.Pages {
-		if h.adapter.prompts[1+i] != page.Prompt || !strings.Contains(page.Prompt, fmt.Sprintf("trang %d/5", i+1)) || int(page.Index) != i {
+		assertProcessPagePrompt(t, page, h.adapter.prompts[1+i])
+		if !strings.Contains(page.Prompt, fmt.Sprintf("trang %d/5", i+1)) || int(page.Index) != i {
 			t.Fatalf("page %d was generated out of order", i+1)
 		}
 		assets[*page.AssetID], assets[page.OutputArtifactID] = true, true
