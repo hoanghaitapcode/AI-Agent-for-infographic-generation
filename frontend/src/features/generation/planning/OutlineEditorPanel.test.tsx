@@ -208,8 +208,8 @@ it("shows approval review dialog and requires acknowledgments before approving",
   fireEvent.click(approveBtn);
 
   // Review modal should be visible
-  expect(screen.getByText("Xác nhận duyệt dàn ý")).toBeDefined();
-  const confirmBtn = screen.getByText("Xác nhận duyệt");
+  const review = within(screen.getByRole("dialog", { name: "Xác nhận duyệt dàn ý" }));
+  const confirmBtn = review.getByRole("button", { name: "Xác nhận duyệt" });
 
   // Since hasUserOrigin, hasAmbiguities, and hasUnmetNotes are present, checkboxes exist
   const customCheckbox = screen.getByLabelText(/Tôi xác nhận các mục do người dùng/);

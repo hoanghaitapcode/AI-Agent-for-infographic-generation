@@ -76,7 +76,6 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   return <section className={styles.section} aria-labelledby="batch-heading">
     <header className={styles.header}>
       <div>
-        <p className={styles.eyebrow}>{t("eyebrow")}</p>
         <h3 id="batch-heading">{t("title")}</h3>
         <p>{t("intro")}</p>
       </div>
@@ -134,16 +133,16 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
                   <p className={styles.pageErrorDetail}>{page.error.message}</p>
                 )}
               </div>}
-              <div className={styles.actions}>
-                <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
-                {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
-                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("retry_page", page.pageId)}>
-                    <RotateCcw aria-hidden="true" />{t("retry")}</Button>}
-                {page.state === "succeeded" && (page.application === "applied"
-                  ? <span className={styles.saved}><Check size={16} aria-hidden="true" />{t("saved")}</span>
-                  : <Button type="button" size="sm" disabled={busy} onClick={event => open({ kind: "apply", page }, event)}>
-                    <Save aria-hidden="true" />{t("apply")}</Button>)}
-              </div>
+            </div>
+            <div className={`${styles.actions} ${styles.pageActions}`}>
+              {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("retry_page", page.pageId)}>
+                  <RotateCcw aria-hidden="true" />{t("retry")}</Button>}
+              {page.state === "succeeded" && (page.application === "applied"
+                ? <span className={styles.saved}><Check size={16} aria-hidden="true" />{t("saved")}</span>
+                : <Button type="button" size="sm" disabled={busy} onClick={event => open({ kind: "apply", page }, event)}>
+                  <Save aria-hidden="true" />{t("apply")}</Button>)}
+              <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
             </div>
           </li>;
         })}

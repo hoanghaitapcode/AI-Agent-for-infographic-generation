@@ -33,7 +33,6 @@ export function HomeLayout({ children }: { children: ReactNode }) {
     <MotionConfig reducedMotion="user"><div className={`${APP_THEME_CLASS} ${styles.shell}`}>
       <aside className={styles.sidebar}><div className={styles.sidebarBrand}><Brand href={ROUTES.projects} onNavigate={event => navigation.guardNavigation(event, ROUTES.projects)} /></div>
         <DashboardNavigation onSettings={() => setSettingsOpen(true)} />
-        <div className={styles.sidebarNote}><p>{t("projects.dashboard.sidebarTitle")}</p><span>{t("projects.dashboard.sidebarDescription")}</span></div>
       </aside>
       <div className={styles.workspace}>
         <DashboardHeader user={session.user} query={query} onQueryChange={setQuery} onSettings={() => setSettingsOpen(true)} showSearch={pathname === ROUTES.projects}

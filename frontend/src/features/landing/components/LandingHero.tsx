@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { LoaderCircle, Sparkles } from "lucide-react";
+import { ArrowRight, LoaderCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { Reveal } from "@/components/common/Reveal";
 import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { ROUTES } from "@/lib/constants/routes";
 import { useLandingStarter } from "../hooks/useLandingStarter";
@@ -13,9 +12,8 @@ export function LandingHero() {
   const t = useTranslations("landing.redesign");
   const { prompt, setPrompt, pending, error, start } = useLandingStarter();
   return <section className={`${styles.container} ${styles.hero}`} aria-labelledby="hero-title">
-    <Reveal className={styles.heroCopy}>
-      <p className={styles.eyebrow}><Sparkles size={14} aria-hidden="true" />{t("eyebrow")}</p>
-      <h1 id="hero-title">{t("headline")}<br /><span>{t("headlineAccent")}</span></h1>
+    <div className={styles.heroCopy}>
+      <h1 id="hero-title">{t("headline")}</h1>
       <p className={styles.heroDescription}>{t("description")}</p>
       <form id="start" className={styles.promptForm} onSubmit={event => { event.preventDefault(); void start(); }} aria-busy={pending}>
         <label htmlFor="landing-prompt" className="sr-only">{t("promptLabel")}</label>
@@ -24,13 +22,14 @@ export function LandingHero() {
         <div className={styles.promptActions}>
           <span className="text-xs tabular-nums text-muted-foreground">{prompt.length} / {PROMPT_MAX_LENGTH}</span>
           <Button type="submit" disabled={pending || !prompt.trim()}>
-            {pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}{pending ? t("opening") : t("create")}
+            {pending ? t("opening") : t("create")}
+            {pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
           </Button>
         </div>
       </form>
       <p id="landing-prompt-help" className={styles.promptHelp}>{t("promptHelp")}</p>
       {error && <div role="alert" className="mt-3 text-sm leading-6 text-destructive"><p>{t(error)}</p><Link className="underline underline-offset-4" href={ROUTES.projects}>{t("viewProjects")}</Link></div>}
-    </Reveal>
-    <Reveal className={styles.heroVisual} delay={0.12}><FramePreview /></Reveal>
+    </div>
+    <FramePreview />
   </section>;
 }

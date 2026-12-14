@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { useToast } from "@/components/ui/toast";
 import { createTimedRequest } from "@/lib/api/request";
+import styles from "./generation.module.css";
 
 export function GeneratedResult({ assetId, applied, canApply, showApply = true, busy, applyError, onApply, onReloadDocument }: {
   assetId: string; applied: boolean; canApply: boolean; busy: boolean; applyError?: string; onApply: () => Promise<boolean>;
@@ -54,10 +55,11 @@ export function GeneratedResult({ assetId, applied, canApply, showApply = true, 
         : preview ? <img src={preview.url} alt={t("resultAlt")} className="max-h-[32rem] max-w-full rounded-lg object-contain" onLoad={() => setImageReady(true)} onError={() => { setFailed(true); setImageReady(false); }} />
           : <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" />{t("loadingImage")}</span>}
     </div>
-    <div className="flex flex-wrap gap-2">
-      {imageReady && preview && !failed && <Button asChild variant="outline" size="sm"><a href={preview.url} download={`infocraft-${assetId}.${preview.extension}`}
-        onClick={() => notify({ id: "generation-download", kind: "success", message: "generation.downloadStarted" })}><Download />{t("download")}</a></Button>}
-      {showApply && <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={busy || applied || !canApply || !imageReady || failed}>{applied ? <Check /> : <ArrowRight />}{applied ? t("applied") : t("apply")}</Button>}
+    <div className={styles.previewActions}>
+      {showApply && applied && <span role="status" className={styles.applied}><Check size={16} />{t("applied")}</span>}
+      {showApply && !applied && <Button onClick={() => setConfirmOpen(true)} disabled={busy || !canApply || !imageReady || failed}><ArrowRight />{t("apply")}</Button>}
+      {imageReady && preview && !failed && <Button asChild variant="outline"><a href={preview.url} download={`infocraft-${assetId}.${preview.extension}`}
+        onClick={() => notify({ id: "generation-download", kind: "success", message: "generation.downloadStarted" })}><Download />{t("downloadImage", { format: preview.extension.toUpperCase() })}</a></Button>}
     </div>
     <Modal open={showApply && confirmOpen} onOpenChange={setConfirmOpen} title={t("confirmTitle")} description={t("confirmDescription")} busy={busy}>
       {applyError && <p role="alert" className="mt-4 text-sm text-destructive">{applyError}</p>}

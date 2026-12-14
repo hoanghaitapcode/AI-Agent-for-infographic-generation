@@ -1,4 +1,5 @@
 import type { DocumentSpec, ImageElement, ShapeElement, TextElement } from "../../editor/types";
+import { textStyle, wrapText } from "../../editor/canvas/textLayout";
 import { ExportError, type AssetLoader } from "./types";
 
 export interface RenderCanvasOptions {
@@ -122,30 +123,17 @@ function renderTextElement(
     ctx.translate(-cx, -cy);
   }
 
-  const fontSize = element.style.fontSize || 16;
-  const fontWeight = element.style.fontWeight || "400";
-  const fontFamily = themeFontFamily ? `"${themeFontFamily}", sans-serif` : "sans-serif";
-  ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-  ctx.fillStyle = element.style.color || "#000000";
-  ctx.textBaseline = "top";
-
-  let startX = element.frame.x;
-  if (element.style.textAlign === "center") {
-    ctx.textAlign = "center";
-    startX = element.frame.x + element.frame.width / 2;
-  } else if (element.style.textAlign === "right") {
-    ctx.textAlign = "right";
-    startX = element.frame.x + element.frame.width;
-  } else {
-    ctx.textAlign = "left";
-    startX = element.frame.x;
-  }
-
-  const lines = (element.text || "").split("\n");
-  const lineHeight = fontSize * 1.25;
-  for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], startX, element.frame.y + i * lineHeight);
-  }
+  const { x, y, width, height } = element.frame;
+  const style = textStyle(element, themeFontFamily);
+  ctx.font = style.font;
+  ctx.fillStyle = style.color;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = style.textAlign;
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  const lines = wrapText(element.text, width, line => ctx.measureText(line).width);
+  lines.forEach((line, index) => ctx.fillText(line, x + style.anchorX, y + style.fontSize + index * style.lineHeight));
 
   ctx.restore();
 }
@@ -321,9 +309,10 @@ export async function renderSpecToCanvas(
   }
 
   // Chờ phông chữ tải hoàn tất nếu môi trường hỗ trợ
-  if (typeof document !== "undefined" && document.fonts && document.fonts.ready) {
+  if (typeof document !== "undefined" && document.fonts) {
     try {
-      await document.fonts.ready;
+      await Promise.allSettled(spec.elements.flatMap(element => element.kind === "text"
+        ? [document.fonts.load(textStyle(element, spec.theme.fontFamily).font, element.text)] : []));
     } catch {
       // Tiếp tục nếu font ready lỗi nhẹ, không gián đoạn nếu font hệ thống sẵn sàng
     }

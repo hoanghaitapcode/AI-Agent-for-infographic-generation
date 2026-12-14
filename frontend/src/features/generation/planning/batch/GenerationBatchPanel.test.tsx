@@ -79,10 +79,10 @@ it("S4-07-T01: starting needs an explicit confirmation that states artifacts, pr
   expect(screen.getByText("Dàn ý đã duyệt gồm 2 trang.")).toBeTruthy();
   await click("Tạo 2 ảnh");
   const dialog = within(screen.getByRole("dialog", { name: "Tạo 2 ảnh từ dàn ý đã duyệt?" }));
-  expect(dialog.getByText(/tạo 2 artifact mới/)).toBeTruthy();
+  expect(dialog.getByText(/tạo 2 thiết kế mới/)).toBeTruthy();
   expect(dialog.getByText(/Chế độ mô phỏng: ảnh là ảnh mẫu/)).toBeTruthy();
   expect(dialog.getByText(/ảnh raster/)).toBeTruthy();
-  expect(dialog.getByText("Artifact chứa dàn ý được giữ nguyên.")).toBeTruthy();
+  expect(dialog.getByText("Thiết kế chứa dàn ý được giữ nguyên.")).toBeTruthy();
   expect(view.posts()).toHaveLength(0);
   await click("Hủy", dialog);
   expect(view.posts()).toHaveLength(0);
@@ -201,8 +201,8 @@ it("S4-07-T09: an image is saved once, only after confirmation, with the current
       return new Promise<Response>(resolve => { release = resolve; });
     },
   });
-  await click("Lưu ảnh vào artifact", within(screen.getAllByRole("listitem")[0]));
-  expect(screen.getByRole("dialog", { name: "Lưu ảnh vào artifact?" }).textContent).toContain("Phân loại rác");
+  await click("Lưu ảnh vào thiết kế", within(screen.getAllByRole("listitem")[0]));
+  expect(screen.getByRole("dialog", { name: "Lưu ảnh vào thiết kế?" }).textContent).toContain("Phân loại rác");
   expect(view.posts()).toHaveLength(0);
   const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Lưu ảnh" });
   fireEvent.click(confirm);
@@ -215,8 +215,8 @@ it("S4-07-T09: an image is saved once, only after confirmation, with the current
   await act(async () => { release(Response.json({ batch: view.state.batch, document: {} })); });
   await flush();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByText("Đã lưu vào artifact")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "Lưu ảnh vào artifact" })).toHaveLength(1);
+  expect(screen.getByText("Đã lưu vào thiết kế")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Lưu ảnh vào thiết kế" })).toHaveLength(1);
   expect(view.changed).toHaveBeenCalledTimes(1);
 });
 
@@ -234,7 +234,7 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
       return call.method === "POST" ? answers.shift()!() : undefined;
     },
   });
-  await click("Lưu ảnh vào artifact");
+  await click("Lưu ảnh vào thiết kế");
   await click("Lưu ảnh", within(screen.getByRole("dialog")));
   let dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByRole("alert").textContent).toContain("Ảnh vẫn được giữ");
@@ -244,7 +244,7 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
   expect(dialog.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
   await click("Thử lưu lại", dialog);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByText("Đã lưu vào artifact")).toBeTruthy();
+  expect(screen.getByText("Đã lưu vào thiết kế")).toBeTruthy();
   const keys = view.posts().map(call => call.body?.idempotencyKey);
   expect(keys).toHaveLength(3);
   // The conflict was a definite answer; the unconfirmed attempt is repeated with its own key.
@@ -254,9 +254,9 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
 
 it("S4-07-T10: a deleted output artifact is reported without any write", async () => {
   const view = await setup({ batch: batchOf("completed", [ready(0)]) });
-  await click("Lưu ảnh vào artifact");
+  await click("Lưu ảnh vào thiết kế");
   await click("Lưu ảnh", within(screen.getByRole("dialog")));
-  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("hệ thống không tự tạo lại artifact");
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("hệ thống không tự tạo lại thiết kế");
   expect(view.posts()).toHaveLength(0);
 });
 
@@ -291,7 +291,7 @@ it("S4-07-T12: unavailable generation cannot be started and a batch of an earlie
   expect(screen.getByText(/dùng một bản dàn ý cũ/)).toBeTruthy();
   expect(screen.getByText("Hãy duyệt dàn ý trước khi tạo ảnh.")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Tạo lại từ dàn ý đã duyệt" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("link", { name: "Mở artifact" }).getAttribute("href")).toBe(`/projects/${projectId}/artifacts/${outputs[0]}`);
+  expect(screen.getByRole("link", { name: "Mở thiết kế" }).getAttribute("href")).toBe(`/projects/${projectId}/artifacts/${outputs[0]}`);
 
   cleanup();
   await setup({ disabled: true });

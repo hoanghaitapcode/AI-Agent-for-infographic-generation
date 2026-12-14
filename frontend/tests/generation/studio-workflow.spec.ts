@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { expect, test, type Page } from "../fixtures";
 import source from "../../../docs/contracts/fixtures/document-example.json";
 import type { DocumentSpec } from "../../src/features/editor/types";
@@ -6,14 +8,16 @@ import type { ImageVersion } from "../../src/features/images/api";
 const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
 const assetId = "33333333-3333-4333-8333-333333333333";
-const project = { id: projectId, name: "Project", createdAt: "2026-10-25T00:00:00Z", updatedAt: "2026-10-25T00:00:00Z" };
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
+const projectFixture = { id: projectId, name: "Project", createdAt: "2026-10-25T00:00:00Z", updatedAt: "2026-10-25T00:00:00Z" };
 
 async function studioAPI(page: Page) {
+  const png = await readFile(resolve(__dirname, "../../../contracts/fixtures/asset-sample.png"));
+  const project = { ...projectFixture };
   const item = { ...project, id: artifactId, projectId, name: "Artifact", prompt: "", revision: 1 };
   const state = { document: { ...structuredClone(source as DocumentSpec), documentId: artifactId, elements: [] } as DocumentSpec,
     submissions: [] as Record<string, unknown>[], writeAttempts: 0, commits: 0, statusReads: 0,
-    job: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
+    job: null as Record<string, unknown> | null, editJob: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
+    projectCreated: true, designCreated: true,
     versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, releaseResult: Promise.resolve() };
   const base = `/api/v1/projects/${projectId}`;
   const artifact = `${base}/artifacts/${artifactId}`;
@@ -23,9 +27,23 @@ async function studioAPI(page: Page) {
       workspace: { projectId, artifactId, version: 0 }, articlePlanning: { enabled: false, schemaVersion: 1 },
     } });
     if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } } });
-    if (path === "/api/v1/projects") return route.fulfill({ json: { items: [project], limit: 12, offset: 0 } });
+    if (path === "/api/v1/projects") {
+      if (request.method() === "POST") {
+        state.projectCreated = true;
+        project.name = request.postDataJSON().name;
+        return route.fulfill({ status: 201, json: { project, document: state.document } });
+      }
+      return route.fulfill({ json: { items: state.projectCreated ? [project] : [], limit: 12, offset: 0 } });
+    }
     if (path === base) return route.fulfill({ json: { project } });
-    if (path === `${base}/artifacts`) return route.fulfill({ json: { items: [item] } });
+    if (path === `${base}/artifacts`) {
+      if (request.method() === "POST") {
+        state.designCreated = true;
+        item.name = request.postDataJSON().name;
+        return route.fulfill({ status: 201, json: { artifact: item, document: state.document } });
+      }
+      return route.fulfill({ json: { items: state.designCreated ? [item] : [] } });
+    }
     if (path === artifact) {
       if (request.method() === "PATCH") Object.assign(item, request.postDataJSON());
       return route.fulfill({ json: { artifact: item, document: state.document } });
@@ -41,7 +59,7 @@ async function studioAPI(page: Page) {
     }
     if (path === `${artifact}/jobs/latest`) {
       const kind = new URL(request.url()).searchParams.get("kind");
-      return route.fulfill({ json: { job: kind === "edit_image" ? null : state.job } });
+      return route.fulfill({ json: { job: kind === "edit_image" ? state.editJob : state.job } });
     }
     if (path === `${artifact}/image-versions`) {
       const before = new URL(request.url()).searchParams.get("before");
@@ -71,6 +89,23 @@ async function studioAPI(page: Page) {
       state.job = job;
       return route.fulfill({ status: 202, json: { ...job, status: "queued" } });
     }
+    if (path === `${artifact}/images/edit`) {
+      const body = request.postDataJSON();
+      const versionNumber = state.versions.length + 1;
+      const resultAssetId = `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
+      state.editJob = { ...body, projectId, artifactId, kind: "edit_image", jobId: crypto.randomUUID(),
+        status: "succeeded", resultAssetId, versionId: crypto.randomUUID() };
+      return route.fulfill({ status: 202, json: { ...state.editJob, status: "queued" } });
+    }
+    const editJob = state.editJob;
+    if (editJob && path === `/api/v1/jobs/${editJob.jobId}`) {
+      if (!state.versions.some(version => version.versionId === editJob.versionId)) {
+        state.versions.push({ versionId: String(editJob.versionId), versionNumber: state.versions.length + 1,
+          assetId: String(editJob.resultAssetId), assetUrl: `/api/v1/assets/${editJob.resultAssetId}`,
+          parentVersionId: String(editJob.sourceVersionId), operation: "edit", createdAt: project.createdAt });
+      }
+      return route.fulfill({ json: editJob });
+    }
     const job = state.job;
     if (job && path === `/api/v1/jobs/${job.jobId}`) {
       state.statusReads++;
@@ -88,6 +123,92 @@ async function studioAPI(page: Page) {
     return route.fallback();
   });
   return state;
+}
+
+for (const [width, theme] of [[390, "dark"], [390, "light"], [1440, "dark"]] as const) {
+  test(`create a project, edit an image, browse history and export at ${width}px in ${theme} mode`, async ({ page, context, baseURL }, info) => {
+    await context.addCookies([
+      { name: "infocraft_locale", value: "en", url: baseURL! },
+      { name: "infocraft_theme", value: theme, url: baseURL! },
+    ]);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const state = await studioAPI(page);
+    const sourceText = (source as DocumentSpec).elements.find(element => element.kind === "text")!;
+    state.projectCreated = false;
+    state.designCreated = false;
+    state.versioned = true;
+    const checkLayout = async () => {
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+
+    await page.goto("/projects");
+    await page.getByRole("button", { name: "Create new project", exact: true }).first().click();
+    await page.getByLabel("Project name", { exact: true }).fill("Coastal cities");
+    await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Create your first design" })).toBeVisible();
+    await checkLayout();
+    await page.screenshot({ path: info.outputPath("empty-project.png"), style: "nextjs-portal { display: none; }" });
+    await page.getByRole("main").getByRole("button", { name: "Create design", exact: true }).click();
+    await page.getByLabel("Design name", { exact: true }).fill("Coastal city infographic");
+    await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Coastal city infographic", level: 1 })).toBeVisible();
+    if (width === 390) {
+      await page.getByRole("button", { name: "Open designs" }).click();
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Coastal city infographic", exact: true })).toHaveAttribute("aria-current", "page");
+      await page.keyboard.press("Escape");
+    }
+    await checkLayout();
+    await expect(page.getByRole("button", { name: theme === "dark" ? "Switch to light mode" : "Switch to dark mode" })).toBeVisible();
+    await page.getByLabel("What would you like to create?").fill("A coastal city map with cycle paths and a short title");
+    await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+    const version = (number: number) => page.getByRole("button", { name: `Version ${number}`, exact: true });
+    await expect(version(1)).toHaveAttribute("aria-pressed", "true");
+    const resultHeading = page.getByRole("heading", { name: "Your illustration", exact: true });
+    if (width === 390) {
+      await page.getByRole("button", { name: "View image result" }).click();
+      await expect(resultHeading).toBeFocused();
+    }
+    await page.getByRole("button", { name: "Edit from this image", exact: true }).click();
+    await page.getByLabel("What would you like to change?").fill("Use a warm background");
+    await page.getByRole("button", { name: "Edit image", exact: true }).click();
+    await page.getByRole("button", { name: "View edited image", exact: true }).click();
+    await expect(resultHeading).toBeFocused();
+    await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+    expect(state.editJob?.sourceVersionId).toBe(state.versions[0].versionId);
+
+    await version(1).click();
+    const imageDownload = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download image (PNG)", exact: true }).click();
+    expect((await imageDownload).suggestedFilename()).toBe(`infocraft-${state.versions[0].assetId}.png`);
+    await expect(page.getByRole("button", { name: "Export layout as PNG" })).toHaveCount(0);
+    state.document.elements.unshift(sourceText);
+    const emptyFrame = (source as DocumentSpec).elements.find(element => element.kind === "image")!;
+    state.document.elements.push({ ...emptyFrame, assetId: null });
+    await page.reload();
+    await version(2).click();
+    await page.getByRole("button", { name: "Apply to document", exact: true }).click();
+    await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+    await expect(page.getByText("Applied", { exact: true })).toBeVisible();
+    expect(state.document.elements).toContainEqual(sourceText);
+    expect(state.document.elements).toContainEqual(expect.objectContaining({ assetId: state.versions[1].assetId }));
+    await expect(page.getByText("Empty image frames are left blank in the PNG.")).toBeVisible();
+    await checkLayout();
+    await page.getByRole("region", { name: "Your illustration", exact: true }).screenshot({
+      path: info.outputPath("history-and-export.png"), style: "nextjs-portal { display: none; }",
+    });
+
+    const layoutDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export layout as PNG" }).click();
+    const download = await layoutDownload;
+    expect(await download.failure()).toBeNull();
+    expect(download.suggestedFilename()).toBe(`${artifactId}-r${state.document.revision}.png`);
+    const pngData = await readFile((await download.path())!);
+    expect(pngData.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(pngData.readUInt32BE(16)).toBe(state.document.canvas.width);
+    expect(pngData.readUInt32BE(20)).toBe(state.document.canvas.height);
+  });
 }
 
 test("studio: pin an older image during generation, reload history, and apply an older version at the current revision", async ({ page, context, baseURL }) => {
@@ -129,7 +250,7 @@ test("studio: pin an older image during generation, reload history, and apply an
   await expect(version(2)).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Apply to document", exact: true }).click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(state.versionApplies).toEqual([state.versions[1].versionId, state.versions[1].versionId]);
   expect(state.document.elements).toMatchObject([{ assetId: state.versions[1].assetId }]);
 });
@@ -148,7 +269,7 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   const apply = page.getByRole("button", { name: "Apply to document", exact: true });
   await expect(apply).toBeEnabled();
   const downloadEvent = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download", exact: true }).click();
+  await page.getByRole("link", { name: "Download image (PNG)", exact: true }).click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe(`infocraft-${assetId}.png`);
   expect(await download.failure()).toBeNull();
@@ -159,12 +280,12 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   expect(state.commits).toBe(1);
   await apply.click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(state.commits).toBe(2);
   expect(state.document.elements.some(element => element.kind === "image" && element.assetId === assetId)).toBe(true);
   await page.reload();
   await expect(prompt).toHaveValue("An illustrated coastal town");
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(state.submissions).toHaveLength(1);
   expect(state.commits).toBe(2);
   await expect(page.getByTestId("canvas-host-svg")).toHaveCount(0);
@@ -194,7 +315,7 @@ test("studio: choosing a new frame after generation keeps the result and allows 
   await target.selectOption(originalFrame);
   await apply.click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   await target.selectOption("");
   await generateAgain.click();
   await expect(apply).toBeEnabled();
@@ -247,7 +368,7 @@ for (const locale of ["vi", "en"]) for (const theme of ["light", "dark"]) {
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (/MISSING_MESSAGE|INVALID_MESSAGE|hydrat/i.test(message.text())) errors.push(message.text()); });
-    for (const width of [390, 768, 1440, 1920]) {
+    for (const width of [320, 390, 768, 1440, 1920]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
       await expect(page.getByLabel(locale === "vi" ? "Bạn muốn tạo hình ảnh gì?" : "What would you like to create?")).toBeVisible();

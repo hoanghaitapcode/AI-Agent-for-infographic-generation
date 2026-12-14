@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowUpRight, Check, Coins, FileImage, FolderOpen, ImagePlus, Info, LoaderCircle, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Coins, FileImage, FolderOpen, Image as ImageIcon, LoaderCircle, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
@@ -41,6 +42,7 @@ import type { NavigationState } from "@/types/navigation";
 import type { Project } from "@/features/projects/types";
 import type { Artifact } from "@/features/artifacts/types";
 import type { DocumentSpec } from "@/features/editor/types";
+import { SavedDocumentExport } from "./SavedDocumentExport";
 
 const EXAMPLES = ["nature", "education", "technology"] as const;
 const PLATFORM_BILLING = { source: "platform" } as const;
@@ -51,13 +53,15 @@ const billingTexts = {
     providerUnavailable: "Nhà cung cấp này hiện không hỗ trợ tạo ảnh bằng khóa cá nhân. Hãy chọn nguồn phí khác.",
     credentialError: "Khóa đã chọn không dùng được. Hãy tải lại danh sách khóa hoặc chọn khóa khác.",
     providerDefaults: "Nhà cung cấp dùng kích thước và chất lượng mặc định.",
-    closeKeys: "Đóng phần quản lý khóa",
+    keyManagerHelp: "Lưu và thu hồi khóa cá nhân dùng để tạo ảnh.",
+    closeKeys: "Xong",
   },
   en: {
     providerUnavailable: "This provider is not available for personal keys. Choose another billing source.",
     credentialError: "The selected key is unavailable. Reload the key list or choose a different key.",
     providerDefaults: "The provider uses its default image size and quality.",
-    closeKeys: "Close key management",
+    keyManagerHelp: "Add or revoke personal keys used for image generation.",
+    closeKeys: "Done",
   },
 };
 
@@ -92,12 +96,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const locale = useLocale() === "vi" ? "vi" : "en";
   const labels = imageBillingCopy[locale];
   const billingText = billingTexts[locale];
-  const keyManagerId = useId();
-  const billingBlock = useRef<HTMLDivElement>(null);
-  const keyManager = useRef<HTMLDivElement>(null);
   const generation = useImageGeneration(projectId, initialTargetId, artifactId, initialPrompt, { project: initialProject, artifact: initialArtifact, document: initialDocument });
   const capability = useCapability();
   const { job, attempt, busy, pollError, loading, loadError } = generation;
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const savedDocument = generation.sessionReady &&
+    generation.document?.elements.some(element => element.kind !== "image" || element.assetId)
+    ? generation.document : undefined;
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
   const accountScope = generation.accountScopeKey;
@@ -118,7 +123,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     : canSelectPrivate && privateProviders.includes(selected.provider) && billingResolution.billing !== null;
   const useGpti2Settings = displayedBilling.source === "platform" || displayedBilling.provider === "gpti2";
   // The existing formula is InfoCraft's GPTi2 estimate, not a quote for a personal account.
-  const showEstimate = displayedBilling.source === "platform" && platformAvailable;
+  const showEstimate = displayedBilling.source === "platform" && capability.providerMode === "real";
   const managerProvider = manager && manager.scope === accountScope && canSelectPrivate ? manager.provider : null;
   const generationLocked = !platformAvailable && !showBilling;
   const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
@@ -127,10 +132,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       : generation.billingError === "provider"
         ? selected.source === "platform" ? labels.issues.platformUnavailable : billingText.providerUnavailable
         : undefined;
-
-  useEffect(() => {
-    if (managerProvider) keyManager.current?.focus();
-  }, [managerProvider]);
 
   function manageKeys(provider: ImageProvider) {
     if (accountScope && canSelectPrivate) setManager({ scope: accountScope, provider });
@@ -148,10 +149,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     generation.clearBillingError();
   }
 
-  function closeKeyManager() {
-    setManager(null);
-    billingBlock.current?.focus();
-  }
   const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
   const edit = useImageEdit(projectId, artifactId, generation.sessionScope);
@@ -188,6 +185,14 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : failed ? failureDetail : s("emptyHelp");
   const retryStatus = (pollError || unknownOutcome) && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>;
   const versionConflict = visibleVersion && generation.actionError === "imageHistory.conflict";
+  const Content = embedded ? "div" : "main";
+  const StudioTitle = embedded ? "h2" : "h1";
+
+  function focusResult() {
+    resultHeading.current?.focus({ preventScroll: true });
+    resultHeading.current?.scrollIntoView?.({ block: "start" });
+  }
+
   useEffect(() => {
     onNavigationStateChange?.({ dirty: generation.promptDirty, busy: Boolean(busy || generation.savingPrompt) });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
@@ -213,8 +218,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
         <Link href="/projects"><FolderOpen size={18} />{t("backProjects")}</Link>
         <Link href={`/projects/${projectId}/generate`} aria-current="page"><Sparkles size={18} />{s("createImage")}</Link>
       </nav>
-      <div className={styles.sidebarBottom}><span className={styles.sidebarSymbol}><WandSparkles size={22} /></span><p>{s("sidebarTitle")}</p><span>{s("sidebarHelp")}</span>
-      </div>
     </aside>}
 
     <div className={styles.workspace}>
@@ -224,13 +227,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
         <div className={styles.headerActions}><LanguageSwitcher /><ThemeSwitcher /></div>
       </header>}
 
-      {loading ? <main className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</main>
-        : loadError ? <main className={styles.loading}><p role="alert" className="text-destructive">{t(loadError)}</p><Button onClick={generation.refresh}>{t("retry")}</Button><Link href="/projects">{t("backProjects")}</Link></main>
-          : <main id="generation-main" className={styles.main}>
-            <div className={styles.pageHeading}><span className={styles.eyebrow}><Sparkles size={13} />{s("eyebrow")}</span><h1>{s("title")}</h1><p>{s("description")}</p></div>
+      {loading ? <Content className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</Content>
+        : loadError ? <Content className={styles.loading}><p role="alert" className="text-destructive">{t(loadError)}</p><Button onClick={generation.refresh}>{t("retry")}</Button><Link href="/projects">{t("backProjects")}</Link></Content>
+          : <Content id="generation-main" className={styles.main}>
+            <div className={styles.pageHeading}><StudioTitle>{s("title")}</StudioTitle><p>{s("description")}</p></div>
             <div className={styles.body}>
               <section className={styles.promptPanel} aria-labelledby="prompt-heading">
-                <div className={styles.panelHeading}><span className={styles.panelIcon}><WandSparkles size={17} /></span><div><h2 id="prompt-heading">{s("promptHeading")}</h2><p>{s("promptDescription")}</p></div></div>
+                <h2 id="prompt-heading" className={styles.panelHeading}>{s("promptHeading")}</h2>
                 <form onSubmit={event => {
                   event.preventDefault();
                   if (!canGenerate) return;
@@ -248,7 +251,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 }}>
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
-                    <textarea id="generation-prompt" rows={9} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
+                    <textarea id="generation-prompt" rows={4} value={generation.prompt} maxLength={2000} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
                       onChange={event => generation.setPrompt(event.target.value)} />
                     <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{generation.prompt.length.toLocaleString("en-US")} / 2,000</span></div>
                   </div>
@@ -266,7 +269,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     <p id="destination-help" className={styles.fieldHelp}>{s("destinationHelp")}</p>
                   </div>
 
-                  {showBilling && <div ref={billingBlock} tabIndex={-1} className={styles.optionsSection}>
+                  {showBilling && <div className={styles.optionsSection}>
                     <ImageBillingSelect
                       value={displayedBilling}
                       onChange={value => {
@@ -286,8 +289,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       labels={labels}
                     />
                     {displayedBilling.source === "platform" && canSelectPrivate && <div>
-                      <Button type="button" variant="ghost" size="sm" aria-controls={keyManagerId}
-                        aria-expanded={Boolean(managerProvider)}
+                      <Button type="button" variant="outline" size="sm" aria-haspopup="dialog"
                         onClick={() => manageKeys(privateProviders[0]!)}>{labels.manageCredentials}</Button>
                     </div>}
                   </div>}
@@ -305,12 +307,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
                   {useGpti2Settings ? <div className={styles.optionsSection}>
                     <div className={styles.optionGroup}>
-                      <div className={styles.optionGroupHeader}>
-                        <label className={styles.optionLabel} htmlFor="generation-aspect-ratio">
-                          {t("aspectRatio")}
-                        </label>
-                        <span className={styles.optionValueBadge}>{aspectRatio}</span>
-                      </div>
+                      <label className={styles.optionLabel} htmlFor="generation-aspect-ratio">{t("aspectRatio")}</label>
                       <select
                         id="generation-aspect-ratio"
                         className={styles.optionSelect}
@@ -320,18 +317,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       >
                         {ASPECT_RATIOS.map(r => (
                           <option key={r.id} value={r.id}>
-                            {r.label} — {r.descriptionVi}
+                            {r.label} ({locale === "vi" ? r.descriptionVi : r.descriptionEn})
                           </option>
                         ))}
                       </select>
                     </div>
 
                     <div className={styles.optionGroup}>
-                      <div className={styles.optionGroupHeader}>
-                        <span className={styles.optionLabel}>{t("resolution")}</span>
-                        <span className={styles.optionValueBadge}>{currentSize}</span>
-                      </div>
-                      <div className={styles.optionPills}>
+                      <span id="generation-resolution-label" className={styles.optionLabel}>{t("resolution")}</span>
+                      <div className={styles.optionPills} role="group" aria-labelledby="generation-resolution-label">
                         {RESOLUTION_TIERS.map(res => {
                           const dim = getImageDimensions(aspectRatio, res.id);
                           return (
@@ -339,7 +333,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               key={res.id}
                               type="button"
                               className={styles.optionPill}
-                              data-selected={resolution === res.id}
+                              aria-pressed={resolution === res.id}
                               disabled={locked}
                               onClick={() => setResolution(res.id)}
                             >
@@ -351,11 +345,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     </div>
 
                     <div className={styles.optionGroup}>
-                      <div className={styles.optionGroupHeader}>
-                        <span className={styles.optionLabel}>{t("quality")}</span>
-                        <span className={styles.optionValueBadge}>{quality.toUpperCase()}</span>
-                      </div>
-                      <div className={styles.optionPills}>
+                      <span id="generation-quality-label" className={styles.optionLabel}>{t("quality")}</span>
+                      <div className={styles.optionPills} role="group" aria-labelledby="generation-quality-label">
                         {QUALITY_OPTIONS.map(q => {
                           const price = getImagePriceVnd(currentSize, q.id);
                           return (
@@ -363,12 +354,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               key={q.id}
                               type="button"
                               className={styles.optionPill}
-                              data-selected={quality === q.id}
+                              aria-pressed={quality === q.id}
                               disabled={locked}
                               onClick={() => setQuality(q.id)}
-                              title={showEstimate ? q.detailVi : undefined}
+                              title={locale === "vi" ? q.detailVi : q.detailEn}
                             >
-                              <span>{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
+                              <span>{(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}</span>
                               {showEstimate && <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>}
                             </button>
                           );
@@ -402,28 +393,32 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</span>
                       {showEstimate && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>}
                     </Button>
-                    <span><Check size={12} />{s("oneImage")}</span>
+                    {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
                 </form>
-                {accountScope && managerProvider && <div id={keyManagerId} ref={keyManager} tabIndex={-1} className={styles.optionsSection}>
-                  <div>
-                    <Button type="button" variant="ghost" size="sm" onClick={closeKeyManager}>{billingText.closeKeys}</Button>
-                  </div>
-                  <ImageCredentialsPanel
-                    key={managerProvider}
-                    accountScopeKey={accountScope}
-                    state={credentials.state}
-                    initialProvider={managerProvider}
-                    onAdd={credentials.add}
-                    onRevoke={credentials.revoke}
-                    onRetry={credentials.retry}
-                    labels={labels}
-                  />
-                </div>}
+                <Modal open={Boolean(managerProvider && accountScope)} title={labels.manageCredentials} description={billingText.keyManagerHelp}
+                  onOpenChange={open => { if (!open) setManager(null); }} footer={<div className="flex justify-end">
+                    <Button type="button" variant="outline" onClick={() => setManager(null)}>{billingText.closeKeys}</Button>
+                  </div>}>
+                  {accountScope && managerProvider && <div className="py-3">
+                    <ImageCredentialsPanel
+                      key={managerProvider}
+                      accountScopeKey={accountScope}
+                      state={credentials.state}
+                      initialProvider={managerProvider}
+                      onAdd={credentials.add}
+                      onRevoke={credentials.revoke}
+                      onRetry={credentials.retry}
+                      labels={labels}
+                    />
+                  </div>}
+                </Modal>
               </section>
 
               <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
-                <div className={styles.resultHeading}><h2 id="result-heading">{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
+                <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
+                {artifactId && generation.sessionReady && <ImageVersionStrip history={history}
+                  pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}
                 {resultAsset ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
                   assetId={resultAsset}
@@ -436,34 +431,32 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   onReloadDocument={versionConflict ? generation.reloadDocument : undefined}
                 />
                   : <div className={styles.previewStage}>
-                    <div className={styles.previewArt} aria-hidden="true"><span className={styles.artBack} /><span className={styles.artFront}>{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={32} /> : <ImagePlus size={36} strokeWidth={1.3} />}</span><i /><i /><i /></div>
+                    <span className={styles.previewIcon} aria-hidden="true">{pending && !pollError ? <LoaderCircle className="animate-spin motion-reduce:animate-none" size={25} /> : <ImageIcon size={28} strokeWidth={1.5} />}</span>
                     <h3 role="status">{statusTitle}</h3>
                     <p>{statusHelp}</p>
                     {retryStatus}
-                    {!pending && !pollError && !unknownOutcome && <span className={styles.previewLabel}>{s("previewLabel")}</span>}
                   </div>}
-                {artifactId && generation.sessionReady && <>
-                  <ImageVersionStrip history={history} pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />
-                  <ImageEditForm key={generation.sessionScope} edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                {savedDocument && <SavedDocumentExport key={`export:${generation.sessionScope}`} document={savedDocument} disabled={busy === "apply"} />}
+                {artifactId && generation.sessionReady &&
+                  <ImageEditForm key={`image-edit:${generation.sessionScope}`} edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
                     disabled={!platformAvailable} onViewResult={() => {
                       if (!editedJob?.resultAssetId) return;
                       if (editedJob.versionId) history.select(editedJob.versionId, true);
                       if (editedJob.versionId && history.items.some(version => version.versionId === editedJob.versionId)) {
                         setOpenedEdit(null);
                       } else setOpenedEdit({ editJobId: editedJob.jobId, sessionScope: generation.sessionScope, generationJobId: job?.jobId });
+                      focusResult();
                     }} />
-                </>}
+                }
                 {hasResult && (failed || pollError) && <div className={styles.notice} role="status"><strong>{statusTitle}</strong><p>{statusHelp}</p>{retryStatus}</div>}
-                <div className={styles.resultNote}><Info size={16} /><p>{t(isEditedResult ? "imageEdit.resultHelp" : "resultHelp")}</p></div>
                 {capability.status === "loading" && <p className={styles.notice}>{tc("loading")}</p>}
                 {capability.status === "error" && <p role="alert" className={styles.notice}>{tc("loadFailed")}</p>}
-                {capability.status === "ready" && <p className={styles.notice}>{tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}</p>}
+                {capability.status === "ready" && !isMock && <p className={styles.notice}>{tc("current", { mode: tc(`mode.${capability.providerMode ?? "unknown"}`) })}</p>}
                 {generationLocked && !unresolved && <p role="status" className={styles.notice}>{tc("unavailableLock")}</p>}
                 {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}
-                <div className={styles.previewCaption}><Sparkles size={12} />{s("poweredBy")}</div>
               </section>
             </div>
-          </main>}
+          </Content>}
     </div>
   </div>;
 }

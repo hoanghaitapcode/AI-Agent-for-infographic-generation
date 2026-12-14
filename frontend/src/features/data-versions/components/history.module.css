@@ -1,0 +1,25 @@
+.body { display: grid; gap: .7rem; padding-block: .7rem; color: var(--foreground); font-size: .875rem; min-width: 0; }
+.artboard { display: flex; justify-content: center; align-items: center; height: clamp(8rem, 32dvh, 15rem); min-width: 0; padding: .5rem; border: 1px solid var(--border); border-radius: .4rem; background: var(--muted); }
+.metadata { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.readOnly { padding: .18rem .4rem; border-radius: .3rem; background: var(--secondary); color: var(--secondary-foreground); font-weight: 650; }
+.layerDetails { border-top: 1px solid var(--border); }
+.layerDetails summary { padding-block: .6rem; cursor: pointer; font-weight: 650; }
+.layerDetails li { display: grid; gap: .2rem; padding: .45rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.layerDetails li span { color: var(--muted-foreground); font-size: .8rem; }
+.layerDetails li p { white-space: pre-wrap; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; }
+.actions button { min-height: 2.65rem; height: auto; padding: .45rem .7rem; white-space: normal; text-align: center; }
+.primary { background: color-mix(in srgb, var(--primary) 48%, #002511); color: #fff; }
+.primary:hover { background: color-mix(in srgb, var(--primary) 36%, #002511); }
+.restoreSummary, .error { border-inline-start: 3px solid var(--warning); padding: .6rem .7rem; background: color-mix(in srgb, var(--warning) 8%, var(--card)); overflow-wrap: anywhere; }
+.restoreSummary { display: flex; gap: .6rem; }
+.restoreSummary svg { flex: none; color: var(--warning); }
+.restoreSummary h3 { font-weight: 700; }
+.restoreSummary p, .error p { margin-top: .35rem; line-height: 1.5; }
+.error { border-color: var(--destructive); background: color-mix(in srgb, var(--destructive) 8%, var(--card)); }
+.body summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (max-width: 420px) {
+  .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .actions button { min-height: 2.75rem; padding-inline: .25rem; }
+  .actions:has(> :nth-child(3)) > :last-child { grid-column: 1 / -1; }
+}

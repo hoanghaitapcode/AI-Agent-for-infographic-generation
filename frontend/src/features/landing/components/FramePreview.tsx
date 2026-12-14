@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Bike, CarFront, Check, ChartNoAxesCombined, Leaf, LockKeyhole, MousePointer2, Sparkles } from "lucide-react";
+import { ArrowRight, Bike, CarFront, Check, ChartNoAxesCombined, Leaf, LockKeyhole, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import styles from "../landing.module.css";
@@ -11,9 +11,8 @@ export function FramePreview() {
   const reduced = useReducedMotion();
   return <figure className={styles.previewFigure}>
     <div className={styles.previewStage}>
-      <div className={styles.previewHalo} />
       <div className={styles.poster}>
-        <div className={styles.posterHeading}><span>INFOCRAFT / VISUAL STORIES</span><h2>{t("title")}</h2><p>{t("subtitle")}</p></div>
+        <div className={styles.posterHeading}><h2>{t("title")}</h2><p>{t("subtitle")}</p></div>
         <div className={styles.staticFrame}>
           <span className={styles.frameNumber}>01</span><LockKeyhole size={11} className={styles.frameLock} aria-hidden="true" />
           <div className={styles.chartArt} aria-hidden="true"><span /><span /><span /><span /><ChartNoAxesCombined size={26} /></div>
@@ -33,13 +32,14 @@ export function FramePreview() {
           <span className={styles.frameNumber}>03</span><LockKeyhole size={11} className={styles.frameLock} aria-hidden="true" />
           <Leaf size={37} strokeWidth={1.5} aria-hidden="true" /><div><strong>{t("frameThree")}</strong><p>{t("frameThreeText")}</p></div>
         </div>
-        <div className={styles.posterFooter}>MADE WITH INFOCRAFT <Sparkles size={9} /></div>
       </div>
-      <Button type="button" variant="outline" aria-pressed={changed} onClick={() => setChanged(value => !value)} className={styles.instructionBubble}>
-        <Sparkles size={15} /><span>{changed ? t("reset") : t("instruction")}</span>
-      </Button>
-      <div className={styles.previewCursor} aria-hidden="true"><MousePointer2 size={20} fill="currentColor" /><span>{t("you")}</span></div>
-      <div className={styles.keptBadge} role="status"><Check size={14} />{changed ? t("changed") : t("kept")}</div>
+      <div className={styles.previewControls}>
+        <Button type="button" variant="outline" onClick={() => setChanged(value => !value)} className={styles.previewAction}>
+          {changed ? <RotateCcw aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+          {changed ? t("reset") : t("instruction")}
+        </Button>
+        <p className={styles.previewStatus} role="status"><Check size={15} aria-hidden="true" />{changed ? t("changed") : t("kept")}</p>
+      </div>
     </div>
     <figcaption className={styles.previewCaption}>{t("caption")}</figcaption>
   </figure>;

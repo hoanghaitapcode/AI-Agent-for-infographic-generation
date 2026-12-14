@@ -42,8 +42,7 @@ export function DirectionsPanel({ analysis, source, directionSet, selectedId, sa
   return <section className={styles.section} aria-labelledby="direction-heading">
     <header className={styles.header}>
       <div>
-        <p className={styles.eyebrow}>{t("eyebrow")}</p>
-        <h3 id="direction-heading">{t("title")}</h3>
+        <h3 id="direction-heading" tabIndex={-1}>{t("title")}</h3>
         <p>{t("intro")}</p>
       </div>
       {directionSet && <span className={styles.count}>{t("count", { count: directionSet.options.length })}</span>}

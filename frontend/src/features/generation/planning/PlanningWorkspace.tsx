@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { BookOpen, FileText, ScanText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { NavigationState } from "@/types/navigation";
 import type { Analysis, Brief, BriefContent, Source } from "./api";
@@ -33,23 +32,6 @@ function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysi
       <h3>{analysis.topic}</h3>
       <p>{analysis.mainMessage}</p>
     </header>
-    <ul className={styles.units}>
-      {analysis.units.map(unit => <li className={styles.unit} key={unit.id}>
-        <span className={styles.tag} data-required={unit.priority === "required"}>{t(unit.priority)}</span>
-        <p>{unit.text}</p>
-        <details className={styles.disclosure}>
-          <summary>{t("viewEvidence")}</summary>
-          {unit.evidence.map((evidence, index) => <EvidenceExcerpt key={index} evidence={evidence} source={source} points={points} />)}
-          {unit.facts.length > 0 && <ul className={styles.facts}>{unit.facts.map(fact => <li key={fact.id}>
-            <strong>{t("keepFact")} <span>{fact.literal}</span></strong>
-            <EvidenceExcerpt evidence={fact.evidence} source={source} points={points} />
-          </li>)}</ul>}
-        </details>
-        {unit.facts.length > 0 && <p className={styles.factSummary}>
-          <strong>{t("keepFact")}</strong> {unit.facts.map(fact => fact.literal).join(" · ")}
-        </p>}
-      </li>)}
-    </ul>
     {analysis.ambiguities.length > 0 && <section className={styles.warning}>
       <h4>{t("ambiguities")}</h4>
       <ul>{analysis.ambiguities.map(item => <li key={item.id}>{item.message}</li>)}</ul>
@@ -58,6 +40,23 @@ function AnalysisResult({ analysis, source, brief, active }: { analysis: Analysi
       <h4>{t("unmetNotes")}</h4>
       <ul>{analysis.unmetMustKeepNotes.map(index => <li key={index}>{brief.mustKeepNotes[index] ?? t("invalidEvidence")}</li>)}</ul>
     </section>}
+    <ul className={styles.units}>
+      {analysis.units.map(unit => <li className={styles.unit} key={unit.id}>
+        <span className={styles.tag} data-required={unit.priority === "required"}>{t(unit.priority)}</span>
+        <p>{unit.text}</p>
+        {unit.facts.length > 0 && <p className={styles.factSummary}>
+          <strong>{t("keepFact")}</strong> {unit.facts.map(fact => fact.literal).join(" · ")}
+        </p>}
+        <details className={styles.disclosure}>
+          <summary>{t("viewEvidence")}</summary>
+          {unit.evidence.map((evidence, index) => <EvidenceExcerpt key={index} evidence={evidence} source={source} points={points} />)}
+          {unit.facts.length > 0 && <ul className={styles.facts}>{unit.facts.map(fact => <li key={fact.id}>
+            <strong>{t("keepFact")} <span>{fact.literal}</span></strong>
+            <EvidenceExcerpt evidence={fact.evidence} source={source} points={points} />
+          </li>)}</ul>}
+        </details>
+      </li>)}
+    </ul>
   </div>;
 }
 
@@ -70,6 +69,8 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   onAvailabilityChange?: (available: boolean) => void;
 }) {
   const t = useTranslations("planning");
+  const direction = useTranslations("directions");
+  const outline = useTranslations("outline");
   const p = usePlanning(projectId, artifactId);
   const { loaded, drafts, candidate, job, error, loading, busy, waiting, pendingSave, pendingAttempt, pollInterrupted, sourceDirty, briefDirty } = p;
   const dirty = sourceDirty || briefDirty || p.directionDirty || p.outlineDirty;
@@ -92,6 +93,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
     notes.length <= 10 && notes.every(note => Array.from(note).length <= 300);
   const formDisabled = busy || Boolean(pendingSave) || p.directionsPending || !loaded?.enabled;
   const result = candidate?.analysis ?? loaded?.active;
+  const hasOutlineStep = !candidate && Boolean(loaded?.active && loaded.workspace.directionSetId && loaded.workspace.directionId);
   const canAnalyze = loaded?.enabled && loaded.source && loaded.brief && !dirty && !busy && !pendingSave && !p.directionsPending && !waiting && !pollInterrupted && !pendingAttempt;
   const failure = error ?? job?.error?.code;
   const code = knownErrors.find(item => item === failure);
@@ -108,9 +110,14 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
 
   return <div className={styles.page}>
     <header className={styles.header}>
-      <p className={styles.eyebrow}><ScanText size={16} aria-hidden="true" />{t("eyebrow")}</p>
       <h2>{t("title")}</h2>
       <p>{t("intro")}</p>
+      {result && <nav className={styles.stageNav} aria-label={t("title")}>
+        <a href="#planning-source">{t("source")}</a>
+        <a href="#planning-result">{t("result")}</a>
+        {!candidate && loaded?.active && loaded.source && <a href="#direction-heading">{direction("title")}</a>}
+        {hasOutlineStep && <a href="#outline-heading">{outline("title")}</a>}
+      </nav>}
     </header>
     {loading ? <p role="status" className={styles.card}>{t("loading")}</p> : <>
       {failure && <div className={styles.alert} role="alert">
@@ -127,7 +134,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
         </div>}
         {(loaded.enabled || loaded.source || loaded.brief) && <div className={styles.inputs}>
           <form className={styles.card} aria-labelledby="planning-source" onSubmit={event => { event.preventDefault(); if (validSource && !formDisabled) void p.save("source"); }}>
-            <div className={styles.cardHeading}><FileText size={18} aria-hidden="true" /><h3 id="planning-source">{t("source")}</h3></div>
+            <h3 className={styles.cardHeading} id="planning-source" tabIndex={-1}>{t("source")}</h3>
             <label>{t("sourceTitle")}<input value={drafts.source.title} disabled={formDisabled}
               onChange={event => p.updateDrafts({ ...drafts, source: { ...drafts.source, title: event.target.value } })} /></label>
             <label>{t("sourceText")}<textarea rows={7} value={drafts.source.text} disabled={formDisabled} aria-describedby="planning-source-limit"
@@ -140,7 +147,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
             </div>
           </form>
           <form className={styles.card} aria-labelledby="planning-brief" onSubmit={event => { event.preventDefault(); if (validBrief && !formDisabled) submitBrief(); }}>
-            <div className={styles.cardHeading}><BookOpen size={18} aria-hidden="true" /><h3 id="planning-brief">{t("brief")}</h3></div>
+            <h3 className={styles.cardHeading} id="planning-brief">{t("brief")}</h3>
             <div className={styles.fields}>
               <label>{t("goal")}<select value={drafts.brief.goal} disabled={formDisabled}
                 onChange={event => changeBrief({ goal: event.target.value as BriefContent["goal"] })}>
@@ -173,7 +180,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
         </div>}
         <section className={styles.card} aria-labelledby="planning-result">
           <div className={styles.resultBar}>
-            <h3 id="planning-result">{t("result")}</h3>
+            <h3 id="planning-result" tabIndex={-1}>{t("result")}</h3>
             {loaded.enabled && <Button disabled={!canAnalyze} onClick={() => void p.start()}>{t(job ? "analyzeAgain" : "analyze")}</Button>}
           </div>
           {loaded.enabled && <p className={styles.hint}>{t("providerNotice")}</p>}

@@ -53,7 +53,7 @@ export function VersionList({
           className="flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-input bg-background text-foreground hover:bg-accent transition-colors disabled:opacity-50"
         >
           <svg
-            className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+            className={`w-3.5 h-3.5 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`}
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -94,7 +94,7 @@ export function VersionList({
       {/* Loading initial list */}
       {loading && versions.length === 0 && (
         <div className="py-8 flex flex-col items-center justify-center text-muted-foreground">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none" />
           <span className="text-xs mt-2">{t("list.loading")}</span>
         </div>
       )}
@@ -113,7 +113,7 @@ export function VersionList({
 
       {/* Versions list */}
       {versions.length > 0 && (
-        <div className="space-y-2 flex-1 overflow-y-auto pr-1">
+        <div className="flex-1">
           {versions.map((v) => (
             <VersionItem
               key={v.revision}
@@ -136,7 +136,7 @@ export function VersionList({
               >
                 {loadingMore ? (
                   <>
-                    <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-foreground border-t-transparent" />
+                    <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-foreground border-t-transparent motion-reduce:animate-none" />
                     {t("list.loadingMore")}
                   </>
                 ) : (

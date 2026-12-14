@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
 import { imageBillingCopy, type ImageBillingLabels } from "./copy";
 import {
   imageProviders,
@@ -90,8 +91,8 @@ function ScopedCredentialsPanel({
   }
 
   return (
-    <section className={styles.group} aria-labelledby={`${id}-heading`}>
-      <h2 ref={headingRef} id={`${id}-heading`} tabIndex={-1}>{labels.heading}</h2>
+    <section className={styles.manager} aria-labelledby={`${id}-heading`}>
+      <h2 className={styles.managerHeading} ref={headingRef} id={`${id}-heading`} tabIndex={-1}>{labels.heading}</h2>
       {state.status === "loading" && <p className={styles.summary} role="status">{labels.issues.credentialsLoading}</p>}
       {state.status === "error" && (
         <div className={styles.group}>
@@ -104,43 +105,46 @@ function ScopedCredentialsPanel({
         : <ul className={styles.list} aria-label={labels.heading}>
           {state.credentials.map(key => (
             <li key={key.id} className={styles.item}>
-              <strong>{key.label}</strong>
-              <p className={styles.metadata}>
-                {labels.providers[key.provider]} · {key.status === "active" ? labels.active : labels.revoked}
-              </p>
+              <div className={styles.keyIdentity}>
+                <strong>{key.label}</strong>
+                <p className={styles.metadata}>{labels.providers[key.provider]}</p>
+              </div>
+              <span className={styles.keyState} data-status={key.status}>{key.status === "active" ? labels.active : labels.revoked}</span>
               {key.status === "active" && <>
-                <button
-                  className={styles.action}
+                <Button
+                  className={styles.revoke}
+                  variant="ghost" size="sm"
                   type="button"
                   disabled={pending}
                   aria-expanded={confirmId === key.id}
+                  aria-controls={confirmId === key.id ? `${id}-revoke-panel` : undefined}
                   onClick={event => {
                     revokeTrigger.current = event.currentTarget;
                     setConfirmId(confirmId === key.id ? null : key.id);
                     setNotice(null);
                   }}
-                >{labels.revokeAction(key.label)}</button>
-                {confirmId === key.id && <>
+                >{labels.revokeAction(key.label)}</Button>
+                {confirmId === key.id && <div className={styles.revokePanel} id={`${id}-revoke-panel`}>
                   <p id={`${id}-confirm-revoke`}>{labels.revokeConfirm(key.label)}</p>
                   <div className={styles.actions}>
-                    <button className={styles.action} type="button" disabled={pending}
-                      aria-describedby={`${id}-confirm-revoke`} onClick={() => void revoke(key.id)}>
-                      {labels.confirm}
-                    </button>
-                    <button className={styles.action} type="button" disabled={pending} onClick={() => {
+                    <Button variant="outline" size="sm" type="button" disabled={pending} onClick={() => {
                       revokeTrigger.current?.focus();
                       setConfirmId(null);
                       setNotice(null);
-                    }}>{labels.cancel}</button>
+                    }}>{labels.cancel}</Button>
+                    <Button className={styles.revokeConfirm} variant="outline" size="sm" type="button" disabled={pending}
+                      aria-describedby={`${id}-confirm-revoke`} onClick={() => void revoke(key.id)}>
+                      {labels.confirm}
+                    </Button>
                   </div>
-                </>}
+                </div>}
               </>}
             </li>
           ))}
         </ul>
       )}
-      <form onSubmit={add} aria-label={labels.addCredential}>
-        <fieldset className={styles.group} disabled={pending}>
+      <form className={styles.keyForm} onSubmit={add} aria-label={labels.addCredential}>
+        <fieldset className={`${styles.group} ${styles.keyFields}`} disabled={pending}>
           <legend className={styles.label}>{labels.addCredential}</legend>
           <div className={styles.field}>
             <label htmlFor={`${id}-provider`}>{labels.provider}</label>
@@ -164,7 +168,7 @@ function ScopedCredentialsPanel({
               required
             />
           </div>
-          <div className={styles.field}>
+          <div className={`${styles.field} ${styles.secretField}`}>
             <label htmlFor={`${id}-api-key`}>{labels.apiKey}</label>
             <input
               ref={apiKeyRef}
@@ -181,7 +185,7 @@ function ScopedCredentialsPanel({
             />
             <p className={styles.summary} id={`${id}-key-help`}>{labels.keyHelp}</p>
           </div>
-          <button className={styles.action} type="submit">{labels.addAction}</button>
+          <Button className={styles.saveKey} type="submit">{labels.addAction}</Button>
         </fieldset>
       </form>
       {notice && (

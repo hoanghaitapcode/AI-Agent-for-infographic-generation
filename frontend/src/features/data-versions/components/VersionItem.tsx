@@ -41,10 +41,10 @@ export function VersionItem({
   const locale = useLocale();
   return (
     <div
-      className={`flex items-center justify-between gap-2 p-3 rounded-lg border transition-all ${
+      className={`flex items-center justify-between gap-2 border-b border-border px-2 py-2 ${
         isSelected
-          ? "border-primary bg-primary/10 shadow-sm"
-          : "border-border bg-card hover:border-input hover:bg-accent/50"
+          ? "bg-accent"
+          : "hover:bg-accent/50"
       }`}
     >
       <div className="flex flex-col gap-1 min-w-0">
@@ -53,7 +53,7 @@ export function VersionItem({
             {t("item.revision", { n: version.revision })}
           </span>
           {isLatest && (
-            <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-primary/15 text-primary">
+            <span className="rounded-sm bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground">
               {t("item.latest")}
             </span>
           )}
@@ -65,7 +65,7 @@ export function VersionItem({
         </div>
         <time
           dateTime={version.createdAt}
-          className="text-xs text-muted-foreground truncate"
+          className="break-words text-xs tabular-nums text-muted-foreground"
         >
           {formatDate(version.createdAt, locale)}
         </time>
@@ -77,10 +77,10 @@ export function VersionItem({
           disabled={disabled}
           onClick={() => onPreview(version.revision)}
           aria-label={t("item.previewAria", { n: version.revision })}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+          className={`min-h-11 rounded-md px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
             isSelected
-              ? "bg-primary text-primary-foreground hover:opacity-90"
-              : "bg-background border border-input text-foreground hover:bg-accent"
+              ? "bg-secondary text-secondary-foreground"
+              : "text-foreground hover:bg-accent"
           } disabled:opacity-50 disabled:cursor-not-allowed`}
         >
           {isSelected ? t("item.viewing") : t("item.preview")}

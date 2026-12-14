@@ -11,6 +11,7 @@ export interface UseVersionHistoryOptions {
   projectId: string;
   userId?: string;
   artifactId?: string | null;
+  documentId?: string;
   sessionEpoch?: number;
   api?: VersionAPI;
   pageSize?: number;
@@ -21,6 +22,7 @@ export function useVersionHistory({
   projectId,
   userId = "",
   artifactId = null,
+  documentId,
   sessionEpoch = 0,
   api = versionAPI,
   pageSize = 20,
@@ -203,6 +205,7 @@ export function useVersionHistory({
       const isCurrent = () => versionCache.isCurrent(cacheScope) && mounted.current && scope === lifetime.current && id === previewRequest.current;
       setSelectedRevision(revision);
       setPreviewError(null);
+      setPreviewErrorCode(null);
       setPreviewSpec(null);
 
       // Kiểm tra cache snapshot
@@ -210,19 +213,21 @@ export function useVersionHistory({
         cacheScope,
         revision
       );
-      if (cachedSnapshot) {
+      if (cachedSnapshot?.revision === revision && (!documentId || cachedSnapshot.documentId === documentId)) {
         setPreviewSpec(cachedSnapshot);
         setLoadingPreview(false);
         return;
       }
 
       setLoadingPreview(true);
-      setPreviewErrorCode(null);
       const request = beginRequest();
       try {
         const spec = await api.get(projectId, revision, request.signal);
         if (!isCurrent()) return;
         request.signal.throwIfAborted();
+        if (spec.revision !== revision || (documentId && spec.documentId !== documentId)) {
+          throw new VersionAPIError(0, "invalid_response", "The server returned a different document or revision.");
+        }
         setPreviewSpec(spec);
         versionCache.setSnapshot(cacheScope, revision, spec);
       } catch (err: unknown) {
@@ -236,7 +241,7 @@ export function useVersionHistory({
         if (isCurrent()) setLoadingPreview(false);
       }
     },
-    [api, projectId, cacheScope, beginRequest]
+    [api, projectId, documentId, cacheScope, beginRequest]
   );
 
   const clearRestoreError = useCallback(() => {
