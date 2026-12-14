@@ -45,6 +45,7 @@ type Querier interface {
 	GetDocumentVersionByProjectOwnerAndRevision(ctx context.Context, arg GetDocumentVersionByProjectOwnerAndRevisionParams) (DocumentVersion, error)
 	GetGenerationBatch(ctx context.Context, arg GetGenerationBatchParams) (GenerationBatch, error)
 	GetGenerationBatchByKey(ctx context.Context, arg GetGenerationBatchByKeyParams) (GenerationBatch, error)
+	GetGenerationBatchSweepCutoff(ctx context.Context) (pgtype.Timestamptz, error)
 	GetImageVersion(ctx context.Context, arg GetImageVersionParams) (ImageVersion, error)
 	GetImageVersionIDByJob(ctx context.Context, jobID pgtype.UUID) (pgtype.UUID, error)
 	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
@@ -83,7 +84,7 @@ type Querier interface {
 	ListGenerationBatchPages(ctx context.Context, batchID pgtype.UUID) ([]GenerationBatchPage, error)
 	// Batches the coordinator must look at: a running batch, any batch with an
 	// image request in flight, and active batches waiting on an unknown outcome.
-	ListGenerationBatchWork(ctx context.Context) ([]ListGenerationBatchWorkRow, error)
+	ListGenerationBatchWork(ctx context.Context, arg ListGenerationBatchWorkParams) ([]ListGenerationBatchWorkRow, error)
 	ListGenerationBatches(ctx context.Context, arg ListGenerationBatchesParams) ([]GenerationBatch, error)
 	ListImageVersions(ctx context.Context, arg ListImageVersionsParams) ([]ImageVersion, error)
 	ListPlanningJobs(ctx context.Context, arg ListPlanningJobsParams) ([]PlanningJob, error)
