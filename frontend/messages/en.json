@@ -493,6 +493,8 @@
     "loginTitle": "Welcome back.",
     "registerDescription": "Create an account to save and manage your projects.",
     "loginDescription": "Sign in to open your projects.",
+    "linkGoogle": "Link Google and sign in",
+    "linkGoogleDescription": "Enter the email and password of your existing InfoCraft account to link the Google account you just verified.",
     "displayName": "Display name",
     "namePlaceholder": "The name you want people to know",
     "email": "Email",
@@ -538,6 +540,8 @@
       "googleCancelled": "Google Sign-In was cancelled or access was denied.",
       "googleStateMismatch": "Google login session is invalid or expired. Please try again.",
       "googleEmailUnverified": "Google account email is not verified.",
+      "googleLinkExpired": "The link request expired. Continue with Google to start again.",
+      "googleLinkConflict": "Use the existing InfoCraft account with the same email as the verified Google account.",
       "googleAuthFailed": "Google Sign-In failed. Please try again."
     },
     "showPassword": "Show {label}",

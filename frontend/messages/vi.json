@@ -493,6 +493,8 @@
     "loginTitle": "Chào mừng trở lại.",
     "registerDescription": "Tạo tài khoản để lưu và quản lý dự án.",
     "loginDescription": "Đăng nhập để mở các dự án của bạn.",
+    "linkGoogle": "Liên kết Google và đăng nhập",
+    "linkGoogleDescription": "Nhập email và mật khẩu của tài khoản InfoCraft hiện có để liên kết với tài khoản Google bạn vừa xác minh.",
     "displayName": "Tên hiển thị",
     "namePlaceholder": "Tên bạn muốn mọi người biết đến",
     "email": "Email",
@@ -538,6 +540,8 @@
       "googleCancelled": "Đăng nhập Google đã bị hủy hoặc từ chối.",
       "googleStateMismatch": "Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.",
       "googleEmailUnverified": "Tài khoản Google chưa xác thực email.",
+      "googleLinkExpired": "Yêu cầu liên kết đã hết hạn. Chọn đăng nhập bằng Google để bắt đầu lại.",
+      "googleLinkConflict": "Hãy dùng tài khoản InfoCraft hiện có với cùng email đã xác minh trên Google.",
       "googleAuthFailed": "Đăng nhập Google thất bại. Vui lòng thử lại."
     },
     "showPassword": "Hiện {label}",

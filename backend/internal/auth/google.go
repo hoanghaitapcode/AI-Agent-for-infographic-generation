@@ -220,6 +220,9 @@ func (c *GoogleConfig) ExchangeCode(ctx context.Context, code, redirectURI strin
 
 // VerifyIDToken verifies an ID token using Google's tokeninfo endpoint.
 func (c *GoogleConfig) VerifyIDToken(ctx context.Context, idToken string) (*GoogleUserInfo, error) {
+	if !c.IsConfigured() {
+		return nil, ErrGoogleNotConfigured
+	}
 	if strings.TrimSpace(idToken) == "" {
 		return nil, ErrGoogleInvalidToken
 	}
@@ -263,9 +266,8 @@ func (c *GoogleConfig) VerifyIDToken(ctx context.Context, idToken string) (*Goog
 		return nil, fmt.Errorf("decode tokeninfo: %w", err)
 	}
 
-	// Verify audience if client id is configured
-	if c.ClientID != "" && rawInfo.Aud != "" && rawInfo.Aud != c.ClientID {
-		return nil, fmt.Errorf("%w: audience mismatch (%s != %s)", ErrGoogleInvalidToken, rawInfo.Aud, c.ClientID)
+	if rawInfo.Aud != c.ClientID || strings.TrimSpace(rawInfo.Sub) == "" {
+		return nil, ErrGoogleInvalidToken
 	}
 
 	verified := parseBoolFlexible(rawInfo.EmailVerified)

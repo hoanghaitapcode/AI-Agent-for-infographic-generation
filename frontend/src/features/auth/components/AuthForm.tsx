@@ -19,6 +19,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const t = useTranslations();
   const router = useRouter();
   const registering = mode === "register";
+  const linkingGoogle = !registering && initialError === "account_link_required";
   const [values, setValues] = useState<AuthValues>({ displayName: "", email: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<AuthErrors>({});
   const notify = useToast();
@@ -31,7 +32,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const switchHref = destination === "/projects" ? switchRoute : `${switchRoute}?next=${encodeURIComponent(destination)}`;
 
   useEffect(() => {
-    if (!initialError) return;
+    if (!initialError || linkingGoogle) return;
     const errorMap: Record<string, string> = {
       google_not_configured: "auth.errors.googleNotConfigured",
       google_cancelled: "auth.errors.googleCancelled",
@@ -45,7 +46,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
     };
     const key = errorMap[initialError] || "auth.errors.generic";
     notify({ id: "oauth-error", kind: "error", message: key });
-  }, [initialError, notify]);
+  }, [initialError, linkingGoogle, notify]);
 
   useEffect(() => {
     mounted.current = true;
@@ -53,6 +54,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   }, []);
 
   useEffect(() => {
+    if (linkingGoogle) return;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
     const check = { active: true };
@@ -62,7 +64,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
     }).catch(() => { /* The form stays usable when logged out or offline. */ })
       .finally(() => window.clearTimeout(timeout));
     return () => { check.active = false; };
-  }, [router, destination]);
+  }, [router, destination, linkingGoogle]);
 
   const change = (field: keyof AuthValues, value: string) => {
     setValues(current => ({ ...current, [field]: value }));
@@ -95,7 +97,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
     try {
       const credentials = { email: values.email.trim().toLowerCase(), password: values.password };
       if (registering) await register({ ...credentials, displayName: values.displayName.trim() }, controller.signal);
-      else await login(credentials, controller.signal);
+      else await login(linkingGoogle ? { ...credentials, linkGoogle: true } : credentials, controller.signal);
       if (!mounted.current) return;
       controller.signal.throwIfAborted();
       notify({ id: "auth", kind: "success", message: registering ? "notifications.registered" : "notifications.loggedIn" });
@@ -124,7 +126,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   return (
     <div className={styles.formCard}>
       <h1>{registering ? t("auth.registerTitle") : t("auth.loginTitle")}</h1>
-      <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : t("auth.loginDescription")}</p>
+      <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : linkingGoogle ? t("auth.linkGoogleDescription") : t("auth.loginDescription")}</p>
       <form ref={form} noValidate onSubmit={submit} aria-busy={pending} className={styles.form}>
         {registering && <div className={styles.field}>
           <label htmlFor="auth-displayName">{t("auth.displayName")}</label>
@@ -148,7 +150,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
           {errors.confirmPassword && <p id="auth-confirmPassword-error" className={styles.fieldError}>{t(errors.confirmPassword)}</p>}
         </div>}
         <Button type="submit" size="lg" disabled={pending} className={styles.submit}>
-          {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? t("auth.creating") : t("auth.loggingIn")}</> : <>{registering ? t("auth.registerTitle") : t("common.login")}<ArrowRight /></>}
+          {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? t("auth.creating") : t("auth.loggingIn")}</> : <>{registering ? t("auth.registerTitle") : linkingGoogle ? t("auth.linkGoogle") : t("common.login")}<ArrowRight /></>}
         </Button>
         <span role="status" className="sr-only">{pending ? t("auth.pending") : ""}</span>
       </form>

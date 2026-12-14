@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -137,6 +136,10 @@ func (s *Service) Register(ctx context.Context, email, password, displayName str
 
 // Login authenticates credentials and issues a new session token.
 func (s *Service) Login(ctx context.Context, email, password string) (*UserResponse, string, time.Time, error) {
+	return s.login(ctx, email, password, nil)
+}
+
+func (s *Service) login(ctx context.Context, email, password string, link *googleLinkProof) (*UserResponse, string, time.Time, error) {
 	if s.queries == nil {
 		return nil, "", time.Time{}, ErrDatabaseUnavailable
 	}
@@ -164,6 +167,18 @@ func (s *Service) Login(ctx context.Context, email, password string) (*UserRespo
 		return nil, "", time.Time{}, ErrAccountDisabled
 	}
 
+	if link != nil {
+		if cleanEmail != link.Email {
+			return nil, "", time.Time{}, ErrGoogleLinkEmailMismatch
+		}
+		if err := s.linkGoogleIdentity(ctx, user.ID, link.Subject); err != nil {
+			return nil, "", time.Time{}, err
+		}
+	}
+	return s.issueLoginSession(ctx, user)
+}
+
+func (s *Service) issueLoginSession(ctx context.Context, user dbgen.User) (*UserResponse, string, time.Time, error) {
 	rawToken, tokenHash, err := GenerateToken()
 	if err != nil {
 		return nil, "", time.Time{}, fmt.Errorf("generate token: %w", err)
@@ -245,95 +260,4 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 		return err
 	}
 	return nil
-}
-
-// LoginOrRegisterOAuth authenticates an OAuth user, creating an account if one does not exist yet.
-func (s *Service) LoginOrRegisterOAuth(ctx context.Context, email, displayName string) (*UserResponse, string, time.Time, error) {
-	if s.queries == nil {
-		return nil, "", time.Time{}, ErrDatabaseUnavailable
-	}
-
-	cleanEmail := strings.ToLower(strings.TrimSpace(email))
-	if cleanEmail == "" {
-		return nil, "", time.Time{}, fmt.Errorf("%w: email cannot be empty", ErrInvalidInput)
-	}
-	cleanDisplayName := strings.TrimSpace(displayName)
-	if cleanDisplayName == "" {
-		parts := strings.Split(cleanEmail, "@")
-		cleanDisplayName = parts[0]
-	}
-	if len(cleanDisplayName) > 100 {
-		cleanDisplayName = cleanDisplayName[:100]
-	}
-
-	user, err := s.queries.GetUserByEmail(ctx, cleanEmail)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			// Generate random password hash (satisfies DB constraint char_length >= 20)
-			randomPassword := make([]byte, 32)
-			if _, randErr := rand.Read(randomPassword); randErr != nil {
-				return nil, "", time.Time{}, fmt.Errorf("generate random password: %w", randErr)
-			}
-			hash, hashErr := bcrypt.GenerateFromPassword(randomPassword, bcrypt.DefaultCost)
-			if hashErr != nil {
-				return nil, "", time.Time{}, fmt.Errorf("hash password: %w", hashErr)
-			}
-
-			newUser, createErr := s.queries.CreateUser(ctx, dbgen.CreateUserParams{
-				Email:        cleanEmail,
-				PasswordHash: string(hash),
-				DisplayName:  cleanDisplayName,
-				Status:       "active",
-			})
-			if createErr != nil {
-				var pgErr *pgconn.PgError
-				if errors.As(createErr, &pgErr) && pgErr.Code == "23505" {
-					// In case of race condition between GetUserByEmail and CreateUser
-					existingUser, getErr := s.queries.GetUserByEmail(ctx, cleanEmail)
-					if getErr != nil {
-						return nil, "", time.Time{}, fmt.Errorf("query user after conflict: %w", getErr)
-					}
-					user = existingUser
-				} else {
-					return nil, "", time.Time{}, fmt.Errorf("create oauth user: %w", createErr)
-				}
-			} else {
-				user = newUser
-			}
-		} else {
-			return nil, "", time.Time{}, fmt.Errorf("query user: %w", err)
-		}
-	}
-
-	// Verify account status
-	if user.Status != "active" {
-		return nil, "", time.Time{}, ErrAccountDisabled
-	}
-
-	rawToken, tokenHash, err := GenerateToken()
-	if err != nil {
-		return nil, "", time.Time{}, fmt.Errorf("generate token: %w", err)
-	}
-
-	expiresAt := time.Now().Add(SessionTTL)
-	_, err = s.queries.CreateSession(ctx, dbgen.CreateSessionParams{
-		UserID:    user.ID,
-		TokenHash: tokenHash,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
-	})
-	if err != nil {
-		return nil, "", time.Time{}, fmt.Errorf("create session: %w", err)
-	}
-
-	// Update last login timestamp
-	_ = s.queries.UpdateUserLastLogin(ctx, user.ID)
-
-	userIDVal, _ := user.ID.Value()
-	idStr, _ := userIDVal.(string)
-
-	return &UserResponse{
-		ID:          idStr,
-		Email:       user.Email,
-		DisplayName: user.DisplayName,
-	}, rawToken, expiresAt, nil
 }

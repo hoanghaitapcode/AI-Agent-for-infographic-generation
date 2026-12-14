@@ -136,6 +136,12 @@ type McpRequest struct {
 	BaseRevision   int32       `json:"base_revision"`
 }
 
+type OauthIdentity struct {
+	Issuer  string      `json:"issuer"`
+	Subject string      `json:"subject"`
+	UserID  pgtype.UUID `json:"user_id"`
+}
+
 type PlanningAnalysis struct {
 	ID         pgtype.UUID `json:"id"`
 	ProjectID  pgtype.UUID `json:"project_id"`

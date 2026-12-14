@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => { await stubPublicAPI(page); });
 const user = { id: "11111111-1111-4111-8111-111111111111", email: "ban@example.com", displayName: "Nguyễn An" };
 
 // HTTP fixtures match the Go handler. No real accounts are created by this suite.
-async function authBackend(page: Page, options: { failure?: "invalid_credentials" | "email_exists" | "account_disabled" | "offline" | "server"; delay?: number; brokenSession?: boolean } = {}) {
+async function authBackend(page: Page, options: { failure?: "invalid_credentials" | "email_exists" | "account_disabled" | "offline" | "server"; delay?: number; brokenSession?: boolean; linkGoogle?: boolean } = {}) {
   let submissions = 0;
   await page.route("**/api/v1/auth/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -23,6 +23,7 @@ async function authBackend(page: Page, options: { failure?: "invalid_credentials
     const body = route.request().postDataJSON();
     expect(body.email).toBe(user.email);
     expect(body.password).toBe("Infocraft123!");
+    expect(body.linkGoogle).toBe(options.linkGoogle ? true : undefined);
     if (path.endsWith("/register")) expect(body.displayName).toBe(user.displayName);
     return route.fulfill({ status: path.endsWith("/register") ? 201 : 200, json: { user }, headers: { "Set-Cookie": "infocraft_session=test-session; Path=/; HttpOnly; SameSite=Lax" } });
   });
@@ -91,6 +92,17 @@ for (const registering of [false, true]) {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
 }
+
+test("Google linking requires an explicit password submission and preserves the destination", async ({ page }) => {
+  const count = await authBackend(page, { linkGoogle: true });
+  await page.goto("/login?error=account_link_required&next=%2Ftemplates");
+  await expect(page.getByText(/để liên kết với tài khoản Google/)).toBeVisible();
+  expect(count()).toBe(0);
+  await fill(page);
+  await page.getByRole("button", { name: "Liên kết Google và đăng nhập" }).click();
+  await expect(page).toHaveURL(/\/templates$/);
+  expect(count()).toBe(1);
+});
 
 for (const failure of ["invalid_credentials", "account_disabled", "offline", "server"] as const) {
   test(`login keeps form data and explains ${failure}`, async ({ page }) => {

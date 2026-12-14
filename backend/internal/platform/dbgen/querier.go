@@ -25,6 +25,7 @@ type Querier interface {
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (DocumentVersion, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	CreateMCPRequest(ctx context.Context, arg CreateMCPRequestParams) (McpRequest, error)
+	CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdentityParams) error
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -54,6 +55,7 @@ type Querier interface {
 	GetMCPJobID(ctx context.Context, arg GetMCPJobIDParams) (pgtype.UUID, error)
 	GetMCPRequest(ctx context.Context, arg GetMCPRequestParams) (McpRequest, error)
 	GetNextQueuedJob(ctx context.Context) (Job, error)
+	GetOAuthUserID(ctx context.Context, arg GetOAuthUserIDParams) (pgtype.UUID, error)
 	GetPlanningAnalysis(ctx context.Context, arg GetPlanningAnalysisParams) ([]byte, error)
 	GetPlanningAnalysisOrigin(ctx context.Context, arg GetPlanningAnalysisOriginParams) (GetPlanningAnalysisOriginRow, error)
 	GetPlanningBrief(ctx context.Context, arg GetPlanningBriefParams) ([]byte, error)
