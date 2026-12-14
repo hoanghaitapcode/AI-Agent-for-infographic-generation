@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("./go-inventory.mjs", import.meta.url));
 const event = (Test, Action, Package = "infocraft.local/api/internal/integration") => ({ Package, Test, Action });
-// Independent transcript inventory from R14 spec + merged R02/R03/R04/R06 DB cases.
+// Independent transcript inventory for the required PostgreSQL cases.
 const dbCases = [
   ["auth", "TestAuthPostgreSQLFlow"], ["auth", "TestR06_T08_PostgreSQLIntegration"],
+  ["auth", "TestGoogleIdentityRequiresPasswordToLinkExistingAccount"],
   ["projects", "TestProjectAPIIntegration"], ["projects", "TestProjectCreationRollbackIntegration"],
   ["artifacts", "TestArtifactAPIIntegration"], ["artifacts", "TestCreateRollbackIntegration"], ["artifacts", "TestMigrationIntegration"],
   ["editing", "TestDocumentSaveIntegration"], ["editing", "TestArtifactDocumentIsolationIntegration"],
@@ -25,6 +26,7 @@ const dbCases = [
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
+  ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
 ];
 const healthy = () => dbCases.flatMap(([pkg, name]) => [event(name, "run", `infocraft.local/api/internal/${pkg}`), event(name, "pass", `infocraft.local/api/internal/${pkg}`)]);
