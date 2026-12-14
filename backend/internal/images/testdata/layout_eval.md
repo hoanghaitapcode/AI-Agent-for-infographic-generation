@@ -52,3 +52,17 @@ TopicCorrect yêu cầu đúng đối tượng và trọng tâm so với Topic. 
 ## Lần thử ngày 14/12/2026
 
 Gemini 3.1 Flash Lite, 6 câu như lệnh trên, 2 lần mỗi câu. PreferredTop1, AcceptedTop1 và AcceptedTop3 đều 12/12. Đúng cặp 10/10 lượt có variant. 6/6 câu ổn định. Fallback 0/12. Trung vị 1724 ms, P95 4078 ms. Cả 12 lượt trả kind là ID catalog. Đây là kết quả thử trên 5 layout và 5 variant, chưa phải điểm toàn bộ dataset.
+
+## Đánh giá sau khi tách dạng nội dung khỏi layout
+
+KindLocalized / Valid đo tỉ lệ phản hồi có nhãn cụ thể trong bảng dịch của locale yêu cầu. Nhãn dự phòng chung không được tính. KindMatchesReference / Valid đo tỉ lệ khớp đúng nhãn dịch của Kind trong TSV. Dùng Attempts thay cho Valid để tính cả lỗi gọi API. Hai chỉ số này đo đầu ra sau bước chuẩn hóa ở backend. Khi chạy lại báo cáo cũ, các trường điểm lưu sẵn không thay đổi, hãy đọc kết quả replay.
+
+Ngày 14/12/2026, cùng 6 prompt và 2 lượt mỗi prompt với Gemini 3.1 Flash Lite:
+
+| Phiên bản | Hợp lệ | Nhãn cụ thể đúng locale | Khớp Kind | Kind là ID layout | Top 1 ưu tiên |
+| --- | --- | --- | --- | --- | --- |
+| Ban đầu | 12/12 | 0/12 | 0/12 | 12/12 | 12/12 |
+| Phân loại riêng | 10/12 | 9/10 | 7/10 | 0/10 | 10/12 |
+| Làm rõ hướng dẫn | 11/12 | 11/11 | 9/11 | 0/11 | 11/12 |
+
+Lượt giữa có hai timeout. Lượt cuối có một HTTP 503 cho linear-progression-2. Cả hai lượt dense-modules-3 trả Categorized collection thay vì Detailed reference guide, dù chọn đúng layout và variant. Các prompt này đã dùng để tinh chỉnh hướng dẫn, cần bộ kiểm thử độc lập khi đánh giá khả năng tổng quát.
