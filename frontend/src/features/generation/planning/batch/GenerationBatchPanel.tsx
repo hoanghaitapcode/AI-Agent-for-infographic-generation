@@ -51,7 +51,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
     return () => onBusyChange?.(false);
   }, [busy, onBusyChange]);
 
-  if (b.loading || (!batch && !approvedOutlineId && !pendingStart)) return null;
+  if (!batch && !approvedOutlineId && !pendingStart && !b.bootstrapError) return null;
 
   function open(next: Dialog, event: { currentTarget: HTMLElement }) {
     opener.current = event.currentTarget;
@@ -70,7 +70,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   const mode = active && batch ? batch.providerMode : capability.providerMode;
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
-  const canStart = capability.enabled && !active && !disabled && !busy && (approved !== null || pendingStart !== null);
+  const canStart = b.canStart && !active && !disabled && !busy;
   const stale = batch !== null && batch.approvedOutlineId !== approvedOutlineId;
 
   return <section className={styles.section} aria-labelledby="batch-heading">
@@ -81,6 +81,14 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
       </div>
       {capability.providerMode !== "unavailable" && <span className={styles.tag}>{t(`mode.${mode === "real" ? "real" : "mock"}`)}</span>}
     </header>
+
+    {b.bootstrapError && <div className={styles.alert}>
+      <p role="alert">{t("bootstrapFailed")}</p>
+      <Button type="button" variant="outline" size="sm" disabled={b.loading || busy} onClick={b.retryBootstrap}>
+        {t("retryBootstrap")}
+      </Button>
+    </div>}
+    {b.loading && <p className={styles.note} role="status">{t("bootstrapLoading")}</p>}
 
     {message && dialog === null && <div className={styles.alert} role="alert">
       <p>{message}</p>
@@ -149,7 +157,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
       </ol>
     </>}
 
-    {!active && <footer className={styles.footer}>
+    {!active && !b.loading && (!b.bootstrapError || pendingStart) && <footer className={styles.footer}>
       <p className={styles.note}>
         {!capability.enabled ? t("unavailable")
           : pendingStart ? t("pendingStart")

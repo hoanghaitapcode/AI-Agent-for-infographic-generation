@@ -32,6 +32,9 @@ function batchOf(status: GenerationBatch["status"], pages: BatchPage[], values: 
 const ready = (index: number, values: Partial<BatchPage> = {}) => page(index, { state: "succeeded", attempt: 1, assetId: assets[index], ...values });
 const failure = (code: string, retryable = true) => ({ code, message: "failed", retryable });
 const problem = (status: number, code: string) => Response.json({ error: { code, message: code } }, { status });
+const latestPath = `${planning}/generation-batches?limit=1`;
+const outlinePath = `${planning}/outlines/${outlineId}`;
+const pendingKey = `infocraft:batch-start:${userId}:${projectId}:${artifactId}`;
 
 type Call = { method: string; path: string; body: Record<string, unknown> | undefined };
 type Server = { batch: GenerationBatch | null; calls: Call[]; handle?: (call: Call) => Response | Promise<Response> | undefined };
@@ -47,8 +50,8 @@ async function setup(server: Partial<Server> & { capability?: BatchCapability; a
     state.calls.push(call);
     const custom = await state.handle?.(call);
     if (custom) return custom;
-    if (call.path === `${planning}/generation-batches?limit=1`) return Response.json({ items: state.batch ? [state.batch] : [] });
-    if (call.path === `${planning}/outlines/${outlineId}`) return Response.json({ outline });
+    if (call.path === latestPath) return Response.json({ items: state.batch ? [state.batch] : [] });
+    if (call.path === outlinePath) return Response.json({ outline });
     if (call.path === `${planning}/generation-batches/${batchId}`) return Response.json({ batch: state.batch });
     return problem(404, "not_found");
   });
@@ -67,6 +70,76 @@ const click = async (name: string | RegExp, scope: { getByRole: typeof screen.ge
 
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it.each([outlinePath, latestPath])("recovers a failed initial read at %s without starting a batch", async failedPath => {
+  let attempts = 0;
+  const view = await setup({
+    handle: call => call.path === failedPath && ++attempts === 1 ? problem(503, "planning_unavailable") : undefined,
+  });
+  expect(screen.getByRole("alert").textContent).toContain("Không tải được thông tin tạo ảnh.");
+  expect(screen.queryByRole("button", { name: "Tạo 2 ảnh" })).toBeNull();
+
+  await click("Thử tải lại");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", false);
+  expect(view.posts()).toHaveLength(0);
+});
+
+it("recognizes a previously accepted start even when the outline read fails", async () => {
+  const running = batchOf("running", [page(0), page(1)]);
+  sessionStorage.setItem(pendingKey, JSON.stringify({
+    idempotencyKey: running.idempotencyKey, approvedOutlineId: outlineId, contentHash: outline.contentHash, baseWorkspaceVersion: 6,
+  }));
+  const view = await setup({
+    batch: running,
+    handle: call => call.path === outlinePath ? problem(503, "planning_unavailable") : undefined,
+  });
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Không tải được thông tin tạo ảnh.");
+  expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  expect(view.posts()).toHaveLength(0);
+});
+
+it("keeps the original request when the latest batch could not be checked", async () => {
+  const running = batchOf("running", [page(0), page(1)]);
+  const request = { idempotencyKey: running.idempotencyKey, approvedOutlineId: outlineId, contentHash: outline.contentHash, baseWorkspaceVersion: 6 };
+  sessionStorage.setItem(pendingKey, JSON.stringify(request));
+  const view = await setup({
+    handle: call => {
+      if (call.path === latestPath) return problem(503, "planning_unavailable");
+      if (call.method === "POST") return Response.json({ batch: running }, { status: 202 });
+    },
+  });
+  await click("Thử tải lại");
+  expect(view.posts()).toHaveLength(0);
+  expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toEqual(request);
+  await click("Thử lại yêu cầu tạo ảnh");
+  expect(view.posts()).toHaveLength(1);
+  expect(view.posts()[0].body).toEqual(request);
+});
+
+it("keeps a newer batch result if a retry finishes with an older snapshot", async () => {
+  const paused = batchOf("paused", [page(0), page(1)]);
+  let finishLatest!: (response: Response) => void;
+  const latest = new Promise<Response>(resolve => { finishLatest = resolve; });
+  let outlineReads = 0;
+  let latestReads = 0;
+  await setup({
+    batch: paused,
+    handle: call => {
+      if (call.path === outlinePath && ++outlineReads === 1) return problem(503, "planning_unavailable");
+      if (call.path === latestPath && ++latestReads === 2) return latest;
+      if (call.method === "POST") return Response.json({ batch: { ...paused, status: "running" } });
+    },
+  });
+  await click("Thử tải lại");
+  await click("Tiếp tục");
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+  finishLatest(Response.json({ items: [paused] }));
+  await flush();
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
 
 it("S4-07-T01: starting needs an explicit confirmation that states artifacts, provider mode and output", async () => {
   const view = await setup({

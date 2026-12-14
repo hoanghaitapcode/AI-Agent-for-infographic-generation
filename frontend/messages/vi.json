@@ -1116,6 +1116,9 @@
   "batch": {
     "title": "Tạo ảnh từ dàn ý đã duyệt",
     "intro": "Mỗi trang của dàn ý đã duyệt được tạo thành một ảnh trong một thiết kế mới. Ảnh chỉ được lưu vào thiết kế khi bạn xác nhận.",
+    "bootstrapLoading": "Đang tải thông tin tạo ảnh…",
+    "bootstrapFailed": "Không tải được thông tin tạo ảnh.",
+    "retryBootstrap": "Thử tải lại",
     "mode": {
       "mock": "Chế độ mô phỏng",
       "real": "Nhà cung cấp thật"

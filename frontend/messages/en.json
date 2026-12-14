@@ -1116,6 +1116,9 @@
   "batch": {
     "title": "Generate images from the approved outline",
     "intro": "Each page of the approved outline becomes one image in a new design. An image is saved to its design only after you confirm.",
+    "bootstrapLoading": "Loading batch information…",
+    "bootstrapFailed": "Could not load batch information.",
+    "retryBootstrap": "Retry loading",
     "mode": {
       "mock": "Mock mode",
       "real": "Live provider"

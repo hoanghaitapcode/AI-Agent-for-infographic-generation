@@ -56,9 +56,12 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   const [batch, setBatch] = useState<GenerationBatch | null>(null);
   const [approved, setApproved] = useState<ApprovedOutline | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState(false);
+  const [bootstrapRetry, setBootstrapRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pendingStart, setPendingStart] = useState<StartRequest | null>(() => readPending(storage));
+  const [pendingRequest, setPendingStart] = useState<StartRequest | null>(() => readPending(storage));
+  const pendingStart = pendingRequest?.approvedOutlineId === approvedOutlineId ? pendingRequest : null;
   const [pollInterrupted, setPollInterrupted] = useState(false);
   const mounted = useRef(true);
   const running = useRef(false);
@@ -73,30 +76,42 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
 
   useEffect(() => {
     mounted.current = true;
-    void (async () => {
-      try {
-        const [latest, outline] = await Promise.all([
-          api.latest(),
-          // The outline endpoint belongs to outline approval; without it only an existing batch is shown.
-          approvedOutlineId ? api.approvedOutline(approvedOutlineId).then(value => value.outline, () => null) : null,
-        ]);
-        if (!mounted.current) return;
-        const current = latest.items[0] ?? null;
-        commit(current);
-        if (outline && outline.id === approvedOutlineId && outline.status === "approved" && outline.pages.length > 0) setApproved(outline);
-        const pending = readPending(storage);
-        if (pending && (current?.idempotencyKey === pending.idempotencyKey || pending.approvedOutlineId !== approvedOutlineId)) {
-          writePending(storage, null);
-          setPendingStart(null);
-        }
-      } catch (error) {
-        if (mounted.current) setError(errorCode(error));
-      } finally {
-        if (mounted.current) setLoading(false);
-      }
-    })();
     return () => { mounted.current = false; };
-  }, [api, approvedOutlineId, commit, storage]);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const seen = version.current;
+    void Promise.allSettled([
+      api.latest(),
+      approvedOutlineId ? api.approvedOutline(approvedOutlineId) : Promise.resolve(null),
+    ]).then(([latest, outlineResult]) => {
+      if (!active) return;
+      const items = latest.status === "fulfilled" ? latest.value?.items : undefined;
+      const outline = outlineResult.status === "fulfilled" ? outlineResult.value?.outline : undefined;
+      const validOutline = Boolean(outline && outline.id === approvedOutlineId && outline.status === "approved" &&
+        Array.isArray(outline.pages) && outline.pages.length > 0);
+      if (outline && validOutline) setApproved(outline);
+      if (Array.isArray(items) && version.current === seen) {
+        const current = items[0] ?? null;
+        commit(current);
+        const reconciled = (request: StartRequest) => request.approvedOutlineId !== approvedOutlineId ||
+          request.idempotencyKey === current?.idempotencyKey;
+        const saved = readPending(storage);
+        if (saved && reconciled(saved)) writePending(storage, null);
+        setPendingStart(previous => previous && reconciled(previous) ? null : previous);
+      }
+      setBootstrapError(!Array.isArray(items) || (approvedOutlineId !== null && !validOutline));
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [api, approvedOutlineId, bootstrapRetry, commit, storage]);
+
+  function retryBootstrap() {
+    if (loading) return;
+    setLoading(true);
+    setBootstrapRetry(value => value + 1);
+  }
 
   const polling = needsPolling(batch) && !pollInterrupted;
   useEffect(() => {
@@ -131,31 +146,35 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
     }
   }
 
-  const start = () => run(async () => {
-    if (!capability.enabled || (!pendingStart && !approved)) return;
+  const canStart = capability.enabled && !loading && (pendingStart !== null || (!bootstrapError && approved !== null));
+
+  const start = () => {
+    if (!canStart) return Promise.resolve(false);
     // A retry repeats the stored request, so a lost response never allocates twice.
     const request = pendingStart ?? {
       approvedOutlineId: approved!.id, contentHash: approved!.contentHash,
       baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
     };
-    writePending(storage, request);
-    setPendingStart(request);
-    try {
-      const response = await api.start(request);
-      if (!mounted.current) return;
-      writePending(storage, null);
-      setPendingStart(null);
-      setPollInterrupted(false);
-      commit(response.batch);
-      onArtifactsChanged?.();
-    } catch (error) {
-      if (rejected(error) && mounted.current) {
+    return run(async () => {
+      writePending(storage, request);
+      setPendingStart(request);
+      try {
+        const response = await api.start(request);
+        if (!mounted.current) return;
         writePending(storage, null);
         setPendingStart(null);
+        setPollInterrupted(false);
+        commit(response.batch);
+        onArtifactsChanged?.();
+      } catch (error) {
+        if (rejected(error) && mounted.current) {
+          writePending(storage, null);
+          setPendingStart(null);
+        }
+        throw error;
       }
-      throw error;
-    }
-  });
+    });
+  };
 
   const refresh = () => run(async () => {
     if (!batch) return;
@@ -200,7 +219,7 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   });
 
   return {
-    batch, approved, loading, busy, error, pendingStart, pollInterrupted,
+    batch, approved, loading, bootstrapError, retryBootstrap, canStart, busy, error, pendingStart, pollInterrupted,
     start, refresh, control, apply, clearError: () => setError(null),
   };
 }
