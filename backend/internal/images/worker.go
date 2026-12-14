@@ -258,22 +258,21 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 
 func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
 	req := GenerateRequest{Prompt: job.ProviderPrompt(job.Prompt), IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
-	if job.isBYOK() {
-		// Private billing is supported by Generate only. Never let a private
-		// record (including a malformed edit) fall through to the platform.
-		if w.service == nil || (job.Kind != "" && job.Kind != JobKindGenerate) {
-			return ImageResult{}, safeBYOKFailure("provider_unavailable")
-		}
-		return w.service.executeBYOK(ctx, job, req)
-	}
+	private := job.isBYOK()
 	if job.Kind != JobKindEdit {
+		if private {
+			if w.service == nil {
+				return ImageResult{}, safeBYOKFailure("provider_unavailable")
+			}
+			return w.service.executeBYOK(ctx, job, req, nil, "")
+		}
 		if w.executor == nil {
 			return ImageResult{}, safeBYOKFailure("provider_unavailable")
 		}
 		return w.executor.Execute(ctx, req, job.ProviderRequestKey)
 	}
 	editor, ok := w.executor.(EditExecutor)
-	if !ok || w.service == nil {
+	if w.service == nil || (!private && !ok) {
 		return ImageResult{}, &ClassifiedError{Code: "provider_unavailable", Message: "Image editing is currently unavailable."}
 	}
 	asset, data, err := w.service.GetAssetData(ctx, "", job.SourceAssetID)
@@ -286,6 +285,9 @@ func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, erro
 	validated, err := w.validator.ValidateImage(ctx, data)
 	if err != nil {
 		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image is invalid."}
+	}
+	if private {
+		return w.service.executeBYOK(ctx, job, req, validated.Bytes, validated.MIME)
 	}
 	return editor.Edit(ctx, req, job.ProviderRequestKey, validated.Bytes, validated.MIME)
 }

@@ -28,7 +28,7 @@ export type ImageEditSource =
   | { sourceAssetId: string; sourceVersionId?: never }
   | { sourceVersionId: string; sourceAssetId?: never };
 
-export type EditImageRequest = ImageEditSource & LayoutSelection & { prompt: string; idempotencyKey: string };
+export type EditImageRequest = ImageEditSource & LayoutSelection & { prompt: string; idempotencyKey: string; imageBilling?: ImageBilling };
 
 export type ImageEditJob = LayoutSelection & {
   kind: "edit_image";
@@ -142,6 +142,7 @@ export type CapabilitiesResponse = {
     layouts?: ImageLayout[];
     providerMode: "mock" | "real" | "unavailable";
   };
+  imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };
 };
 
 export class ImageAPIError extends Error {

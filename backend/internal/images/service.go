@@ -710,9 +710,9 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 	// either fingerprint format. Blank kind is legacy platform generation.
 	switch input.Kind {
 	case JobKindEdit:
-		return existing.Kind == JobKindEdit && !existing.isBYOK() &&
-			input.billing.Source != imagebilling.User && input.billingOwnerID == "" &&
-			input.Fingerprint != "" && existing.RequestFingerprint == input.Fingerprint
+		if existing.Kind != JobKindEdit {
+			return false
+		}
 	case "", JobKindGenerate:
 		if existing.Kind != "" && existing.Kind != JobKindGenerate {
 			return false
@@ -729,8 +729,11 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 			!strings.HasPrefix(existing.RequestFingerprint, generationFingerprintPrefix) {
 			return false
 		}
-	} else if input.billing.Source == imagebilling.User {
+	} else if input.billing.Source == imagebilling.User || input.billingOwnerID != "" {
 		return false
+	}
+	if input.Kind == JobKindEdit {
+		return input.Fingerprint != "" && existing.RequestFingerprint == input.Fingerprint
 	}
 	if strings.HasPrefix(existing.RequestFingerprint, generationFingerprintPrefix) {
 		return existing.RequestFingerprint == input.Fingerprint
@@ -1050,7 +1053,7 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 		payloadMap["quality"] = job.Quality
 	}
 	if job.isBYOK() {
-		if kind != JobKindGenerate || job.billingInvalid || job.billing.Source != imagebilling.User || job.billingOwnerID == "" {
+		if (kind != JobKindGenerate && kind != JobKindEdit) || job.billingInvalid || job.billing.Source != imagebilling.User || job.billingOwnerID == "" {
 			return ErrProviderUnavailable
 		}
 		payloadMap["imageBilling"] = job.billing
@@ -1676,7 +1679,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 			if len(payload.Billing) != 0 || payload.BillingOwner != "" {
 				billingOwnerID = payload.BillingOwner
 				billingInvalid = true
-				if (row.Kind == "" || row.Kind == JobKindGenerate) &&
+				if (row.Kind == "" || row.Kind == JobKindGenerate || row.Kind == JobKindEdit) &&
 					json.Unmarshal(payload.Billing, &billing) == nil && billing.Source == imagebilling.User &&
 					billingOwnerID != "" && row.Provider == privateProviderPrefix+string(billing.Provider) {
 					billingInvalid = false

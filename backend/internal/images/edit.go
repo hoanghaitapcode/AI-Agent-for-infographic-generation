@@ -35,6 +35,7 @@ type EditImageParams struct {
 	SourceVersionID pgtype.UUID
 	Prompt          string
 	IdempotencyKey  string
+	ImageBilling    *imagebilling.Selection
 }
 
 type editImageRequest struct {
@@ -68,22 +69,19 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Provide exactly one image source.")
 		return
 	}
+	if !req.Accepts(req.Prompt) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
+		return
+	}
+	params := EditImageParams{Selection: req.Selection, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
 	if len(req.ImageBilling) > 0 {
 		var billing imagebilling.Selection
 		if err := json.Unmarshal(req.ImageBilling, &billing); err != nil {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid image billing selection.")
 			return
 		}
-		if billing.Source != imagebilling.Platform {
-			httpapi.Error(w, http.StatusBadRequest, "billing_unsupported", "Use platform billing for image editing.")
-			return
-		}
+		params.ImageBilling = &billing
 	}
-	if !req.Accepts(req.Prompt) {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
-		return
-	}
-	params := EditImageParams{Selection: req.Selection, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
 	if req.SourceAssetID != "" {
 		params.SourceAssetID, ok = httpapi.UUID(w, req.SourceAssetID)
 	} else {
@@ -98,6 +96,10 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.JSON(w, http.StatusAccepted, jobResponse(job))
 	case errors.Is(err, errInvalidEdit):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Enter a prompt and a valid request key.")
+	case errors.Is(err, imagebilling.ErrInvalidSelection):
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid image billing selection.")
+	case errors.Is(err, ErrImageCredentialNotFound):
+		httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
 	case errors.Is(err, ErrProjectNotFound), errors.Is(err, ErrAssetNotFound):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "Artifact or source image not found.")
 	case errors.Is(err, ErrInvalidMediaType):
@@ -116,6 +118,10 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 // EditImage reserves a standalone edit. The source is fixed in the job so a
 // later selection, document save, or worker restart cannot change it.
 func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, error) {
+	billing, err := imagebilling.Normalize(params.ImageBilling)
+	if err != nil {
+		return nil, err
+	}
 	key := strings.TrimSpace(params.IdempotencyKey)
 	if strings.TrimSpace(params.Prompt) == "" || (params.SourceAssetID.Valid == params.SourceVersionID.Valid) ||
 		(params.IdempotencyKey != "" && (key == "" || len(params.IdempotencyKey) > 200)) {
@@ -133,14 +139,26 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	}
 	// Hash the public request before resolving the source or checking current
 	// provider availability so an accepted edit can always be replayed.
-	parts := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(imagebilling.Platform)}
-	if params.LayoutID != "" {
-		parts = append(parts, params.LayoutID, params.VariantID)
+	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
+	input := NormalizedGenerationInput{Selection: params.Selection, Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, billing: billing}
+	if billing.Source == imagebilling.User {
+		input.billingOwnerID = owner
+		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
 	}
-	raw, _ := json.Marshal(parts)
+	if params.LayoutID != "" {
+		fields = append(fields, params.LayoutID, params.VariantID)
+	}
+	raw, _ := json.Marshal(fields)
 	fingerprint := sha256.Sum256(raw)
-	input := NormalizedGenerationInput{Selection: params.Selection, Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, Fingerprint: hex.EncodeToString(fingerprint[:])}
+	// Keep the original platform fingerprint for in-flight edits.
+	input.Fingerprint = hex.EncodeToString(fingerprint[:])
+	if billing.Source == imagebilling.User {
+		input.Fingerprint = generationFingerprintPrefix + input.Fingerprint
+	}
 	if job, err := s.repo.GetJobByIdempotencyKey(ctx, project, key); err == nil {
+		if job.isBYOK() && job.billingOwnerID != owner {
+			return nil, ErrProjectNotFound
+		}
 		if !matchFingerprint(job, input) {
 			return nil, ErrIdempotencyConflict
 		}
@@ -151,10 +169,13 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	s.mu.Lock()
 	worker := s.worker
 	s.mu.Unlock()
-	if worker == nil || s.ProviderMode() == "unavailable" {
-		return nil, ErrProviderUnavailable
-	}
-	if _, ok := worker.executor.(EditExecutor); !ok {
+	provider := ProviderInfo{ProviderName: s.providerName(), ProviderMode: s.ProviderMode()}
+	if billing.Source == imagebilling.User {
+		if err := s.validateNewPersonalBilling(ctx, owner, billing, JobKindEdit); err != nil {
+			return nil, err
+		}
+		provider = ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
+	} else if !platformEditAvailable(worker, provider.ProviderMode) {
 		return nil, ErrProviderUnavailable
 	}
 	input.SourceAssetID = params.SourceAssetID.String()
@@ -181,11 +202,11 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	if asset.SizeBytes > maxEditSourceBytes {
 		return nil, ErrFileTooLarge
 	}
-	result, err := s.repo.ReserveGeneration(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, input, ProviderInfo{ProviderName: s.providerName(), ProviderMode: s.ProviderMode()})
+	result, err := s.repo.ReserveGeneration(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, input, provider)
 	if err != nil {
 		return nil, err
 	}
-	if result.Created {
+	if result.Created && worker != nil {
 		worker.Notify()
 	}
 	return result.Job, s.attachImageVersion(ctx, result.Job)

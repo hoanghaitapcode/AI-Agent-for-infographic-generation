@@ -36,6 +36,16 @@ type gpti2EditResponse struct {
 
 // Edit sends one existing image and an unchanged editing instruction to GPTi2.
 func (a *GPTi2Adapter) Edit(ctx context.Context, req images.GenerateRequest, providerKey string, source []byte, sourceMIME string) (images.ImageResult, error) {
+	return a.edit(ctx, req, providerKey, source, sourceMIME, nil)
+}
+
+// EditWithPollKey rechecks the personal credential before each authenticated
+// status poll. Revocation after submission is an unknown paid outcome.
+func (a *GPTi2Adapter) EditWithPollKey(ctx context.Context, req images.GenerateRequest, providerKey string, source []byte, sourceMIME string, pollKey func(context.Context) (string, error)) (images.ImageResult, error) {
+	return a.edit(ctx, req, providerKey, source, sourceMIME, pollKey)
+}
+
+func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, providerKey string, source []byte, sourceMIME string, pollKey func(context.Context) (string, error)) (images.ImageResult, error) {
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_unavailable", Message: ErrProviderConfigMissing.Error()}
 	}
@@ -110,8 +120,13 @@ func (a *GPTi2Adapter) Edit(ctx context.Context, req images.GenerateRequest, pro
 		return images.ImageResult{}, err
 	}
 	if response.ID != "" && (response.Status == "queued" || response.Status == "running") {
+		if a.personalBilling && (pollKey == nil || len(response.ID) > 200 || strings.IndexFunc(response.ID, func(r rune) bool {
+			return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+		}) >= 0) {
+			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not check the GPTi2 edit status."}
+		}
 		initialPrice := response.PriceVND
-		response, err = a.pollEdit(ctx, &client, baseURL, response.ID)
+		response, err = a.pollEdit(ctx, &client, baseURL, response.ID, pollKey)
 		if err != nil {
 			return images.ImageResult{}, err
 		}
@@ -138,7 +153,7 @@ func gpti2EditImageExtension(mime string) (string, bool) {
 	}
 }
 
-func (a *GPTi2Adapter) pollEdit(ctx context.Context, client *http.Client, baseURL, id string) (gpti2EditResponse, error) {
+func (a *GPTi2Adapter) pollEdit(ctx context.Context, client *http.Client, baseURL, id string, pollKey func(context.Context) (string, error)) (gpti2EditResponse, error) {
 	endpoint := baseURL + "/images/jobs/" + url.PathEscape(id)
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -147,7 +162,15 @@ func (a *GPTi2Adapter) pollEdit(ctx context.Context, client *http.Client, baseUR
 		if err != nil {
 			return gpti2EditResponse{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not check the GPTi2 edit status."}
 		}
-		request.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+		key := a.cfg.APIKey
+		if pollKey != nil {
+			var err error
+			key, err = pollKey(ctx)
+			if err != nil || key == "" || ctx.Err() != nil {
+				return gpti2EditResponse{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not confirm the GPTi2 edit outcome."}
+			}
+		}
+		request.Header.Set("Authorization", "Bearer "+key)
 		response, err := requestGPTi2Edit(client, request)
 		if err == nil {
 			switch response.Status {

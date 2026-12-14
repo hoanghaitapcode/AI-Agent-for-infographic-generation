@@ -28,17 +28,22 @@ func configureImageBilling(pool *pgxpool.Pool, cfg config.RuntimeConfig, svc *im
 	executors := map[imagebilling.Provider]images.BYOKExecutor{
 		imagebilling.GPTi2: privateGPTi2Executor(cfg),
 	}
+	edits := map[imagebilling.Provider]images.BYOKEditExecutor{
+		imagebilling.GPTi2: privateGPTi2EditExecutor(cfg),
+	}
 	if cfg.OpenAIImageModel != "" {
 		if adapter, err := byokprovider.NewOpenAI(cfg.OpenAIImageModel, "", nil); err == nil {
 			executors[imagebilling.OpenAI] = images.OpenAIImageBillingExecutor(adapter)
+			edits[imagebilling.OpenAI] = images.PersonalImageEditExecutor(adapter)
 		}
 	}
 	if cfg.GeminiImageModel != "" {
 		if adapter, err := byokprovider.NewGemini(cfg.GeminiImageModel, "", nil); err == nil {
 			executors[imagebilling.Gemini] = images.GeminiImageBillingExecutor(adapter)
+			edits[imagebilling.Gemini] = images.PersonalImageEditExecutor(adapter)
 		}
 	}
-	svc.SetImageBilling(vault, executors, cfg.ImageBYOKEnabled)
+	svc.SetImageBillingWithEdit(vault, executors, edits, cfg.ImageBYOKEnabled)
 	return vault
 }
 
@@ -63,5 +68,15 @@ func privateGPTi2Executor(cfg config.RuntimeConfig) images.BYOKExecutor {
 			}
 		}
 		return images.ImageResult{}, &images.ClassifiedError{Code: code, Message: code}
+	}
+}
+
+func privateGPTi2EditExecutor(cfg config.RuntimeConfig) images.BYOKEditExecutor {
+	base, model, size, quality := cfg.GPTI2BaseURL, cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality
+	return func(ctx context.Context, key string, req images.GenerateRequest, dedupe string, source []byte, mime string, pollKey func(context.Context) (string, error)) (images.ImageResult, error) {
+		adapter := imgprovider.NewPersonalGPTi2Adapter(imgprovider.Config{
+			APIKey: key, BaseURL: base, Model: model, Size: size, Quality: quality,
+		})
+		return adapter.EditWithPollKey(ctx, req, dedupe, source, mime, pollKey)
 	}
 }

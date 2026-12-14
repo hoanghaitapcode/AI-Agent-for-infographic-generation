@@ -462,6 +462,7 @@ func jobResponse(job *Job) map[string]any {
 type CapabilitiesResponse struct {
 	ProviderMode    string          `json:"providerMode"`
 	ImageGeneration ImageCapability `json:"imageGeneration"`
+	ImageEdit       ImageCapability `json:"imageEdit"`
 }
 
 type ImageCapability struct {
@@ -484,6 +485,11 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 			Available:     available,
 			ProviderMode:  mode,
 			BYOKProviders: h.service.ImageBillingProviders(),
+		},
+		ImageEdit: ImageCapability{
+			Available:     h.service.PlatformEditAvailable(),
+			ProviderMode:  mode,
+			BYOKProviders: h.service.ImageEditBillingProviders(),
 		},
 	})
 }
