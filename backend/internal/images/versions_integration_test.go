@@ -92,6 +92,9 @@ func TestImageVersionsBackfillIntegration(t *testing.T) {
 
 func TestImageVersionsDatabaseIntegration(t *testing.T) {
 	pool := testutil.Database(t)
+	t.Run("BYOKEditDurableBilling", func(t *testing.T) {
+		testBYOKEditPostgresDurableBilling(t, pool)
+	})
 	t.Run("StandaloneEditVersionChain", func(t *testing.T) {
 		testStandaloneImageVersionChain(t, pool)
 	})

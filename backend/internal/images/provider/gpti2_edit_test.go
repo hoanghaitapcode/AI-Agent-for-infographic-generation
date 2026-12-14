@@ -231,3 +231,65 @@ func editPNGWithSize(t *testing.T, size int) []byte {
 	encoded.Write(base.Bytes()[base.Len()-framing:])
 	return encoded.Bytes()
 }
+
+func TestPersonalGPTi2HighEditRechecksRevocationAndNeverReposts(t *testing.T) {
+	for _, revoke := range []bool{false, true} {
+		t.Run(fmt.Sprintf("revoked=%t", revoke), func(t *testing.T) {
+			const key = "personal-fixture"
+			img := []byte("\x89PNG\r\n\x1a\nfixture")
+			var posts, polls, downloads, keyChecks atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				switch req.Method + " " + req.URL.Path {
+				case "POST /v1/images/jobs/edits":
+					posts.Add(1)
+					if req.Header.Get("Authorization") != "Bearer "+key {
+						t.Error("submission did not use personal credentials")
+					}
+					w.WriteHeader(http.StatusAccepted)
+					io.WriteString(w, `{"id":"job_1","status":"queued"}`)
+				case "GET /v1/images/jobs/job_1":
+					polls.Add(1)
+					if req.Header.Get("Authorization") != "Bearer "+key {
+						t.Error("polling did not use the resolved personal credential")
+					}
+					if revoke {
+						io.WriteString(w, `{"id":"job_1","status":"running"}`)
+					} else {
+						io.WriteString(w, `{"status":"succeeded","data":[{"url":"/media/edit.png"}]}`)
+					}
+				case "GET /media/edit.png":
+					downloads.Add(1)
+					if req.Header.Get("Authorization") != "" {
+						t.Error("the image download received the API key")
+					}
+					w.Write(img)
+				default:
+					t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+					http.NotFound(w, req)
+				}
+			}))
+			defer server.Close()
+
+			a := provider.NewPersonalGPTi2Adapter(provider.Config{
+				BaseURL: server.URL + "/v1", HTTPClient: server.Client(), APIKey: key, Quality: "high", Timeout: 5 * time.Second,
+			})
+			got, err := a.EditWithPollKey(context.Background(), images.GenerateRequest{Prompt: "Change the background"}, "edit-dedupe", img, "image/png", func(context.Context) (string, error) {
+				if keyChecks.Add(1) == 2 && revoke {
+					return "", errors.New("fixture key revoked")
+				}
+				return key, nil
+			})
+			if revoke {
+				var classified *images.ClassifiedError
+				if !errors.As(err, &classified) || classified.Code != "provider_outcome_unknown" || keyChecks.Load() != 2 || downloads.Load() != 0 {
+					t.Fatalf("revoked edit did not stop polling with uncertain outcome: %v", err)
+				}
+			} else if err != nil || !bytes.Equal(got.ImageBytes, img) || keyChecks.Load() != 1 || downloads.Load() != 1 {
+				t.Fatalf("same-host URL output was not recovered: %v", err)
+			}
+			if posts.Load() != 1 || polls.Load() != 1 {
+				t.Fatalf("wanted one submit and one poll; got %d and %d", posts.Load(), polls.Load())
+			}
+		})
+	}
+}

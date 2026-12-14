@@ -10,14 +10,14 @@ const artifactId = "44444444-4444-4444-8444-444444444444";
 const assetId = "33333333-3333-4333-8333-333333333333";
 const projectFixture = { id: projectId, name: "Project", createdAt: "2026-10-25T00:00:00Z", updatedAt: "2026-10-25T00:00:00Z" };
 
-async function studioAPI(page: Page) {
+async function studioAPI(page: Page, privateEdit = false) {
   const png = await readFile(resolve(__dirname, "../../../contracts/fixtures/asset-sample.png"));
   const project = { ...projectFixture };
   const item = { ...project, id: artifactId, projectId, name: "Artifact", prompt: "", revision: 1 };
   const state = { document: { ...structuredClone(source as DocumentSpec), documentId: artifactId, elements: [] } as DocumentSpec,
     submissions: [] as Record<string, unknown>[], writeAttempts: 0, commits: 0, statusReads: 0,
     job: null as Record<string, unknown> | null, editJob: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
-    projectCreated: true, designCreated: true,
+    projectCreated: true, designCreated: true, editRequests: [] as Record<string, unknown>[],
     versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, releaseResult: Promise.resolve() };
   const base = `/api/v1/projects/${projectId}`;
   const artifact = `${base}/artifacts/${artifactId}`;
@@ -78,6 +78,9 @@ async function studioAPI(page: Page) {
       return route.fulfill({ json: state.document });
     }
     if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({ json: { enhancedPrompt: "A refined illustration of a coastal town" } });
+    if (privateEdit && path === "/api/v1/me/image-credentials") return route.fulfill({ json: { credentials: [
+      { id: "openai-fixture", provider: "openai", label: "Personal keys", status: "active" },
+    ] } });
     if (path === `${artifact}/images/generate`) {
       const body = request.postDataJSON(); state.submissions.push(body);
       const job: Record<string, unknown> = { ...body, projectId, artifactId, jobId: crypto.randomUUID(), status: "succeeded", resultAssetId: assetId, providerMode: "mock" };
@@ -91,6 +94,7 @@ async function studioAPI(page: Page) {
     }
     if (path === `${artifact}/images/edit`) {
       const body = request.postDataJSON();
+      state.editRequests.push(body);
       const versionNumber = state.versions.length + 1;
       const resultAssetId = `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
       state.editJob = { ...body, projectId, artifactId, kind: "edit_image", jobId: crypto.randomUUID(),
@@ -119,7 +123,10 @@ async function studioAPI(page: Page) {
       return route.fulfill({ json: job });
     }
     if (path === `/api/v1/assets/${assetId}` || state.versions.some(version => path === version.assetUrl)) return route.fulfill({ contentType: "image/png", body: png });
-    if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
+    if (path.endsWith("/capabilities")) return route.fulfill({ json: privateEdit
+      ? { providerMode: "unavailable", imageGeneration: { available: false, providerMode: "unavailable" },
+        imageEdit: { available: false, providerMode: "unavailable", byokProviders: ["openai"] } }
+      : { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     return route.fallback();
   });
   return state;
@@ -386,3 +393,31 @@ for (const locale of ["vi", "en"]) for (const theme of ["light", "dark"]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("studio: personal OpenAI edit works with the platform off and saves a separate version", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await studioAPI(page, true);
+  const original = { versionId: "source-version", versionNumber: 1, parentVersionId: null, operation: "generate" as const,
+    assetId, assetUrl: `/api/v1/assets/${assetId}`, createdAt: projectFixture.createdAt };
+  state.versions.push(original);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByRole("button", { name: "Edit from this image", exact: true }).click();
+  await page.getByLabel("What would you like to change?").fill("Change the background to blue");
+  const edit = page.getByRole("button", { name: "Edit image", exact: true });
+  await expect(edit).toBeDisabled();
+  await page.getByRole("combobox", { name: "Edit billing source", exact: true }).selectOption("openai");
+  await expect(edit).toBeDisabled();
+  await page.getByLabel("Personal API key").selectOption("openai-fixture");
+  await edit.click();
+  await page.getByRole("button", { name: "View edited image", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Version 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(state.editRequests).toEqual([{ sourceVersionId: original.versionId, prompt: "Change the background to blue",
+    idempotencyKey: expect.any(String), imageBilling: { source: "user", provider: "openai", credentialId: "openai-fixture" } }]);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Version 2" })).toBeVisible();
+  expect(state.editRequests).toHaveLength(1);
+  expect(state.submissions).toHaveLength(0);
+  expect(state.versionApplies).toHaveLength(0);
+  expect(state.commits).toBe(0);
+});

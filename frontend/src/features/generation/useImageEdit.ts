@@ -5,13 +5,15 @@ import { sessionIdentity } from "@/features/auth/session-identity";
 import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditImageRequest, type ImageEditJob, type ImageEditSource } from "@/features/images/api";
 import { boundedImageRequest } from "@/features/images/request-lifetime";
 import { defaultDeadlines } from "@/features/images/workflow";
+import type { ImageBilling } from "@/features/image-billing/model";
+import { immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
 import { PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 
 export type EditDraftSource = ImageEditSource | { file: File };
 
 type Attempt = { request: EditImageRequest; jobId?: string };
-type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "statusFailed";
+type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
 type EditState = {
   busy: "checking" | "uploading" | "submitting" | null;
   job: ImageEditJob | null;
@@ -32,7 +34,12 @@ function readAttempt(key: string): Attempt | null {
     const sourceVersionId = typeof req.sourceVersionId === "string" ? req.sourceVersionId : "";
     if (Boolean(sourceAssetId) === Boolean(sourceVersionId)) return null;
     const source = sourceVersionId ? { sourceVersionId } : { sourceAssetId };
-    return { request: { ...source, prompt: req.prompt, idempotencyKey: req.idempotencyKey }, jobId: saved.jobId };
+    const imageBilling = req.imageBilling === undefined ? undefined : parseImageBilling(req.imageBilling);
+    if (imageBilling === null) return null;
+    return {
+      request: { ...source, prompt: req.prompt, idempotencyKey: req.idempotencyKey, ...(imageBilling ? { imageBilling } : {}) },
+      jobId: saved.jobId,
+    };
   } catch { return null; }
 }
 
@@ -141,7 +148,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source?: EditDraftSource, prompt?: string, confirmedNewEditForJob?: string) {
+  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string) {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return;
     const { controller, key } = current;
@@ -151,21 +158,26 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     // A lost POST response can replay its original key. A terminal job with
     // an unknown paid outcome is different: a new key may incur a new charge.
     if (!attempt && unknownJob && confirmedNewEditForJob !== unknownJob.jobId) return;
-    const description = prompt?.trim();
-    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source)) return;
+    const description = prompt.trim();
+    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source || !billing)) return;
+    // Snapshot the billing choice before upload starts; retry never reads the selector.
+    const selectedBilling = billing?.source === "user" ? immutableImageBilling(billing) : undefined;
     sending.current = controller;
 
     try {
       if (!attempt && source && description) {
         let selected: ImageEditSource;
         if ("file" in source) {
-          setState(previous => ({ ...previous, busy: "uploading", error: null }));
+          setState(previous => ({ ...previous, busy: "uploading", attempt: null, error: null }));
           const uploaded = await boundedImageRequest(REQUEST_TIMEOUT_MS, signal => imageAPI.uploadAsset(projectId, source.file, undefined, signal), controller.signal);
           if (!active()) return;
           if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected source image");
           selected = { sourceAssetId: uploaded.assetId };
         } else selected = source;
-        attempt = { request: { ...selected, prompt: description, idempotencyKey: crypto.randomUUID() } };
+        attempt = { request: {
+          ...selected, prompt: description, idempotencyKey: crypto.randomUUID(),
+          ...(selectedBilling ? { imageBilling: selectedBilling } : {}),
+        } };
       }
       if (!attempt) return;
       const request = attempt.request;
@@ -179,10 +191,14 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
       setState({ busy: null, job, attempt: nextAttempt, error: null });
     } catch (error) {
       if (!active()) return;
-      const rejected = error instanceof APIError && [400, 401, 403, 404, 409, 413, 415, 422].includes(error.status);
+      const code = error instanceof APIError ? error.code : undefined;
+      const rejected = error instanceof APIError && ([400, 401, 403, 404, 409, 413, 415, 422].includes(error.status) ||
+        (error.status === 503 && code === "provider_unavailable"));
       if (!attempt || rejected) saveAttempt(key, null);
+      const reason = code === "image_credential_not_found" ? "credentialUnavailable" :
+        code === "provider_unavailable" ? "providerUnavailable" : "submitFailed";
       setState(previous => ({ ...previous, busy: null, attempt: rejected ? null : attempt,
-        error: !attempt ? "uploadFailed" : rejected ? "submitFailed" : "unconfirmed" }));
+        error: !attempt ? "uploadFailed" : rejected ? reason : "unconfirmed" }));
     } finally {
       if (sending.current === controller) sending.current = null;
     }

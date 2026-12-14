@@ -23,13 +23,13 @@ export type ImageBillingSelectProps = {
   disabled?: boolean;
   /** Localized, user-safe job error. Do not pass provider response bodies. */
   error?: string;
-  onManageCredentials?: (provider: ImageProvider) => void;
+  onManageCredentials?: (provider: ImageProvider, trigger: HTMLButtonElement) => void;
   onRetryCredentials?: () => void;
   retryLabel?: string;
   labels?: ImageBillingLabels;
 };
 
-/** Place beside Generate. The parent retains the prompt and owns job submission. */
+/** The parent owns each action’s selection and job submission. */
 export function ImageBillingSelect({
   value,
   onChange,
@@ -109,7 +109,7 @@ export function ImageBillingSelect({
       {error && <p className={styles.error} id={`${id}-billing-error`} role="alert">{error}</p>}
       {((personalSource && onManageCredentials) || ((error || credentials.status === "error") && onRetryCredentials)) && (
         <div className={styles.actions}>
-          {personalSource && onManageCredentials && <button className={styles.action} type="button" aria-haspopup="dialog" onClick={() => onManageCredentials(personalSource)}>
+          {personalSource && onManageCredentials && <button className={styles.action} type="button" aria-haspopup="dialog" onClick={event => onManageCredentials(personalSource, event.currentTarget)}>
             {credentials.status === "ready" && activeCredentials.length === 0
               ? labels.addCredential : labels.manageCredentials}
           </button>}
