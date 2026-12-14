@@ -458,8 +458,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     {retryStatus}
                   </div>}
                 {savedDocument && <SavedDocumentExport key={`export:${generation.sessionScope}`} document={savedDocument} disabled={busy === "apply"} />}
-                {artifactId && generation.sessionReady &&
-                  <ImageEditForm key={`image-edit:${generation.sessionScope}`} edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                {artifactId && generation.sessionOwnerId && <div key={generation.sessionOwnerId}
+                  className={generation.sessionReady ? "contents" : undefined} hidden={!generation.sessionReady}>
+                  <ImageEditForm edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
                     platformAvailable={capability.status === "ready" && (capability.imageEdit?.available ?? platformAvailable)}
                     providers={editProviders} credentials={credentials.state}
                     onManageCredentials={canManage ? manageKeys : undefined} onRetryCredentials={credentials.retry}
@@ -472,7 +473,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       } else setOpenedEdit({ editJobId: editedJob.jobId, sessionScope: generation.sessionScope, generationJobId: job?.jobId });
                       focusResult();
                     }} />
-                }
+                </div>}
                 {hasResult && (failed || pollError) && <div className={styles.notice} role="status"><strong>{statusTitle}</strong><p>{statusHelp}</p>{retryStatus}</div>}
                 {capability.status === "loading" && <p className={styles.notice}>{tc("loading")}</p>}
                 {capability.status === "error" && <div className={styles.notice}>

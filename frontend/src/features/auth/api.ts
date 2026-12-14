@@ -19,7 +19,7 @@ export async function login(credentials: LoginCredentials, signal?: AbortSignal)
   });
   signal?.throwIfAborted();
   const user = verifiedUser(data.user);
-  sessionIdentity.begin(user.id);
+  sessionIdentity.begin(user.id, user);
   announceSessionChange();
   return user;
 }
@@ -32,7 +32,7 @@ export async function register(credentials: RegisterCredentials, signal?: AbortS
   });
   signal?.throwIfAborted();
   const user = verifiedUser(data.user);
-  sessionIdentity.begin(user.id);
+  sessionIdentity.begin(user.id, user);
   announceSessionChange();
   return user;
 }
@@ -47,21 +47,23 @@ export async function getMe(signal?: AbortSignal): Promise<User> {
     });
     signal?.throwIfAborted();
     const user = verifiedUser(data.user);
-    if (!sessionIdentity.verify(user.id, epoch)) throw new Error("Session changed during identity lookup.");
+    if (!sessionIdentity.verify(user.id, epoch, user)) throw new Error("Session changed during identity lookup.");
     return user;
   } catch (error) {
+    if (sessionIdentity.getSnapshot().epoch !== epoch) throw new Error("Session changed during identity lookup.", { cause: error });
     if (error instanceof APIError && error.status === 401) sessionIdentity.end(epoch);
     throw error;
   }
 }
 
-export async function logout(signal?: AbortSignal): Promise<void> {
+export async function logout(signal?: AbortSignal): Promise<boolean> {
   const epoch = sessionIdentity.getSnapshot().epoch;
   await apiClient<{ message: string }>("/api/v1/auth/logout", {
     method: "POST",
     signal,
   });
   signal?.throwIfAborted();
-  sessionIdentity.end(epoch);
-  announceSessionChange(true);
+  const confirmed = sessionIdentity.end(epoch);
+  announceSessionChange(confirmed);
+  return confirmed;
 }

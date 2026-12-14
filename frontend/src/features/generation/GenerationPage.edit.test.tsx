@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
 import { ProjectWorkspace } from "@/features/artifacts/ProjectWorkspace";
+import { SessionSync } from "@/features/auth/components/SessionSync";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { fixture } from "@/features/editor/tests/fixture";
 import type { CapabilitiesResponse, EditImageRequest, ImageEditJob, ImageVersion } from "@/features/images/api";
@@ -62,6 +63,28 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it("preserves the Edit draft across a cross-tab recheck of the same account", async () => {
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [version(1)], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  });
+  render(<><SessionSync /><GenerationPage projectId={projectId} artifactId={artifactId} embedded /></>);
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền nhưng giữ bản nháp");
+  const draft = screen.getByLabelText("Bạn muốn thay đổi điều gì?");
+
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key: "infocraft:session-change", newValue: "login:recheck" })));
+  expect(screen.queryByRole("button", { name: "Chỉnh ảnh" })).toBeNull();
+  await tick();
+
+  expect(screen.getByLabelText("Bạn muốn thay đổi điều gì?")).toBe(draft);
+  expect(draft).toHaveProperty("value", "Đổi nền nhưng giữ bản nháp");
+  expect(screen.getByRole("button", { name: "Chỉnh ảnh" })).toHaveProperty("disabled", false);
+  expect(calls.some(call => call.method !== "GET")).toBe(false);
+});
 
 it("asks before leaving an Edit draft and preserves the source and prompt when staying", async () => {
   stubWorkspace(request => {
