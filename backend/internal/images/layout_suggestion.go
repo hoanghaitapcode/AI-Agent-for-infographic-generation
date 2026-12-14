@@ -34,8 +34,13 @@ Identify the information structure from relationships, not keywords. Distinguish
 chronological milestones, comparisons and ordered transformations (even in ordinary prose).
 Ignore visual styling when identifying sections. Never invent details or a return step for a linear process.
 Return only JSON with this shape:
-{"topic":"short title","summary":"one sentence","kind":"localized structure name","language":"source ISO language code","sections":["short label"],"recommendations":[{"layoutId":"catalog ID","variantId":"variant ID if available","reason":"why this content fits"}]}.
-Write all descriptions in the requested locale. Give up to 12 ordered section labels and 1-3 distinct
+{"topic":"short title","summary":"one sentence","kind":"one content code","language":"source ISO language code","sections":["short label"],"recommendations":[{"layoutId":"catalog ID","variantId":"variant ID if available","reason":"why this content fits"}]}.
+Classify kind independently of the layout, based on how the facts relate. Use exactly one of the following codes. Never use a layout or variant ID for kind:
+`)
+	for _, kind := range contentKinds {
+		prompt.WriteString(kind.code + " = " + kind.en + "\n")
+	}
+	prompt.WriteString(`Write topic, summary, sections and reasons in the requested locale. Keep kind as a code and language as the source ISO code. Give up to 12 ordered section labels and 1-3 distinct
 ranked recommendations with reasons specific to this source. For each layout listing variants choose exactly one of its own variant IDs based on the content, and explain the choice. Omit variantId for all other layouts.
 Available layouts:
 `)
@@ -89,6 +94,7 @@ func (g *GeminiEnhancer) reviewLayout(ctx context.Context, prompt, locale string
 	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &review) != nil || !review.valid() {
 		return layoutReview{}, false
 	}
+	review.Kind, _ = localizedKind(review.Kind, locale)
 	return review, true
 }
 
