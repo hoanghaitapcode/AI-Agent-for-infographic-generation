@@ -8,6 +8,7 @@ export interface Artifact {
   revision: number;
   updatedAt: string;
   createdAt: string;
+  previewAssetId?: string;
 }
 
 export interface ArtifactListResponse { items: Artifact[] }
