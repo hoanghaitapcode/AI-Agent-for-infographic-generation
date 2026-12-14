@@ -170,6 +170,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const isMock = job?.providerMode === "mock";
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
   const edit = useImageEdit(projectId, artifactId, generation.sessionScope);
+  const [editDraftDirty, setEditDraftDirty] = useState(false);
+  const navigationDirty = generation.promptDirty || editDraftDirty;
+  const navigationBusy = Boolean(busy || generation.savingPrompt || edit.busy === "uploading" || edit.busy === "submitting");
   const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
   const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId, editedJob?.versionId);
   const selectedVersion = history.selected;
@@ -212,9 +215,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   }
 
   useEffect(() => {
-    onNavigationStateChange?.({ dirty: generation.promptDirty, busy: Boolean(busy || generation.savingPrompt) });
+    onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
-  }, [onNavigationStateChange, generation.promptDirty, generation.savingPrompt, busy]);
+  }, [onNavigationStateChange, navigationDirty, navigationBusy]);
   const revision = generation.document?.revision;
   useEffect(() => {
     if (!loading && artifactId && revision && !generation.promptDirty) {
@@ -222,11 +225,11 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     }
   }, [onArtifactChanged, artifactId, revision, generation.prompt, generation.promptDirty, loading]);
   useEffect(() => {
-    if (!generation.promptDirty) return;
+    if (!navigationDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [generation.promptDirty]);
+  }, [navigationDirty]);
 
   return <div className={`app-theme ${styles.shell} ${embedded ? styles.embedded : ""}`}>
     {!embedded && <aside className={styles.sidebar}>
@@ -460,6 +463,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     platformAvailable={capability.status === "ready" && (capability.imageEdit?.available ?? platformAvailable)}
                     providers={editProviders} credentials={credentials.state}
                     onManageCredentials={canManage ? manageKeys : undefined} onRetryCredentials={credentials.retry}
+                    onDraftDirtyChange={setEditDraftDirty}
                     onViewResult={() => {
                       if (!editedJob?.resultAssetId) return;
                       if (editedJob.versionId) history.select(editedJob.versionId, true);
