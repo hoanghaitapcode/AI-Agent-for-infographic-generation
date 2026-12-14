@@ -49,6 +49,11 @@ func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
 			},
 		}
 	}
+	client := *cfg.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	cfg.HTTPClient = &client
 	return &GeminiEnhancer{cfg: cfg}
 }
 
@@ -70,10 +75,6 @@ type geminiResponse struct {
 			Parts []geminiPart `json:"parts"`
 		} `json:"content"`
 	} `json:"candidates"`
-	Error *struct {
-		Message string `json:"message"`
-		Code    int    `json:"code"`
-	} `json:"error,omitempty"`
 }
 
 // Enhance gửi prompt thô sang Google Gemini để viết lại thành prompt infographic chuyên nghiệp.
@@ -125,12 +126,13 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 
 	var lastErr error
 	for _, model := range modelsToTry {
-		url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, g.cfg.APIKey)
-		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
+		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", model)
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
 			return "", fmt.Errorf("create gemini request: %w", err)
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("x-goog-api-key", g.cfg.APIKey)
 
 		resp, err := g.cfg.HTTPClient.Do(httpReq)
 		if err != nil {
@@ -146,15 +148,7 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			var gErr geminiResponse
-			_ = json.Unmarshal(respBytes, &gErr)
-			var errMsg string
-			if gErr.Error != nil && gErr.Error.Message != "" {
-				errMsg = fmt.Sprintf("Gemini API error (HTTP %d): %s", resp.StatusCode, gErr.Error.Message)
-			} else {
-				errMsg = fmt.Sprintf("Gemini API returned HTTP %d: %s", resp.StatusCode, string(respBytes))
-			}
-			lastErr = errors.New(errMsg)
+			lastErr = fmt.Errorf("Gemini API returned HTTP %d", resp.StatusCode)
 
 			// Nếu model chính bị 404 (not found) hoặc 503 (quá tải), tiếp tục thử model fallback
 			if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusServiceUnavailable {

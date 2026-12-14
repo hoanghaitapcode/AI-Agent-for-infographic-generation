@@ -3,10 +3,14 @@ package images
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type mockRoundTripper func(req *http.Request) (*http.Response, error)
@@ -48,8 +52,8 @@ func TestGeminiEnhancer_Success(t *testing.T) {
 
 	mockClient := &http.Client{
 		Transport: mockRoundTripper(func(req *http.Request) (*http.Response, error) {
-			if !strings.Contains(req.URL.String(), "key=test-api-key") {
-				t.Errorf("expected URL to have test-api-key, got: %s", req.URL.String())
+			if req.URL.RawQuery != "" || req.Header.Get("x-goog-api-key") != "test-api-key" {
+				t.Error("expected authentication through the API key header only")
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
@@ -100,8 +104,29 @@ func TestGeminiEnhancer_HTTPError(t *testing.T) {
 	})
 
 	_, err := enhancer.Enhance(context.Background(), "prompt")
-	if err == nil || !strings.Contains(err.Error(), "API key not valid") {
-		t.Fatalf("expected API key error, got: %v", err)
+	if err == nil || err.Error() != "Gemini API returned HTTP 400" {
+		t.Fatalf("expected status-only provider error, got: %v", err)
+	}
+}
+
+func TestEnhancePromptHandlerReturnsSafeProviderError(t *testing.T) {
+	const privateDetail = "private-provider-diagnostic"
+	client := &http.Client{Transport: mockRoundTripper(func(req *http.Request) (*http.Response, error) {
+		return nil, errors.New(privateDetail)
+	})}
+	service := NewService(nil, nil, NewMemoryRepository())
+	service.SetEnhancer(NewGeminiEnhancer(GeminiConfig{APIKey: "test-key", HTTPClient: client}))
+	router := chi.NewRouter()
+	router.Post("/projects/{id}/images/enhance-prompt", NewHandler(service).EnhancePromptHandler)
+	request := httptest.NewRequest(http.MethodPost,
+		"/projects/48c5bfb3-688a-49a6-b024-70471871d0b9/images/enhance-prompt",
+		strings.NewReader(`{"prompt":"test infographic"}`))
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusInternalServerError ||
+		!strings.Contains(response.Body.String(), `"code":"enhance_failed"`) ||
+		strings.Contains(response.Body.String(), privateDetail) || strings.Contains(response.Body.String(), "test-key") {
+		t.Fatalf("unexpected public error: %d %s", response.Code, response.Body.String())
 	}
 }
 
@@ -145,4 +170,3 @@ func TestGeminiEnhancer_FallbackOn503Or404(t *testing.T) {
 		t.Fatalf("expected fallback result, got %q", result)
 	}
 }
-
