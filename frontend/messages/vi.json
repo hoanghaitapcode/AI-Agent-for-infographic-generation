@@ -45,7 +45,7 @@
         "canvasSize": "Kích thước Canvas",
         "background": "Màu nền",
         "elements": "Số phần tử",
-        "layers": "{count} lớp"
+        "layers": "{count, plural, other {# lớp}}"
       },
       "layers": {
         "title": "Các lớp trong phiên bản này",
@@ -281,7 +281,7 @@
         "projects": "Về danh sách dự án",
         "catalogTitle": "Mẫu infographic",
         "catalogIntro": "Tham khảo bố cục để mô tả hình ảnh bạn muốn tạo.",
-        "catalogCount": "{count} mẫu",
+        "catalogCount": "{count, plural, other {# mẫu}}",
         "notice": "Các thiết kế và số liệu dưới đây dùng để minh họa phong cách."
       },
       "samples": {
