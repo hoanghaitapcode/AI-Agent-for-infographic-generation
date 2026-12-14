@@ -14,6 +14,8 @@ func TestContentKindUsesRequestedLocale(t *testing.T) {
 		{"sequence", "vi", "Quy trình gồm các bước tuần tự"},
 		{"chronology", "vi", "Các sự kiện theo thời gian"},
 		{"sequence", "en", "Step-by-step process"},
+		{"Step-by-step process", "vi", "Quy trình gồm các bước tuần tự"},
+		{"Các sự kiện theo thời gian", "en", "Chronological events"},
 		{"linear-progression", "vi", "Tổng quan nội dung"},
 		{"unknown", "en", "Content overview"},
 	} {

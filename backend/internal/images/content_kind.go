@@ -37,7 +37,7 @@ var contentKinds = []struct{ code, vi, en string }{
 func localizedKind(code, locale string) (string, bool) {
 	code = strings.ToLower(strings.TrimSpace(code))
 	for _, kind := range contentKinds {
-		if kind.code == code {
+		if kind.code == code || strings.EqualFold(kind.en, code) || strings.EqualFold(kind.vi, code) {
 			if locale == "vi" {
 				return kind.vi, true
 			}

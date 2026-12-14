@@ -40,7 +40,8 @@ Classify kind independently of the layout, based on how the facts relate. Use ex
 	for _, kind := range contentKinds {
 		prompt.WriteString(kind.code + " = " + kind.en + "\n")
 	}
-	prompt.WriteString(`Write topic, summary, sections and reasons in the requested locale. Keep kind as a code and language as the source ISO code. Give up to 12 ordered section labels and 1-3 distinct
+	prompt.WriteString(`For kind, return the exact code to the left of "=". A single focal entity connected to peer roles or applications is central. Use catalog for inventories indexed by category or code; use reference for practical guides combining facts, prices, tips or specifications across topics. Classify by purpose rather than visual styling.
+Write topic, summary, sections and reasons in the requested locale. Keep kind as a code and language as the source ISO code. Give up to 12 ordered section labels and 1-3 distinct
 ranked recommendations with reasons specific to this source. For each layout listing variants choose exactly one of its own variant IDs based on the content, and explain the choice. Omit variantId for all other layouts.
 Available layouts:
 `)
