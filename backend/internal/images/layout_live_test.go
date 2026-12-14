@@ -18,7 +18,15 @@ var liveLayout = flag.String("live-layout", "", "Comma-separated case IDs or all
 var layoutRuns = flag.Int("layout-runs", 1, "Attempts per case")
 var layoutReport = flag.String("layout-report", "", "New report file path")
 
+// Review is filled by a human on a copy of the report, never by the model under test.
+type semanticReview struct {
+	TopicCorrect     bool
+	StructureCorrect bool
+	SummaryFaithful  bool
+}
+
 type trial struct {
+	Review    *semanticReview `json:",omitempty"`
 	Case      evalCase
 	Run       int
 	Actual    *layoutReview
@@ -80,8 +88,11 @@ func TestLiveLayout(t *testing.T) {
 		Started time.Time
 		Planned int
 		Trials  []trial
-	}{g.cfg.Model, time.Now().UTC(), len(cases) * *layoutRuns, nil}
+		Score   evalScore
+	}{g.cfg.Model, time.Now().UTC(), len(cases) * *layoutRuns, nil, evalScore{}}
 	defer func() {
+		report.Score = scoreTrials(report.Trials)
+		t.Logf("%+v", report.Score)
 		enc := json.NewEncoder(f)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(report); err != nil {
