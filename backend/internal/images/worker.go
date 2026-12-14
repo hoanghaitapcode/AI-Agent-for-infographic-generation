@@ -12,26 +12,30 @@ import (
 )
 
 type WorkerConfig struct {
-	WorkerID      string
-	Concurrency   int
-	PollInterval  time.Duration
-	LeaseDuration time.Duration // default 180s
-	RenewInterval time.Duration // default 15s
-	ExecTimeout   time.Duration // default 210s — phải lớn hơn provider client timeout (180s)
-	RetryWindow   time.Duration // default 300s
+	WorkerID          string
+	Concurrency       int
+	PollInterval      time.Duration
+	ReconcileInterval time.Duration
+	LeaseDuration     time.Duration // default 180s
+	RenewInterval     time.Duration // default 15s
+	ExecTimeout       time.Duration // default 210s — phải lớn hơn provider client timeout (180s)
+	RetryWindow       time.Duration // default 300s
 }
+
+const defaultReconcileInterval = 30 * time.Second
 
 func DefaultWorkerConfig() WorkerConfig {
 	idBytes := make([]byte, 8)
 	_, _ = rand.Read(idBytes)
 	return WorkerConfig{
-		WorkerID:      "worker-" + hex.EncodeToString(idBytes),
-		Concurrency:   1,
-		PollInterval:  500 * time.Millisecond,
-		LeaseDuration: 180 * time.Second,
-		RenewInterval: 15 * time.Second,
-		ExecTimeout:   210 * time.Second,
-		RetryWindow:   300 * time.Second,
+		WorkerID:          "worker-" + hex.EncodeToString(idBytes),
+		Concurrency:       1,
+		PollInterval:      500 * time.Millisecond,
+		ReconcileInterval: defaultReconcileInterval,
+		LeaseDuration:     180 * time.Second,
+		RenewInterval:     15 * time.Second,
+		ExecTimeout:       210 * time.Second,
+		RetryWindow:       300 * time.Second,
 	}
 }
 
@@ -69,6 +73,9 @@ func NewJobWorker(service *Service, repo Repository, executor Executor, store As
 	}
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 500 * time.Millisecond
+	}
+	if cfg.ReconcileInterval <= 0 {
+		cfg.ReconcileInterval = defaultReconcileInterval
 	}
 	if cfg.WorkerID == "" {
 		idBytes := make([]byte, 8)
@@ -292,6 +299,18 @@ func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, erro
 	return editor.Edit(ctx, req, job.ProviderRequestKey, validated.Bytes, validated.MIME)
 }
 
+func (w *JobWorker) reconcileJobs(ctx context.Context) {
+	reconcileCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	count, err := w.repo.ReconcileJobs(reconcileCtx)
+	if err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "image job reconciliation failed", "err", err)
+	}
+	if count > 0 {
+		slog.InfoContext(ctx, "image jobs reconciled", "count", count)
+	}
+}
+
 // Run bắt đầu worker loop với app lifecycle context.
 func (w *JobWorker) Run(appCtx context.Context) error {
 	w.mu.Lock()
@@ -302,10 +321,9 @@ func (w *JobWorker) Run(appCtx context.Context) error {
 	w.running = true
 	w.mu.Unlock()
 
-	// 1. Startup reconcile cho legacy/orphaned/expired jobs
-	if count, err := w.repo.ReconcileJobs(appCtx); err == nil && count > 0 {
-		slog.Info("Worker startup reconcile complete", "reconciledJobs", count)
-	}
+	w.reconcileJobs(appCtx)
+	reconcileTicker := time.NewTicker(w.cfg.ReconcileInterval)
+	defer reconcileTicker.Stop()
 
 	ticker := time.NewTicker(w.cfg.PollInterval)
 	defer ticker.Stop()
@@ -329,6 +347,9 @@ func (w *JobWorker) Run(appCtx context.Context) error {
 			w.running = false
 			w.mu.Unlock()
 			return nil
+
+		case <-reconcileTicker.C:
+			w.reconcileJobs(appCtx)
 
 		case <-w.trigger:
 			// Drain any pending trigger signals
