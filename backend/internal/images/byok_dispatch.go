@@ -32,22 +32,34 @@ type ImageBillingVault interface {
 // providerRequestKey is the separate, non-secret operation identifier.
 type BYOKExecutor func(ctx context.Context, apiKey string, req GenerateRequest, providerRequestKey string) (ImageResult, error)
 
+// BYOKEditExecutor receives a fixed source and a resolver for authenticated
+// status checks after submission. The resolver must never be used to resubmit.
+type BYOKEditExecutor func(ctx context.Context, apiKey string, req GenerateRequest, providerRequestKey string, source []byte, mime string, pollKey func(context.Context) (string, error)) (ImageResult, error)
+
+type imageBillingExecutors struct {
+	generate BYOKExecutor
+	edit     BYOKEditExecutor
+}
+
 type imageBillingConfig struct {
 	acceptNew bool
 	vault     ImageBillingVault
-	executors map[imagebilling.Provider]BYOKExecutor
+	executors map[imagebilling.Provider]imageBillingExecutors
 }
 
 func (s *Service) SetImageBilling(vault ImageBillingVault, executors map[imagebilling.Provider]BYOKExecutor, acceptNew bool) {
+	s.SetImageBillingWithEdit(vault, executors, nil, acceptNew)
+}
+
+func (s *Service) SetImageBillingWithEdit(vault ImageBillingVault, generation map[imagebilling.Provider]BYOKExecutor, edits map[imagebilling.Provider]BYOKEditExecutor, acceptNew bool) {
 	config := imageBillingConfig{
 		acceptNew: acceptNew,
 		vault:     vault,
-		executors: make(map[imagebilling.Provider]BYOKExecutor, len(executors)),
+		executors: make(map[imagebilling.Provider]imageBillingExecutors),
 	}
-	for provider, executor := range executors {
-		_, err := imagebilling.Normalize(&imagebilling.Selection{Source: imagebilling.User, Provider: provider, CredentialID: "capability"})
-		if err == nil && executor != nil {
-			config.executors[provider] = executor
+	for _, provider := range []imagebilling.Provider{imagebilling.GPTi2, imagebilling.OpenAI, imagebilling.Gemini} {
+		if generate, edit := generation[provider], edits[provider]; generate != nil || edit != nil {
+			config.executors[provider] = imageBillingExecutors{generate: generate, edit: edit}
 		}
 	}
 	s.mu.Lock()
@@ -56,20 +68,56 @@ func (s *Service) SetImageBilling(vault ImageBillingVault, executors map[imagebi
 }
 
 func (s *Service) ImageBillingProviders() []imagebilling.Provider {
+	return s.imageBillingProviders(JobKindGenerate)
+}
+
+func (s *Service) ImageEditBillingProviders() []imagebilling.Provider {
+	return s.imageBillingProviders(JobKindEdit)
+}
+
+func platformEditAvailable(worker *JobWorker, mode string) bool {
+	if worker == nil || mode == "unavailable" {
+		return false
+	}
+	_, ok := worker.executor.(EditExecutor)
+	return ok
+}
+
+func (s *Service) PlatformEditAvailable() bool {
+	mode := s.ProviderMode()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return platformEditAvailable(s.worker, mode)
+}
+
+func (s *Service) imageBillingProviders(kind string) []imagebilling.Provider {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.imageBilling.acceptNew || s.imageBilling.vault == nil || s.worker == nil {
 		return nil
 	}
 	out := make([]imagebilling.Provider, 0, len(s.imageBilling.executors))
-	for provider := range s.imageBilling.executors {
-		out = append(out, provider)
+	for provider, executor := range s.imageBilling.executors {
+		if executor.supports(kind) {
+			out = append(out, provider)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
 
-func (s *Service) billingExecution(provider imagebilling.Provider) (ImageBillingVault, BYOKExecutor, *JobWorker, bool) {
+func (e imageBillingExecutors) supports(kind string) bool {
+	switch kind {
+	case "", JobKindGenerate:
+		return e.generate != nil
+	case JobKindEdit:
+		return e.edit != nil
+	default:
+		return false
+	}
+}
+
+func (s *Service) billingExecution(provider imagebilling.Provider) (ImageBillingVault, imageBillingExecutors, *JobWorker, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.imageBilling.vault, s.imageBilling.executors[provider], s.worker, s.imageBilling.acceptNew
@@ -82,11 +130,15 @@ func (s *Service) validateNewBilling(ctx context.Context, ownerID string, billin
 		}
 		return nil
 	}
+	return s.validateNewPersonalBilling(ctx, ownerID, billing, JobKindGenerate)
+}
+
+func (s *Service) validateNewPersonalBilling(ctx context.Context, ownerID string, billing imagebilling.Selection, kind string) error {
 	if ownerID == "" {
 		return ErrProjectNotFound
 	}
-	vault, execute, worker, acceptNew := s.billingExecution(billing.Provider)
-	if !acceptNew || vault == nil || execute == nil || worker == nil {
+	vault, executor, worker, acceptNew := s.billingExecution(billing.Provider)
+	if !acceptNew || vault == nil || !executor.supports(kind) || worker == nil {
 		return ErrProviderUnavailable
 	}
 	if err := vault.Validate(ctx, ownerID, credentials.Provider(billing.Provider), billing.CredentialID); err != nil {
@@ -102,29 +154,38 @@ func (j *Job) isBYOK() bool {
 	return j.billing.Source == imagebilling.User || j.billingOwnerID != "" || j.billingInvalid
 }
 
-func (s *Service) executeBYOK(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
+func (s *Service) executeBYOK(ctx context.Context, job *Job, req GenerateRequest, source []byte, mime string) (ImageResult, error) {
 	billing, err := imagebilling.Normalize(&job.billing)
 	if err != nil || job.billingInvalid || billing.Source != imagebilling.User || job.billingOwnerID == "" {
 		return ImageResult{}, safeBYOKFailure("provider_unavailable")
 	}
-	if !s.repo.VerifyProjectOwner(ctx, job.ProjectID, job.billingOwnerID) {
-		return ImageResult{}, safeBYOKFailure("image_credential_not_found")
-	}
-	vault, execute, _, _ := s.billingExecution(billing.Provider)
-	if vault == nil || execute == nil {
+	vault, executor, _, _ := s.billingExecution(billing.Provider)
+	if vault == nil || !executor.supports(job.Kind) {
 		return ImageResult{}, safeBYOKFailure("provider_unavailable")
 	}
-	apiKey, err := vault.Resolve(ctx, job.billingOwnerID, credentials.Provider(billing.Provider), billing.CredentialID)
-	if err != nil {
-		if errors.Is(err, credentials.ErrNotFound) {
-			return ImageResult{}, safeBYOKFailure("image_credential_not_found")
+	resolve := func(ctx context.Context) (string, error) {
+		if !s.repo.VerifyProjectOwner(ctx, job.ProjectID, job.billingOwnerID) {
+			return "", safeBYOKFailure("image_credential_not_found")
 		}
-		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+		key, err := vault.Resolve(ctx, job.billingOwnerID, credentials.Provider(billing.Provider), billing.CredentialID)
+		if errors.Is(err, credentials.ErrNotFound) {
+			return "", safeBYOKFailure("image_credential_not_found")
+		}
+		if err != nil || key == "" || ctx.Err() != nil {
+			return "", safeBYOKFailure("provider_unavailable")
+		}
+		return key, nil
 	}
-	if ctx.Err() != nil {
-		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+	apiKey, err := resolve(ctx)
+	if err != nil {
+		return ImageResult{}, err
 	}
-	result, err := execute(ctx, apiKey, req, job.ProviderRequestKey)
+	var result ImageResult
+	if job.Kind == JobKindEdit {
+		result, err = executor.edit(ctx, apiKey, req, job.ProviderRequestKey, source, mime, resolve)
+	} else {
+		result, err = executor.generate(ctx, apiKey, req, job.ProviderRequestKey)
+	}
 	if err == nil {
 		// The worker only needs our internal job ID and staged bytes after
 		// success. Do not persist or expose an untrusted upstream identifier.
@@ -151,6 +212,8 @@ func safeBYOKFailure(code string) *ClassifiedError {
 		"invalid_request":             "The selected provider did not accept the request.",
 		"invalid_size":                "The selected provider does not support this image size.",
 		"invalid_quality":             "The selected provider does not support this image quality.",
+		"invalid_source_image":        "The source image is invalid or exceeds the edit limit.",
+		"source_image_unavailable":    "The source image could not be loaded.",
 		"provider_no_image":           "The provider did not return an image.",
 		"invalid_image":               "The provider returned an invalid image.",
 		"provider_response_too_large": "The provider result exceeded the permitted size.",
@@ -189,6 +252,18 @@ func GeminiImageBillingExecutor(adapter byokprovider.Adapter) BYOKExecutor {
 			return ImageResult{}, safeBYOKFailure("invalid_request")
 		}
 		result, err := adapter.Generate(ctx, key, byokprovider.Options{Prompt: req.Prompt})
+		return ImageResult{ImageBytes: result.Bytes, MIMEType: result.MIME}, err
+	}
+}
+
+// PersonalImageEditExecutor uses shared provider defaults for prompt-based
+// edits. GPTi2-specific size and quality are not sent to OpenAI or Gemini.
+func PersonalImageEditExecutor(adapter byokprovider.Adapter) BYOKEditExecutor {
+	if adapter == nil {
+		return nil
+	}
+	return func(ctx context.Context, key string, req GenerateRequest, _ string, source []byte, mime string, _ func(context.Context) (string, error)) (ImageResult, error) {
+		result, err := adapter.Edit(ctx, key, byokprovider.Options{Prompt: req.Prompt}, byokprovider.Image{Bytes: source, MIME: mime})
 		return ImageResult{ImageBytes: result.Bytes, MIMEType: result.MIME}, err
 	}
 }

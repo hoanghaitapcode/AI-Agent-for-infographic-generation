@@ -1,9 +1,9 @@
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { fixture } from "@/features/editor/tests/fixture";
-import type { EditImageRequest, ImageEditJob, ImageVersion } from "@/features/images/api";
+import type { CapabilitiesResponse, EditImageRequest, ImageEditJob, ImageVersion } from "@/features/images/api";
 import { GenerationPage } from "./GenerationPage";
 
 const router = { push: vi.fn(), replace: vi.fn() };
@@ -22,7 +22,7 @@ const version = (versionNumber: number, parentVersionId: string | null = null): 
 
 type Incoming = { path: string; method: string; body: unknown };
 
-function stubWorkspace(handle: (request: Incoming) => Response | Promise<Response>) {
+function stubWorkspace(handle: (request: Incoming) => Response | Promise<Response>, capabilities?: () => CapabilitiesResponse | Response) {
   const calls: Incoming[] = [];
   vi.stubGlobal("fetch", async (url: RequestInfo | URL, options?: RequestInit) => {
     const request = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body };
@@ -32,7 +32,10 @@ function stubWorkspace(handle: (request: Incoming) => Response | Promise<Respons
     if (request.path === `${path}/document` && request.method === "GET") return Response.json({ ...fixture(), documentId: artifactId, elements: [] });
     if (request.path === path) return Response.json({ artifact: { id: artifactId, prompt: "" } });
     if (request.path === `${path}/jobs/latest`) return Response.json({ job: null });
-    if (request.path === "/api/v1/capabilities") return Response.json({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" } });
+    if (request.path === "/api/v1/capabilities") {
+      const response = capabilities?.() ?? { providerMode: "real", imageGeneration: { available: true, providerMode: "real" } };
+      return response instanceof Response ? response : Response.json(response);
+    }
     if (request.path.startsWith("/api/v1/assets/") && request.method === "GET") return new Response(new Blob(["test"], { type: "image/png" }));
     return handle(request);
   });
@@ -196,3 +199,117 @@ it("only checks the known job after an unknown provider outcome until a new char
   expect(requests[1]).toEqual({ ...requests[0], idempotencyKey: expect.any(String) });
   expect(requests[1].idempotencyKey).not.toBe(requests[0].idempotencyKey);
 });
+
+it("freezes the private edit independently from Generate and replays it after reload even when admission turns off", async () => {
+  const first = version(1);
+  const credentialId = "55555555-5555-4555-8555-555555555555";
+  let admit = true;
+  let posts = 0;
+  const calls = stubWorkspace(request => {
+    if (request.path === "/api/v1/me/image-credentials") return Response.json({ credentials: [{
+      id: credentialId, label: "OpenAI test", provider: "openai", status: "active",
+    }] });
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [first], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    if (request.path === `${path}/images/edit`) {
+      if (++posts === 1) return new Promise<Response>(() => {});
+      return Response.json({ ...(request.body as EditImageRequest), kind: "edit_image", jobId, projectId, artifactId,
+        status: "succeeded", resultAssetId: "new-image", versionId: "new-version" }, { status: 202 });
+    }
+    return new Response("", { status: 404 });
+  }, () => ({
+    providerMode: "unavailable", imageGeneration: { providerMode: "unavailable", available: false, byokProviders: ["gemini"] },
+    imageEdit: { available: false, byokProviders: admit ? ["openai"] : [] },
+  }));
+  const mounted = await mount();
+  const editBilling = within(screen.getByRole("group", { name: "Nguồn thanh toán chỉnh ảnh" }));
+  const editSource = () => editBilling.getByRole<HTMLSelectElement>("combobox", { name: "Nguồn thanh toán chỉnh ảnh" });
+  const editSubmit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Chỉnh ảnh" });
+  expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "Gemini API" }).disabled).toBe(true);
+  expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "GPTi2 mặc định của InfoCraft" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền");
+  expect(editSubmit().disabled).toBe(true);
+  fireEvent.change(editSource(), { target: { value: "openai" } });
+  expect(editSubmit().disabled).toBe(true);
+  fireEvent.change(editBilling.getByRole("combobox", { name: "Khóa cá nhân" }), { target: { value: credentialId } });
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Nguồn phí" }).value).toBe("platform");
+  submit();
+  await tick(15000);
+  expect(posts).toBe(1);
+  mounted.unmount();
+  admit = false;
+  sessionIdentity.end(); // invalidate the capabilities cache; the same owner signs in again on mount
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Thử lại yêu cầu chỉnh cũ" }));
+  await tick();
+  const requests = calls.filter(call => call.path === `${path}/images/edit`);
+  expect(requests).toHaveLength(2);
+  expect(requests[0].body).toEqual({ sourceVersionId: first.versionId, prompt: "Đổi nền", idempotencyKey: expect.any(String),
+    imageBilling: { source: "user", provider: "openai", credentialId } });
+  expect(requests[1].body).toEqual(requests[0].body);
+  expect(screen.getByRole("button", { name: "Xem ảnh đã chỉnh" })).toBeTruthy();
+});
+
+it("recovers platform editing after a failed capability request without refreshing Studio", async () => {
+  const first = version(1);
+  let recovered = false;
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [first], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  }, () => recovered ? {
+    providerMode: "real",
+    imageGeneration: { providerMode: "real", available: true },
+    imageEdit: { available: true },
+  } : Response.json({ error: { code: "dependency_unavailable" } }, { status: 503 }));
+  await mount();
+
+  const reads = (endpoint: string) => calls.filter(call => call.path === endpoint).length;
+  const capabilityReads = reads("/api/v1/capabilities");
+  const documentReads = reads(`${path}/document`);
+  const file = screen.getByLabelText<HTMLInputElement>("Tải ảnh nguồn");
+  expect(file.disabled).toBe(true);
+  expect(screen.getByText("Không thể kiểm tra chế độ sinh ảnh.")).toBeTruthy();
+
+  recovered = true;
+  fireEvent.click(screen.getByRole("button", { name: "Tải lại cấu hình ảnh" }));
+  await tick();
+  expect(reads("/api/v1/capabilities")).toBe(capabilityReads + 1);
+  expect(reads(`${path}/document`)).toBe(documentReads);
+  expect(screen.getByLabelText("Tải ảnh nguồn")).toBe(file);
+  expect(file.disabled).toBe(false);
+  expect(screen.queryByText("Không thể kiểm tra chế độ sinh ảnh.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Chỉnh ảnh" }).disabled).toBe(false);
+});
+
+it.each([[false, "Thêm khóa"], [true, "Quản lý khóa"]])(
+  "returns focus to Edit's key management trigger (active key: %s)", async (hasKey, label) => {
+    stubWorkspace(request => {
+      if (request.path === "/api/v1/me/image-credentials") return Response.json({ credentials: hasKey ? [{
+        id: "openai-fixture", label: "OpenAI test", provider: "openai", status: "active",
+      }] : [] });
+      if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [], nextBefore: null });
+      if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+      return new Response("", { status: 404 });
+    }, () => ({
+      providerMode: "unavailable", imageGeneration: { providerMode: "unavailable", available: false },
+      imageEdit: { available: false, byokProviders: ["openai"] },
+    }));
+    await mount();
+    expect(screen.queryByRole("combobox", { name: "Nguồn phí" })).toBeNull();
+    const editBilling = within(screen.getByRole("group", { name: "Nguồn thanh toán chỉnh ảnh" }));
+    fireEvent.change(editBilling.getByRole("combobox", { name: "Nguồn thanh toán chỉnh ảnh" }), { target: { value: "openai" } });
+    const opener = editBilling.getByRole("button", { name: label });
+    opener.focus();
+    fireEvent.click(opener);
+    const close = screen.getByRole("button", { name: "Đóng phần quản lý khóa" });
+    expect(document.activeElement).not.toBe(opener);
+    close.focus();
+    fireEvent.click(close);
+    expect(screen.queryByRole("button", { name: "Đóng phần quản lý khóa" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  },
+);

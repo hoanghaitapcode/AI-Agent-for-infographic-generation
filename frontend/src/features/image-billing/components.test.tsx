@@ -51,8 +51,9 @@ it("does not submit the surrounding generation form when managing keys", () => {
       labels={labels}
     />
   </form>);
-  fireEvent.click(screen.getByRole("button", { name: labels.addCredential }));
-  expect(manage).toHaveBeenCalledWith("gemini");
+  const opener = screen.getByRole("button", { name: labels.addCredential });
+  fireEvent.click(opener);
+  expect(manage).toHaveBeenCalledWith("gemini", opener);
   expect(submit).not.toHaveBeenCalled();
 });
 
