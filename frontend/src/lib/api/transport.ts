@@ -135,12 +135,13 @@ function responseHeaders(response: Response): Headers {
   return response.headers ?? new Headers();
 }
 
-async function readJsonBody(response: Response): Promise<unknown> {
+async function readJsonBody(response: Response, signal: AbortSignal): Promise<unknown> {
   const contentType = responseHeaders(response).get("Content-Type") ?? "";
   if (contentType && !contentType.includes("application/json")) return null;
   try {
     return await response.json();
   } catch {
+    signal.throwIfAborted();
     return null;
   }
 }
@@ -163,12 +164,9 @@ export function createTransport(config: TransportConfig = {}): TransportRequest 
     const body = encodeBody(options.body, headers);
 
     const controller = new AbortController();
-    let timedOut = false;
+    const { signal } = controller;
     const timer = options.timeoutMs
-      ? clock.setTimeout(() => {
-          timedOut = true;
-          controller.abort("timeout");
-        }, options.timeoutMs)
+      ? clock.setTimeout(() => controller.abort("timeout"), options.timeoutMs)
       : undefined;
 
     const onCallerAbort = () => controller.abort(options.signal?.reason ?? "cancelled");
@@ -177,55 +175,57 @@ export function createTransport(config: TransportConfig = {}): TransportRequest 
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    let response: Response;
     try {
-      controller.signal.throwIfAborted();
-      response = await baseFetch(path, {
+      signal.throwIfAborted();
+      const response = await baseFetch(path, {
         method,
         headers,
         body,
         credentials: "same-origin",
         cache: options.cache ?? "no-store",
-        signal: controller.signal,
+        signal,
       });
+      signal.throwIfAborted();
+      const raw = response.status === 204 ? undefined : await readJsonBody(response, signal);
+      signal.throwIfAborted();
+
+      if (!response.ok) {
+        const envelope = readErrorEnvelope(raw);
+        throw new TransportError("http", safeHttpMessage(response.status, response.statusText, envelope.message), {
+          status: response.status,
+          code: envelope.code,
+          currentRevision: envelope.currentRevision,
+          httpMessage: envelope.message,
+        });
+      }
+
+      try {
+        return decode({ status: response.status, body: raw, headers: responseHeaders(response) });
+      } catch (cause) {
+        if (isTransportError(cause)) throw cause;
+        throw new TransportError("invalid_response", "API returned an unexpected payload.", {
+          status: response.status,
+          cause,
+        });
+      }
     } catch (cause) {
-      const reason = controller.signal.reason;
-      if (timedOut) throw new TransportError("timeout", "Request deadline exceeded.", { cause });
-      if (options.signal?.aborted) {
-        throw new TransportError("cancelled", "Request cancelled by caller.", { cause, code: String(reason ?? "cancelled") });
+      if (signal.aborted) {
+        const { reason } = signal;
+        if (reason === "timeout" || (reason instanceof DOMException && reason.name === "TimeoutError")) {
+          throw new TransportError("timeout", "Request deadline exceeded.", { cause });
+        }
+        throw new TransportError("cancelled", "Request cancelled by caller.", {
+          cause,
+          code: typeof reason === "string" ? reason : "cancelled",
+        });
       }
-      if (reason === "timeout") throw new TransportError("timeout", "Request deadline exceeded.", { cause });
-      if (reason === "cancelled" || reason === "scope_changed" || reason === "session_changed") {
-        throw new TransportError("cancelled", "Request cancelled.", { cause, code: String(reason) });
-      }
+      if (isTransportError(cause)) throw cause;
       throw new TransportError("network", "Network error while calling the API.", { cause });
     } finally {
       if (timer !== undefined) clock.clearTimeout(timer);
       options.signal?.removeEventListener("abort", onCallerAbort);
     }
 
-    if (!response.ok) {
-      const raw = await readJsonBody(response);
-      const envelope = readErrorEnvelope(raw);
-      throw new TransportError("http", safeHttpMessage(response.status, response.statusText, envelope.message), {
-        status: response.status,
-        code: envelope.code,
-        currentRevision: envelope.currentRevision,
-        httpMessage: envelope.message,
-      });
-    }
-
-    if (response.status === 204) return decode({ status: response.status, body: undefined, headers: responseHeaders(response) });
-    const raw = await readJsonBody(response);
-    try {
-      return decode({ status: response.status, body: raw, headers: responseHeaders(response) });
-    } catch (cause) {
-      if (isTransportError(cause)) throw cause;
-      throw new TransportError("invalid_response", "API returned an unexpected payload.", {
-        status: response.status,
-        cause,
-      });
-    }
   };
 }
 
