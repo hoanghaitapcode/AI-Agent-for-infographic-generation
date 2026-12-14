@@ -115,8 +115,8 @@ function imageVersionsPath(projectId: string, artifactId: string) {
   return `${artifactPath(projectId, artifactId)}/image-versions`;
 }
 
-export function listImageVersions(projectId: string, artifactId: string, before: number | null, signal: AbortSignal) {
-  const query = new URLSearchParams({ limit: "20" });
+export function listImageVersions(projectId: string, artifactId: string, before: number | null, signal: AbortSignal, limit = 20) {
+  const query = new URLSearchParams({ limit: String(limit) });
   if (before !== null) query.set("before", String(before));
   return apiClient<ImageVersionPage>(`${imageVersionsPath(projectId, artifactId)}?${query}`, { signal, timeoutMs: 15000, cache: "no-store" });
 }

@@ -13,6 +13,9 @@ for (const theme of ["light", "dark"] as const) test(`landing ${theme} fits mobi
   await expect(page.locator(".landing-theme").first()).toHaveCSS("background-color", theme === "dark" ? "rgb(17, 19, 21)" : "rgb(243, 244, 246)");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("color", theme === "dark" ? "rgb(245, 246, 247)" : "rgb(16, 19, 28)");
   await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => page.locator("#templates article").first().evaluate(
+    article => article.checkVisibility({ opacityProperty: true }),
+  )).toBe(true);
   for (const width of [320, 360, 375, 390, 414, 600, 768, 850, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `viewport ${width}`).toBe(true);
@@ -21,6 +24,22 @@ for (const theme of ["light", "dark"] as const) test(`landing ${theme} fits mobi
     }
   }
   expect(errors).toEqual([]);
+});
+
+test("mobile poster preview can be changed and reset without covering the poster", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const demo = page.getByRole("figure");
+  const poster = demo.getByRole("heading", { name: "Một thành phố, nhiều thay đổi." }).locator("../..");
+  const change = demo.getByRole("button", { name: "Đổi hình khung 2 thành xe đạp" });
+  await expect(change).toBeVisible();
+  const bounds = (await poster.boundingBox())!;
+  const action = (await change.boundingBox())!;
+  expect(action.x >= bounds.x + bounds.width || action.y >= bounds.y + bounds.height).toBe(true);
+  await change.click();
+  await expect(demo.getByRole("status")).toContainText(/khung 2/i);
+  await demo.getByRole("button", { name: "Xem lại hình ban đầu" }).click();
+  await expect(change).toBeVisible();
 });
 
 test("gallery filter, FAQ and calls to action work", async ({ page }) => {

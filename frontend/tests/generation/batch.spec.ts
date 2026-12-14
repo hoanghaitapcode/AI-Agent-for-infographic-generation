@@ -37,12 +37,12 @@ function batchOf(status: string, pages: PageState[], providerMode = "mock"): Bat
 }
 const ready = (index: number, values: Record<string, unknown> = {}) => batchPage(index, { state: "succeeded", attempt: 1, assetId: assets[index], ...values });
 
-async function batchFixture(page: Page, initial: Batch | null, providerMode = "mock") {
+async function batchFixture(page: Page, initial: Batch | null, providerMode = "mock", outlineStatus: "approved" | "draft" = "approved") {
   const scope = { projectId, artifactId, createdAt };
   const state = { batch: initial, posts: [] as { path: string; body: Record<string, unknown> }[], unhandled: [] as string[], revision: 2 };
   const workspace = {
     projectId, artifactId, version: 6, sourceId, briefId, analysisId, directionSetId: setId, directionId: "list",
-    outlineId, approvedOutlineId: outlineId,
+    outlineId, approvedOutlineId: outlineStatus === "approved" ? outlineId : null,
   };
   const evidence = { sourceId, start: 0, end: text.length, quote: text };
   const json: Record<string, unknown> = {
@@ -60,7 +60,7 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
       options: [{ id: "list", format: "list", style: "friendly", palette: "green", reason: "One point reads as a list.", supportingUnitIds: ["u0"] }],
     } },
     [`/outlines/${outlineId}`]: { outline: {
-      ...scope, id: outlineId, status: "approved", contentHash: "hash-1", sourceId, briefId, analysisId,
+      ...scope, id: outlineId, status: outlineStatus, contentHash: "hash-1", sourceId, briefId, analysisId,
       directionSetId: setId, directionId: "list", style: "friendly", palette: "green",
       pages: [
         { id: "page-1", title: "Sort", sections: [{ id: "s1", heading: "Sort waste", text, unitIds: ["u0"], preservedFactIds: [], origin: "source" }] },
@@ -111,6 +111,29 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
   return state;
 }
 
+test("mobile outline review keeps actions visible and returns keyboard focus", async ({ page, context, baseURL }) => {
+  await context.addCookies([
+    { name: "infocraft_locale", value: "en", url: baseURL! },
+    { name: "infocraft_theme", value: "dark", url: baseURL! },
+  ]);
+  await page.setViewportSize({ width: 390, height: 570 });
+  await batchFixture(page, null, "mock", "draft");
+  await page.goto(routePath);
+  const trigger = page.getByRole("button", { name: "Approve outline", exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Review before approval" });
+  const confirm = dialog.getByRole("button", { name: "Confirm approval" });
+  await expect(confirm).toBeInViewport();
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await expect(confirm).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(confirm).toBeDisabled();
+});
+
 test("an approved outline is generated after confirmation, restored on reload and saved per image", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const state = await batchFixture(page, null);
@@ -120,7 +143,7 @@ test("an approved outline is generated after confirmation, restored on reload an
   await expect(panel.getByText("Mock mode", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Generate 2 images" }).click();
   const sheet = page.getByRole("dialog", { name: "Generate 2 images from the approved outline?" });
-  await expect(sheet.getByText("2 new artifacts will be created in this project, each holding one image.")).toBeVisible();
+  await expect(sheet.getByText("2 new designs will be created in this project, each holding one image.")).toBeVisible();
   await expect(sheet.getByText("Mock mode: images are samples and nothing is charged.")).toBeVisible();
   await expect(sheet.getByText(/Each page is one raster image/)).toBeVisible();
   expect(state.posts).toHaveLength(0);
@@ -135,16 +158,16 @@ test("an approved outline is generated after confirmation, restored on reload an
   await expect(panel.getByRole("img")).toHaveCount(2);
   await page.reload();
   await expect(panel.getByText("2 of 2 images generated")).toBeVisible();
-  await expect(panel.getByRole("link", { name: "Open artifact" }).first()).toHaveAttribute("href", `/projects/${projectId}/artifacts/${outputs[0]}`);
+  await expect(panel.getByRole("link", { name: "Open design" }).first()).toHaveAttribute("href", `/projects/${projectId}/artifacts/${outputs[0]}`);
   expect(state.posts).toHaveLength(1);
 
-  await panel.getByRole("button", { name: "Save image to artifact" }).first().click();
-  const confirm = page.getByRole("dialog", { name: "Save image to artifact?" });
+  await panel.getByRole("button", { name: "Save image to design" }).first().click();
+  const confirm = page.getByRole("dialog", { name: "Save image to design?" });
   await expect(confirm).toContainText("Sort waste at home");
   expect(state.posts).toHaveLength(1);
   await confirm.getByRole("button", { name: "Save image" }).click();
-  await expect(panel.getByText("Saved to artifact")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Save image to artifact" })).toHaveCount(1);
+  await expect(panel.getByText("Saved to design")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Save image to design" })).toHaveCount(1);
   expect(state.posts.map(post => post.path)).toEqual(["/generation-batches", `/generation-batches/${batchId}/pages/page-1/apply`]);
   expect(state.unhandled).toEqual([]);
 });
@@ -164,6 +187,12 @@ test("mobile dark: a failed page is retried and an unknown outcome is ended from
   await expect(panel.getByText("Nhà cung cấp thật", { exact: true })).toBeVisible();
   await expect(panel.getByText("Nhà cung cấp không phản hồi kịp. Bạn có thể thử lại.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const firstPage = panel.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Lưu ảnh vào thiết kế" }) });
+  const cardBounds = await firstPage.boundingBox();
+  const actionBounds = await firstPage.getByRole("button", { name: "Lưu ảnh vào thiết kế" }).boundingBox();
+  expect(actionBounds!.x + actionBounds!.width).toBeLessThanOrEqual(cardBounds!.x + cardBounds!.width);
+  await page.setViewportSize({ width: 390, height: 844 });
 
   const retry = panel.getByRole("button", { name: "Thử lại trang này" });
   await expect(retry).toHaveCount(1);

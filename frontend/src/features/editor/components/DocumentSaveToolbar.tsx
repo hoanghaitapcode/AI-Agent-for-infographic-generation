@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import type { DocumentPersistenceControls } from "../hooks/useDocumentPersistence";
 import { SaveDocumentButton } from "./SaveDocumentButton";
 import { SaveStatus } from "./SaveStatus";
+import styles from "../editor.module.css";
 
 export function DocumentSaveToolbar({ persistence }: { persistence: DocumentPersistenceControls }) {
   const t = useTranslations();
@@ -13,11 +14,11 @@ export function DocumentSaveToolbar({ persistence }: { persistence: DocumentPers
   const descriptionId = useId();
   const busy = persistence.phase === "saving" || persistence.phase === "loading";
   const reload = async () => { setConfirmDiscard(false); await persistence.reload(true); };
-  return <section aria-label={t("editor.saveDocument")} className="space-y-3 rounded-xl border border-border bg-card p-4">
+  return <section aria-label={t("editor.saveDocument")} className={`${styles.saveToolbar} space-y-3 rounded-xl border border-border bg-card p-4`}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <SaveStatus state={persistence} />
       <div className="flex items-center gap-2">
-        <button type="button" disabled={busy} className="rounded-lg border border-input px-3 py-2 text-sm disabled:opacity-50"
+        <button type="button" disabled={busy} className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm disabled:opacity-50"
           onClick={() => { if (persistence.dirty) setConfirmDiscard(true); else void persistence.reload(); }}>
           {t("editor.reload")}
         </button>

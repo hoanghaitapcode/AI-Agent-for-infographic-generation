@@ -27,6 +27,16 @@ describe("translation catalogs", () => {
     expect(t("auth.showPassword", { label: "password" })).toBe("Show password");
     expect(t("editor.saved", { revision: 12 })).toBe("Saved · version 12");
   });
+  it.each([
+    ["en", enMessages, "1 layer", "2 layers", "1 example", "2 examples"],
+    ["vi", viMessages, "1 lớp", "2 lớp", "1 mẫu", "2 mẫu"],
+  ] as const)("formats layer and example counts in %s", (locale, messages, oneLayer, layers, oneExample, examples) => {
+    const t = createTranslator({ locale, messages });
+    expect(t("versionHistory.preview.meta.layers", { count: 1 })).toBe(oneLayer);
+    expect(t("versionHistory.preview.meta.layers", { count: 2 })).toBe(layers);
+    expect(t("landing.redesign.gallery.catalogCount", { count: 1 })).toBe(oneExample);
+    expect(t("landing.redesign.gallery.catalogCount", { count: 2 })).toBe(examples);
+  });
   it("rejects unsupported or malformed locales", () => {
     expect(isLocale("vi")).toBe(true);
     expect(isLocale("en")).toBe(true);

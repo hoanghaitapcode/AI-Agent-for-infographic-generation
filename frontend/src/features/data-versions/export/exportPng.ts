@@ -1,5 +1,11 @@
 import { renderSpecToCanvas } from "./canvasRenderer";
 import { ExportError, type ExportPngOptions, type ExportPngResult } from "./types";
+import type { DocumentSpec } from "../../editor/types";
+
+export function printableDocument(spec: DocumentSpec): DocumentSpec {
+  const elements = spec.elements.filter(element => element.kind !== "image" || element.assetId);
+  return elements.length === spec.elements.length ? spec : { ...spec, elements };
+}
 
 export function getExportFilename(projectId: string, revision: number): string {
   const safeProject = projectId.replace(/[^a-zA-Z0-9_-]/g, "_") || "project";

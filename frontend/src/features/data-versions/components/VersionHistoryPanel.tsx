@@ -4,12 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { DocumentSpec } from "../../editor/types";
 import type { CommitNotification } from "../../editor/persistence";
-import { useExportPng, type AssetLoader } from "../export";
+import { downloadBlob, printableDocument, useExportPng, type AssetLoader } from "../export";
 import { useVersionHistory } from "../hooks/useVersionHistory";
 import { versionErrorKind } from "../errors";
 import type { VersionAPI } from "../types";
-import { versionAPI } from "../api";
-import { createTimedRequest } from "@/lib/api/request";
 import { VersionList } from "./VersionList";
 import { VersionPreviewModal } from "./VersionPreviewModal";
 import { versionCache } from "../cache";
@@ -18,6 +16,7 @@ export interface VersionHistoryPanelProps {
   projectId: string;
   userId?: string;
   artifactId?: string | null;
+  documentId?: string;
   sessionEpoch?: number;
   baseRevision?: number;
   api?: VersionAPI;
@@ -55,6 +54,7 @@ export function VersionHistoryPanel({
   projectId,
   userId = "",
   artifactId = null,
+  documentId,
   sessionEpoch = 0,
   baseRevision,
   api,
@@ -123,6 +123,7 @@ export function VersionHistoryPanel({
     projectId,
     userId,
     artifactId,
+    documentId,
     sessionEpoch,
     api,
     pageSize,
@@ -136,8 +137,9 @@ export function VersionHistoryPanel({
   }, [subscribeCommit, historyInvalidatedByCommit, userId, projectId, artifactId, sessionEpoch]);
 
   const { exportPng, isExporting, exportError, clearExportError } = useExportPng({
-    projectId,
+    projectId: artifactId ?? projectId,
     loadAsset,
+    autoDownload: false,
   });
 
   if (!isOpen) return null;
@@ -219,16 +221,9 @@ export function VersionHistoryPanel({
         return;
       }
 
-      let targetSpec = previewSpec;
-      if (!targetSpec || targetSpec.revision !== revision) {
-        const request = createTimedRequest();
-        try {
-          targetSpec = await (api ?? versionAPI).get(projectId, revision, request.signal);
-          request.signal.throwIfAborted();
-        } finally { request.finish(); }
-      }
-      if (!isCurrent()) return;
-      await exportPng(targetSpec, false);
+      if (!previewSpec || previewSpec.revision !== revision) return;
+      const result = await exportPng(printableDocument(previewSpec));
+      if (isCurrent()) downloadBlob(result.blob, result.filename);
     } catch (error) {
       if (isCurrent()) {
         const code =
@@ -259,17 +254,13 @@ export function VersionHistoryPanel({
   return (
     <aside
       aria-label={t("panel.landmarkAria")}
-      className={`flex flex-col min-w-0 bg-card border border-border rounded-xl p-4 shadow-sm text-card-foreground ${className}`}
+      className={`flex min-w-0 flex-col rounded-lg border border-border bg-card p-3 text-card-foreground ${className}`}
     >
       {/* Top panel bar */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-lg" aria-hidden="true">🕒</span>
-          <span className="font-bold text-foreground text-sm truncate">
+      {onClose && <div className="mb-2 flex items-center justify-between">
+          <span className="text-sm font-bold text-foreground">
             {t("panel.title")}
           </span>
-        </div>
-        {onClose && (
           <button
             type="button"
             onClick={onClose}
@@ -290,11 +281,10 @@ export function VersionHistoryPanel({
               />
             </svg>
           </button>
-        )}
-      </div>
+      </div>}
 
       {/* Main List */}
-      <div className="flex-1 overflow-hidden">
+      <div className="min-w-0 flex-1">
         <VersionList
           versions={versions}
           loading={loading}
@@ -310,7 +300,7 @@ export function VersionHistoryPanel({
 
       {/* Snapshot Preview Modal */}
       <VersionPreviewModal
-        key={JSON.stringify([userId, projectId, artifactId, sessionEpoch])}
+        key={JSON.stringify([userId, projectId, artifactId, sessionEpoch, selectedRevision])}
         revision={selectedRevision}
         baseRevision={effectiveBaseRevision}
         spec={previewSpec}

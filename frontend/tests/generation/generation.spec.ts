@@ -45,7 +45,9 @@ test("sends the prompt and image options and applies the result after confirmati
   const api = await mockAPI(page);
   await page.goto(`/projects/${projectId}/generate`);
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/generate$`));
-  await expect(page.getByRole("heading", { name: "What will you imagine today?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Image Studio" })).toBeVisible();
+  await expect(page.getByLabel("Aspect ratio").locator("option:checked")).toHaveText("1:1 (Square)");
+  await expect(page.getByRole("button", { name: /^Standard/, pressed: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate illustration", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Minimal", exact: true })).toHaveCount(0);
@@ -65,7 +67,7 @@ test("sends the prompt and image options and applies the result after confirmati
   expect(api.saves).toHaveLength(1);
   await page.getByRole("button", { name: "Apply to document", exact: true }).click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(api.saves).toHaveLength(2);
   expect(errors).toEqual([]);
 });

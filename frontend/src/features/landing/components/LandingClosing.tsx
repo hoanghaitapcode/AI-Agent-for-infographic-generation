@@ -1,8 +1,6 @@
 import { useTranslations } from "next-intl";
-import { Sparkles } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Brand } from "@/components/common/Brand";
-import { Reveal } from "@/components/common/Reveal";
 import { SectionHeading } from "@/components/common/SectionHeading";
 import { ActionLink } from "@/components/common/ActionLink";
 import { FAQ_ITEMS, LANDING_NAV } from "../constants";
@@ -12,16 +10,15 @@ export function LandingClosing() {
   const t = useTranslations();
   return <>
     <section className={`${styles.container} ${styles.faqSection}`}>
-      <Reveal><SectionHeading eyebrow={t("landing.faqLabel")} title={t("landing.redesign.faq.title")} description={t("landing.redesign.faq.description")} /></Reveal>
+      <SectionHeading eyebrow={t("landing.faqLabel")} title={t("landing.redesign.faq.title")} description={t("landing.redesign.faq.description")} />
       <Accordion type="single" collapsible>{FAQ_ITEMS.map(key => <AccordionItem key={key} value={key}>
         <AccordionTrigger>{t(`landing.redesign.faq.${key}.question`)}</AccordionTrigger>
         <AccordionContent>{t(`landing.redesign.faq.${key}.answer`)}</AccordionContent>
       </AccordionItem>)}</Accordion>
     </section>
     <section className={`${styles.container} ${styles.ctaSection}`}>
-      <Reveal><span className={styles.ctaIcon}><Sparkles size={24} /></span><h2>{t("landing.redesign.cta.title")}</h2><p>{t("landing.redesign.cta.description")}</p>
-        <div className="mt-6"><ActionLink href="#start">{t("landing.redesign.cta.action")}</ActionLink></div>
-      </Reveal>
+      <div><h2>{t("landing.redesign.cta.title")}</h2><p>{t("landing.redesign.cta.description")}</p></div>
+      <ActionLink href="#start">{t("landing.redesign.cta.action")}</ActionLink>
     </section>
   </>;
 }

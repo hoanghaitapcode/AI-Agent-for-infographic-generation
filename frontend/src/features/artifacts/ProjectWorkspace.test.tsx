@@ -56,8 +56,8 @@ function view(id?: string) {
 
 it("retains project/list across create navigation and subsequent selection", async () => {
   const ui = render(view(firstId)); await screen.findByText("Generation ready");
-  fireEvent.click(screen.getAllByRole("button", { name: "Create artifact" })[0]);
-  fireEvent.change(screen.getByLabelText("Artifact name", { exact: true }), { target: { value: "Second" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "Create design" })[0]);
+  fireEvent.change(screen.getByLabelText("Design name", { exact: true }), { target: { value: "Second" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${base.replace('/api/v1', '')}/${secondId}`));
   ui.rerender(view(secondId)); await screen.findByRole("heading", { name: "Second" });
@@ -70,7 +70,7 @@ it("does not reread planning on rename or unrelated local renders", async () => 
   render(view(firstId)); await screen.findByText("Generation ready");
   const before = calls.length;
   fireEvent.click(screen.getByRole("button", { name: "Rename First" }));
-  fireEvent.change(screen.getByLabelText("Artifact name", { exact: true }), { target: { value: "Renamed" } });
+  fireEvent.change(screen.getByLabelText("Design name", { exact: true }), { target: { value: "Renamed" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByRole("heading", { name: "Renamed" });
   expect(calls.slice(before)).toEqual([`PATCH ${base}/${firstId}`]);

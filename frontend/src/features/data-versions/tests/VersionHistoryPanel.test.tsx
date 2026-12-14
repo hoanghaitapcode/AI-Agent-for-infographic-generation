@@ -147,8 +147,9 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
       expect(
         screen.getByRole("dialog", { name: "Xem trước phiên bản r2" })
       ).toBeTruthy();
+      expect(screen.getByRole("img", { name: "Xem trước phiên bản r2" })).toBeTruthy();
       expect(screen.getByText(/"Bản sửa đổi r2 cập nhật"/)).toBeTruthy();
-      expect(screen.getByText(/2 layer/)).toBeTruthy();
+      expect(screen.getByText("2 lớp")).toBeTruthy();
     });
   });
 
@@ -187,7 +188,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
       expect(
         screen.getByRole("dialog", { name: "Xem trước phiên bản r1" })
       ).toBeTruthy();
-      expect(screen.getByText(/Chỉ đọc \(Read-only\)/)).toBeTruthy();
+      expect(screen.getByText("Chỉ đọc")).toBeTruthy();
     });
 
     // Đóng preview
@@ -482,7 +483,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
 
     // Hiển thị thông báo lỗi và hướng dẫn mở khóa (localized từ error code, không in raw server message)
     await waitFor(() => {
-      expect(screen.getByText("❌ Lỗi khôi phục:")).toBeTruthy();
+      expect(screen.getByText("Lỗi khôi phục:")).toBeTruthy();
       expect(
         screen.getByText(
           "Không thể khôi phục: Một số thuộc tính trên bản nháp hiện tại đang bị khóa. Hãy mở khóa phần tử trước khi khôi phục."
@@ -547,7 +548,7 @@ describe("VersionHistoryPanel (Acceptance Criteria)", () => {
 
     // Hiển thị thông báo lỗi conflict (localized từ error code, không in raw server message)
     await waitFor(() => {
-      expect(screen.getByText("❌ Lỗi khôi phục:")).toBeTruthy();
+      expect(screen.getByText("Lỗi khôi phục:")).toBeTruthy();
       expect(
         screen.getByText(
           "Phiên bản đã thay đổi trên máy chủ. Vui lòng làm mới danh sách trước khi khôi phục."

@@ -1,20 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  ChevronRight,
   FileText,
-  MoveRight,
   Plus,
   Trash2,
   AlertTriangle,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/common/Modal";
 import type { Analysis, Outline, OutlineDraftContent, OutlineIssue, OutlineSection } from "./api";
 import styles from "./outline.module.css";
 
@@ -41,6 +40,8 @@ type OutlineEditorPanelProps = {
   onUpdateSection: (pageId: string, sectionId: string, patch: Partial<OutlineSection>) => void;
 };
 
+const emptyPages: OutlineDraftContent["pages"] = [];
+
 export function OutlineEditorPanel({
   outlineDraft,
   activeOutline,
@@ -64,12 +65,14 @@ export function OutlineEditorPanel({
   onUpdateSection,
 }: OutlineEditorPanelProps) {
   const t = useTranslations("outline");
+  const approvalButton = useRef<HTMLButtonElement>(null);
   const [showReview, setShowReview] = useState(false);
   const [ackCustom, setAckCustom] = useState(false);
   const [ackAmbiguities, setAckAmbiguities] = useState(false);
   const [ackUnmet, setAckUnmet] = useState(false);
+  const [approvalFailed, setApprovalFailed] = useState(false);
 
-  const pages = outlineDraft?.pages ?? [];
+  const pages = outlineDraft?.pages ?? emptyPages;
   const isApproved = activeOutline?.status === "approved" && !outlineDirty;
 
   // Analysis lookup
@@ -78,6 +81,7 @@ export function OutlineEditorPanel({
     analysis.units.forEach(u => u.facts.forEach(f => map.set(f.id, f.literal)));
     return map;
   }, [analysis]);
+  const unitsMap = useMemo(() => new Map(analysis.units.map(unit => [unit.id, unit.text])), [analysis]);
 
   // Coverage and budget calculations
   const coveredUnits = useMemo(() => {
@@ -114,6 +118,8 @@ export function OutlineEditorPanel({
   }, [pages]);
 
   const hasOverBudgetPage = pageBudgets.some(b => b.isOver);
+  const storedWarnings = outlineDirty ? [] : outlineIssues.filter(issue =>
+    issue.code === "optional_unit_omitted" || issue.code === "repetition_undeclared");
 
   const canApprove =
     missingRequiredUnits.length === 0 &&
@@ -126,14 +132,14 @@ export function OutlineEditorPanel({
     (!hasUnmetNotes || ackUnmet);
 
   async function handleConfirmApprove() {
+    setApprovalFailed(false);
     const acks: string[] = [];
     if (hasUserOrigin) acks.push("custom_content");
     if (hasAmbiguities) acks.push("ambiguities");
     if (hasUnmetNotes) acks.push("unmet_notes");
     const ok = await onApprove(acks);
-    if (ok) {
-      setShowReview(false);
-    }
+    if (ok) setShowReview(false);
+    else setApprovalFailed(true);
   }
 
   // When outline is empty (no draft, no candidate, no active outline)
@@ -142,14 +148,14 @@ export function OutlineEditorPanel({
       <section className={styles.section} aria-labelledby="outline-heading">
         <header className={styles.header}>
           <div>
-            <span className={styles.eyebrow}>{t("eyebrow")}</span>
-            <h3 id="outline-heading">{t("title")}</h3>
+            <h3 id="outline-heading" tabIndex={-1}>{t("title")}</h3>
             <p>{t("intro")}</p>
           </div>
         </header>
         <div className={styles.addPageRow}>
           <Button
             type="button"
+            className={styles.primaryAction}
             onClick={onGenerateOutline}
             disabled={disabled || busy || outlineWaiting}
           >
@@ -165,14 +171,13 @@ export function OutlineEditorPanel({
     <section className={styles.section} aria-labelledby="outline-heading">
       <header className={styles.header}>
         <div>
-          <span className={styles.eyebrow}>{t("eyebrow")}</span>
-          <h3 id="outline-heading">{t("title")}</h3>
+          <h3 id="outline-heading" tabIndex={-1}>{t("title")}</h3>
           <p>{t("intro")}</p>
         </div>
         <div className={styles.statusBadges}>
           <span className={styles.badge} data-status={isApproved ? "approved" : "draft"}>
             {isApproved ? <CheckCircle2 size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
-            {t(isApproved ? "approved" : "saveDraft")}
+            {t(isApproved ? "approved" : "draft")}
           </span>
           <span className={styles.badge}>{t("pageCount", { count: pages.length })}</span>
           <span className={styles.badge}>{t("totalSections", { count: totalSections })}</span>
@@ -180,11 +185,11 @@ export function OutlineEditorPanel({
       </header>
 
       {/* Issues and warnings banner */}
-      {(missingRequiredUnits.length > 0 || hasOverBudgetPage || outlineIssues.length > 0) && (
+      {(missingRequiredUnits.length > 0 || hasOverBudgetPage || storedWarnings.length > 0) && (
         <div className={styles.issuesBanner} role="alert">
           {missingRequiredUnits.map(u => (
             <div key={u.id} className={styles.warningItem}>
-              <AlertTriangle size={15} color="#e5484d" aria-hidden="true" />
+              <AlertTriangle size={15} aria-hidden="true" />
               <span>{t("warnings.missingRequired", { unitId: u.text })}</span>
             </div>
           ))}
@@ -192,11 +197,15 @@ export function OutlineEditorPanel({
             (b, idx) =>
               b.isOver && (
                 <div key={idx} className={styles.warningItem}>
-                  <AlertTriangle size={15} color="#e5484d" aria-hidden="true" />
-                  <span>{t("warnings.overBudget", { pageId: pages[idx].title || `Trang ${idx + 1}` })}</span>
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <span>{t("warnings.overBudget", { pageId: pages[idx].title || t("pageNumber", { count: idx + 1 }) })}</span>
                 </div>
               )
           )}
+          {storedWarnings.map((issue, index) => <div key={index} className={styles.warningItem}>
+            <AlertTriangle size={15} aria-hidden="true" />
+            <span>{t(`warnings.${issue.code}`)} {issue.unitId && unitsMap.get(issue.unitId)}</span>
+          </div>)}
         </div>
       )}
 
@@ -205,7 +214,7 @@ export function OutlineEditorPanel({
         {pages.map((page, pageIdx) => {
           const budget = pageBudgets[pageIdx] ?? { total: 0, isOver: false };
           return (
-            <article key={page.id} className={styles.pageCard} aria-labelledby={`page-title-${page.id}`}>
+            <article key={page.id} className={styles.pageCard} aria-label={t("pageNumber", { count: pageIdx + 1 })}>
               <div className={styles.pageHeader}>
                 <div className={styles.pageTitleArea}>
                   <span className={styles.pageNumber}>{pageIdx + 1}</span>
@@ -251,7 +260,7 @@ export function OutlineEditorPanel({
                       onClick={() => onRemovePage(page.id)}
                       aria-label={`${t("deletePage")} ${page.title}`}
                     >
-                      <Trash2 size={14} color="#e5484d" aria-hidden="true" />
+                      <Trash2 size={14} className="text-destructive" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
@@ -264,6 +273,7 @@ export function OutlineEditorPanel({
                     <div className={styles.sectionHeader}>
                       <input
                         className={styles.headingInput}
+                        aria-label={t("sectionHeading")}
                         placeholder={t("sectionHeading")}
                         value={section.heading}
                         disabled={disabled || busy}
@@ -279,7 +289,7 @@ export function OutlineEditorPanel({
                           size="sm"
                           disabled={disabled || busy || secIdx === 0}
                           onClick={() => onMoveSection(page.id, section.id, "up")}
-                          aria-label={t("movePageUp")}
+                          aria-label={t("moveSectionUp")}
                         >
                           <ArrowUp size={13} aria-hidden="true" />
                         </Button>
@@ -289,13 +299,13 @@ export function OutlineEditorPanel({
                           size="sm"
                           disabled={disabled || busy || secIdx === page.sections.length - 1}
                           onClick={() => onMoveSection(page.id, section.id, "down")}
-                          aria-label={t("movePageDown")}
+                          aria-label={t("moveSectionDown")}
                         >
                           <ArrowDown size={13} aria-hidden="true" />
                         </Button>
                         {pages.length > 1 && (
                           <select
-                            className="text-xs border rounded px-1 py-0.5 bg-background text-foreground"
+                            className={styles.moveSection}
                             value=""
                             aria-label={t("moveSectionToPage")}
                             disabled={disabled || busy}
@@ -304,11 +314,9 @@ export function OutlineEditorPanel({
                             }}
                           >
                             <option value="">{t("moveSectionToPage")}</option>
-                            {pages
-                              .filter(p => p.id !== page.id)
-                              .map((p, idx) => (
+                            {pages.map((p, idx) => p.id !== page.id && (
                                 <option key={p.id} value={p.id}>
-                                  {p.title || `Trang ${idx + 1}`}
+                                  {p.title || t("pageNumber", { count: idx + 1 })}
                                 </option>
                               ))}
                           </select>
@@ -321,13 +329,14 @@ export function OutlineEditorPanel({
                           onClick={() => onRemoveSection(page.id, section.id)}
                           aria-label={t("deleteSection")}
                         >
-                          <Trash2 size={13} color="#e5484d" aria-hidden="true" />
+                          <Trash2 size={13} className="text-destructive" aria-hidden="true" />
                         </Button>
                       </div>
                     </div>
 
                     <textarea
                       className={styles.sectionTextarea}
+                      aria-label={t("sectionText")}
                       placeholder={t("sectionText")}
                       value={section.text}
                       disabled={disabled || busy}
@@ -335,21 +344,19 @@ export function OutlineEditorPanel({
                       onChange={e => onUpdateSection(page.id, section.id, { text: e.target.value })}
                     />
 
-                    {/* Unit and fact tags */}
-                    {(section.unitIds.length > 0 || section.preservedFactIds.length > 0) && (
+                    {section.preservedFactIds.length > 0 && (
                       <div className={styles.tagsRow}>
-                        {section.unitIds.map(uId => (
-                          <span key={uId} className={styles.unitTag}>
-                            {uId}
-                          </span>
-                        ))}
-                        {section.preservedFactIds.map(fId => (
+                        {section.preservedFactIds.filter(fId => factsMap.has(fId)).map(fId => (
                           <span key={fId} className={styles.factTag}>
-                            {factsMap.get(fId) ?? fId}
+                            {factsMap.get(fId)}
                           </span>
                         ))}
                       </div>
                     )}
+                    {section.unitIds.length > 0 && <details className={styles.sectionSources}>
+                      <summary>{t("linkedPoints")}</summary>
+                      <ul>{section.unitIds.filter(uid => unitsMap.has(uid)).map(uid => <li key={uid}>{unitsMap.get(uid)}</li>)}</ul>
+                    </details>}
                   </div>
                 ))}
               </div>
@@ -389,7 +396,7 @@ export function OutlineEditorPanel({
       {/* Footer action buttons */}
       <footer className={styles.footerActions}>
         <div className="flex items-center gap-2">
-          {outlineDirty && <span className="text-xs text-muted-foreground">Có thay đổi chưa lưu</span>}
+          {outlineDirty && <span className="text-sm text-muted-foreground">{t("unsaved")}</span>}
         </div>
         <div className={styles.saveApproveGroup}>
           <Button
@@ -401,73 +408,48 @@ export function OutlineEditorPanel({
             {t(busy ? "saving" : "saveDraft")}
           </Button>
           <Button
+            ref={approvalButton}
+            className={styles.primaryAction}
             type="button"
             disabled={disabled || busy || Boolean(missingRequiredUnits.length > 0) || hasOverBudgetPage}
-            onClick={() => setShowReview(true)}
+            onClick={() => {
+              setAckCustom(false);
+              setAckAmbiguities(false);
+              setAckUnmet(false);
+              setApprovalFailed(false);
+              setShowReview(true);
+            }}
           >
             {t(busy ? "approving" : "approve")}
           </Button>
         </div>
       </footer>
 
-      {/* Approval review dialog */}
-      {showReview && (
-        <div className={styles.dialogOverlay} role="dialog" aria-modal="true" aria-labelledby="review-dialog-title">
-          <div className={styles.dialogBox}>
-            <h4 id="review-dialog-title">{t("reviewTitle")}</h4>
-            <p>{t("reviewIntro")}</p>
-            <p className="font-semibold text-foreground">
-              {t("reviewPages", { pages: pages.length, sections: totalSections })}
-            </p>
-
-            <div className={styles.checklist}>
-              {hasUserOrigin && (
-                <label className={styles.checkItem}>
-                  <input
-                    type="checkbox"
-                    checked={ackCustom}
-                    onChange={e => setAckCustom(e.target.checked)}
-                  />
-                  <span>{t("ackUserContent")}</span>
-                </label>
-              )}
-              {hasAmbiguities && (
-                <label className={styles.checkItem}>
-                  <input
-                    type="checkbox"
-                    checked={ackAmbiguities}
-                    onChange={e => setAckAmbiguities(e.target.checked)}
-                  />
-                  <span>{t("ackAmbiguities")}</span>
-                </label>
-              )}
-              {hasUnmetNotes && (
-                <label className={styles.checkItem}>
-                  <input
-                    type="checkbox"
-                    checked={ackUnmet}
-                    onChange={e => setAckUnmet(e.target.checked)}
-                  />
-                  <span>{t("ackUnmetNotes")}</span>
-                </label>
-              )}
-            </div>
-
-            <div className={styles.dialogActions}>
-              <Button type="button" variant="outline" onClick={() => setShowReview(false)}>
-                {t("cancelReview")}
-              </Button>
-              <Button
-                type="button"
-                disabled={!canApprove || busy}
-                onClick={() => void handleConfirmApprove()}
-              >
-                {t("confirmApprove")}
-              </Button>
-            </div>
-          </div>
+      <Modal open={showReview} onOpenChange={setShowReview} busy={busy}
+        title={t("reviewTitle")} description={t("reviewIntro")} returnFocusRef={approvalButton}
+        footer={<div className={styles.dialogActions}>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => setShowReview(false)}>{t("cancelReview")}</Button>
+          <Button type="button" className={styles.primaryAction} disabled={disabled || !canApprove || busy} onClick={() => void handleConfirmApprove()}>
+            {t("confirmApprove")}
+          </Button>
+        </div>}>
+        <p className={styles.reviewSummary}>{t("reviewPages", { pages: pages.length, sections: totalSections })}</p>
+        <div className={styles.checklist}>
+          {hasUserOrigin && <label className={styles.checkItem}>
+            <input type="checkbox" disabled={busy} checked={ackCustom} onChange={e => setAckCustom(e.target.checked)} />
+            <span>{t("ackUserContent")}</span>
+          </label>}
+          {hasAmbiguities && <label className={styles.checkItem}>
+            <input type="checkbox" disabled={busy} checked={ackAmbiguities} onChange={e => setAckAmbiguities(e.target.checked)} />
+            <span>{t("ackAmbiguities")}</span>
+          </label>}
+          {hasUnmetNotes && <label className={styles.checkItem}>
+            <input type="checkbox" disabled={busy} checked={ackUnmet} onChange={e => setAckUnmet(e.target.checked)} />
+            <span>{t("ackUnmetNotes")}</span>
+          </label>}
         </div>
-      )}
+        {approvalFailed && <p role="alert" className={styles.reviewError}>{t("approveFailed")}</p>}
+      </Modal>
     </section>
   );
 }

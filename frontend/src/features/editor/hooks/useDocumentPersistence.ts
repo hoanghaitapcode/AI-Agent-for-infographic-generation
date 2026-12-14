@@ -13,7 +13,8 @@ import { sessionIdentity } from "@/features/auth/session-identity";
 export function useDocumentPersistence(
   projectId: string,
   api: DocumentAPI = documentAPI,
-  restoreDependency?: DocumentRestoreFn | DocumentRestoreAdapter
+  restoreDependency?: DocumentRestoreFn | DocumentRestoreAdapter,
+  notifyOnResult = true,
 ) {
   const notify = useToast();
   const store = useMemo(
@@ -50,6 +51,7 @@ export function useDocumentPersistence(
     if (before.phase === "saving" || before.phase === "loading") return false;
     const success = await operation();
     if (!mounted.current || scope !== lifetime.current) return false;
+    if (!notifyOnResult) return success;
     const after = store.snapshot();
     if (success) {
       notify({ id: `document:${projectId}`, kind: "success", message });
@@ -76,6 +78,7 @@ export function useDocumentPersistence(
     if (!mounted.current || scope !== lifetime.current) {
       return { ok: false as const, reason: "stale_scope" as const };
     }
+    if (!notifyOnResult) return result;
     const after = store.snapshot();
     if (result.ok) {
       notify({ id: `document:${projectId}`, kind: "success", message: "notifications.documentRestored" });

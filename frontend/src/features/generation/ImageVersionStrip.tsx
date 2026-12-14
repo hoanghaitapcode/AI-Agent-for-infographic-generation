@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { useImageVersions } from "./useImageVersions";
 import styles from "./generation.module.css";
@@ -24,7 +25,11 @@ export function ImageVersionStrip({ history, pending, onSelect }: { history: Ret
   if (!history.items.length && !history.loading && !history.error) return null;
   return <section className={styles.imageHistory} aria-label={t("title")} aria-busy={history.loading}>
     <div className={styles.historyHeader}>
-      <h3>{t("title")}</h3>
+      <div><h3>{t("title")}</h3>
+        {history.selected && <p className={styles.historySelection}>
+          {t("viewing", { number: history.selected.versionNumber })} · {t(history.selected.operation === "edit" ? "edited" : "generated")}
+        </p>}
+      </div>
       {history.hasOlder && <Button size="sm" variant="ghost" disabled={history.loading} onClick={() => void history.loadOlder()}>{t("older")}</Button>}
     </div>
     {history.loading && !history.items.length && <p role="status">{t("loading")}</p>}
@@ -49,7 +54,7 @@ export function ImageVersionStrip({ history, pending, onSelect }: { history: Ret
           {/* The same authenticated asset URL serves the preview and the native lazy thumbnail. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={item.assetUrl} alt="" loading="lazy" decoding="async" width={68} height={52} />
-          <span>V{item.versionNumber}</span>
+          <span>{item.versionId === versionId && <Check size={13} aria-hidden="true" />}V{item.versionNumber}</span>
         </button>
       </li>)}
     </ul>

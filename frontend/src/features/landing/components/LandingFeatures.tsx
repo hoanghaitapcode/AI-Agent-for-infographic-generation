@@ -1,27 +1,24 @@
 import { useTranslations } from "next-intl";
-import { Reveal } from "@/components/common/Reveal";
-import { SectionHeading } from "@/components/common/SectionHeading";
 import { FEATURE_ITEMS, WORKFLOW_ITEMS } from "../constants";
 import styles from "../landing.module.css";
 
 export function FeatureHighlights() {
   const t = useTranslations("landing.redesign.features");
-  return <section id="features" className={`${styles.container} ${styles.features}`} aria-label={t("label")}>
-    {FEATURE_ITEMS.map(({ key, icon: Icon }, index) => <Reveal key={key} delay={index * 0.05}><article className={styles.featureCard}>
-      <span className={styles.featureIcon}><Icon size={19} aria-hidden="true" /></span>
-      <h2>{t(`${key}.title`)}</h2><p>{t(`${key}.description`)}</p>
-    </article></Reveal>)}
+  return <section id="features" className={`${styles.container} ${styles.features}`} aria-labelledby="features-title">
+    <h2 id="features-title" className={styles.sectionTitle}>{t("label")}</h2>
+    <div>{FEATURE_ITEMS.map(({ key, icon: Icon }) => <article className={styles.featureRow} key={key}>
+      <Icon size={20} className={styles.featureIcon} aria-hidden="true" />
+      <h3>{t(`${key}.title`)}</h3><p>{t(`${key}.description`)}</p>
+    </article>)}</div>
   </section>;
 }
 
 export function WorkflowSection() {
   const t = useTranslations("landing.redesign.workflow");
-  return <section id="workflow" className={styles.workflowSection}><div className={styles.container}>
-    <Reveal><SectionHeading eyebrow={t("eyebrow")} title={t("title")} description={t("description")} /></Reveal>
-    <div className={styles.workflowGrid}>{WORKFLOW_ITEMS.map(({ key, icon: Icon }, index) => <Reveal key={key} delay={index * 0.07}>
-      <article className={styles.workflowCard}><div><span>0{index + 1}</span><Icon size={22} aria-hidden="true" /></div>
-        <h3>{t(`${key}.title`)}</h3><p>{t(`${key}.description`)}</p>
-      </article>
-    </Reveal>)}</div>
+  return <section id="workflow" className={styles.workflowSection} aria-labelledby="workflow-title"><div className={styles.container}>
+    <div><h2 id="workflow-title" className={styles.sectionTitle}>{t("title")}</h2><p className={styles.sectionDescription}>{t("description")}</p></div>
+    <ol className={styles.workflowList}>{WORKFLOW_ITEMS.map(key => <li key={key}>
+      <h3>{t(`${key}.title`)}</h3><p>{t(`${key}.description`)}</p>
+    </li>)}</ol>
   </div></section>;
 }

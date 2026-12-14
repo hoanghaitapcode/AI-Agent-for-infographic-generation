@@ -104,6 +104,7 @@ function createMockCanvas(): {
     globalAlpha: 1,
     fillRect: vi.fn((...args: unknown[]) => calls.fillRect.push(args)),
     fillText: vi.fn((...args: unknown[]) => calls.fillText.push(args)),
+    measureText: vi.fn((text: string) => ({ width: text.length * 12 })),
     drawImage: vi.fn((...args: unknown[]) => calls.drawImage.push(args)),
     rect: vi.fn((...args: unknown[]) => calls.rect.push(args)),
     ellipse: vi.fn((...args: unknown[]) => calls.ellipse.push(args)),

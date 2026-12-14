@@ -109,7 +109,7 @@ export function ImageBillingSelect({
       {error && <p className={styles.error} id={`${id}-billing-error`} role="alert">{error}</p>}
       {((personalSource && onManageCredentials) || ((error || credentials.status === "error") && onRetryCredentials)) && (
         <div className={styles.actions}>
-          {personalSource && onManageCredentials && <button className={styles.action} type="button" onClick={event => onManageCredentials(personalSource, event.currentTarget)}>
+          {personalSource && onManageCredentials && <button className={styles.action} type="button" aria-haspopup="dialog" onClick={event => onManageCredentials(personalSource, event.currentTarget)}>
             {credentials.status === "ready" && activeCredentials.length === 0
               ? labels.addCredential : labels.manageCredentials}
           </button>}

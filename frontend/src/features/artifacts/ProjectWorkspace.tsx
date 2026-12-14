@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Modal } from "@/components/common/Modal";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
 import { getProject } from "@/features/projects/api";
@@ -17,6 +18,7 @@ import type { Project } from "@/features/projects/types";
 import type { DocumentSpec } from "@/features/editor/types";
 import { GenerationPage } from "@/features/generation/GenerationPage";
 import { PlanningWorkspace } from "@/features/generation/planning/PlanningWorkspace";
+import { ConnectedEditor } from "@/features/editor/components/ConnectedEditor";
 import { planningApi } from "@/features/generation/planning/api";
 import type { NavigationState } from "@/types/navigation";
 import { createArtifact, deleteArtifact, listArtifacts, updateArtifact } from "./api";
@@ -251,10 +253,12 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   }
 
   const locked = pending || navigationState.busy;
+  const tools: WorkspaceMode[] = ["generate", "layers"];
+  if (planningEnabledFor === selected?.id || mode === "analysis") tools.splice(1, 0, "analysis");
   function artifactList() {
     return <>
       <div className={styles.sideHeading}><h2>{t("listTitle")}</h2><span>{items.length}</span></div>
-      <Button disabled={locked || loading || !project} onClick={() => guard(() => openName({ kind: "create" }))}><Plus size={16} />{t("create")}</Button>
+      <Button variant={items.length ? "default" : "outline"} disabled={locked || loading || !project} onClick={() => guard(() => openName({ kind: "create" }))}><Plus size={16} />{t("create")}</Button>
       <nav aria-label={t("listTitle")} className={styles.list}>
         {items.map(item => <div key={item.id} className={styles.item} data-selected={item.id === artifactId}>
           <button className={styles.select} disabled={locked} aria-current={item.id === artifactId ? "page" : undefined} onClick={() => navigate(artifactRoute(projectId, item.id))}><FileImage size={17} /><span>{item.name}</span></button>
@@ -269,12 +273,16 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     <aside className={styles.sidebar}><Link href="/projects" className={styles.back}><ArrowLeft size={16} />{t("backProjects")}</Link><p className={styles.projectName}>{project?.name ?? t("workspace")}</p>{artifactList()}</aside>
     <div className={styles.workspace}>
       <header className={styles.header}>
-        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="outline" size="icon" className={styles.mobileMenu} aria-label={t("openSidebar")}><Menu /></Button></SheetTrigger>
-          <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects">{t("backProjects")}</Link>{artifactList()}</SheetContent>
+        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="outline" className={styles.mobileMenu} aria-label={t("openSidebar")}><Menu />{t("listTitle")}</Button></SheetTrigger>
+          <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects" className={styles.back}><ArrowLeft size={16} />{t("backProjects")}</Link>{artifactList()}</SheetContent>
         </Sheet>
-        <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
-        {selected && (planningEnabledFor === selected.id || mode === "analysis") && <nav className={styles.tabs} aria-label={t("contentTabs")}>
-          {(["generate", "analysis"] as const).map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
+        <div className={styles.heading}>
+          {selected && <p>{project?.name ?? t("workspace")}</p>}
+          <h1>{selected?.name ?? project?.name ?? t("workspace")}</h1>
+        </div>
+        <div className={styles.theme}><ThemeSwitcher /></div>
+        {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
+          {tools.map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
         <div role="status" className={styles.notice}>
           {navigationState.busy && <span>{t("waitForSave")}</span>}
@@ -285,6 +293,8 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         {loading ? <p role="status" className={styles.empty}>{t("loading")}</p>
           : selected ? mode === "analysis"
               ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} onArtifactsChanged={reloadArtifacts} onAvailabilityChange={reportPlanningAvailability} />
+              : mode === "layers"
+                ? <ConnectedEditor projectId={projectId} artifactId={selected.id} embedded onNavigationStateChange={reportNavigationState} />
               : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt}
                   initialProject={project ?? undefined} initialArtifact={selected} initialDocument={createdDocument?.documentId === selected.id ? createdDocument : undefined}
                   onArtifactChanged={updateArtifactState} onNavigationStateChange={reportNavigationState} />

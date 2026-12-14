@@ -19,6 +19,7 @@ import { useDocumentPersistence, type DocumentPersistenceControls } from "../hoo
 import { DocumentSaveToolbar } from "./DocumentSaveToolbar";
 
 import type { DocumentRestoreFn, DocumentRestoreAdapter } from "../persistence";
+import styles from "../editor.module.css";
 
 const liveAPI = createDocumentAPI(authenticatedFetch);
 
@@ -41,7 +42,7 @@ export function EditorHost(props: EditorHostProps) {
 
 function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, sessionRequired = false, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
-  const persistence = useDocumentPersistence(projectId, api, restoreAdapter);
+  const persistence = useDocumentPersistence(projectId, api, restoreAdapter, !embedded);
   const [selection, setSelection] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const notify = useToast();
@@ -56,7 +57,8 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
     onNavigationStateChange?.({ dirty: persistence.dirty, busy: persistence.phase === "saving" || persistence.phase === "loading" });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
   }, [onNavigationStateChange, persistence.dirty, persistence.phase]);
-  const selectedId = selection ?? persistence.draft?.elements.find((element) => element.kind === "text")?.id ?? null;
+  const selectedId = persistence.draft?.elements.some(element => element.id === selection)
+    ? selection : persistence.draft?.elements.find(element => element.kind === "text")?.id ?? null;
   const leave = (event: MouseEvent<HTMLAnchorElement>) => {
     if (persistence.readOnly && persistence.draft) { event.preventDefault(); return; }
     if (persistence.dirty) { event.preventDefault(); setLeaving(true); }
@@ -82,7 +84,7 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
     }
   };
   const Container = embedded ? "section" : "main";
-  return <Container className={embedded ? "space-y-6 p-4 sm:p-6" : "mx-auto max-w-6xl space-y-6 px-6 py-8"}>
+  return <Container className={`${styles.editor} ${embedded ? styles.embedded : ""}`}>
     {!embedded && <header className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">{t("editor.title")}</h1>
       <div className="flex flex-wrap items-center gap-2"><LanguageSwitcher /><ThemeSwitcher /><Link href={ROUTES.projects} onClick={leave} aria-disabled={persistence.phase === "saving" || persistence.phase === "loading"} className="rounded border px-3 py-2">{t("editor.back")}</Link></div>
@@ -98,7 +100,7 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
       <button type="button" onClick={() => setLeaving(false)} className="m-2 rounded border px-3 py-2">{t("editor.stay")}</button>
       <Link href={ROUTES.projects} className="m-2 rounded border px-3 py-2">{t("editor.leave")}</Link>
     </section>}
-    {persistence.draft && <div className="grid gap-6 min-w-0 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
+    {persistence.draft && <div className={styles.workbench}>
       <Canvas spec={persistence.draft} readOnly={persistence.readOnly} selectedId={selectedId} onSelect={setSelection} onChange={persistence.updateDraft} />
       {renderTools?.(persistence, selectedId)}
     </div>}

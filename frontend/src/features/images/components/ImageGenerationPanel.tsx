@@ -381,7 +381,7 @@ function ImageGenerationSession({
       >
         {ASPECT_RATIOS.map(r => (
           <option key={r.id} value={r.id}>
-            {r.label} — {r.descriptionVi}
+            {r.label}: {r.descriptionVi}
           </option>
         ))}
       </select>

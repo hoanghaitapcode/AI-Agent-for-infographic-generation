@@ -11,6 +11,8 @@ import { VersionHistoryPanel } from "@/features/data-versions/components/Version
 import type { EditAPI } from "../api/edits";
 import type { VersionAPI } from "@/features/data-versions/types";
 import type { imageAPI } from "@/features/images/api";
+import { Clock3, ImageIcon, Type, type LucideIcon } from "lucide-react";
+import styles from "../editor.module.css";
 
 export type EditorTab = "text" | "image" | "history";
 
@@ -67,14 +69,7 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
     tabRefs.current[next]?.focus();
   };
 
-  const tabClassName = (tab: EditorTab) =>
-    `flex-1 min-w-0 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all ${
-      activeTab === tab
-        ? "bg-card text-foreground shadow-xs"
-        : "text-muted-foreground hover:text-foreground"
-    }`;
-
-  const renderTab = (tab: EditorTab, icon: string, label: string) => {
+  const renderTab = (tab: EditorTab, Icon: LucideIcon, label: string) => {
     const index = TAB_ORDER.indexOf(tab);
     return (
       <button
@@ -88,10 +83,10 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
         tabIndex={activeTab === tab ? 0 : -1}
         onClick={() => setOverrideTab(tab)}
         onKeyDown={(event) => handleTabKeyDown(event, index)}
-        className={tabClassName(tab)}
+        className={styles.tab}
       >
-        <span aria-hidden="true">{icon}</span>
-        <span className="truncate">{label}</span>
+        <Icon size={16} aria-hidden="true" />
+        <span>{label}</span>
       </button>
     );
   };
@@ -99,10 +94,10 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
   return (
     <div className="flex flex-col space-y-4">
       {/* THANH ĐIỀU HƯỚNG TAB */}
-      <div role="tablist" aria-label={t("tabs.label")} className="flex rounded-xl border border-border bg-muted/60 p-1 shadow-xs">
-        {renderTab("text", "✍️", t("tabs.text"))}
-        {renderTab("image", "🖼️", t("tabs.image"))}
-        {renderTab("history", "🕒", t("tabs.history"))}
+      <div role="tablist" aria-label={t("tabs.label")} className={styles.tabs}>
+        {renderTab("text", Type, t("tabs.text"))}
+        {renderTab("image", ImageIcon, t("tabs.image"))}
+        {renderTab("history", Clock3, t("tabs.history"))}
       </div>
 
       {/* NỘI DUNG TỪNG TAB */}
@@ -143,6 +138,7 @@ export function EditorSidebar({ projectId, targetId, persistence, clients, artif
             api={clients?.version}
             userId={userId}
             artifactId={artifactId ?? null}
+            documentId={persistence.draft?.documentId}
             sessionEpoch={sessionEpoch}
             projectId={projectId}
             baseRevision={persistence.savedRevision ?? 1}
