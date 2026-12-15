@@ -27,13 +27,22 @@ export function useDocumentPersistence(
   useEffect(() => {
     const currentLifetime = lifetime;
     mounted.current = true;
+    const ownerId = sessionIdentity.getSnapshot().userId;
     let epoch = sessionIdentity.getSnapshot().epoch;
+    let reloadCancelledLoad = false;
     const unsubscribeSession = sessionIdentity.subscribe(() => {
-      const nextEpoch = sessionIdentity.getSnapshot().epoch;
-      if (nextEpoch === epoch) return;
-      epoch = nextEpoch;
-      ++currentLifetime.current;
-      store.cancelPending();
+      const session = sessionIdentity.getSnapshot();
+      if (session.epoch !== epoch) {
+        epoch = session.epoch;
+        ++currentLifetime.current;
+        const state = store.snapshot();
+        reloadCancelledLoad ||= state.phase === "loading" && !state.draft;
+        store.cancelPending();
+      }
+      if (reloadCancelledLoad && ownerId && session.known && session.userId === ownerId) {
+        reloadCancelledLoad = false;
+        void store.load();
+      }
     });
     void store.load();
     return () => { unsubscribeSession(); mounted.current = false; ++currentLifetime.current; store.cancelPending(); };

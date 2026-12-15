@@ -612,6 +612,58 @@ func TestIntegrationBatchRecoversRetriesAndAbandons(t *testing.T) {
 
 // S4-07-T10, T11: apply never overwrites a changed or locked target, never
 // recreates a deleted one, and nothing is visible outside its owner and artifact.
+func TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches(t *testing.T) {
+	h := newBatchHarness(t)
+	// A full page of older batches remains eligible on every scan while its
+	// image jobs have an unknown outcome. Give each batch a separate project.
+	if _, err := h.pool.Exec(h.ctx, `
+		WITH old_projects AS (
+			INSERT INTO projects (owner_id, name)
+			SELECT $1, 'Unknown image fixture' FROM generate_series(1, 50)
+			RETURNING id
+		), old_documents AS (
+			INSERT INTO documents (project_id, spec)
+			SELECT id, '{}'::jsonb FROM old_projects
+			RETURNING id, project_id
+		), old_jobs AS (
+			INSERT INTO jobs (project_id, document_id, kind, status, idempotency_key, request_payload,
+				target_id, base_revision, execution_phase, error_code)
+			SELECT project_id, id, 'generate_image', 'failed', 'previous-request', '{}'::jsonb,
+				'frame', 1, 'unknown', 'provider_outcome_unknown'
+			FROM old_documents
+			RETURNING id, project_id
+		), old_batches AS (
+			INSERT INTO generation_batches (id, owner_id, project_id, artifact_id, approved_outline_id,
+				content_hash, base_workspace_version, compiler_version, provider_mode, status,
+				idempotency_key, request_hash, created_at)
+			SELECT gen_random_uuid(), $1, project_id, id, gen_random_uuid(),
+				'old-outline', 1, 'fixture', 'mock', 'needs_attention',
+				gen_random_uuid(), decode('ff', 'hex'), statement_timestamp() - interval '1 hour'
+			FROM old_documents
+			RETURNING id, project_id, artifact_id
+		)
+		INSERT INTO generation_batch_pages (batch_id, page_index, page_id, title, output_artifact_id,
+			target_id, base_revision, prompt, prompt_hash, attempt, image_job_id, state, error)
+		SELECT b.id, 0, 'page-1', 'Old page', b.artifact_id,
+			'frame', 1, 'Old prompt', repeat('0', 64), 1, j.id, 'unknown',
+			'{"code":"provider_outcome_unknown"}'::jsonb
+		FROM old_batches b JOIN old_jobs j USING (project_id)`, h.sc.owner); err != nil {
+		t.Fatalf("seed older batches with unknown outcomes: %v", err)
+	}
+
+	h.adapter.set(func() { h.adapter.hold = true })
+	batch := h.start(1)
+	h.service.advanceBatches(h.ctx)
+	h.expect(h.get(batch.ID), "running:generating")
+	if count := h.adapter.submits(); count != 1 {
+		t.Fatalf("expected only the new batch to submit an image, got %d submissions", count)
+	}
+	if count := h.count(`SELECT count(*) FROM generation_batch_pages p JOIN generation_batches b ON b.id = p.batch_id
+		WHERE b.owner_id = $1 AND p.state = 'unknown'`, h.sc.owner); count != 50 {
+		t.Fatalf("expected all older batches to retain their unknown pages, got %d", count)
+	}
+}
+
 func TestIntegrationBatchApplyConflictsAndOwnership(t *testing.T) {
 	h := newBatchHarness(t)
 	batch := h.advance(h.service, h.start(2).ID)

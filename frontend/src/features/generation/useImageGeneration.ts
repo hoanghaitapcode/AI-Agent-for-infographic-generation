@@ -8,11 +8,11 @@ import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import type { Artifact } from "@/features/artifacts/types";
+import { getArtifact, updateArtifact } from "@/features/artifacts/api";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
-import { applyImageVersion, createImageAPI, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
+import { applyImageVersion, createImageAPI, getLatestImageGeneration, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
-import { apiClient } from "@/lib/api/client";
 import { useToast } from "@/components/ui/toast";
 import { generationDraftKey } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
@@ -90,6 +90,9 @@ export function useImageGeneration(
   const notify = useToast();
   const identity = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
   const ownerId = useRef<string | null>(null);
+  const loadedOwner = useRef<string | null>(null);
+  const loadingRequest = useRef<ReturnType<typeof createTimedRequest> | null>(null);
+  const resumeAttempt = useRef(false);
   const [verifiedSession, setVerifiedSession] = useState<{ epoch: number | null; userId: string | null }>({ epoch: null, userId: null });
   const verifiedEpoch = verifiedSession.epoch;
   const sessionReady = verifiedEpoch === identity.epoch && verifiedSession.userId === identity.userId && Boolean(identity.userId);
@@ -242,9 +245,18 @@ export function useImageGeneration(
   const workflowTargetId = attempt?.targetId ?? targetId;
   const workflowBaseRevision = attempt?.baseRevision ?? document?.revision ?? 1;
   useEffect(() => {
-    workflow.setScope(sessionReady && workflowTargetId
+    const scope = sessionReady && workflowTargetId
       ? { projectId, artifactId, targetId: workflowTargetId, baseRevision: workflowBaseRevision, sessionEpoch: identity.epoch }
-      : null);
+      : null;
+    workflow.setScope(scope);
+    if (scope && resumeAttempt.current) {
+      resumeAttempt.current = false;
+      if (currentAttempt.current) {
+        const frozen = { ...currentAttempt.current, artifactId: artifactId ?? null };
+        workflow.seed(frozen);
+        if (frozen.jobId) workflow.recover(frozen, scope.sessionEpoch);
+      }
+    }
   }, [workflow, sessionReady, projectId, artifactId, workflowTargetId, workflowBaseRevision, identity.epoch]);
 
   useEffect(() => {
@@ -253,21 +265,34 @@ export function useImageGeneration(
   }, [workflow]);
 
   useEffect(() => {
-    let epoch = sessionIdentity.getSnapshot().epoch;
+    let previous = sessionIdentity.getSnapshot();
+    let interruptedLoad = false;
     return sessionIdentity.subscribe(() => {
       const next = sessionIdentity.getSnapshot();
-      if (next.epoch === epoch) return;
-      epoch = next.epoch;
-      workflow.invalidateSession(next.epoch);
-      operation.current?.abort("session_changed");
-      operation.current = null;
-      setBusy(null);
-      setSavingPrompt(false);
-      setActionError("sessionExpired");
-      setBillingError(null);
-      if (next.userId && ownerId.current && next.userId !== ownerId.current) {
-        setPrompt(""); setSavedPrompt(""); setDocument(null); setProject(null);
-        setAttempt(null); setJob(null); setReload(value => value + 1);
+      const changedEpoch = next.epoch !== previous.epoch;
+      if (!changedEpoch && next.userId === previous.userId) return;
+      previous = next;
+      if (changedEpoch) {
+        workflow.invalidateSession(next.epoch);
+        operation.current?.abort("session_changed");
+        operation.current = null;
+        if (loadingRequest.current && (!next.userId || (ownerId.current && next.userId !== ownerId.current))) {
+          interruptedLoad = true;
+          loadingRequest.current.cancel("session_changed");
+        }
+        setBusy(null);
+        setSavingPrompt(false);
+        setActionError("sessionExpired");
+        setBillingError(null);
+      }
+      if (!next.userId) return;
+      if (next.userId === loadedOwner.current) {
+        resumeAttempt.current = Boolean(currentAttempt.current);
+        setVerifiedSession({ epoch: next.epoch, userId: next.userId });
+        setActionError(null);
+      } else if (interruptedLoad || (ownerId.current && next.userId !== ownerId.current)) {
+        interruptedLoad = false;
+        setReload(value => value + 1);
       }
     });
   }, [workflow]);
@@ -280,7 +305,10 @@ export function useImageGeneration(
     currentAttempt.current = null;
     storageKey.current = null;
     pendingFrame.current = null;
+    loadedOwner.current = null;
+    resumeAttempt.current = false;
     const request = createTimedRequest();
+    loadingRequest.current = request;
     async function load() {
       const seed = reload === 0 ? initial.current : undefined;
       try {
@@ -307,15 +335,14 @@ export function useImageGeneration(
         let cached: Attempt | null = null;
         try { cached = readAttempt(sessionStorage.getItem(storageKey.current), projectId); } catch { /* Keep the form usable. */ }
         if (artifactId) {
-          const base = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
           const [metadata, latest] = await Promise.all([
-            seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
-            apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string; size?: string; quality?: string; imageBilling?: unknown }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
+            seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : getArtifact(projectId, artifactId, request.signal),
+            getLatestImageGeneration(projectId, artifactId, request.signal),
           ]);
           if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
           request.signal.throwIfAborted();
-          setPrompt(metadata.artifact.prompt);
-          setSavedPrompt(metadata.artifact.prompt);
+          setPrompt(metadata.artifact.prompt ?? "");
+          setSavedPrompt(metadata.artifact.prompt ?? "");
           if (latest.job && (!cached || cached.jobId)) {
             const last = latest.job;
             const imageBilling = parseImageBilling(last.imageBilling) ??
@@ -349,8 +376,9 @@ export function useImageGeneration(
           const selected = spec.elements.find(element => element.id === initialTargetId && element.kind === "image") ?? (artifactId ? spec.elements.find(element => element.kind === "image" && !element.locks.content) : undefined);
           setTargetId(selected && !selected.locks.content ? selected.id : "");
         }
+        loadedOwner.current = user.id;
       } catch (error) {
-        if (!active) return;
+        if (!active || request.signal.reason === "session_changed") return;
         const key = errorKey(error, "loadFailed");
         setLoadError(key);
         if (key === "sessionExpired") {
@@ -358,20 +386,19 @@ export function useImageGeneration(
           replace(`/login?next=${encodeURIComponent(destination)}`);
         }
       } finally {
+        if (loadingRequest.current === request) loadingRequest.current = null;
         request.finish();
         if (active) setLoading(false);
       }
     }
     void load();
-    return () => { active = false; ++currentVersion.current; };
+    return () => { active = false; ++currentVersion.current; request.cancel(); };
   }, [projectId, artifactId, initialTargetId, reload, replace, clients, workflow]);
 
   const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
     if (!artifactId) return;
     if (sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) throw new Error("Session changed before saving prompt");
-    await apiClient(`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`, {
-      method: "PATCH", body: JSON.stringify({ prompt: value }), signal,
-    });
+    await updateArtifact(projectId, artifactId, { prompt: value }, signal);
     signal.throwIfAborted();
   }, [projectId, artifactId, verifiedEpoch]);
   useEffect(() => {
@@ -605,7 +632,7 @@ export function useImageGeneration(
     });
   }, [workflow, projectId, artifactId]);
 
-  return { project, document, sessionReady, sessionScope: sessionReady ? identity.epoch : null, accountScopeKey, loading, loadError, refresh: () => setReload(value => value + 1),
+  return { project, document, sessionReady, sessionOwnerId: verifiedSession.userId, sessionScope: sessionReady ? identity.epoch : null, accountScopeKey, loading, loadError, refresh: () => setReload(value => value + 1),
     promptDirty: Boolean(artifactId && prompt !== savedPrompt), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
     prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },

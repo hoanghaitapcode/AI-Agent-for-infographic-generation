@@ -1,5 +1,5 @@
-import { apiClient } from "@/lib/api/client";
-import { createTimedRequest } from "@/lib/api/request";
+import { readJsonObject, requestJson } from "@/lib/api/client";
+import type { HttpMethod } from "@/lib/api/transport";
 
 type Scope = { projectId: string; artifactId: string };
 
@@ -50,37 +50,90 @@ export type StartRequest = {
   idempotencyKey: string;
 };
 export type BatchAction = "pause" | "resume" | "retry_page" | "abandon";
+export type BatchControlRequest = { action: BatchAction; pageId: string | null; idempotencyKey: string };
+export type BatchApplyRequest = { baseRevision: number; idempotencyKey: string };
 // The part of an approved outline that the start sheet needs.
 export type ApprovedOutline = { id: string; status: string; contentHash: string; pages: { id: string; title: string }[] };
+
+const batchStatuses = new Set(["running", "paused", "needs_attention", "completed", "abandoned"]);
+const pageStates = new Set(["pending", "dispatching", "generating", "succeeded", "failed", "unknown", "cancelled"]);
+
+function readBatchPage(value: unknown): BatchPage {
+  const page = readJsonObject(value);
+  const { pageId, index, title, outputArtifactId, targetId, attempt, maxAttempts, state, application, error } = page;
+  if (typeof pageId !== "string" || !Number.isInteger(index) || typeof title !== "string" ||
+      typeof outputArtifactId !== "string" || typeof targetId !== "string" ||
+      !Number.isInteger(attempt) || !Number.isInteger(maxAttempts) ||
+      typeof state !== "string" || !pageStates.has(state) || (application !== "none" && application !== "applied") ||
+      (page.assetId !== null && typeof page.assetId !== "string")) {
+    throw new TypeError("Unexpected generation batch page.");
+  }
+  if (error !== null) {
+    const failure = readJsonObject(error);
+    if (typeof failure.code !== "string" || typeof failure.message !== "string" || typeof failure.retryable !== "boolean") {
+      throw new TypeError("Unexpected generation batch failure.");
+    }
+  }
+  return page as BatchPage;
+}
+
+function readBatch(value: unknown, scope: Scope): GenerationBatch {
+  const batch = readJsonObject(value);
+  const { id, projectId, artifactId, approvedOutlineId, status, createdAt, updatedAt, providerMode, idempotencyKey, pages } = batch;
+  if (projectId !== scope.projectId || artifactId !== scope.artifactId || typeof id !== "string" || !id ||
+      typeof approvedOutlineId !== "string" || typeof idempotencyKey !== "string" ||
+      typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt)) ||
+      typeof updatedAt !== "string" || !Number.isFinite(Date.parse(updatedAt)) ||
+      typeof status !== "string" || !batchStatuses.has(status) ||
+      (providerMode !== "mock" && providerMode !== "real") || !Array.isArray(pages)) {
+    throw new TypeError("Unexpected generation batch response.");
+  }
+  return { ...batch, pages: pages.map(readBatchPage) } as GenerationBatch;
+}
+
+function readOutline(value: unknown): { outline: ApprovedOutline } {
+  const { id, status, contentHash, pages } = readJsonObject(readJsonObject(value).outline);
+  if (typeof id !== "string" || typeof status !== "string" || typeof contentHash !== "string" || !Array.isArray(pages)) {
+    throw new TypeError("Unexpected approved outline response.");
+  }
+  return { outline: { id, status, contentHash, pages: pages.map(value => {
+    const { id, title } = readJsonObject(value);
+    if (typeof id !== "string" || typeof title !== "string") throw new TypeError("Unexpected outline page.");
+    return { id, title };
+  }) } };
+}
 
 export function batchApi({ projectId, artifactId }: Scope) {
   const artifacts = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts`;
   const planning = `${artifacts}/${encodeURIComponent(artifactId)}/planning`;
   const batches = `${planning}/generation-batches`;
-  async function request<T>(url: string, method = "GET", body?: object): Promise<T> {
-    const timed = createTimedRequest(method === "GET" ? 10_000 : 20_000);
-    try {
-      const value = await apiClient<T>(url, {
-        cache: "no-store", method, signal: timed.signal,
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      timed.signal.throwIfAborted();
-      return value;
-    } finally {
-      timed.finish();
-    }
+  function request<T>(url: string, decode: (value: unknown) => T, method: HttpMethod = "GET", body?: object) {
+    return requestJson(url, { method, body, timeoutMs: method === "GET" ? 10_000 : 20_000 }, decode);
+  }
+  function readOne(value: unknown) {
+    return { batch: readBatch(readJsonObject(value).batch, { projectId, artifactId }) };
   }
   const one = (id: string) => `${batches}/${encodeURIComponent(id)}`;
   return {
-    latest: () => request<{ items: GenerationBatch[] }>(`${batches}?limit=1`),
-    get: (id: string) => request<{ batch: GenerationBatch }>(one(id)),
-    start: (body: StartRequest) => request<{ batch: GenerationBatch }>(batches, "POST", body),
-    control: (id: string, body: { action: BatchAction; pageId: string | null; idempotencyKey: string }) =>
-      request<{ batch: GenerationBatch }>(`${one(id)}/controls`, "POST", body),
-    apply: (id: string, pageId: string, body: { baseRevision: number; idempotencyKey: string }) =>
-      request<{ batch: GenerationBatch }>(`${one(id)}/pages/${encodeURIComponent(pageId)}/apply`, "POST", body),
-    approvedOutline: (id: string) => request<{ outline: ApprovedOutline }>(`${planning}/outlines/${encodeURIComponent(id)}`),
-    outputArtifact: (id: string) => request<{ artifact: { id: string; revision: number } }>(`${artifacts}/${encodeURIComponent(id)}`),
+    latest: () => request(`${batches}?limit=1`, value => {
+      const { items } = readJsonObject(value);
+      if (!Array.isArray(items)) throw new TypeError("Expected a batch collection.");
+      return { items: items.map(item => readBatch(item, { projectId, artifactId })) };
+    }),
+    get: (id: string) => request(one(id), readOne),
+    start: (body: StartRequest) => request(batches, readOne, "POST", body),
+    control: (id: string, body: BatchControlRequest) => request(`${one(id)}/controls`, readOne, "POST", body),
+    apply: (id: string, pageId: string, body: BatchApplyRequest) =>
+      request(`${one(id)}/pages/${encodeURIComponent(pageId)}/apply`, readOne, "POST", body),
+    approvedOutline: (id: string) => request(`${planning}/outlines/${encodeURIComponent(id)}`, readOutline),
+    outputArtifact: (id: string) => request(`${artifacts}/${encodeURIComponent(id)}`, value => {
+      const artifact = readJsonObject(readJsonObject(value).artifact);
+      const { revision } = artifact;
+      if (artifact.id !== id || typeof revision !== "number" || !Number.isInteger(revision) || revision < 1) {
+        throw new TypeError("Unexpected output artifact response.");
+      }
+      return { artifact: { id, revision } };
+    }),
   };
 }
 

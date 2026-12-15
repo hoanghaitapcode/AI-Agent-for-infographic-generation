@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { MockProvider } from "@/mocks/MockProvider";
 import { ThemeProvider } from "@/components/ThemeSwitcher";
 import { ToastProvider } from "@/components/ui/toast";
+import { SessionSync } from "@/features/auth/components/SessionSync";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -18,7 +19,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const theme = preference === "dark" ? "dark" : "light";
   return (
     <html lang={locale} data-theme={theme}>
-      <body><NextIntlClientProvider><ToastProvider><ThemeProvider initialTheme={theme}><MockProvider>{children}</MockProvider></ThemeProvider></ToastProvider></NextIntlClientProvider></body>
+      <body><NextIntlClientProvider><ToastProvider><ThemeProvider initialTheme={theme}><MockProvider><SessionSync />{children}</MockProvider></ThemeProvider></ToastProvider></NextIntlClientProvider></body>
     </html>
   );
 }

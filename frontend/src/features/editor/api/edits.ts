@@ -1,4 +1,4 @@
-import { authenticatedFetch } from "./authenticated-fetch";
+import { APIError, createJsonRequest } from "@/lib/api/client";
 import { DocumentAPIError, readDocument } from "./documents";
 import type { DocumentSpec } from "../types";
 
@@ -24,20 +24,17 @@ const messages: Record<string, string> = {
   invalid_provider_output: "Provider trả về đề xuất không hợp lệ. Tài liệu chưa bị thay đổi.",
 };
 
-export function createEditAPI(request: typeof fetch = authenticatedFetch): EditAPI {
+export function createEditAPI(fetchImpl?: typeof fetch): EditAPI {
+  const request = createJsonRequest(fetchImpl);
   async function post(projectId: string, endpoint: string, input: unknown, signal: AbortSignal): Promise<unknown> {
-    const response = await request(`/api/v1/projects/${encodeURIComponent(projectId)}/${endpoint}`, {
-      method: "POST", credentials: "same-origin", cache: "no-store", signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
-    });
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const error = record(body) && record(body.error) ? body.error : {};
-      const code = typeof error.code === "string" ? error.code : "request_failed";
-      throw new DocumentAPIError(response.status, code, messages[code] ?? "Không thể hoàn tất yêu cầu. Đề xuất và bản nháp vẫn được giữ.",
-        typeof error.currentRevision === "number" ? error.currentRevision : undefined);
+    try {
+      return await request(`/api/v1/projects/${encodeURIComponent(projectId)}/${endpoint}`, { method: "POST", body: input, signal }, value => value);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof APIError)) throw error;
+      throw new DocumentAPIError(error.status, error.code,
+        messages[error.code] ?? "Không thể hoàn tất yêu cầu. Đề xuất và bản nháp vẫn được giữ.", error.currentRevision);
     }
-    return body;
   }
   return {
     propose: async (id, input, signal) => {

@@ -1,47 +1,51 @@
-import { APIError } from "@/lib/api/client";
+import { readJsonObject, requestJson } from "@/lib/api/client";
 import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
-import type { ArtifactListResponse, ArtifactResponse, CreateArtifactResponse, UpdateArtifactInput } from "./types";
+import { readDocument } from "@/features/editor/api/documents";
+import type { Artifact, ArtifactListResponse, ArtifactResponse, CreateArtifactResponse, UpdateArtifactInput } from "./types";
 
-// Artifact cookies and endpoints are always scoped to this origin.
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  const response = await fetch(path, {
-    ...options,
-    signal,
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
-  if (!response.ok) {
-    let message = response.statusText;
-    let code = "unknown_error";
-    try {
-      const body = await response.json();
-      message = body.error?.message ?? body.message ?? message;
-      code = body.error?.code ?? code;
-    } catch { /* Preserve the HTTP status for non-JSON errors. */ }
-    throw new APIError(response.status, code, message);
+function readArtifact(value: unknown, id?: string): Artifact {
+  const artifact = readJsonObject(value);
+  if (typeof artifact.id !== "string" || !artifact.id || (id !== undefined && artifact.id !== id) ||
+      (artifact.prompt !== undefined && typeof artifact.prompt !== "string")) {
+    throw new TypeError("Unexpected artifact response.");
   }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return artifact as unknown as Artifact;
 }
 
 const collection = (projectId: string) => `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts`;
 const item = (projectId: string, artifactId: string) => `${collection(projectId)}/${encodeURIComponent(artifactId)}`;
 
-export function listArtifacts(projectId: string, signal?: AbortSignal) {
-  return request<ArtifactListResponse>(collection(projectId), { signal });
+export function listArtifacts(projectId: string, signal?: AbortSignal): Promise<ArtifactListResponse> {
+  return requestJson(collection(projectId), { signal, timeoutMs: REQUEST_TIMEOUT_MS }, value => {
+    const { items } = readJsonObject(value);
+    if (!Array.isArray(items)) throw new TypeError("Expected an artifact collection.");
+    return { items: items.map(value => {
+      const artifact = readArtifact(value);
+      if (typeof artifact.name !== "string" || artifact.projectId !== projectId || !Number.isInteger(artifact.revision)) {
+        throw new TypeError("Unexpected artifact metadata.");
+      }
+      return artifact;
+    }) };
+  });
 }
 
-export function createArtifact(projectId: string, name: string, signal?: AbortSignal) {
-  return request<CreateArtifactResponse>(collection(projectId), { method: "POST", body: JSON.stringify({ name }), signal });
+export function createArtifact(projectId: string, name: string, signal?: AbortSignal): Promise<CreateArtifactResponse> {
+  return requestJson(collection(projectId), { method: "POST", body: { name }, signal, timeoutMs: REQUEST_TIMEOUT_MS }, value => {
+    const { artifact, document } = readJsonObject(value);
+    return { artifact: readArtifact(artifact), document: readDocument(document) };
+  });
 }
 
-export function updateArtifact(projectId: string, artifactId: string, input: UpdateArtifactInput, signal?: AbortSignal) {
-  return request<ArtifactResponse>(item(projectId, artifactId), { method: "PATCH", body: JSON.stringify(input), signal });
+export function getArtifact(projectId: string, artifactId: string, signal?: AbortSignal): Promise<ArtifactResponse> {
+  return requestJson(item(projectId, artifactId), { signal, timeoutMs: REQUEST_TIMEOUT_MS },
+    value => ({ artifact: readArtifact(readJsonObject(value).artifact, artifactId) }));
 }
 
-export function deleteArtifact(projectId: string, artifactId: string, signal?: AbortSignal) {
-  return request<void>(item(projectId, artifactId), { method: "DELETE", signal });
+export function updateArtifact(projectId: string, artifactId: string, input: UpdateArtifactInput, signal?: AbortSignal): Promise<ArtifactResponse> {
+  return requestJson(item(projectId, artifactId), { method: "PATCH", body: input, signal, timeoutMs: REQUEST_TIMEOUT_MS },
+    value => ({ artifact: readArtifact(readJsonObject(value).artifact, artifactId) }));
+}
+
+export function deleteArtifact(projectId: string, artifactId: string, signal?: AbortSignal): Promise<void> {
+  return requestJson(item(projectId, artifactId), { method: "DELETE", signal, timeoutMs: REQUEST_TIMEOUT_MS }, () => undefined);
 }

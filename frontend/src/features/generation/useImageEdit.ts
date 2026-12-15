@@ -13,6 +13,7 @@ import { PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generatio
 export type EditDraftSource = ImageEditSource | { file: File };
 
 type Attempt = { request: EditImageRequest; jobId?: string };
+type SubmitOutcome = "accepted" | "recoverable" | "keep-draft";
 type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
 type EditState = {
   busy: "checking" | "uploading" | "submitting" | null;
@@ -47,7 +48,11 @@ function saveAttempt(key: string, attempt: Attempt | null) {
   try {
     if (attempt) sessionStorage.setItem(key, JSON.stringify(attempt));
     else sessionStorage.removeItem(key);
-  } catch { /* The latest-job endpoint can still recover an accepted edit. */ }
+    return true;
+  } catch {
+    // The latest-job endpoint can still recover an accepted edit.
+    return false;
+  }
 }
 
 function isPending(job: ImageEditJob) {
@@ -148,21 +153,22 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string) {
+  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string): Promise<SubmitOutcome> {
     const current = context.current;
-    if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return;
+    if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return "keep-draft";
     const { controller, key } = current;
     const active = () => !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
-    if (!active()) return;
+    if (!active()) return "keep-draft";
     let attempt = state.error === "unconfirmed" ? state.attempt : null;
     // A lost POST response can replay its original key. A terminal job with
     // an unknown paid outcome is different: a new key may incur a new charge.
-    if (!attempt && unknownJob && confirmedNewEditForJob !== unknownJob.jobId) return;
+    if (!attempt && unknownJob && confirmedNewEditForJob !== unknownJob.jobId) return "keep-draft";
     const description = prompt.trim();
-    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source || !billing)) return;
+    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source || !billing)) return "keep-draft";
     // Snapshot the billing choice before upload starts; retry never reads the selector.
     const selectedBilling = billing?.source === "user" ? immutableImageBilling(billing) : undefined;
     sending.current = controller;
+    let storedForRetry = false;
 
     try {
       if (!attempt && source && description) {
@@ -170,7 +176,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         if ("file" in source) {
           setState(previous => ({ ...previous, busy: "uploading", attempt: null, error: null }));
           const uploaded = await boundedImageRequest(REQUEST_TIMEOUT_MS, signal => imageAPI.uploadAsset(projectId, source.file, undefined, signal), controller.signal);
-          if (!active()) return;
+          if (!active()) return "keep-draft";
           if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected source image");
           selected = { sourceAssetId: uploaded.assetId };
         } else selected = source;
@@ -179,18 +185,19 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
           ...(selectedBilling ? { imageBilling: selectedBilling } : {}),
         } };
       }
-      if (!attempt) return;
+      if (!attempt) return "keep-draft";
       const request = attempt.request;
-      saveAttempt(key, attempt);
+      storedForRetry = saveAttempt(key, attempt);
       setState({ busy: "submitting", job: unknownJob, attempt, error: null });
       const job = await boundedImageRequest(REQUEST_TIMEOUT_MS, signal => editImage(projectId, artifactId, request, signal), controller.signal);
-      if (!active()) return;
+      if (!active()) return "keep-draft";
       checkJob(job, projectId, artifactId, { idempotencyKey: request.idempotencyKey });
       const nextAttempt = { request, jobId: job.jobId };
       saveAttempt(key, isPending(job) ? nextAttempt : null);
       setState({ busy: null, job, attempt: nextAttempt, error: null });
+      return "accepted";
     } catch (error) {
-      if (!active()) return;
+      if (!active()) return "keep-draft";
       const code = error instanceof APIError ? error.code : undefined;
       const rejected = error instanceof APIError && ([400, 401, 403, 404, 409, 413, 415, 422].includes(error.status) ||
         (error.status === 503 && code === "provider_unavailable"));
@@ -199,6 +206,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         code === "provider_unavailable" ? "providerUnavailable" : "submitFailed";
       setState(previous => ({ ...previous, busy: null, attempt: rejected ? null : attempt,
         error: !attempt ? "uploadFailed" : rejected ? reason : "unconfirmed" }));
+      return attempt && !rejected && storedForRetry ? "recoverable" : "keep-draft";
     } finally {
       if (sending.current === controller) sending.current = null;
     }

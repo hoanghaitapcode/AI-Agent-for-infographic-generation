@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ const failureMessages = {
   rate_limit_exceeded: "rateLimit",
 } as const;
 
-export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult }: {
+export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, onDraftDirtyChange }: {
   edit: ReturnType<typeof useImageEdit>;
   selectedVersion?: ImageVersion;
   versions: ImageVersion[];
@@ -33,12 +33,14 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
   onManageCredentials?: ImageBillingSelectProps["onManageCredentials"];
   onRetryCredentials: () => void;
   onViewResult: () => void;
+  onDraftDirtyChange: (dirty: boolean) => void;
 }) {
   const t = useTranslations("generation.imageEdit");
   const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
   const [choice, setChoice] = useState<ImageBillingSelection>(PLATFORM);
   const [pickedSource, setPickedSource] = useState<EditDraftSource>();
   const [pickedPrompt, setPickedPrompt] = useState<string | null>(null);
+  const [recoverable, setRecoverable] = useState(false);
   const [filePreview, setFilePreview] = useState<string>();
   const [fileError, setFileError] = useState<"fileTooLarge" | "invalidFile" | null>(null);
   const [confirmedNewEditForJob, setConfirmedNewEditForJob] = useState<string>();
@@ -60,6 +62,10 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
     (source && "sourceVersionId" in source && edit.job?.sourceVersionId === source.sourceVersionId ? edit.job?.sourceAssetId : undefined);
   const previewUrl = file ? filePreview : previewAssetId ? `/api/v1/assets/${encodeURIComponent(previewAssetId)}` : undefined;
   const retrying = edit.error === "unconfirmed";
+  const dirty = (pickedSource !== undefined || pickedPrompt !== null) && !(retrying && recoverable);
+  useEffect(() => { onDraftDirtyChange(dirty); }, [dirty, onDraftDirtyChange]);
+  useEffect(() => () => onDraftDirtyChange(false), [onDraftDirtyChange]);
+
   const uncertainJobId = edit.unknownJob?.jobId;
   const startsAnotherPaidEdit = Boolean(uncertainJobId && !retrying);
   const locked = Boolean(edit.busy || edit.pending || retrying);
@@ -80,16 +86,28 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
   const progress = edit.busy === "checking" ? undefined : edit.busy ??
     (edit.pending && edit.error !== "statusFailed" ? "running" : undefined);
 
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    const confirmation = confirmedNewEditForJob;
+    setConfirmedNewEditForJob(undefined);
+    const outcome = await edit.submit(source, prompt, billingAvailable ? billing : null, confirmation);
+    setRecoverable(outcome === "recoverable");
+    if (outcome === "accepted") {
+      setPickedSource(undefined);
+      setPickedPrompt(null);
+      setFilePreview(undefined);
+    } else if (outcome === "keep-draft" && retrying && frozen) {
+      // A replay restored after navigation may have no local draft of its own.
+      setPickedSource(previous => previous ?? source);
+      setPickedPrompt(previous => previous ?? frozen.prompt);
+    }
+  }
+
   return <section className={styles.imageEdit} aria-labelledby="image-edit-heading">
     <div className={styles.historyHeader}><h3 id="image-edit-heading">{t("title")}</h3>
       {!locked && !showBilling && <span className={styles.fieldHelp}>{t(disabled ? "providerUnavailable" : "defaultProvider")}</span>}</div>
-    <form onSubmit={event => {
-      event.preventDefault();
-      if (!canSubmit) return;
-      const confirmation = confirmedNewEditForJob;
-      setConfirmedNewEditForJob(undefined);
-      void edit.submit(source, prompt, billingAvailable ? billing : null, confirmation);
-    }}>
+    <form onSubmit={handleSubmit}>
       <div className={styles.imageEditActions}>
         <label htmlFor="image-edit-file" className={styles.inputLabel}><Upload size={14} />{t("upload")}</label>
         <input id="image-edit-file" type="file" accept="image/png,image/jpeg" aria-describedby="image-edit-file-help" disabled={disabled || locked} onChange={event => {

@@ -22,10 +22,10 @@ export function announceSessionChange(loggedOut = false) {
   try { window.localStorage.setItem(SESSION_CHANGE, value); } catch { /* Session changes still work in this tab. */ }
 }
 
-export function observeSessionChanges(callback: (loggedOut: boolean) => void) {
-  const sameTab = (event: Event) => callback((event as CustomEvent<string>).detail.startsWith("logout:"));
+export function observeSessionChanges(callback: (loggedOut: boolean, source: "local" | "remote") => void) {
+  const sameTab = (event: Event) => callback((event as CustomEvent<string>).detail.startsWith("logout:"), "local");
   const anotherTab = (event: StorageEvent) => {
-    if (event.key === SESSION_CHANGE && event.newValue) callback(event.newValue.startsWith("logout:"));
+    if (event.key === SESSION_CHANGE && event.newValue) callback(event.newValue.startsWith("logout:"), "remote");
   };
   window.addEventListener(SESSION_CHANGE, sameTab);
   window.addEventListener("storage", anotherTab);

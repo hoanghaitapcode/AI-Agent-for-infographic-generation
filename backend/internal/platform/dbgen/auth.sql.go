@@ -189,6 +189,43 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	return i, err
 }
 
+const lockUserForAuthentication = `-- name: LockUserForAuthentication :one
+SELECT id, email, password_hash, display_name, status, created_at, updated_at, last_login_at
+FROM public.users
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockUserForAuthentication(ctx context.Context, id pgtype.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, lockUserForAuthentication, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.DisplayName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastLoginAt,
+	)
+	return i, err
+}
+
+const setUserPasswordHash = `-- name: SetUserPasswordHash :exec
+UPDATE public.users SET password_hash = $2 WHERE id = $1
+`
+
+type SetUserPasswordHashParams struct {
+	ID           pgtype.UUID `json:"id"`
+	PasswordHash string      `json:"password_hash"`
+}
+
+func (q *Queries) SetUserPasswordHash(ctx context.Context, arg SetUserPasswordHashParams) error {
+	_, err := q.db.Exec(ctx, setUserPasswordHash, arg.ID, arg.PasswordHash)
+	return err
+}
+
 const updateUserLastLogin = `-- name: UpdateUserLastLogin :exec
 UPDATE public.users
 SET last_login_at = statement_timestamp(), updated_at = statement_timestamp()

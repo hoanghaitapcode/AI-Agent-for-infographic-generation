@@ -77,6 +77,13 @@ type GenerationBatchPage struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
+type GoogleRecoveryChallenge struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	TokenHash string             `json:"token_hash"`
+	SentAt    pgtype.Timestamptz `json:"sent_at"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type ImageCredential struct {
 	ID         pgtype.UUID        `json:"id"`
 	OwnerID    pgtype.UUID        `json:"owner_id"`
@@ -134,6 +141,12 @@ type McpRequest struct {
 	ArtifactID     pgtype.UUID `json:"artifact_id"`
 	TargetID       string      `json:"target_id"`
 	BaseRevision   int32       `json:"base_revision"`
+}
+
+type OauthIdentity struct {
+	Issuer  string      `json:"issuer"`
+	Subject string      `json:"subject"`
+	UserID  pgtype.UUID `json:"user_id"`
 }
 
 type PlanningAnalysis struct {

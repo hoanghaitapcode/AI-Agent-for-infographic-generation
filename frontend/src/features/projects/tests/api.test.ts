@@ -6,6 +6,11 @@ describe("features/projects api", () => {
     vi.restoreAllMocks();
   });
 
+  it("rejects a successful response that is missing project items", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ limit: 12, offset: 0 }));
+    await expect(listProjects()).rejects.toMatchObject({ status: 200, code: "invalid_response" });
+  });
+
   it("listProjects calls /api/v1/projects with pagination params and returns list", async () => {
     const mockResponse = {
       items: [
@@ -72,7 +77,7 @@ describe("features/projects api", () => {
       },
       document: {
         schemaVersion: 1,
-        documentId: "d-456",
+        documentId: "11111111-1111-4111-8111-111111111111",
         revision: 1,
         canvas: { width: 1080, height: 1440, backgroundColor: "#ffffff" },
         theme: { fontFamily: "Inter", primaryColor: "#000" },

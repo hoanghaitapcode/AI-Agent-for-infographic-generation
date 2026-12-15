@@ -35,6 +35,10 @@ export function authFailure(error: unknown): { fields?: AuthErrors; message?: st
   if (error.code === "email_exists") return { fields: { email: "auth.errors.emailExists" } };
   if (error.code === "invalid_credentials") return { message: "auth.errors.credentials" };
   if (error.code === "account_disabled") return { message: "auth.errors.disabled" };
+  if (error.code === "google_link_expired") return { message: "auth.errors.googleLinkExpired" };
+  if (error.code === "google_link_conflict") return { message: "auth.errors.googleLinkConflict" };
+  if (error.code === "google_recovery_invalid") return { message: "auth.recovery.invalid" };
+  if (error.code === "google_recovery_unavailable") return { message: "auth.recovery.unavailable" };
   if (error.status === 429) return { message: "auth.errors.rateLimit" };
   if (error.status >= 500) return { message: "auth.errors.server" };
   if (error.status === 400 || error.status === 422) return { message: "auth.errors.invalid" };

@@ -3,9 +3,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useRef, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { APP_THEME_CLASS } from "@/lib/constants/ui";
+
+export const ModalVisibilityContext = createContext(true);
 
 export function Modal({ open, onOpenChange, title, description, children, footer, busy = false, returnFocusRef }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; children: ReactNode; busy?: boolean;
@@ -13,13 +15,15 @@ export function Modal({ open, onOpenChange, title, description, children, footer
   returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const t = useTranslations("common");
+  const scopeVisible = useContext(ModalVisibilityContext);
   const returnFocus = useRef<HTMLElement | null>(null);
-  return <Dialog.Root open={open} onOpenChange={next => { if (!busy) onOpenChange(next); }}>
+  return <Dialog.Root open={scopeVisible && open} onOpenChange={next => { if (scopeVisible && !busy) onOpenChange(next); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
       <Dialog.Content onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
         onCloseAutoFocus={event => {
           event.preventDefault();
+          if (!scopeVisible) return;
           const previous = returnFocusRef?.current ?? returnFocus.current;
           const target = previous?.getClientRects().length ? previous : previous?.closest("details")?.querySelector("summary");
           if (target instanceof HTMLElement && target.isConnected) target.focus();

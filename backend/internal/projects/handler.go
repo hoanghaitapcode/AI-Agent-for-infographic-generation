@@ -17,7 +17,22 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Post("/projects", h.create)
 	r.Get("/projects", h.list)
 	r.Get("/projects/{id}", h.get)
+	r.Get("/projects/{id}/preview", h.preview)
 	r.Delete("/projects/{id}", h.delete)
+}
+
+func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	owner, _ := identity.UserID(r.Context())
+	result, err := h.service.Preview(r.Context(), owner, id)
+	if err != nil {
+		httpapi.ServiceError(w, r, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {

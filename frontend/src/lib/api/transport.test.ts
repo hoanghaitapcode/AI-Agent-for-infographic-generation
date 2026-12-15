@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { TransportError, assertSameOriginBase, createTransport, createAuthenticatedFetch } from "./transport";
 import { createFakeTransport } from "./fake-transport";
-import { APIError, apiClient } from "./client";
+import { APIError, requestJson } from "./client";
 
 type FetchMock = ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>;
 
@@ -87,6 +87,45 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     await expect(network("/a", {}, ({ body }) => body)).rejects.toMatchObject({ kind: "network" });
   });
 
+  it.each([
+    { status: 200, source: "deadline", expected: { kind: "timeout" } },
+    { status: 409, source: "caller", expected: { kind: "cancelled", code: "scope_changed" } },
+    { status: 200, source: "caller deadline", expected: { kind: "timeout" } },
+  ])("honors $source after HTTP $status headers while reading JSON", async ({ status, source, expected }) => {
+    const caller = new AbortController();
+    let expire!: () => void;
+    let startBody!: () => void;
+    const bodyStarted = new Promise<void>(resolve => { startBody = resolve; });
+    const clearTimeout = vi.fn();
+    const decode = vi.fn();
+    const request = createTransport({
+      clock: {
+        now: Date.now,
+        setTimeout: handler => { expire = handler; return 1; },
+        clearTimeout,
+      },
+      fetchImpl: async (_url, init) => {
+        const body = new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+          },
+        });
+        const response = new Response(body, { status, headers: { "Content-Type": "application/json" } });
+        const read = response.json.bind(response);
+        vi.spyOn(response, "json").mockImplementation(() => { startBody(); return read(); });
+        return response;
+      },
+    });
+    const result = expect(request("/a", { timeoutMs: 100, signal: caller.signal }, decode)).rejects.toMatchObject(expected);
+    await bodyStarted;
+    expect(clearTimeout).not.toHaveBeenCalled();
+    if (source === "deadline") expire();
+    else caller.abort(source === "caller deadline" ? "timeout" : "scope_changed");
+    await result;
+    expect(clearTimeout).toHaveBeenCalledWith(1);
+    expect(decode).not.toHaveBeenCalled();
+  });
+
   it("authenticatedFetch applies same-origin and CSRF on mutations only", async () => {
     const impl = fetchMock(async () => jsonResponse({}));
     const client = createAuthenticatedFetch(impl, () => "csrf");
@@ -97,7 +136,7 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     expect(new Headers(initOf(impl, 1).headers).get("X-CSRF-Token")).toBe("csrf");
   });
 
-  it("apiClient rejects a nonempty NEXT_PUBLIC_API_URL with a migration message", () => {
+  it("rejects a nonempty NEXT_PUBLIC_API_URL with a migration message", () => {
     const previous = process.env.NEXT_PUBLIC_API_URL;
     process.env.NEXT_PUBLIC_API_URL = "https://legacy.example";
     try {
@@ -129,7 +168,7 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     expect(fake.calls[0]!.method).toBe("GET");
   });
 
-  it("apiClient maps transport HTTP errors onto APIError with status/code", async () => {
+  it("requestJson maps transport HTTP errors onto APIError with status/code", async () => {
     const previous = process.env.NEXT_PUBLIC_API_URL;
     delete process.env.NEXT_PUBLIC_API_URL;
     const impl = fetchMock(async () => jsonResponse({ error: { code: "invalid_credentials", message: "nope" } }, { status: 401 }));
@@ -137,13 +176,13 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     impl.mockResolvedValueOnce(jsonResponse({ user: { id: "u1" } }));
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(impl);
     try {
-      const failure = await apiClient("/api/v1/auth/login", { method: "POST", body: "{}" }).then(
+      const failure = await requestJson("/api/v1/auth/login", { method: "POST", body: {} }, value => value).then(
         () => null,
         (error: unknown) => error,
       );
       expect(failure).toBeInstanceOf(APIError);
       expect(failure).toMatchObject({ status: 401, code: "invalid_credentials" });
-      expect(await apiClient("/api/v1/auth/me")).toEqual({ user: { id: "u1" } });
+      expect(await requestJson("/api/v1/auth/me", {}, value => value)).toEqual({ user: { id: "u1" } });
       expect(initOf(impl, 0)).toMatchObject({ credentials: "same-origin" });
       void spy;
     } finally {

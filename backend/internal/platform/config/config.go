@@ -69,6 +69,8 @@ type RuntimeConfig struct {
 	// Google OAuth settings
 	GoogleClientID     string
 	GoogleClientSecret string
+	RecoveryResendKey  string
+	RecoveryMailFrom   string
 	GoogleRedirectURL  string
 }
 
@@ -371,6 +373,8 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 
 	cfg.GoogleClientID = strings.TrimSpace(env("GOOGLE_CLIENT_ID"))
 	cfg.GoogleClientSecret = strings.TrimSpace(env("GOOGLE_CLIENT_SECRET"))
+	cfg.RecoveryResendKey = strings.TrimSpace(env("AUTH_RECOVERY_RESEND_API_KEY"))
+	cfg.RecoveryMailFrom = strings.TrimSpace(env("AUTH_RECOVERY_MAIL_FROM"))
 	cfg.GoogleRedirectURL = strings.TrimSpace(env("GOOGLE_REDIRECT_URL"))
 
 	return cfg, nil

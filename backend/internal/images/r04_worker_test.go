@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"infocraft.local/api/internal/images"
@@ -218,6 +219,56 @@ func TestR04_T02_RestartAfterDispatchNoReceipt_MarkedUnknownNoResubmit(t *testin
 	if exec.Count() != 0 {
 		t.Errorf("expected executor NOT to be submitted again, got %d", exec.Count())
 	}
+}
+
+func TestR04_WorkerReconcilesDispatchLeaseThatExpiresAfterStartup(t *testing.T) {
+	store := images.NewFileStore(t.TempDir(), "/api/v1/assets/")
+	staging := images.NewFileStagingStore(t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		repo := images.NewMemoryRepository()
+		job := setupR04Job(t, repo, "reconcile-project", "reconcile-owner")
+		claimed, err := repo.ClaimJob(ctx, "stopped-worker", 2*time.Second)
+		if err != nil || claimed == nil || claimed.LeaseToken == nil {
+			t.Fatalf("claim job: %+v, %v", claimed, err)
+		}
+		dispatched, err := repo.TransitionJobToDispatching(ctx, job.ID, *claimed.LeaseToken)
+		if err != nil || !dispatched {
+			t.Fatalf("transition job to dispatching: %v, %v", dispatched, err)
+		}
+
+		executor := &testMockExecutor{}
+		service := images.NewService(store, nil, repo)
+		worker := images.NewJobWorker(service, repo, executor, store, staging, images.WorkerConfig{
+			ReconcileInterval: time.Second,
+		})
+		done := make(chan error, 1)
+		go func() { done <- worker.Run(ctx) }()
+		defer func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("worker shutdown: %v", err)
+			}
+		}()
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+		current, err := repo.GetJobByID(ctx, job.ID)
+		if err != nil || current.Status != "running" || current.ExecutionPhase != "dispatching" {
+			t.Fatalf("unexpired dispatch should still be running: %+v, %v", current, err)
+		}
+
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		current, err = repo.GetJobByID(ctx, job.ID)
+		if err != nil || current.Status != "failed" || current.ExecutionPhase != "unknown" ||
+			current.ErrorCode == nil || *current.ErrorCode != "provider_outcome_unknown" {
+			t.Fatalf("expired dispatch should be marked unknown: %+v, %v", current, err)
+		}
+		if count := executor.Count(); count != 0 {
+			t.Fatalf("worker redispatched an unknown job %d time(s)", count)
+		}
+	})
 }
 
 // R04-T03: crash sau durable staging -> tiếp tục finalize, bytes không mất
