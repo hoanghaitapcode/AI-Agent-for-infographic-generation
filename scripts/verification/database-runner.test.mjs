@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("./database.mjs", import.meta.url));
+const requiredTestCount = JSON.parse(readFileSync(new URL("./required-db-tests.json", import.meta.url), "utf8")).length;
 function run(env = {}, args = []) {
   const dir = mkdtempSync(join(tmpdir(), "r14-db-runner-"));
   try {
@@ -22,7 +23,7 @@ test("R14-T05: missing database is explicitly not_run in optional local mode", (
   const result = run();
   assert.equal(result.status, 0);
   assert.equal(result.report.status, "not_run");
-  assert.equal(result.report.required.not_run, 31);
+  assert.deepEqual(result.report.required, { executed: 0, pass: 0, fail: 0, skip: 0, not_run: requiredTestCount });
   assert.equal(result.report.steps.length, 0);
 });
 
@@ -31,7 +32,7 @@ test("required CI lane fails when database is missing, with zero false passes", 
   assert.equal(result.status, 1);
   assert.equal(result.report.status, "fail");
   assert.equal(result.report.reason, "TEST_DATABASE_URL_required");
-  assert.equal(result.report.required.pass, 0);
+  assert.deepEqual(result.report.required, { executed: 0, pass: 0, fail: 0, skip: 0, not_run: requiredTestCount });
 });
 
 test("a configured URL never authorizes destructive migrations without disposable acknowledgement", () => {
