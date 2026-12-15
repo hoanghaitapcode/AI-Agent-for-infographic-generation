@@ -26,7 +26,7 @@ it("R10-T01/T04: a verified account change invalidates the old account's scopes"
 });
 
 it("R10-T04: successful login starts a new cache lifetime even for the same account", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ user })).mockResolvedValueOnce(Response.json({ user })));
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ user })));
   await getMe();
   const scope = { userId: user.id, projectId: "project", artifactId: "artifact", sessionEpoch: versionCache.sessionEpoch };
   versionCache.set(scope, entry);

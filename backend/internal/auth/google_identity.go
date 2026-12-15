@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"strings"
 	"time"
@@ -10,11 +9,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
-	"golang.org/x/crypto/bcrypt"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
 const googleIssuer = "https://accounts.google.com"
+
+// A non-bcrypt value marks accounts that accept only federated sign-in.
+const googleOnlyPasswordHash = "!disabled:google-only"
 
 var (
 	ErrOAuthLinkRequired       = errors.New("account link required")
@@ -45,14 +46,20 @@ func (s *Service) LoginOrRegisterOAuth(ctx context.Context, info GoogleUserInfo)
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
-	user, err := s.queries.GetUserByID(ctx, id)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := s.queries.WithTx(tx)
+	user, err := q.LockUserForAuthentication(ctx, id)
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
 	if user.Status != "active" {
 		return nil, "", time.Time{}, ErrAccountDisabled
 	}
-	return s.issueLoginSession(ctx, user)
+	return commitLoginSession(ctx, tx, q, user)
 }
 
 func (s *Service) createGoogleUser(ctx context.Context, identity dbgen.GetOAuthUserIDParams, email, name string) (pgtype.UUID, error) {
@@ -63,14 +70,6 @@ func (s *Service) createGoogleUser(ctx context.Context, identity dbgen.GetOAuthU
 	if chars := []rune(name); len(chars) > 100 {
 		name = string(chars[:100])
 	}
-	password := make([]byte, 32)
-	if _, err := rand.Read(password); err != nil {
-		return pgtype.UUID{}, err
-	}
-	hash, err := bcrypt.GenerateFromPassword(password, bcrypt.DefaultCost)
-	if err != nil {
-		return pgtype.UUID{}, err
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -78,7 +77,7 @@ func (s *Service) createGoogleUser(ctx context.Context, identity dbgen.GetOAuthU
 	defer tx.Rollback(ctx)
 	q := s.queries.WithTx(tx)
 	user, err := q.CreateUser(ctx, dbgen.CreateUserParams{
-		Email: email, PasswordHash: string(hash), DisplayName: name, Status: "active",
+		Email: email, PasswordHash: googleOnlyPasswordHash, DisplayName: name, Status: "active",
 	})
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -94,14 +93,14 @@ func (s *Service) createGoogleUser(ctx context.Context, identity dbgen.GetOAuthU
 	return user.ID, nil
 }
 
-func (s *Service) linkGoogleIdentity(ctx context.Context, userID pgtype.UUID, subject string) error {
-	err := s.queries.CreateOAuthIdentity(ctx, dbgen.CreateOAuthIdentityParams{
+func linkGoogleIdentity(ctx context.Context, q *dbgen.Queries, userID pgtype.UUID, subject string) error {
+	created, err := q.CreateOAuthIdentityIfUnlinked(ctx, dbgen.CreateOAuthIdentityIfUnlinkedParams{
 		Issuer: googleIssuer, Subject: subject, UserID: userID,
 	})
-	if !uniqueViolation(err) {
+	if err != nil || created != 0 {
 		return err
 	}
-	linkedID, err := s.queries.GetOAuthUserID(ctx, dbgen.GetOAuthUserIDParams{
+	linkedID, err := q.GetOAuthUserID(ctx, dbgen.GetOAuthUserIDParams{
 		Issuer: googleIssuer, Subject: subject,
 	})
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && linkedID != userID {

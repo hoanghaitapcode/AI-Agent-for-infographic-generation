@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import messages from "../../../messages/en.json";
+import { fixture } from "@/features/editor/tests/fixture";
 import { ProjectWorkspace } from "./ProjectWorkspace";
 import type { Artifact } from "./types";
 
@@ -35,7 +36,7 @@ beforeEach(() => {
       if (method === "POST") {
         const body = JSON.parse(String(init.body)) as { name: string };
         const artifact = { ...items[0], id: secondId, name: body.name }; items.push(artifact);
-        return Response.json({ artifact });
+        return Response.json({ artifact, document: { ...fixture(), documentId: artifact.id } });
       }
       return Response.json({ items });
     }

@@ -27,6 +27,26 @@ func (q *Queries) CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdenti
 	return err
 }
 
+const createOAuthIdentityIfUnlinked = `-- name: CreateOAuthIdentityIfUnlinked :execrows
+INSERT INTO public.oauth_identities (issuer, subject, user_id)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type CreateOAuthIdentityIfUnlinkedParams struct {
+	Issuer  string      `json:"issuer"`
+	Subject string      `json:"subject"`
+	UserID  pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) CreateOAuthIdentityIfUnlinked(ctx context.Context, arg CreateOAuthIdentityIfUnlinkedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createOAuthIdentityIfUnlinked, arg.Issuer, arg.Subject, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getOAuthUserID = `-- name: GetOAuthUserID :one
 SELECT user_id FROM public.oauth_identities
 WHERE issuer = $1 AND subject = $2

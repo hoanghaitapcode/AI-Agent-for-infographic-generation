@@ -8,11 +8,11 @@ import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import type { Artifact } from "@/features/artifacts/types";
+import { getArtifact, updateArtifact } from "@/features/artifacts/api";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
-import { applyImageVersion, createImageAPI, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
+import { applyImageVersion, createImageAPI, getLatestImageGeneration, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
-import { apiClient } from "@/lib/api/client";
 import { useToast } from "@/components/ui/toast";
 import { generationDraftKey } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
@@ -335,15 +335,14 @@ export function useImageGeneration(
         let cached: Attempt | null = null;
         try { cached = readAttempt(sessionStorage.getItem(storageKey.current), projectId); } catch { /* Keep the form usable. */ }
         if (artifactId) {
-          const base = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`;
           const [metadata, latest] = await Promise.all([
-            seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : apiClient<{ artifact: { prompt: string } }>(base, { signal: request.signal }),
-            apiClient<{ job: (JobStatusResponse & { idempotencyKey: string; prompt: string; providerJobId?: string; size?: string; quality?: string; imageBilling?: unknown }) | null }>(`${base}/jobs/latest`, { signal: request.signal }),
+            seed?.artifact ? Promise.resolve({ artifact: seed.artifact }) : getArtifact(projectId, artifactId, request.signal),
+            getLatestImageGeneration(projectId, artifactId, request.signal),
           ]);
           if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
           request.signal.throwIfAborted();
-          setPrompt(metadata.artifact.prompt);
-          setSavedPrompt(metadata.artifact.prompt);
+          setPrompt(metadata.artifact.prompt ?? "");
+          setSavedPrompt(metadata.artifact.prompt ?? "");
           if (latest.job && (!cached || cached.jobId)) {
             const last = latest.job;
             const imageBilling = parseImageBilling(last.imageBilling) ??
@@ -399,9 +398,7 @@ export function useImageGeneration(
   const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
     if (!artifactId) return;
     if (sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) throw new Error("Session changed before saving prompt");
-    await apiClient(`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}`, {
-      method: "PATCH", body: JSON.stringify({ prompt: value }), signal,
-    });
+    await updateArtifact(projectId, artifactId, { prompt: value }, signal);
     signal.throwIfAborted();
   }, [projectId, artifactId, verifiedEpoch]);
   useEffect(() => {

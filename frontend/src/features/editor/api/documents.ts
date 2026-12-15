@@ -1,16 +1,10 @@
 import type { DocumentSpec } from "../types";
+import { APIError, createJsonRequest } from "@/lib/api/client";
 
-export class DocumentAPIError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly currentRevision?: number;
-
+export class DocumentAPIError extends APIError {
   constructor(status: number, code: string, message: string, currentRevision?: number) {
-    super(message);
+    super(status, code, message, { currentRevision });
     this.name = "DocumentAPIError";
-    this.status = status;
-    this.code = code;
-    this.currentRevision = currentRevision;
   }
 }
 
@@ -43,29 +37,22 @@ export function readDocument(value: unknown): DocumentSpec {
   return value as DocumentSpec;
 }
 
-// TV1 can inject the shared authenticated fetch implementation here. Cookies
-// use the same-origin Next rewrite; bearer/CSRF headers belong to that client.
-export function createDocumentAPI(request: typeof fetch = (...args) => fetch(...args)): DocumentAPI {
+export function createDocumentAPI(fetchImpl?: typeof fetch): DocumentAPI {
+  const request = createJsonRequest(fetchImpl);
   async function send(projectId: string, signal: AbortSignal, spec?: DocumentSpec) {
-    const response = await request(`/api/v1/projects/${encodeURIComponent(projectId)}/document`, {
-      method: spec ? "PUT" : "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-      ...(spec ? {
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ baseRevision: spec.revision, spec }),
-      } : {}),
-    });
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const error = record(body) && record(body.error) ? body.error : {};
-      const code = typeof error.code === "string" ? error.code : "request_failed";
-      const revision = typeof error.currentRevision === "number" && Number.isInteger(error.currentRevision)
-        ? error.currentRevision : undefined;
-      throw new DocumentAPIError(response.status, code, messages[code] ?? "Không thể hoàn tất yêu cầu. Bản nháp vẫn được giữ; bạn có thể thử lại.", revision);
+    try {
+      const body = await request(`/api/v1/projects/${encodeURIComponent(projectId)}/document`, {
+        method: spec ? "PUT" : "GET",
+        body: spec ? { baseRevision: spec.revision, spec } : undefined,
+        signal,
+      }, value => value);
+      return readDocument(body);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof APIError)) throw error;
+      throw new DocumentAPIError(error.status, error.code,
+        messages[error.code] ?? "Không thể hoàn tất yêu cầu. Bản nháp vẫn được giữ; bạn có thể thử lại.", error.currentRevision);
     }
-    return readDocument(body);
   }
   return {
     load: (id, signal) => send(id, signal),

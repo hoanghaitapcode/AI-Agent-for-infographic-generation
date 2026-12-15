@@ -19,6 +19,7 @@ type Querier interface {
 	ClaimJobForWorker(ctx context.Context, arg ClaimJobForWorkerParams) (Job, error)
 	ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
 	ClaimPlanningJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error)
+	ConsumeGoogleRecoveryChallenge(ctx context.Context, arg ConsumeGoogleRecoveryChallengeParams) (pgtype.UUID, error)
 	CountActivePlanningJobs(ctx context.Context, ownerID pgtype.UUID) (int64, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (CreateDocumentRow, error)
@@ -26,6 +27,7 @@ type Querier interface {
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	CreateMCPRequest(ctx context.Context, arg CreateMCPRequestParams) (McpRequest, error)
 	CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdentityParams) error
+	CreateOAuthIdentityIfUnlinked(ctx context.Context, arg CreateOAuthIdentityIfUnlinkedParams) (int64, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -68,6 +70,7 @@ type Querier interface {
 	GetPlanningSource(ctx context.Context, arg GetPlanningSourceParams) ([]byte, error)
 	GetPlanningWorkspace(ctx context.Context, arg GetPlanningWorkspaceParams) (PlanningWorkspace, error)
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
+	GetProjectPreview(ctx context.Context, arg GetProjectPreviewParams) ([]byte, error)
 	GetSessionWithUserByTokenHash(ctx context.Context, tokenHash string) (GetSessionWithUserByTokenHashRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
@@ -98,14 +101,18 @@ type Querier interface {
 	LockPlanningArtifact(ctx context.Context, arg LockPlanningArtifactParams) (pgtype.UUID, error)
 	LockProjectByID(ctx context.Context, id pgtype.UUID) (Project, error)
 	LockProjectByIDAndOwner(ctx context.Context, arg LockProjectByIDAndOwnerParams) (Project, error)
+	LockUserForAuthentication(ctx context.Context, id pgtype.UUID) (User, error)
 	MCPAccountActive(ctx context.Context, id pgtype.UUID) (bool, error)
 	MarkPlanningProviderCall(ctx context.Context, arg MarkPlanningProviderCallParams) (int64, error)
 	ReconcileExpiredDispatchingJobs(ctx context.Context) ([]ReconcileExpiredDispatchingJobsRow, error)
 	ReconcileLegacyOrphanedJobs(ctx context.Context) ([]ReconcileLegacyOrphanedJobsRow, error)
 	RenewJobLease(ctx context.Context, arg RenewJobLeaseParams) (RenewJobLeaseRow, error)
+	RevokeGoogleRecoveryChallenge(ctx context.Context, tokenHash string) error
 	SaveGenerationBatchPage(ctx context.Context, arg SaveGenerationBatchPageParams) error
+	SaveGoogleRecoveryChallenge(ctx context.Context, arg SaveGoogleRecoveryChallengeParams) (int64, error)
 	SavePlanningWorkspace(ctx context.Context, arg SavePlanningWorkspaceParams) (PlanningWorkspace, error)
 	SetGenerationBatchStatus(ctx context.Context, arg SetGenerationBatchStatusParams) (GenerationBatch, error)
+	SetUserPasswordHash(ctx context.Context, arg SetUserPasswordHashParams) error
 	StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error)
 	SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error)
 	SucceedPlanningOutline(ctx context.Context, arg SucceedPlanningOutlineParams) (int64, error)

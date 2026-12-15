@@ -1,59 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { listArtifacts } from "@/features/artifacts/api";
-import { listImageVersions } from "@/features/images/api";
-import { createDocumentAPI, DocumentAPIError, documentAPI } from "@/features/editor/api/documents";
-import type { DocumentSpec } from "@/features/editor/types";
-import { createArtifactFetch } from "@/lib/api/artifact-fetch";
-import { APIError } from "@/lib/api/client";
 import { SessionReadCache } from "@/lib/api/session-read-cache";
 import { sessionIdentity } from "@/features/auth/session-identity";
+import { getProjectPreview } from "../api";
 import { THUMBNAIL_ROOT_MARGIN } from "../constants";
-import type { Project } from "../types";
-
-type ProjectPreview = { kind: "image"; assetId: string } | { kind: "document"; spec: DocumentSpec } | { kind: "empty" };
+import type { Project, ProjectPreview } from "../types";
 
 const previews = new SessionReadCache<ProjectPreview>(60_000);
-
-function documentPreview(spec: DocumentSpec): ProjectPreview {
-  const hasContent = spec.elements.some(element => element.kind === "image" ? Boolean(element.assetId)
-    : element.kind === "text" ? Boolean(element.text.trim()) : true);
-  return hasContent ? { kind: "document", spec } : { kind: "empty" };
-}
-
-async function loadProjectPreview(projectId: string, signal: AbortSignal): Promise<ProjectPreview> {
-  const { items } = await listArtifacts(projectId, signal);
-  // Artifacts are sorted newest first, including designs with only empty frames.
-  const assetId = items.find(artifact => artifact.previewAssetId)?.previewAssetId;
-  if (assetId) return { kind: "image", assetId };
-
-  for (const artifact of items) {
-    const api = createDocumentAPI(createArtifactFetch(projectId, artifact.id));
-    try {
-      const preview = documentPreview(await api.load(projectId, signal));
-      if (preview.kind !== "empty") return preview;
-    } catch (error) {
-      // An artifact can be deleted after reading the list.
-      if (!(error instanceof DocumentAPIError && error.status === 404)) throw error;
-    }
-  }
-
-  // Studio records completed results even if the image frame was never filled.
-  for (const artifact of items) {
-    try {
-      const { items: versions } = await listImageVersions(projectId, artifact.id, null, signal, 1);
-      if (versions[0]?.assetId) return { kind: "image", assetId: versions[0].assetId };
-    } catch (error) {
-      if (!(error instanceof APIError && error.status === 404)) throw error;
-    }
-  }
-
-  try {
-    return documentPreview(await documentAPI.load(projectId, signal));
-  } catch (error) {
-    if (error instanceof DocumentAPIError && error.status === 404) return { kind: "empty" };
-    throw error;
-  }
-}
 
 export function useProjectPreview(project: Project) {
   const { epoch } = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
@@ -80,7 +32,7 @@ export function useProjectPreview(project: Project) {
     let active = true;
     // Job completion need not change the project's updatedAt. Each fresh list
     // response gets fresh previews, while filters reuse the same project objects.
-    previews.read(project, signal => loadProjectPreview(project.id, signal)).then(value => {
+    previews.read(project, signal => getProjectPreview(project.id, signal)).then(value => {
       if (active) setPreview(value);
     }).catch(() => {
       if (active) setFailed(true);

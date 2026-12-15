@@ -15,6 +15,7 @@ const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "22222222-2222-4222-8222-222222222222";
 const jobId = "33333333-3333-4333-8333-333333333333";
 const uploadedId = "44444444-4444-4444-8444-444444444444";
+const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" };
 const path = `/api/v1/projects/${projectId}/artifacts/${artifactId}`;
 const version = (versionNumber: number, parentVersionId: string | null = null): ImageVersion => ({
   versionId: `version-${versionNumber}`, versionNumber, parentVersionId,
@@ -30,7 +31,7 @@ function stubWorkspace(handle: (request: Incoming) => Response | Promise<Respons
     const request = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body };
     calls.push(request);
     if (request.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
-    if (request.path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
+    if (request.path.endsWith(`/projects/${projectId}`)) return Response.json({ project });
     if (request.path === `${path}/document` && request.method === "GET") return Response.json({ ...fixture(), documentId: artifactId, elements: [] });
     if (request.path === path) return Response.json({ artifact: { id: artifactId, prompt: "" } });
     if (request.path === `${path}/jobs/latest`) return Response.json({ job: null });

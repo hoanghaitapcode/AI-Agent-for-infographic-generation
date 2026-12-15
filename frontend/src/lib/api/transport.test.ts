@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { TransportError, assertSameOriginBase, createTransport, createAuthenticatedFetch } from "./transport";
 import { createFakeTransport } from "./fake-transport";
-import { APIError, apiClient } from "./client";
+import { APIError, requestJson } from "./client";
 
 type FetchMock = ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>;
 
@@ -136,7 +136,7 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     expect(new Headers(initOf(impl, 1).headers).get("X-CSRF-Token")).toBe("csrf");
   });
 
-  it("apiClient rejects a nonempty NEXT_PUBLIC_API_URL with a migration message", () => {
+  it("rejects a nonempty NEXT_PUBLIC_API_URL with a migration message", () => {
     const previous = process.env.NEXT_PUBLIC_API_URL;
     process.env.NEXT_PUBLIC_API_URL = "https://legacy.example";
     try {
@@ -168,7 +168,7 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     expect(fake.calls[0]!.method).toBe("GET");
   });
 
-  it("apiClient maps transport HTTP errors onto APIError with status/code", async () => {
+  it("requestJson maps transport HTTP errors onto APIError with status/code", async () => {
     const previous = process.env.NEXT_PUBLIC_API_URL;
     delete process.env.NEXT_PUBLIC_API_URL;
     const impl = fetchMock(async () => jsonResponse({ error: { code: "invalid_credentials", message: "nope" } }, { status: 401 }));
@@ -176,13 +176,13 @@ describe("shared transport (R13-T01/T03/T04)", () => {
     impl.mockResolvedValueOnce(jsonResponse({ user: { id: "u1" } }));
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(impl);
     try {
-      const failure = await apiClient("/api/v1/auth/login", { method: "POST", body: "{}" }).then(
+      const failure = await requestJson("/api/v1/auth/login", { method: "POST", body: {} }, value => value).then(
         () => null,
         (error: unknown) => error,
       );
       expect(failure).toBeInstanceOf(APIError);
       expect(failure).toMatchObject({ status: 401, code: "invalid_credentials" });
-      expect(await apiClient("/api/v1/auth/me")).toEqual({ user: { id: "u1" } });
+      expect(await requestJson("/api/v1/auth/me", {}, value => value)).toEqual({ user: { id: "u1" } });
       expect(initOf(impl, 0)).toMatchObject({ credentials: "same-origin" });
       void spy;
     } finally {

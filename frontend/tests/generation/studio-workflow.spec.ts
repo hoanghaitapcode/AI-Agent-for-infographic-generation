@@ -36,6 +36,7 @@ async function studioAPI(page: Page, privateEdit = false) {
       return route.fulfill({ json: { items: state.projectCreated ? [project] : [], limit: 12, offset: 0 } });
     }
     if (path === base) return route.fulfill({ json: { project } });
+    if (path === `${base}/preview`) return route.fulfill({ json: { kind: "empty" } });
     if (path === `${base}/artifacts`) {
       if (request.method() === "POST") {
         state.designCreated = true;
@@ -77,7 +78,9 @@ async function studioAPI(page: Page, privateEdit = false) {
       item.revision = state.document.revision;
       return route.fulfill({ json: state.document });
     }
-    if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({ json: { enhancedPrompt: "A refined illustration of a coastal town" } });
+    if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({
+      json: { originalPrompt: request.postDataJSON().prompt, enhancedPrompt: "A refined illustration of a coastal town" },
+    });
     if (privateEdit && path === "/api/v1/me/image-credentials") return route.fulfill({ json: { credentials: [
       { id: "openai-fixture", provider: "openai", label: "Personal keys", status: "active" },
     ] } });

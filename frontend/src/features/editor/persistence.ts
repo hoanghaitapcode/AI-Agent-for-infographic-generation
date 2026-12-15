@@ -1,7 +1,8 @@
 import { DocumentAPIError, type DocumentAPI } from "./api/documents";
 import type { DocumentSpec } from "./types";
 import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
-import { versionAPI, VersionAPIError } from "@/features/data-versions/api";
+import { versionAPI } from "@/features/data-versions/api";
+import { APIError } from "@/lib/api/client";
 
 export type CommitKind = "save" | "apply" | "restore";
 
@@ -124,28 +125,16 @@ export class DocumentPersistence {
     );
   }
   private failure(error: unknown) {
-    const isConflict =
-      (error instanceof DocumentAPIError && error.status === 409) ||
-      (error instanceof VersionAPIError && error.status === 409);
-    const currentRev =
-      error instanceof DocumentAPIError || error instanceof VersionAPIError
-        ? error.currentRevision
-        : undefined;
-    const errorStatus =
-      error instanceof DocumentAPIError || error instanceof VersionAPIError
-        ? error.status
-        : undefined;
-    const message =
-      error instanceof DocumentAPIError || error instanceof VersionAPIError || error instanceof Error
-        ? error.message
-        : "Mất kết nối hoặc yêu cầu chưa hoàn tất. Bản nháp vẫn được giữ.";
+    const failure = error instanceof APIError ? error : undefined;
+    const isConflict = failure?.status === 409;
+    const message = error instanceof Error ? error.message : "Mất kết nối hoặc yêu cầu chưa hoàn tất. Bản nháp vẫn được giữ.";
     this.publish({
       ...this.state,
       phase: isConflict ? "conflict" : "error",
       pendingKind: null,
       error: message,
-      currentRevision: isConflict ? (currentRev ?? this.state.savedRevision) : this.state.currentRevision,
-      errorStatus,
+      currentRevision: isConflict ? (failure.currentRevision ?? this.state.savedRevision) : this.state.currentRevision,
+      errorStatus: failure?.status,
     });
   }
   private begin(phase: "loading" | "saving", pendingKind: CommitKind | null = null) {

@@ -1,17 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { sessionIdentity } from "@/features/auth/session-identity";
 import { APIError } from "@/lib/api/client";
-import { batchApi, type ApprovedOutline, type BatchAction, type BatchCapability, type GenerationBatch, type StartRequest } from "./api";
+import { batchApi, type ApprovedOutline, type BatchAction, type BatchApplyRequest, type BatchCapability, type BatchControlRequest, type GenerationBatch, type StartRequest } from "./api";
 
 const POLL_MS = 2_000;
+
+type BatchRead = { epoch: number; version: number; batchId: string | null };
+type BatchSource = "latest" | "status" | "mutation";
+
+function isNewerBatch(candidate: GenerationBatch, current: GenerationBatch) {
+  if (candidate.id === current.id) return false;
+  const difference = Date.parse(candidate.createdAt) - Date.parse(current.createdAt);
+  if (difference !== 0) return difference > 0;
+  // PostgreSQL preserves microseconds, which Date.parse truncates.
+  const fraction = (time: string) => (time.match(/\.(\d+)/)?.[1] ?? "").padEnd(9, "0");
+  const candidateFraction = fraction(candidate.createdAt);
+  const currentFraction = fraction(current.createdAt);
+  return candidateFraction === currentFraction ? candidate.id > current.id : candidateFraction > currentFraction;
+}
 
 function errorCode(error: unknown) {
   if (error instanceof APIError) return error.status === 0 ? "unconfirmed" : error.status === 401 ? "unauthenticated" : error.code;
   return "unconfirmed";
 }
 
-// A 4xx answer is definite: the request did not and will not take effect.
 function rejected(error: unknown) {
-  return error instanceof APIError && error.status >= 400 && error.status < 500 && error.status !== 429;
+  return error instanceof APIError && error.status >= 400 && error.status < 500 &&
+    error.status !== 408 && error.status !== 429;
 }
 
 function readPending(key: string): StartRequest | null {
@@ -56,7 +71,7 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   const [batch, setBatch] = useState<GenerationBatch | null>(null);
   const [approved, setApproved] = useState<ApprovedOutline | null>(null);
   const [loading, setLoading] = useState(true);
-  const [bootstrapError, setBootstrapError] = useState(false);
+  const [bootstrapError, setBootstrapError] = useState<"request_failed" | "unauthenticated" | null>(null);
   const [bootstrapRetry, setBootstrapRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,14 +80,33 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   const [pollInterrupted, setPollInterrupted] = useState(false);
   const mounted = useRef(true);
   const running = useRef(false);
+  const currentBatch = useRef<GenerationBatch | null>(null);
+  const session = useSyncExternalStore(sessionIdentity.subscribe, sessionIdentity.getSnapshot, sessionIdentity.getServerSnapshot);
   // Bumped by every committed batch so a slower poll cannot overwrite it.
   const version = useRef(0);
-  const applyKeys = useRef(new Map<string, string>());
+  const controlRequests = useRef(new Map<string, BatchControlRequest>());
+  const applyRequests = useRef(new Map<string, BatchApplyRequest>());
 
-  const commit = useCallback((value: GenerationBatch | null) => {
+  const capture = useCallback((): BatchRead => ({
+    epoch: session.epoch, version: version.current, batchId: currentBatch.current?.id ?? null,
+  }), [session.epoch]);
+  const isCurrent = useCallback(({ epoch }: BatchRead) => {
+    const active = sessionIdentity.getSnapshot();
+    return mounted.current && active.known && active.epoch === epoch && active.userId === userId;
+  }, [userId]);
+  const commit = useCallback((value: GenerationBatch | null, read: BatchRead, source: BatchSource) => {
+    if (!isCurrent(read)) return false;
+    const current = currentBatch.current;
+    const newerBatch = value !== null && (current === null || isNewerBatch(value, current));
+    if (source === "status" && (value?.id !== read.batchId || current?.id !== read.batchId)) return false;
+    if (value && current && value.id !== current.id && !newerBatch) return false;
+    if (version.current !== read.version && (source === "status" || !newerBatch)) return false;
     version.current++;
+    if (current?.id !== value?.id || source === "status") setPollInterrupted(false);
+    currentBatch.current = value;
     setBatch(value);
-  }, []);
+    return true;
+  }, [isCurrent]);
 
   useEffect(() => {
     mounted.current = true;
@@ -80,32 +114,37 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   }, []);
 
   useEffect(() => {
+    if (!session.known || session.userId !== userId) return;
     let active = true;
-    const seen = version.current;
+    const read = capture();
     void Promise.allSettled([
       api.latest(),
       approvedOutlineId ? api.approvedOutline(approvedOutlineId) : Promise.resolve(null),
     ]).then(([latest, outlineResult]) => {
-      if (!active) return;
+      if (!active || !isCurrent(read)) return;
+      if ([latest, outlineResult].some(result => result.status === "rejected" && errorCode(result.reason) === "unauthenticated")) {
+        setBootstrapError("unauthenticated");
+        setLoading(false);
+        return;
+      }
       const items = latest.status === "fulfilled" ? latest.value?.items : undefined;
       const outline = outlineResult.status === "fulfilled" ? outlineResult.value?.outline : undefined;
       const validOutline = Boolean(outline && outline.id === approvedOutlineId && outline.status === "approved" &&
         Array.isArray(outline.pages) && outline.pages.length > 0);
       if (outline && validOutline) setApproved(outline);
-      if (Array.isArray(items) && version.current === seen) {
-        const current = items[0] ?? null;
-        commit(current);
+      const current = Array.isArray(items) ? items[0] ?? null : null;
+      if (Array.isArray(items) && commit(current, read, "latest")) {
         const reconciled = (request: StartRequest) => request.approvedOutlineId !== approvedOutlineId ||
           request.idempotencyKey === current?.idempotencyKey;
         const saved = readPending(storage);
         if (saved && reconciled(saved)) writePending(storage, null);
         setPendingStart(previous => previous && reconciled(previous) ? null : previous);
       }
-      setBootstrapError(!Array.isArray(items) || (approvedOutlineId !== null && !validOutline));
+      setBootstrapError(Array.isArray(items) && (approvedOutlineId === null || validOutline) ? null : "request_failed");
       setLoading(false);
     });
     return () => { active = false; };
-  }, [api, approvedOutlineId, bootstrapRetry, commit, storage]);
+  }, [api, approvedOutlineId, bootstrapRetry, capture, commit, isCurrent, session.known, session.userId, storage, userId]);
 
   function retryBootstrap() {
     if (loading) return;
@@ -113,32 +152,34 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
     setBootstrapRetry(value => value + 1);
   }
 
-  const polling = needsPolling(batch) && !pollInterrupted;
+  const sessionReady = session.known && session.userId === userId;
+  const polling = sessionReady && bootstrapError !== "unauthenticated" && needsPolling(batch) && !pollInterrupted && !busy;
   useEffect(() => {
     if (!polling || !batch) return;
+    let active = true;
     const timer = setTimeout(async () => {
-      const seen = version.current;
+      const read = capture();
       try {
         const response = await api.get(batch.id);
-        if (mounted.current && version.current === seen) commit(response.batch);
+        if (active && !running.current) commit(response.batch, read, "status");
       } catch {
-        if (mounted.current && version.current === seen) setPollInterrupted(true);
+        if (active && !running.current && isCurrent(read) && version.current === read.version) setPollInterrupted(true);
       }
     }, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [api, batch, commit, polling]);
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, batch, capture, commit, isCurrent, polling]);
 
-  // One operation at a time; a second click while one is running does nothing.
-  async function run(operation: () => Promise<void>) {
-    if (running.current) return false;
+  async function run(operation: (read: BatchRead) => Promise<void>) {
+    const read = capture();
+    if (running.current || !isCurrent(read) || bootstrapError === "unauthenticated") return false;
     running.current = true;
     setBusy(true);
     setError(null);
     try {
-      await operation();
-      return true;
+      await operation(read);
+      return isCurrent(read);
     } catch (error) {
-      if (mounted.current) setError(errorCode(error));
+      if (isCurrent(read) && currentBatch.current?.id === (read.batchId ?? undefined)) setError(errorCode(error));
       return false;
     } finally {
       running.current = false;
@@ -146,28 +187,49 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
     }
   }
 
-  const canStart = capability.enabled && !loading && (pendingStart !== null || (!bootstrapError && approved !== null));
+  async function readStatus(id: string, read: BatchRead) {
+    if (!isCurrent(read) || currentBatch.current?.id !== id) return false;
+    const response = await api.get(id);
+    return commit(response.batch, read, "status");
+  }
+
+  async function acceptMutation(value: GenerationBatch, read: BatchRead, replay = false) {
+    if (replay && isCurrent(read) && currentBatch.current?.id === value.id) {
+      if (await readStatus(value.id, capture()).catch(() => false)) return true;
+      // The replay record can predate a status already displayed by this tab.
+      const current = currentBatch.current;
+      if (current?.id === value.id && Date.parse(value.updatedAt) < Date.parse(current.updatedAt)) return false;
+    }
+    if (commit(value, read, "mutation")) return true;
+    if (isCurrent(read) && currentBatch.current?.id === value.id) {
+      return readStatus(value.id, capture()).catch(() => false);
+    }
+    return false;
+  }
+
+  const canStart = capability.enabled && sessionReady && !loading && bootstrapError !== "unauthenticated" &&
+    (pendingStart !== null || (!bootstrapError && approved !== null));
 
   const start = () => {
     if (!canStart) return Promise.resolve(false);
     // A retry repeats the stored request, so a lost response never allocates twice.
-    const request = pendingStart ?? {
-      approvedOutlineId: approved!.id, contentHash: approved!.contentHash,
+    const request = pendingStart ?? (approved && {
+      approvedOutlineId: approved.id, contentHash: approved.contentHash,
       baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
-    };
-    return run(async () => {
+    });
+    if (!request) return Promise.resolve(false);
+    return run(async read => {
       writePending(storage, request);
       setPendingStart(request);
       try {
         const response = await api.start(request);
-        if (!mounted.current) return;
+        if (!isCurrent(read)) return;
         writePending(storage, null);
         setPendingStart(null);
-        setPollInterrupted(false);
-        commit(response.batch);
+        await acceptMutation(response.batch, read);
         onArtifactsChanged?.();
       } catch (error) {
-        if (rejected(error) && mounted.current) {
+        if (rejected(error) && isCurrent(read)) {
           writePending(storage, null);
           setPendingStart(null);
         }
@@ -176,50 +238,54 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
     });
   };
 
-  const refresh = () => run(async () => {
-    if (!batch) return;
-    const response = await api.get(batch.id);
-    if (!mounted.current) return;
-    setPollInterrupted(false);
-    commit(response.batch);
+  const refresh = () => run(async read => {
+    if (read.batchId) await readStatus(read.batchId, read);
   });
 
-  const control = (action: BatchAction, pageId: string | null = null) => run(async () => {
-    if (!batch) return;
+  const control = (action: BatchAction, pageId: string | null = null) => run(async read => {
+    if (!batch || read.batchId !== batch.id) return;
+    const slot = JSON.stringify([batch.id, action, pageId, pageId ? batch.pages.find(page => page.pageId === pageId)?.attempt : null]);
+    const previous = controlRequests.current.get(slot);
+    const request = previous ?? { action, pageId, idempotencyKey: crypto.randomUUID() };
+    controlRequests.current.set(slot, request);
     try {
-      const response = await api.control(batch.id, { action, pageId, idempotencyKey: crypto.randomUUID() });
-      if (mounted.current) commit(response.batch);
+      const response = await api.control(batch.id, request);
+      const reconciled = await acceptMutation(response.batch, read, previous !== undefined);
+      if (reconciled || !isCurrent(read) || currentBatch.current?.id !== batch.id) controlRequests.current.delete(slot);
     } catch (error) {
-      // Show the committed state after a control whose outcome is not confirmed.
-      const current = await api.get(batch.id).catch(() => null);
-      if (mounted.current && current) commit(current.batch);
+      if (rejected(error)) controlRequests.current.delete(slot);
+      if (isCurrent(read)) await readStatus(batch.id, capture()).catch(() => {});
       throw error;
     }
   });
 
-  const apply = (pageId: string) => run(async () => {
+  const apply = (pageId: string) => run(async read => {
     const page = batch?.pages.find(item => item.pageId === pageId);
-    if (!batch || !page) return;
+    if (!batch || !page || read.batchId !== batch.id) return;
     const slot = `${batch.id}:${pageId}`;
-    const idempotencyKey = applyKeys.current.get(slot) ?? crypto.randomUUID();
-    applyKeys.current.set(slot, idempotencyKey);
+    const previous = applyRequests.current.get(slot);
     try {
-      const output = await api.outputArtifact(page.outputArtifactId).catch(error => {
-        throw error instanceof APIError && error.status === 404 ? new APIError(409, "target_unavailable", error.message) : error;
-      });
-      const response = await api.apply(batch.id, pageId, { baseRevision: output.artifact.revision, idempotencyKey });
-      if (!mounted.current) return;
-      applyKeys.current.delete(slot);
-      commit(response.batch);
-      onArtifactsChanged?.();
+      let request = previous;
+      if (!request) {
+        const output = await api.outputArtifact(page.outputArtifactId).catch(error => {
+          throw error instanceof APIError && error.status === 404 ? new APIError(409, "target_unavailable", error.message) : error;
+        });
+        if (!isCurrent(read) || currentBatch.current?.id !== batch.id) return;
+        request = { baseRevision: output.artifact.revision, idempotencyKey: crypto.randomUUID() };
+        applyRequests.current.set(slot, request);
+      }
+      const response = await api.apply(batch.id, pageId, request);
+      applyRequests.current.delete(slot);
+      await acceptMutation(response.batch, read);
+      if (isCurrent(read)) onArtifactsChanged?.();
     } catch (error) {
-      if (rejected(error)) applyKeys.current.delete(slot);
+      if (rejected(error)) applyRequests.current.delete(slot);
       throw error;
     }
   });
 
   return {
-    batch, approved, loading, bootstrapError, retryBootstrap, canStart, busy, error, pendingStart, pollInterrupted,
+    batch, approved, loading, bootstrapError, retryBootstrap, hasRetried: bootstrapRetry > 0, canStart, busy, error, pendingStart, pollInterrupted,
     start, refresh, control, apply, clearError: () => setError(null),
   };
 }

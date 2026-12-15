@@ -229,10 +229,15 @@ export function createTransport(config: TransportConfig = {}): TransportRequest 
   };
 }
 
-/** Default browser transport: same-origin cookies, optional CSRF. */
-export const transport: TransportRequest = createTransport({
-  csrfToken: () => (typeof document !== "undefined" ? document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] : undefined),
-});
+/** Browser cookie policy also applies to clients with an injected fetch. */
+export function createBrowserTransport(fetchImpl?: TransportFetch): TransportRequest {
+  return createTransport({
+    fetchImpl,
+    csrfToken: () => (typeof document !== "undefined" ? document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] : undefined),
+  });
+}
+
+export const transport = createBrowserTransport();
 
 /**
  * Fetch-level authenticated client for domain clients that still inject

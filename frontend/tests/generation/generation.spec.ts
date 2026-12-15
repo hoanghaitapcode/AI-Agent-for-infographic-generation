@@ -20,7 +20,9 @@ async function mockAPI(page: Page, failFirst = false) {
       }
       return route.fulfill({ json: document });
     }
-    if (path.endsWith("/images/enhance-prompt")) return route.fulfill({ json: { enhancedPrompt: "A vibrant illustrated garden with soft light" } });
+    if (path.endsWith("/images/enhance-prompt")) return route.fulfill({
+      json: { originalPrompt: route.request().postDataJSON().prompt, enhancedPrompt: "A vibrant illustrated garden with soft light" },
+    });
     if (path.endsWith("/images/generate")) {
       const body = route.request().postDataJSON();
       requests.push(body);
@@ -31,6 +33,7 @@ async function mockAPI(page: Page, failFirst = false) {
     if (path.endsWith(`/assets/${assetId}`)) return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64") });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [{ id: projectId, name: "A greener tomorrow", createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" }], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project: { id: projectId, name: "A greener tomorrow", createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" } } });
+    if (path === `/api/v1/projects/${projectId}/preview`) return route.fulfill({ json: { kind: "empty" } });
     return route.fallback();
   });
   return { requests, saves };

@@ -134,6 +134,25 @@ test("mobile outline review keeps actions visible and returns keyboard focus", a
   await expect(confirm).toBeDisabled();
 });
 
+test("batch bootstrap retry returns keyboard focus to the heading", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await batchFixture(page, null);
+  let attempts = 0;
+  await page.route(url => url.pathname === `${planningPath}/generation-batches` && url.searchParams.has("limit"), route => {
+    if (++attempts === 1) {
+      return route.fulfill({ status: 503, json: { error: { code: "planning_unavailable", message: "Unavailable" } } });
+    }
+    return route.fallback();
+  });
+  await page.goto(routePath);
+  const panel = page.locator('section[aria-labelledby="batch-heading"]');
+  const retry = panel.getByRole("button", { name: "Retry loading" });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { level: 3 })).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Generate 2 images" })).toBeEnabled();
+});
+
 test("an approved outline is generated after confirmation, restored on reload and saved per image", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const state = await batchFixture(page, null);

@@ -13,6 +13,15 @@ SELECT id, email, password_hash, display_name, status, created_at, updated_at, l
 FROM public.users
 WHERE id = $1;
 
+-- name: LockUserForAuthentication :one
+SELECT id, email, password_hash, display_name, status, created_at, updated_at, last_login_at
+FROM public.users
+WHERE id = $1
+FOR UPDATE;
+
+-- name: SetUserPasswordHash :exec
+UPDATE public.users SET password_hash = $2 WHERE id = $1;
+
 -- name: UpdateUserLastLogin :exec
 UPDATE public.users
 SET last_login_at = statement_timestamp(), updated_at = statement_timestamp()

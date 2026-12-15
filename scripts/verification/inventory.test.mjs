@@ -9,6 +9,7 @@ const event = (Test, Action, Package = "infocraft.local/api/internal/integration
 const dbCases = [
   ["auth", "TestAuthPostgreSQLFlow"], ["auth", "TestR06_T08_PostgreSQLIntegration"],
   ["auth", "TestGoogleIdentityRequiresPasswordToLinkExistingAccount"],
+  ["auth", "TestGoogleRecoveryPreservesLegacyAccountAndProject"],
   ["projects", "TestProjectAPIIntegration"], ["projects", "TestProjectCreationRollbackIntegration"],
   ["artifacts", "TestArtifactAPIIntegration"], ["artifacts", "TestCreateRollbackIntegration"], ["artifacts", "TestMigrationIntegration"],
   ["editing", "TestDocumentSaveIntegration"], ["editing", "TestArtifactDocumentIsolationIntegration"],

@@ -27,6 +27,7 @@ type Handler struct {
 	service      *Service
 	cookieSecure bool
 	googleCfg    GoogleConfig
+	recoveryMail RecoveryMailSender
 }
 
 func NewHandler(service *Service) *Handler {

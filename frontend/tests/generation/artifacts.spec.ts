@@ -21,6 +21,7 @@ async function workspaceAPI(page: Page) {
     if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [project], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project } });
+    if (path === `/api/v1/projects/${projectId}/preview`) return route.fulfill({ json: { kind: "empty" } });
     if (path === `/api/v1/projects/${projectId}/document`) return route.fulfill({ json: docs.get(firstId) });
     const base = `/api/v1/projects/${projectId}/artifacts`;
     if (path === base) {

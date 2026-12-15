@@ -23,6 +23,7 @@ type googleLinkProof struct {
 	Subject string `json:"sub"`
 	Email   string `json:"email"`
 	Expires int64  `json:"exp"`
+	Nonce   string `json:"nonce"`
 }
 
 func googleLinkMAC(secret, payload string) []byte {
@@ -37,8 +38,12 @@ func (h *Handler) setGoogleLinkProof(w http.ResponseWriter, r *http.Request, inf
 		return errGoogleLinkProof
 	}
 	expires := time.Now().Add(googleLinkTTL)
+	nonce, _, err := GenerateToken()
+	if err != nil {
+		return err
+	}
 	data, err := json.Marshal(googleLinkProof{
-		Subject: info.Sub, Email: strings.ToLower(strings.TrimSpace(info.Email)), Expires: expires.Unix(),
+		Subject: info.Sub, Email: strings.ToLower(strings.TrimSpace(info.Email)), Expires: expires.Unix(), Nonce: nonce,
 	})
 	if err != nil {
 		return err

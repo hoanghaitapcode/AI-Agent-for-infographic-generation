@@ -494,7 +494,18 @@
     "registerDescription": "Create an account to save and manage your projects.",
     "loginDescription": "Sign in to open your projects.",
     "linkGoogle": "Link Google and sign in",
-    "linkGoogleDescription": "Enter the email and password of your existing InfoCraft account to link the Google account you just verified.",
+    "linkGoogleDescription": "Verify your existing InfoCraft account before linking the Google account you just signed in with.",
+    "recovery": {
+      "useEmail": "Verify by email",
+      "usePassword": "Use my InfoCraft password",
+      "description": "Send a one-time code to the email on your InfoCraft account. Recovery signs out existing sessions and disables the old InfoCraft password.",
+      "sent": "Check your inbox and paste the code here. The code expires when this Google verification expires.",
+      "code": "Recovery code",
+      "send": "Send verification code",
+      "verify": "Verify and link Google",
+      "invalid": "The code is invalid or expired. Check your email or start again with Google.",
+      "unavailable": "Verification email is unavailable right now. Try again later or use your InfoCraft password."
+    },
     "displayName": "Display name",
     "namePlaceholder": "The name you want people to know",
     "email": "Email",
@@ -1122,6 +1133,7 @@
     "intro": "Each page of the approved outline becomes one image in a new design. An image is saved to its design only after you confirm.",
     "bootstrapLoading": "Loading batch information…",
     "bootstrapFailed": "Could not load batch information.",
+    "signInAgain": "Sign in again",
     "retryBootstrap": "Retry loading",
     "mode": {
       "mock": "Mock mode",

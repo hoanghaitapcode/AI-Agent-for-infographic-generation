@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
+import { sessionIdentity } from "@/features/auth/session-identity";
 import type { BatchCapability, BatchPage, GenerationBatch } from "./api";
 import { GenerationBatchPanel } from "./GenerationBatchPanel";
 
@@ -68,8 +69,8 @@ const click = async (name: string | RegExp, scope: { getByRole: typeof screen.ge
   await flush();
 };
 
-beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); sessionIdentity.begin(userId); });
+afterEach(() => { cleanup(); sessionIdentity.invalidate(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it.each([outlinePath, latestPath])("recovers a failed initial read at %s without starting a batch", async failedPath => {
   let attempts = 0;
@@ -139,6 +140,125 @@ it("keeps a newer batch result if a retry finishes with an older snapshot", asyn
   await flush();
   expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("switches to a newer batch from another tab after polling finishes the previous batch", async () => {
+  const running = batchOf("running", [page(0), page(1)]);
+  const completed = batchOf("completed", [ready(0), ready(1)]);
+  const newer = batchOf("running", [page(0)], {
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", createdAt: "2026-11-14T00:00:00Z",
+  });
+  const latest = Promise.withResolvers<Response>();
+  let latestReads = 0;
+  let outlineReads = 0;
+  const view = await setup({
+    batch: running,
+    handle: call => {
+      if (call.path === outlinePath && ++outlineReads === 1) return problem(503, "planning_unavailable");
+      if (call.path === latestPath && ++latestReads === 2) return latest.promise;
+      if (call.path.endsWith(batchId)) return Response.json({ batch: completed });
+      if (call.path.endsWith(newer.id)) return Response.json({ batch: newer });
+    },
+  });
+  await click("Thử tải lại");
+  await flush(2_000);
+  expect(screen.getByText("Đã tạo 2/2 ảnh")).toBeTruthy();
+
+  latest.resolve(Response.json({ items: [newer] }));
+  await flush();
+  expect(screen.getByText("Đã tạo 0/1 ảnh")).toBeTruthy();
+  await flush(2_000);
+  expect(view.state.calls.filter(call => call.path.endsWith(newer.id))).toHaveLength(1);
+});
+
+it("keeps a newer batch when the previous batch's manual status read finishes late", async () => {
+  const current = batchOf("running", [page(0), page(1)]);
+  const newer = batchOf("running", [page(0)], {
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", createdAt: "2026-11-14T00:00:00Z",
+  });
+  const latest = Promise.withResolvers<Response>();
+  const oldStatus = Promise.withResolvers<Response>();
+  let outlineReads = 0;
+  let latestReads = 0;
+  await setup({ batch: current, handle: call => {
+    if (call.path === outlinePath && ++outlineReads === 1) return problem(503, "planning_unavailable");
+    if (call.path === latestPath && ++latestReads === 2) return latest.promise;
+    if (call.path.endsWith(batchId)) return oldStatus.promise;
+  } });
+  await click("Thử tải lại");
+  await click("Kiểm tra trạng thái");
+  latest.resolve(Response.json({ items: [newer] }));
+  await flush();
+  expect(screen.getByText("Đã tạo 0/1 ảnh")).toBeTruthy();
+
+  oldStatus.resolve(Response.json({ batch: current }));
+  await flush();
+  expect(screen.getByText("Đã tạo 0/1 ảnh")).toBeTruthy();
+  expect(screen.queryByText("Đã tạo 0/2 ảnh")).toBeNull();
+});
+
+it("replays an unconfirmed page retry with the original control payload", async () => {
+  const paused = batchOf("paused", [page(0, { state: "failed", attempt: 1 }), page(1)]);
+  const running = batchOf("running", [page(0, { state: "pending", attempt: 1 }), page(1)]);
+  let submissions = 0;
+  const view = await setup({ batch: paused, handle: call => {
+    if (call.method === "POST") return ++submissions === 1
+      ? Promise.reject(new TypeError("control response lost"))
+      : Response.json({ batch: running });
+    if (call.path.endsWith(batchId)) return problem(503, "planning_unavailable");
+  } });
+  await click("Thử lại trang này");
+  await click("Thử lại trang này");
+  expect(view.posts()).toHaveLength(2);
+  expect(view.posts()[1].body).toEqual(view.posts()[0].body);
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+});
+
+it.each([latestPath, outlinePath])("offers sign-in when bootstrap receives a current 401 at %s", async failedPath => {
+  await setup({ handle: call => call.path === failedPath ? problem(401, "unauthenticated") : undefined });
+  expect(screen.getByRole("alert").textContent).toContain("Phiên đăng nhập đã hết hạn");
+  expect(screen.queryByRole("button", { name: "Thử tải lại" })).toBeNull();
+  const login = screen.getByRole("link", { name: "Đăng nhập lại" });
+  expect(login.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(`/projects/${projectId}/artifacts/${artifactId}?mode=analysis`)}`);
+});
+
+it("ignores a late bootstrap 401 once the same account has been verified in a new session", async () => {
+  const latest = Promise.withResolvers<Response>();
+  let reads = 0;
+  await setup({ handle: call => call.path === latestPath && ++reads === 1 ? latest.promise : undefined });
+  await act(async () => {
+    sessionIdentity.invalidate();
+    sessionIdentity.verify(userId, sessionIdentity.getSnapshot().epoch);
+  });
+  await flush();
+  expect(reads).toBe(2);
+  expect(screen.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", false);
+  latest.resolve(problem(401, "unauthenticated"));
+  await flush();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Đăng nhập lại" })).toBeNull();
+});
+
+it.each([false, true])("restores retry focus only if the user stayed there (moved: %s)", async moved => {
+  const latest = Promise.withResolvers<Response>();
+  let attempts = 0;
+  await setup({
+    handle: call => call.path === latestPath ? (++attempts === 1 ? problem(503, "planning_unavailable") : latest.promise) : undefined,
+  });
+  const retry = screen.getByRole("button", { name: "Thử tải lại" });
+  const other = document.createElement("button");
+  document.body.append(other);
+  try {
+    retry.focus();
+    await click("Thử tải lại");
+    expect(document.activeElement).toBe(retry);
+    if (moved) other.focus();
+    latest.resolve(Response.json({ items: [] }));
+    await flush();
+    expect(document.activeElement).toBe(moved ? other : screen.getByRole("heading", { level: 3 }));
+  } finally {
+    other.remove();
+  }
 });
 
 it("S4-07-T01: starting needs an explicit confirmation that states artifacts, provider mode and output", async () => {
@@ -300,10 +420,13 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
     () => Promise.reject(new TypeError("network")),
     () => Response.json({ batch: batchOf("completed", [ready(0, { application: "applied", appliedRevision: 6 })]), document: {} }),
   ];
+  let revision = 4;
   const view = await setup({
     batch: finished,
     handle: call => {
-      if (call.path === `/api/v1/projects/${projectId}/artifacts/${outputs[0]}`) return Response.json({ artifact: { id: outputs[0], revision: 5 }, document: {} });
+      if (call.path === `/api/v1/projects/${projectId}/artifacts/${outputs[0]}`) {
+        return Response.json({ artifact: { id: outputs[0], revision: ++revision }, document: {} });
+      }
       return call.method === "POST" ? answers.shift()!() : undefined;
     },
   });
@@ -323,6 +446,7 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
   // The conflict was a definite answer; the unconfirmed attempt is repeated with its own key.
   expect(keys[1]).not.toBe(keys[0]);
   expect(keys[2]).toBe(keys[1]);
+  expect(view.posts().map(call => call.body?.baseRevision)).toEqual([5, 6, 6]);
 });
 
 it("S4-07-T10: a deleted output artifact is reported without any write", async () => {

@@ -12,6 +12,7 @@ const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
 const jobId = "22222222-2222-4222-8222-222222222222";
 const assetId = "33333333-3333-4333-8333-333333333333";
+const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" };
 type Incoming = { path: string; method: string; body: unknown; signal?: AbortSignal | null };
 
 async function setup(handle: (request: Incoming) => Promise<Response>) {
@@ -22,7 +23,7 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
     const req = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body, signal: options?.signal };
     calls.push(req);
     if (req.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
-    if (req.path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
+    if (req.path.endsWith(`/projects/${projectId}`)) return Response.json({ project });
     if (req.path.endsWith("/document")) {
       if (req.method === "PUT") document = { ...(req.body as { spec: typeof document }).spec, revision: document.revision + 1 };
       return Response.json(document);

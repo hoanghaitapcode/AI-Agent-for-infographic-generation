@@ -106,6 +106,10 @@ func (s *Service) Get(ctx context.Context, owner, id pgtype.UUID) (Project, erro
 	return dto(row), err
 }
 
+func (s *Service) Preview(ctx context.Context, owner, id pgtype.UUID) (json.RawMessage, error) {
+	return s.queries.GetProjectPreview(ctx, dbgen.GetProjectPreviewParams{ProjectID: id, OwnerID: owner})
+}
+
 func (s *Service) Delete(ctx context.Context, owner, id pgtype.UUID) error {
 	_, err := s.queries.DeleteProjectByIDAndOwner(ctx, dbgen.DeleteProjectByIDAndOwnerParams{ID: id, OwnerID: owner})
 	return err

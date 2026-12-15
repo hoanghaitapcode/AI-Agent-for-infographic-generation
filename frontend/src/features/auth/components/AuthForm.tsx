@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
-import { getMe, login, register } from "../api";
+import { getMe, login, register, sendGoogleRecovery, verifyGoogleRecovery } from "../api";
 import { authFailure, validateAuth, type AuthMode, type AuthValues, type AuthErrors } from "../validation";
 import { PasswordInput } from "./PasswordInput";
 import styles from "../auth.module.css";
@@ -20,6 +20,9 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const router = useRouter();
   const registering = mode === "register";
   const linkingGoogle = !registering && initialError === "account_link_required";
+  const [recovering, setRecovering] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState("");
   const [values, setValues] = useState<AuthValues>({ displayName: "", email: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<AuthErrors>({});
   const notify = useToast();
@@ -85,7 +88,7 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting.current) return;
-    const fields = validateAuth(values, mode);
+    const fields = recovering ? {} : validateAuth(values, mode);
     if (Object.keys(fields).length) focusRequest.current = fields;
     setErrors(fields);
     if (Object.keys(fields).length) return;
@@ -96,7 +99,13 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
     setPending(true);
     try {
       const credentials = { email: values.email.trim().toLowerCase(), password: values.password };
-      if (registering) await register({ ...credentials, displayName: values.displayName.trim() }, controller.signal);
+      if (recovering && !codeSent) {
+        await sendGoogleRecovery(controller.signal);
+        if (mounted.current) setCodeSent(true);
+        return;
+      }
+      if (recovering) await verifyGoogleRecovery(code.trim(), controller.signal);
+      else if (registering) await register({ ...credentials, displayName: values.displayName.trim() }, controller.signal);
       else await login(linkingGoogle ? { ...credentials, linkGoogle: true } : credentials, controller.signal);
       if (!mounted.current) return;
       controller.signal.throwIfAborted();
@@ -127,7 +136,19 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
     <div className={styles.formCard}>
       <h1>{registering ? t("auth.registerTitle") : t("auth.loginTitle")}</h1>
       <p className={styles.subtitle}>{registering ? t("auth.registerDescription") : linkingGoogle ? t("auth.linkGoogleDescription") : t("auth.loginDescription")}</p>
+      {linkingGoogle && <Button type="button" variant="outline" disabled={pending} onClick={() => {
+        setRecovering(!recovering);
+        setErrors({});
+      }}>{t(recovering ? "auth.recovery.usePassword" : "auth.recovery.useEmail")}</Button>}
       <form ref={form} noValidate onSubmit={submit} aria-busy={pending} className={styles.form}>
+        {recovering ? <>
+          <p className={styles.hint} role={codeSent ? "status" : undefined}>{t(codeSent ? "auth.recovery.sent" : "auth.recovery.description")}</p>
+          {codeSent && <div className={styles.field}>
+            <label htmlFor="auth-recovery-code">{t("auth.recovery.code")}</label>
+            <Input id="auth-recovery-code" name="code" autoComplete="one-time-code" autoCapitalize="none"
+              spellCheck={false} value={code} onChange={event => setCode(event.target.value)} disabled={pending} />
+          </div>}
+        </> : <>
         {registering && <div className={styles.field}>
           <label htmlFor="auth-displayName">{t("auth.displayName")}</label>
           <Input {...fieldProps("displayName")} autoComplete="nickname" placeholder={t("auth.namePlaceholder")} />
@@ -149,8 +170,12 @@ export function AuthForm({ mode, destination = "/projects", initialError }: { mo
           <PasswordInput {...fieldProps("confirmPassword")} label={t("auth.confirmPasswordLabel")} autoComplete="new-password" placeholder={t("auth.repeatPassword")} />
           {errors.confirmPassword && <p id="auth-confirmPassword-error" className={styles.fieldError}>{t(errors.confirmPassword)}</p>}
         </div>}
-        <Button type="submit" size="lg" disabled={pending} className={styles.submit}>
-          {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? t("auth.creating") : t("auth.loggingIn")}</> : <>{registering ? t("auth.registerTitle") : linkingGoogle ? t("auth.linkGoogle") : t("common.login")}<ArrowRight /></>}
+        </>}
+        <Button type="submit" size="lg" disabled={pending || (recovering && codeSent && !code.trim())} className={styles.submit}>
+          {pending ? <><LoaderCircle className="animate-spin motion-reduce:animate-none" />{registering ? t("auth.creating") : t("auth.loggingIn")}</> : <>
+            {recovering ? t(codeSent ? "auth.recovery.verify" : "auth.recovery.send")
+              : registering ? t("auth.registerTitle") : linkingGoogle ? t("auth.linkGoogle") : t("common.login")}<ArrowRight />
+          </>}
         </Button>
         <span role="status" className="sr-only">{pending ? t("auth.pending") : ""}</span>
       </form>

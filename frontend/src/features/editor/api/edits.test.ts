@@ -18,6 +18,6 @@ it("forwards only the proposal request with cancellation and surfaces provider-u
   const signal = new AbortController().signal;
   await expect(api.propose("a/b", input, signal)).rejects.toMatchObject({ status: 503, code: "provider_unavailable" });
   expect(request.mock.calls[0][0]).toBe("/api/v1/projects/a%2Fb/edit-proposals");
-  expect(request.mock.calls[0][1]?.signal).toBe(signal);
+  expect(request.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   expect(JSON.parse(request.mock.calls[0][1]?.body as string)).toEqual(input);
 });

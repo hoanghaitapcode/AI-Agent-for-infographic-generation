@@ -96,12 +96,34 @@ for (const registering of [false, true]) {
 test("Google linking requires an explicit password submission and preserves the destination", async ({ page }) => {
   const count = await authBackend(page, { linkGoogle: true });
   await page.goto("/login?error=account_link_required&next=%2Ftemplates");
-  await expect(page.getByText(/để liên kết với tài khoản Google/)).toBeVisible();
+  await expect(page.getByText(/Xác minh tài khoản InfoCraft hiện có/)).toBeVisible();
   expect(count()).toBe(0);
   await fill(page);
   await page.getByRole("button", { name: "Liên kết Google và đăng nhập" }).click();
   await expect(page).toHaveURL(/\/templates$/);
   expect(count()).toBe(1);
+});
+
+test("Google-only users can verify by email and return to their previous destination", async ({ page }) => {
+  await authBackend(page);
+  const code = "a".repeat(64);
+  const submissions: unknown[] = [];
+  await page.route("**/api/v1/auth/login/google-recovery", route => {
+    const body = route.request().postDataJSON();
+    submissions.push(body);
+    if (body.action === "send") return route.fulfill({ json: { message: "Recovery code sent." } });
+    expect(body).toEqual({ action: "verify", code });
+    return route.fulfill({ json: { user }, headers: { "Set-Cookie": "infocraft_session=test-session; Path=/; HttpOnly; SameSite=Lax" } });
+  });
+  await page.goto("/login?error=account_link_required&next=%2Fprojects");
+  await page.getByRole("button", { name: "Xác minh qua email" }).click();
+  await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Gửi mã xác minh" }).click();
+  await page.getByLabel("Mã khôi phục").fill(code);
+  await page.getByRole("button", { name: "Xác minh và liên kết Google" }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(page.getByText(user.displayName, { exact: true })).toBeVisible();
+  expect(submissions).toEqual([{ action: "send" }, { action: "verify", code }]);
 });
 
 for (const failure of ["invalid_credentials", "account_disabled", "offline", "server"] as const) {

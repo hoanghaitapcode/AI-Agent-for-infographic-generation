@@ -494,7 +494,18 @@
     "registerDescription": "Tạo tài khoản để lưu và quản lý dự án.",
     "loginDescription": "Đăng nhập để mở các dự án của bạn.",
     "linkGoogle": "Liên kết Google và đăng nhập",
-    "linkGoogleDescription": "Nhập email và mật khẩu của tài khoản InfoCraft hiện có để liên kết với tài khoản Google bạn vừa xác minh.",
+    "linkGoogleDescription": "Xác minh tài khoản InfoCraft hiện có trước khi liên kết tài khoản Google bạn vừa dùng để đăng nhập.",
+    "recovery": {
+      "useEmail": "Xác minh qua email",
+      "usePassword": "Dùng mật khẩu InfoCraft",
+      "description": "Gửi mã dùng một lần đến email đã lưu trong tài khoản InfoCraft. Sau khi khôi phục, mật khẩu InfoCraft cũ và các phiên đăng nhập cũ sẽ hết hiệu lực.",
+      "sent": "Kiểm tra hộp thư và dán mã vào đây. Mã hết hạn khi lượt xác minh Google này hết hiệu lực.",
+      "code": "Mã khôi phục",
+      "send": "Gửi mã xác minh",
+      "verify": "Xác minh và liên kết Google",
+      "invalid": "Mã không hợp lệ hoặc đã hết hạn. Kiểm tra email hoặc bắt đầu lại với Google.",
+      "unavailable": "Hiện chưa gửi được email xác minh. Hãy thử lại sau hoặc dùng mật khẩu InfoCraft."
+    },
     "displayName": "Tên hiển thị",
     "namePlaceholder": "Tên bạn muốn mọi người biết đến",
     "email": "Email",
@@ -1122,6 +1133,7 @@
     "intro": "Mỗi trang của dàn ý đã duyệt được tạo thành một ảnh trong một thiết kế mới. Ảnh chỉ được lưu vào thiết kế khi bạn xác nhận.",
     "bootstrapLoading": "Đang tải thông tin tạo ảnh…",
     "bootstrapFailed": "Không tải được thông tin tạo ảnh.",
+    "signInAgain": "Đăng nhập lại",
     "retryBootstrap": "Thử tải lại",
     "mode": {
       "mock": "Chế độ mô phỏng",
