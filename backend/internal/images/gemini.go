@@ -66,6 +66,8 @@ type geminiContent struct {
 }
 
 type geminiRequest struct {
+	System   *geminiContent  `json:"systemInstruction,omitempty"`
+	Config   map[string]any  `json:"generationConfig,omitempty"`
 	Contents []geminiContent `json:"contents"`
 }
 
@@ -100,7 +102,7 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 			"4. Keep the core idea and visual intent of the original request.\n"+
 			"5. Explicitly steer the prompt to create an infographic: describe structured visual sections, modern vector graphic style, clear diagrams or charts, and an informative visual hierarchy.\n"+
 			"6. Make it visually descriptive and specific (colors, composition, clean infographic elements).\n"+
-			"7. Output ONLY the improved prompt. No greetings, no explanation, no markdown, no quotes.\n\n"+
+			"7. Stay within 10000 characters. Output ONLY the improved prompt. No greetings, no explanation, no markdown, no quotes.\n\n"+
 			"User input:\n%s", trimmed,
 	)
 
@@ -114,13 +116,17 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 		},
 	}
 
+	return g.generate(ctx, reqPayload)
+}
+
+func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest) (string, error) {
 	bodyBytes, err := json.Marshal(reqPayload)
 	if err != nil {
 		return "", fmt.Errorf("marshal gemini request: %w", err)
 	}
 
 	modelsToTry := []string{g.cfg.Model}
-	if g.cfg.Model != "gemini-3.1-flash-lite" {
+	if reqPayload.System == nil && g.cfg.Model != "gemini-3.1-flash-lite" {
 		modelsToTry = append(modelsToTry, "gemini-3.1-flash-lite")
 	}
 

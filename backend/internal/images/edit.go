@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -26,6 +27,7 @@ const (
 var errInvalidEdit = errors.New("invalid image edit request")
 
 type EditImageParams struct {
+	layouts.Selection
 	OwnerID         pgtype.UUID
 	ProjectID       pgtype.UUID
 	ArtifactID      pgtype.UUID
@@ -37,6 +39,7 @@ type EditImageParams struct {
 }
 
 type editImageRequest struct {
+	layouts.Selection
 	SourceAssetID   string          `json:"sourceAssetId"`
 	SourceVersionID string          `json:"sourceVersionId"`
 	Prompt          string          `json:"prompt"`
@@ -66,7 +69,11 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Provide exactly one image source.")
 		return
 	}
-	params := EditImageParams{OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
+	if !req.Accepts(req.Prompt) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
+		return
+	}
+	params := EditImageParams{Selection: req.Selection, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
 	if len(req.ImageBilling) > 0 {
 		var billing imagebilling.Selection
 		if err := json.Unmarshal(req.ImageBilling, &billing); err != nil {
@@ -133,10 +140,13 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	// Hash the public request before resolving the source or checking current
 	// provider availability so an accepted edit can always be replayed.
 	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
-	input := NormalizedGenerationInput{Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, billing: billing}
+	input := NormalizedGenerationInput{Selection: params.Selection, Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, billing: billing}
 	if billing.Source == imagebilling.User {
 		input.billingOwnerID = owner
 		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
+	}
+	if params.LayoutID != "" {
+		fields = append(fields, params.LayoutID, params.VariantID)
 	}
 	raw, _ := json.Marshal(fields)
 	fingerprint := sha256.Sum256(raw)

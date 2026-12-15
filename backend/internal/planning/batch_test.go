@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -70,7 +71,7 @@ func TestBatchCompilerBuildsOnePromptPerApprovedPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if BatchCompilerVersion != "s4-r1" || len(pages) != 2 || pages[0].PageID != "page-1" || pages[1].PageID != "page-2" {
+	if BatchCompilerVersion != "s4-r3" || len(pages) != 2 || pages[0].PageID != "page-1" || pages[1].PageID != "page-2" {
 		t.Fatalf("unexpected pages: %+v", pages)
 	}
 	first := pages[0].Prompt
@@ -129,6 +130,9 @@ func TestBatchCompilerRejectsCopyOverBudgetWithoutCropping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if baseline[1].LayoutID != "linear-progression" || strings.Contains(baseline[1].Prompt, "[Layout:") {
+		t.Fatal("layout must be separate from the approved prompt budget")
+	}
 	room := batchPromptBudget - utf8.RuneCountInString(baseline[1].Prompt)
 	section := &input.Outline.Pages[1].Sections[0]
 	original := section.Text
@@ -137,7 +141,11 @@ func TestBatchCompilerRejectsCopyOverBudgetWithoutCropping(t *testing.T) {
 	if err != nil || utf8.RuneCountInString(pages[1].Prompt) != batchPromptBudget || !strings.Contains(pages[1].Prompt, section.Text) {
 		t.Fatalf("a prompt of exactly %d code points must compile unchanged: %v", batchPromptBudget, err)
 	}
-	section.Text = original + strings.Repeat("ạ", room+1)
+	selection := layouts.Selection{LayoutID: pages[1].LayoutID}
+	if utf8.RuneCountInString(selection.ProviderPrompt(pages[1].Prompt)) <= batchPromptBudget {
+		t.Fatal("provider expansion should exceed the copy budget without truncating content")
+	}
+	section.Text += "x"
 	_, err = CompileBatchPrompts(input)
 	var issue *requestError
 	if !errors.As(err, &issue) || issue.status != http.StatusUnprocessableEntity || issue.Code != "prompt_budget_exceeded" ||

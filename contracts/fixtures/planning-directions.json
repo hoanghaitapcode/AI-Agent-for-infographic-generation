@@ -97,11 +97,12 @@
     "id": "66666666-6666-4666-8666-666666666666",
     "analysisId": "55555555-5555-4555-8555-555555555555",
     "briefId": "44444444-4444-4444-8444-444444444444",
-    "catalogVersion": "s4-r1",
+    "catalogVersion": "s4-r2",
     "options": [
       {
         "id": "process",
         "format": "process",
+        "layoutId": "linear-progression",
         "style": "friendly",
         "palette": "green",
         "reason": "Có 3 ý hướng dẫn. Thứ tự đề xuất theo vị trí dẫn chứng trong nguồn để người dùng duyệt.",
@@ -114,6 +115,7 @@
       {
         "id": "list",
         "format": "list",
+        "layoutId": "bento-grid",
         "style": "friendly",
         "palette": "green",
         "reason": "Có thể gom 3 ý chính thành danh sách để người đọc dễ tra cứu.",

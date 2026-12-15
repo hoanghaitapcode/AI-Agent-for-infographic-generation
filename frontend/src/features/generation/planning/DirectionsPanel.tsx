@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useCapability } from "@/features/images/useCapability";
 import { ArrowRight, BarChart3, Check, GitCompareArrows, List, ListOrdered, Milestone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
@@ -26,6 +27,8 @@ export function DirectionsPanel({ analysis, source, directionSet, selectedId, sa
   onSave: () => Promise<boolean>;
 }) {
   const t = useTranslations("directions");
+  const { layouts } = useCapability();
+  const locale = useLocale() === "vi" ? "vi" : "en";
   const [confirmOpen, setConfirmOpen] = useState(false);
   const savedRadio = useRef<HTMLInputElement | null>(null);
   const points = Array.from(source.text);
@@ -60,6 +63,7 @@ export function DirectionsPanel({ analysis, source, directionSet, selectedId, sa
         <div className={styles.options}>
           {directionSet.options.map((option, index) => {
             const Icon = formatIcons[option.format];
+            const layout = layouts?.find(item => item.id === option.layoutId);
             return <article className={styles.option} key={option.id} data-selected={selectedId === option.id}>
               <label className={styles.choice} htmlFor={`direction-${option.id}`}>
                 <span className={styles.topline}>
@@ -70,6 +74,7 @@ export function DirectionsPanel({ analysis, source, directionSet, selectedId, sa
                     aria-describedby={`direction-reason-${option.id}`} onChange={() => onSelect(option.id)} />
                 </span>
                 <span className={styles.title}>{t(`format.${option.format}`)}</span>
+                {layout && <span className={styles.reason}>{layout[locale]}</span>}
                 <span className={styles.recommendation}>{index === 0 ? t("recommended") : t("alternative")}</span>
                 <span className={styles.reason} id={`direction-reason-${option.id}`}>{option.reason}</span>
                 <span className={styles.presets}>

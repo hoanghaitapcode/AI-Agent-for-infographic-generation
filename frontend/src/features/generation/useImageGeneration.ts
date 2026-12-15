@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { getMe } from "@/features/auth/api";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { versionCache } from "@/features/data-versions/cache";
@@ -14,7 +15,7 @@ import type { DocumentSpec, ImageElement } from "@/features/editor/types";
 import { applyImageVersion, createImageAPI, getLatestImageGeneration, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
 import { useToast } from "@/components/ui/toast";
-import { generationDraftKey } from "@/lib/constants/generation";
+import { generationDraftKey, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
 import { createTimedRequest } from "@/lib/api/request";
 import type { GenerationAttempt as Attempt } from "@/types/generation";
@@ -47,14 +48,14 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
     const item = JSON.parse(value ?? "null");
     if (!item || item.projectId !== projectId || typeof item.targetId !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.targetId) ||
-        typeof item.prompt !== "string" || !item.prompt.trim() || item.prompt.length > 2000 ||
+        typeof item.prompt !== "string" || !item.prompt.trim() || promptLength(item.prompt) > PROMPT_MAX_LENGTH ||
         !Number.isInteger(item.baseRevision) || item.baseRevision < 1 ||
         typeof item.idempotencyKey !== "string" || !uuid.test(item.idempotencyKey) ||
         (item.jobId !== undefined && (typeof item.jobId !== "string" || !uuid.test(item.jobId)))) return null;
     const imageBilling = item.imageBilling === undefined ? undefined : parseImageBilling(item.imageBilling);
     // Invalid billing must never turn an uncertain personal job into a platform retry.
     if (imageBilling === null) return null;
-    return { projectId, targetId: item.targetId, prompt: item.prompt, baseRevision: item.baseRevision,
+    return { projectId, targetId: item.targetId, prompt: item.prompt, ...selectionOf(item), baseRevision: item.baseRevision,
       idempotencyKey: item.idempotencyKey, jobId: item.jobId,
       providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined,
       size: typeof item.size === "string" ? item.size : undefined,
@@ -67,7 +68,7 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
   return {
     projectId: frozen.projectId,
     targetId: frozen.targetId,
-    prompt: frozen.prompt,
+    prompt: frozen.prompt, ...selectionOf(frozen),
     baseRevision: frozen.baseRevision,
     idempotencyKey: frozen.idempotencyKey,
     jobId: frozen.jobId,
@@ -106,8 +107,11 @@ export function useImageGeneration(
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [prompt, setPrompt] = useState(initialPrompt);
-  const [savedPrompt, setSavedPrompt] = useState(initialPrompt);
+  const [imageDraft, setImageDraft] = useState(() => readImageDraft({ prompt: initialPrompt }));
+  const [savedDraft, setSavedDraft] = useState(imageDraft);
+  const { prompt } = imageDraft;
+  const setPrompt = (value: string) => setImageDraft(current => ({ ...current, prompt: value }));
+  const dirty = prompt !== savedDraft.prompt || imageDraft.layoutId !== savedDraft.layoutId || imageDraft.variantId !== savedDraft.variantId;
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [draftError, setDraftError] = useState(false);
   const [saveRetry, setSaveRetry] = useState(0);
@@ -143,8 +147,8 @@ export function useImageGeneration(
     setActionError(null);
     setBillingError(null);
     setOriginalPrompt(null);
-    setPrompt("");
-    setSavedPrompt(""); setSavingPrompt(false); setDraftError(false);
+    setImageDraft({ prompt: "" });
+    setSavedDraft({ prompt: "" }); setSavingPrompt(false); setDraftError(false);
     setTargetId("");
     setAppliedJob(null);
   }
@@ -341,13 +345,14 @@ export function useImageGeneration(
           ]);
           if (!active || sessionIdentity.getSnapshot().epoch !== epoch) return;
           request.signal.throwIfAborted();
-          setPrompt(metadata.artifact.prompt ?? "");
-          setSavedPrompt(metadata.artifact.prompt ?? "");
+          const restored = readImageDraft(metadata.artifact);
+          setImageDraft(restored);
+          setSavedDraft(restored);
           if (latest.job && (!cached || cached.jobId)) {
             const last = latest.job;
             const imageBilling = parseImageBilling(last.imageBilling) ??
               (cached?.jobId === last.jobId ? cached.imageBilling : undefined);
-            cached = { projectId, targetId: last.targetId, baseRevision: last.baseRevision, prompt: last.prompt,
+            cached = { projectId, targetId: last.targetId, baseRevision: last.baseRevision, prompt: last.prompt, ...selectionOf(last),
               idempotencyKey: last.idempotencyKey, jobId: last.jobId, providerJobId: last.providerJobId,
               size: last.size, quality: last.quality, ...(imageBilling ? { imageBilling } : {}) };
           }
@@ -363,13 +368,13 @@ export function useImageGeneration(
             // Resume tracking a known job without creating a new generation.
             workflow.recover(frozen, epoch);
           }
-          if (!artifactId || !cached.jobId) setPrompt(cached.prompt);
+          if (!artifactId || !cached.jobId) setImageDraft(readImageDraft(cached));
         } else {
           try {
             const draftKey = generationDraftKey(user.id, projectId);
             const draft = readPromptDraft(sessionStorage.getItem(draftKey));
             if (draft) {
-              setPrompt(draft.prompt);
+              setImageDraft({ prompt: draft.prompt });
               sessionStorage.removeItem(draftKey);
             }
           } catch { /* A landing draft is optional; the form remains usable. */ }
@@ -395,28 +400,28 @@ export function useImageGeneration(
     return () => { active = false; ++currentVersion.current; request.cancel(); };
   }, [projectId, artifactId, initialTargetId, reload, replace, clients, workflow]);
 
-  const persistPrompt = useCallback(async (value: string, signal: AbortSignal) => {
+  const persistPrompt = useCallback(async (value: ImageDraft, signal: AbortSignal) => {
     if (!artifactId) return;
     if (sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) throw new Error("Session changed before saving prompt");
-    await updateArtifact(projectId, artifactId, { prompt: value }, signal);
+    await updateArtifact(projectId, artifactId, value, signal);
     signal.throwIfAborted();
   }, [projectId, artifactId, verifiedEpoch]);
   useEffect(() => {
-    if (!artifactId || loading || prompt === savedPrompt || !sessionReady) return;
+    if (!artifactId || loading || !dirty || !sessionReady) return;
     let active = true;
     const timer = setTimeout(() => {
       setSavingPrompt(true); setDraftError(false);
       const write = promptWrites.current.catch(() => {}).then(async () => {
         const request = createTimedRequest();
-        try { await persistPrompt(prompt, request.signal); } finally { request.finish(); }
+        try { await persistPrompt(imageDraft, request.signal); } finally { request.finish(); }
       });
       promptWrites.current = write;
-      void write.then(() => { if (active) setSavedPrompt(prompt); })
+      void write.then(() => { if (active) setSavedDraft(imageDraft); })
         .catch(() => { if (active) setDraftError(true); })
         .finally(() => { if (active) setSavingPrompt(false); });
     }, 600);
     return () => { active = false; clearTimeout(timer); };
-  }, [artifactId, loading, prompt, savedPrompt, persistPrompt, saveRetry, sessionReady]);
+  }, [artifactId, loading, imageDraft, dirty, persistPrompt, saveRetry, sessionReady]);
 
   async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string, conflictMessage = "documentChanged") {
     if (!mounted.current || operation.current || loading || !sessionReady) return false;
@@ -463,7 +468,7 @@ export function useImageGeneration(
 
   async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling }) {
     const replaying = currentAttempt.current !== null && !currentAttempt.current.jobId;
-    if ((!replaying && (!prompt.trim() || prompt.length > 2000)) || loading || polling || pollError) return;
+    if ((!replaying && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || loading || polling || pollError) return;
     // A tracked job that has not settled owns the request slot. Checked against
     // the workflow store (not React state) so a rapid double-click or stale
     // render can never mint a second idempotency key next to a live job.
@@ -473,7 +478,7 @@ export function useImageGeneration(
     await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
-        if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(prompt, signal); if (!isCurrent()) return; setSavedPrompt(prompt); }
+        if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
         let spec = await clients.document.load(projectId, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
@@ -507,7 +512,7 @@ export function useImageGeneration(
           projectId,
           targetId: selected,
           baseRevision: spec.revision,
-          prompt: prompt.trim(),
+          prompt: prompt.trim(), ...selectionOf(imageDraft),
           idempotencyKey: crypto.randomUUID(),
           size: options?.size,
           quality: options?.quality,
@@ -527,13 +532,13 @@ export function useImageGeneration(
       workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
       workflow.seed({
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
-        prompt: request.prompt, idempotencyKey: request.idempotencyKey,
+        prompt: request.prompt, ...selectionOf(request), idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
         size: request.size, quality: request.quality, imageBilling: request.imageBilling,
       });
       const frozen: FrozenAttempt = {
         projectId, targetId: request.targetId, baseRevision: request.baseRevision,
-        prompt: request.prompt, idempotencyKey: request.idempotencyKey,
+        prompt: request.prompt, ...selectionOf(request), idempotencyKey: request.idempotencyKey,
         jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
         size: request.size, quality: request.quality, imageBilling: request.imageBilling,
       };
@@ -542,7 +547,7 @@ export function useImageGeneration(
         return;
       }
       await workflow.start({
-        prompt: request.prompt,
+        prompt: request.prompt, ...selectionOf(request),
         targetId: request.targetId,
         size: request.size,
         quality: request.quality,
@@ -569,12 +574,13 @@ export function useImageGeneration(
   }
 
   async function enhance() {
-    if (!prompt.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
+    const text = prompt;
+    if (!text.trim() || polling || pollError || (attempt && !attempt.jobId)) return;
     await run("enhance", async (signal, isCurrent) => {
-      const response = await boundedImageRequest(15000, requestSignal => clients.image.enhancePrompt(projectId, prompt.trim(), requestSignal), signal);
+      const response = await boundedImageRequest(15000, requestSignal => clients.image.enhancePrompt(projectId, text.trim(), requestSignal), signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
-      if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || response.enhancedPrompt.length > 2000) {
+      if (typeof response.enhancedPrompt !== "string" || !response.enhancedPrompt.trim() || promptLength(response.enhancedPrompt) > PROMPT_MAX_LENGTH) {
         throw new Error("Unexpected enhancement response");
       }
       setOriginalPrompt(prompt);
@@ -626,15 +632,15 @@ export function useImageGeneration(
     setPollError(null);
     workflow.recover({
       projectId, targetId: frozen.targetId, baseRevision: frozen.baseRevision,
-      prompt: frozen.prompt, idempotencyKey: frozen.idempotencyKey, jobId: frozen.jobId,
+      prompt: frozen.prompt, ...selectionOf(frozen), idempotencyKey: frozen.idempotencyKey, jobId: frozen.jobId,
       providerJobId: frozen.providerJobId, artifactId: artifactId ?? null,
       size: frozen.size, quality: frozen.quality, imageBilling: frozen.imageBilling,
     });
   }, [workflow, projectId, artifactId]);
 
   return { project, document, sessionReady, sessionOwnerId: verifiedSession.userId, sessionScope: sessionReady ? identity.epoch : null, accountScopeKey, loading, loadError, refresh: () => setReload(value => value + 1),
-    promptDirty: Boolean(artifactId && prompt !== savedPrompt), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
-    prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
+    promptDirty: Boolean(artifactId && dirty), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
+    imageDraft, setImageDraft, prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
     attempt, job, busy, polling, pollError, retryPolling, actionError, billingError, clearBillingError: () => setBillingError(null),
     applied: Boolean(job && (appliedJob === job.jobId || document?.elements.some(element =>

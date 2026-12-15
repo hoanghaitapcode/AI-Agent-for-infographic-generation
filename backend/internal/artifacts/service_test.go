@@ -15,10 +15,10 @@ func TestValidate(t *testing.T) {
 	}{
 		{"defaults", Input{}, nil},
 		{"trim", Input{Name: str("  Artifact  ")}, nil},
-		{"unicode limits", Input{Name: str(strings.Repeat("界", 120)), Prompt: str(strings.Repeat("界", 2000))}, nil},
+		{"unicode limits", Input{Name: str(strings.Repeat("界", 120)), Prompt: str(strings.Repeat("界", 10000))}, nil},
 		{"empty name", Input{Name: str("  ")}, ErrInvalidName},
 		{"long name", Input{Name: str(strings.Repeat("界", 121))}, ErrInvalidName},
-		{"long prompt", Input{Prompt: str(strings.Repeat("界", 2001))}, ErrInvalidPrompt},
+		{"long prompt", Input{Prompt: str(strings.Repeat("界", 10001))}, ErrInvalidPrompt},
 		{"nul name", Input{Name: str("a\x00")}, ErrInvalidName},
 		{"nul prompt", Input{Prompt: str("\x00")}, ErrInvalidPrompt},
 		{"invalid UTF8", Input{Prompt: str(string([]byte{255}))}, ErrInvalidPrompt},

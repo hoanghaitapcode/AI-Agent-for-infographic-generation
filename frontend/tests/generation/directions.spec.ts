@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../fixtures";
+import { planningCapabilities } from "./planning-capabilities";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "22222222-2222-4222-8222-222222222222";
@@ -36,7 +37,7 @@ async function directionsFixture(page: Page, { saved = false, loseResponses = fa
   const directionSet = {
     ...scope, id: setId, analysisId, briefId, catalogVersion: "s4-r1",
     options: [
-      { id: "process", format: "process", style: "friendly", palette: "green", reason: "Three instructions appear in source order.", supportingUnitIds: ["u0", "u1", "u2"] },
+      { id: "process", format: "process", layoutId: "linear-progression", style: "friendly", palette: "green", reason: "Three instructions appear in source order.", supportingUnitIds: ["u0", "u1", "u2"] },
       { id: "list", format: "list", style: "friendly", palette: "green", reason: "All three points can be read as a list.", supportingUnitIds: ["u0", "u1", "u2"] },
     ],
     unavailable: [{ format: "timeline", reason: "No events with complete dates." }],
@@ -54,6 +55,7 @@ async function directionsFixture(page: Page, { saved = false, loseResponses = fa
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
+    if (method === "GET" && path === "/api/v1/capabilities") return route.fulfill({ json: planningCapabilities });
     if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
     if (path === projectPath) return route.fulfill({ json: { project } });
     if (path === `${projectPath}/artifacts`) return route.fulfill({ json: { items: [artifact] } });
@@ -112,6 +114,7 @@ test("mobile directions require a choice and recover POST and PUT without new ef
   expect(state.posts).toHaveLength(1);
   await page.getByRole("button", { name: "Retry suggestions" }).click();
   await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(page.getByText("Linear progression", { exact: true })).toBeVisible();
   expect(state.posts[1]).toEqual(state.posts[0]);
   await expect(page.getByRole("radio").first()).not.toBeChecked();
   await expect(page.getByRole("radio").last()).not.toBeChecked();

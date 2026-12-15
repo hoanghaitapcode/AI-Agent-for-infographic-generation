@@ -111,6 +111,17 @@ func testBYOKEditPostgresDurableBilling(t *testing.T, pool *pgxpool.Pool) {
 	for i, p := range []imagebilling.Provider{imagebilling.GPTi2, imagebilling.OpenAI, imagebilling.Gemini} {
 		t.Run(string(p), func(t *testing.T) {
 			const prompt = "Đổi nền sang xanh, giữ nguyên chữ"
+			// Exercise a layout and a personal payer together, while keeping the
+			// other providers as exact freeform prompt checks.
+			withLayout := p == imagebilling.OpenAI
+			matchesPrompt := func(sent string) bool {
+				if !withLayout {
+					return sent == prompt
+				}
+				return strings.HasPrefix(sent, prompt+"\n\n[Layout: linear-progression] [Variant: process] ") &&
+					strings.Count(sent, "[Layout: ") == 1 && strings.Count(sent, "Layout guidance only.") == 1 &&
+					strings.Contains(sent, "Selected variant: Process")
+			}
 			key := "fixture-key-" + string(p)
 			meta, err := vault.Add(ctx, owner.String(), credentials.Provider(p), "Fixture", key)
 			if err != nil {
@@ -166,7 +177,7 @@ func testBYOKEditPostgresDurableBilling(t *testing.T, pool *pgxpool.Pool) {
 				}
 				got, err := io.ReadAll(f)
 				f.Close()
-				if err != nil || !bytes.Equal(got, source) || header.Header.Get("Content-Type") != "image/png" || r.FormValue("prompt") != prompt {
+				if err != nil || !bytes.Equal(got, source) || header.Header.Get("Content-Type") != "image/png" || !matchesPrompt(r.FormValue("prompt")) {
 					t.Error("provider did not receive the fixed source and prompt")
 				}
 				if p == imagebilling.OpenAI && (r.FormValue("size") != "" || r.FormValue("quality") != "") {
@@ -203,7 +214,18 @@ func testBYOKEditPostgresDurableBilling(t *testing.T, pool *pgxpool.Pool) {
 			}
 			req := map[string]any{"sourceVersionId": previous.VersionID, "prompt": prompt, "idempotencyKey": "i2-" + string(p),
 				"imageBilling": map[string]any{"source": "user", "provider": p, "credentialId": meta.ID}}
+			if withLayout {
+				req["layoutId"], req["variantId"] = "linear-progression", "process"
+			}
 			job := editTestJob(t, send(enabledAPI, editPath, req, http.StatusAccepted))
+			if withLayout {
+				req["variantId"] = "timeline"
+				send(enabledAPI, editPath, req, http.StatusConflict)
+				delete(req, "variantId")
+				req["layoutId"] = "bento-grid"
+				send(enabledAPI, editPath, req, http.StatusConflict)
+				req["layoutId"], req["variantId"] = "linear-progression", "process"
+			}
 			req["imageBilling"] = map[string]any{"source": "platform"}
 			send(enabledAPI, editPath, req, http.StatusConflict)
 			req["imageBilling"] = map[string]any{"source": "user", "provider": p, "credentialId": meta.ID}

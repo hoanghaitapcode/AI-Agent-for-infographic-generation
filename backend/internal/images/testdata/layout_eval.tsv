@@ -1,0 +1,64 @@
+id	locale	layout	variant	alternative	kind	topic	prompt
+bento-grid-1	vi	bento-grid			overview	Mẹo chăm vườn	Ban công nhỏ trồng bạc hà. Bậu cửa có xương rồng. Vườn sau dùng phân ủ. Góc bếp có giá đỗ.
+bento-grid-2	vi	bento-grid		hub-spoke	overview	Dịch vụ thư viện	Giới thiệu các tiện ích độc lập của thư viện: mượn sách, phòng yên tĩnh, in tài liệu, câu lạc bộ đọc và wifi miễn phí.
+bento-grid-3	en	bento-grid			overview	Creative portfolio	Show four independent portfolio highlights: a portrait series, an album cover, a documentary and a packaging project.
+linear-progression-1	vi	linear-progression	process		sequence	Tái chế nhựa	Nhựa được thu gom rồi phân loại và rửa sạch. Sau đó nhựa được nghiền nhỏ, nung tạo hạt và đưa vào sản xuất chai mới.
+linear-progression-2	vi	linear-progression	timeline	winding-roadmap	chronology	Lịch sử trường	Năm 1990 trường mở lớp đầu tiên. Năm 2001 mở cơ sở hai. Năm 2018 thành lập khoa mới. Năm 2023 đạt kiểm định.
+linear-progression-3	en	linear-progression	process		sequence	Bread making	Mix flour and water, knead until smooth, let the dough rise, shape the loaf, then bake it.
+binary-comparison-1	vi	binary-comparison	before-after		transformation	Cải tạo công viên	Trước cải tạo, công viên chỉ có nền bê tông và 2 ghế. Sau cải tạo, nơi này có 20 cây, lối đi mới và 12 ghế.
+binary-comparison-2	vi	binary-comparison	pro-con		tradeoffs	Làm việc từ xa	Làm việc từ xa giúp tiết kiệm chi phí đi lại và linh hoạt giờ giấc nhưng dễ cô lập và khó tách bạch công việc với đời sống.
+binary-comparison-3	en	binary-comparison	a-vs-b	comparison-matrix	contrast	Commute options	Contrast the train and bus for commuting. The train is faster but has fixed stops. The bus is slower but stops near home.
+winding-roadmap-1	vi	winding-roadmap		linear-progression	journey	Học thiết kế	Hành trình trở thành nhà thiết kế có các chặng: khám phá màu sắc, luyện chữ, thực hiện dự án cá nhân, xây hồ sơ và tìm việc.
+winding-roadmap-2	vi	winding-roadmap		linear-progression	journey	Startup	Lộ trình phát triển sản phẩm qua bốn trạm mục tiêu: kiểm chứng nhu cầu, mẫu thử, thử nghiệm thị trường và mở rộng quy mô.
+winding-roadmap-3	en	winding-roadmap		linear-progression	journey	Career growth	Map the journey from intern through junior, senior, team lead and eventually engineering manager. Include milestones for each stage.
+dashboard-1	vi	dashboard			metrics	Kết quả kinh doanh	Báo cáo tháng 6: doanh thu 3 tỷ tăng 12%, 800 đơn hàng, giá trị trung bình 3,75 triệu, tỷ lệ hoàn 2%.
+dashboard-2	vi	dashboard			metrics	Vận hành ứng dụng	Tổng quan vận hành hôm nay: 98% yêu cầu thành công, độ trễ trung bình 120 ms, 4 sự cố, 30 nghìn người dùng.
+dashboard-3	en	dashboard			metrics	Podcast performance	This week's podcast snapshot: 5400 listeners, 63% completion, 128 new subscribers and a 4.8 rating.
+comparison-matrix-1	vi	comparison-matrix			matrix	Chọn laptop	Đối chiếu ba máy theo giá, RAM và pin. A giá 12 triệu, 8 GB, 6 giờ. B giá 15 triệu, 16 GB, 8 giờ. C giá 20 triệu, 32 GB, 9 giờ.
+comparison-matrix-2	vi	comparison-matrix			matrix	Gói mạng	Ba gói mạng cùng so theo giá và tốc độ. Gói X 100 nghìn 50 Mbps, Y 150 nghìn 100 Mbps, Z 200 nghìn 200 Mbps.
+comparison-matrix-3	en	comparison-matrix			matrix	Course selection	Compare courses on price, duration and format. Art: $80, 4 weeks, online. Math: $50, 6 weeks, hybrid. Music: $90, 8 weeks, in person.
+hierarchical-layers-1	vi	hierarchical-layers	pyramid		hierarchy	Nhu cầu con người	Xếp nhu cầu từ nền tảng sinh lý lên an toàn, quan hệ xã hội, được tôn trọng và cao nhất là tự thể hiện.
+hierarchical-layers-2	vi	hierarchical-layers	concentric		proximity	Phạm vi ảnh hưởng	Cá nhân ở tâm, gần nhất là gia đình, tiếp đến bạn bè, xa hơn là cộng đồng rồi toàn xã hội. Thể hiện mức độ gần gũi từ trong ra ngoài.
+hierarchical-layers-3	en	hierarchical-layers	pyramid	tree-branching	hierarchy	Workforce levels	At the broad base are 90 staff, above them 12 supervisors, then 3 directors and one CEO at the top.
+tree-branching-1	vi	tree-branching			taxonomy	Phân loại sách	Sách chia thành hư cấu và phi hư cấu. Hư cấu gồm tiểu thuyết và truyện ngắn. Phi hư cấu gồm lịch sử và khoa học.
+tree-branching-2	vi	tree-branching			taxonomy	Cơ cấu công ty	Giám đốc quản lý hai phòng. Phòng kinh doanh có nhóm bán hàng và chăm sóc khách. Phòng kỹ thuật có nhóm web và di động.
+tree-branching-3	en	tree-branching			taxonomy	Folder structure	The archive has a photos folder with trips and portraits, and a documents folder with invoices and contracts.
+hub-spoke-1	vi	hub-spoke			central	Ứng dụng AI	AI là chủ đề trung tâm. Kết nối trực tiếp AI với y tế, giáo dục, nông nghiệp, tài chính, giao thông và bán lẻ.
+hub-spoke-2	vi	hub-spoke			central	Vai trò dự án	Một dự án được hỗ trợ bởi các vai trò ngang hàng: thiết kế, lập trình, kiểm thử, nghiên cứu và vận hành. Mỗi vai trò gắn trực tiếp với dự án.
+hub-spoke-3	en	hub-spoke			central	Festival partners	Show a music festival at the center and how five independent partners connect to it: artists, vendors, sponsors, volunteers and visitors.
+structural-breakdown-1	vi	structural-breakdown	exploded		parts	Lắp ráp xe đạp	Tách bánh trước, bánh sau, yên, khung và tay lái ra quanh chiếc xe đạp để thấy từng vị trí lắp ghép.
+structural-breakdown-2	vi	structural-breakdown	cross-section		interior	Cấu tạo Trái Đất	Cắt qua Trái Đất để thấy lớp vỏ, lớp phủ, lõi ngoài và lõi trong. Chú thích từng lớp từ bề mặt vào tâm.
+structural-breakdown-3	en	structural-breakdown	exploded		parts	Pen assembly	Show the cap, barrel, ink refill and spring separated along the assembly axis of a pen. Label how each fits.
+iceberg-1	vi	iceberg			hidden	Kết quả học tập	Điểm thi thấp là phần dễ thấy. Bên dưới là thiếu ngủ, lỗ hổng kiến thức, áp lực và cách học chưa phù hợp.
+iceberg-2	vi	iceberg			hidden	Hậu trường	Khán giả thấy 10 phút biểu diễn. Phần công sức không nhìn thấy bao gồm nhiều tháng tập, thiết kế sân khấu và điều phối âm thanh.
+iceberg-3	en	iceberg			hidden	Delivery delays	Late deliveries are visible to customers. Hidden causes include forecast errors, staff shortages and inaccurate stock counts.
+bridge-1	vi	bridge			gap	Chuyển đổi số	Hiện tại hồ sơ giấy thất lạc và tìm kiếm chậm. Đích đến là kho số dễ tra cứu. Để vượt khoảng cách cần quét tài liệu, chuẩn hóa tên và đào tạo nhân viên.
+bridge-2	vi	bridge			gap	Năng lực ngoại ngữ	Khoảng cách giữa trình độ tiếng Anh hiện tại A2 và mục tiêu B2 cần được thu hẹp bằng luyện nghe, hội thoại và phản hồi hằng tuần.
+bridge-3	en	bridge			gap	Library access	Today rural readers lack books. The goal is universal library access. Mobile libraries, digital lending and local volunteers connect the two states.
+funnel-1	vi	funnel			filter	Tuyển dụng	Có 800 hồ sơ, 200 người qua sơ tuyển, 60 người phỏng vấn, 12 người nhận đề nghị và 8 người đi làm.
+funnel-2	vi	funnel			filter	Chuyển đổi mua hàng	Trong 10000 lượt truy cập có 2500 lượt xem sản phẩm, 500 thêm vào giỏ, 160 thanh toán và 120 đơn thành công.
+funnel-3	en	funnel			filter	Scholarship selection	Of 600 applicants, 250 met the criteria, 80 were shortlisted and 15 received a grant.
+isometric-map-1	vi	isometric-map			spatial	Khuôn viên trường	Nhìn chéo từ trên cao xuống khuôn viên trường, thư viện phía bắc, nhà học ở giữa, sân bóng phía đông và nhà ăn bên trái cổng.
+isometric-map-2	vi	isometric-map			spatial	Văn phòng	Minh họa vị trí các phòng nhìn từ góc cao: lễ tân sát cửa vào, bàn làm việc ở giữa, phòng họp phía sau và khu bếp ở góc phải.
+isometric-map-3	en	isometric-map			spatial	Park geography	Show the park from an elevated three-quarter view. A pond is in the center, the playground to the west and the cafe beside the east gate.
+periodic-table-1	vi	periodic-table		tree-branching	catalog	Bộ dụng cụ	Lập danh mục tra cứu dụng cụ có mã ngắn theo nhóm. Đo lường có T1 thước, T2 cân. Vẽ có V1 bút, V2 cọ. Lưu trữ có L1 hộp, L2 kệ.
+periodic-table-2	vi	periodic-table			catalog	Kỹ năng số	Bộ sưu tập kỹ năng số, mỗi mục có ký hiệu. Dữ liệu gồm DA, BI. Thiết kế gồm UX, UI. Lập trình gồm JS, TS. Nhóm các mục cùng loại lại để dễ tra cứu.
+periodic-table-3	en	periodic-table			catalog	Art supplies	Build a reference collection of color-coded entries with short symbols. Paints: Ac acrylic, Wa watercolor. Brushes: Fl flat, Ro round. Surfaces: Pa paper, Ca canvas.
+comic-strip-1	vi	comic-strip			scenes	Mèo lạc	Kể bằng các cảnh có lời thoại. Lan thấy mèo dưới mưa và hỏi “Em lạc à?”. Cô bé tìm số điện thoại trên vòng cổ. Chủ mèo đến và nói “Cảm ơn em!”.
+comic-strip-2	vi	comic-strip			scenes	Mua vé xe	Cảnh đầu Nam hỏi “Vé ở đâu?”. Cảnh sau nhân viên chỉ vào ứng dụng. Nam quét mã, lên xe và nói “Nhanh quá!”.
+comic-strip-3	en	comic-strip			scenes	Lunch mix-up	Tell a funny scene in three panels. Mia opens a lunch box: “Socks?” Dad opens his suitcase: “A sandwich?” They exchange bags and laugh.
+story-mountain-1	vi	story-mountain			arc	Chuyến leo núi	Nhóm khởi hành đầy hào hứng. Trời dần xấu, cả nhóm lạc đường. Cao trào là lúc mất liên lạc giữa bão. Sau đó họ tìm ra lối về và an toàn trở lại.
+story-mountain-2	vi	story-mountain			arc	Trận chung kết	Đội nhà nhập cuộc tự tin rồi bị dẫn hai bàn. Áp lực lên đỉnh điểm khi chỉ còn một phút. Bàn gỡ hòa đưa trận đấu vào hiệp phụ, cuối cùng cả đội vỡ òa chiến thắng.
+story-mountain-3	en	story-mountain			arc	Opening night	Build dramatic tension from rehearsals to a missing actor, peak when the curtain rises, then show the understudy succeeding and the audience applauding.
+jigsaw-1	vi	jigsaw			fit	Tổ chức sự kiện	Địa điểm, nội dung, nhân sự, kinh phí là bốn mảnh ghép bổ trợ nhau. Thiếu bất kỳ mảnh nào cũng không thể hoàn thành sự kiện.
+jigsaw-2	vi	jigsaw			fit	Nhóm sáng tạo	Kỹ năng viết, thiết kế, phân tích và thuyết trình khớp với nhau tạo thành một đội hoàn chỉnh. Nhấn mạnh sự phụ thuộc lẫn nhau.
+jigsaw-3	en	jigsaw			fit	Product completeness	Design, engineering and support interlock to complete the product. Show the missing piece left by an absent support team.
+venn-diagram-1	vi	venn-diagram			overlap	Đọc sách và nghe nhạc	Lớp có 15 bạn thích đọc sách, 12 bạn thích nghe nhạc, trong đó 6 bạn thích cả hai. Phân biệt phần chung và phần riêng.
+venn-diagram-2	vi	venn-diagram			overlap	Năng lực nghề nghiệp	Phân tích điểm giao giữa kỹ năng thiết kế, kinh doanh và công nghệ. Trung tâm là năng lực phát triển sản phẩm.
+venn-diagram-3	en	venn-diagram			overlap	Audience overlap	Show readers who subscribe only to science, only to art, and those who subscribe to both newsletters.
+circular-flow-1	vi	circular-flow			cycle	Vòng tuần hoàn nước	Nước biển bốc hơi, ngưng tụ thành mây, rơi xuống thành mưa, theo sông ra biển rồi lại bốc hơi.
+circular-flow-2	vi	circular-flow			cycle	Cải tiến liên tục	Lập kế hoạch, thực hiện, kiểm tra, điều chỉnh rồi quay lại lập kế hoạch cho lượt cải tiến tiếp theo.
+circular-flow-3	en	circular-flow			cycle	Feedback loop	Users give feedback, the team revises the product, users try the update and submit fresh feedback. Repeat indefinitely.
+dense-modules-1	vi	dense-modules	coordinate-labeled		reference	Kiểm tra xưởng	Sổ tay kiểm tra xưởng gồm 6 khu có mã tọa độ và vạch trục để tra cứu. A-01 4 máy, A-02 6 bàn, B-01 10 kệ, B-02 3 xe, C-01 2 cửa, C-02 8 đèn. Gắn mã rõ ràng cho từng khu.
+dense-modules-2	vi	dense-modules	grid-cell		reference	Cẩm nang mua laptop	Cẩm nang mua laptop gói gọn 6 nhóm dữ liệu trong các ô chữ nhật cố định, ngăn bằng nét đậm: giá 15 triệu, RAM 16 GB, SSD 512 GB, pin 8 giờ, màn hình 14 inch, bảo hành 2 năm.
+dense-modules-3	en	dense-modules	free-flowing		reference	Travel guide	Create a compact magazine guide with uneven dotted frames connected by arrows for six topics: $30 lodging, $5 meals, $2 bus, 3 parks, 4 museums and a 2-day itinerary.

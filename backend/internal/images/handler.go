@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -188,9 +189,9 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 	var promptPtr *string
 	if hasPrompt {
-		// prompt optional 0–2000 code points
-		if utf8.RuneCountInString(promptVal) > 2000 {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Prompt exceeds maximum allowed length of 2000 characters.")
+		// Optional upload caption.
+		if utf8.RuneCountInString(promptVal) > layouts.MaxPromptChars {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Prompt exceeds maximum allowed length of 10000 characters.")
 			return
 		}
 		promptPtr = &promptVal
@@ -255,6 +256,7 @@ func (h *Handler) GetAssetHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type GenerateImageReq struct {
+	layouts.Selection
 	TargetID        string          `json:"targetId"`
 	TargetElementID string          `json:"targetElementId"`
 	BaseRevision    int64           `json:"baseRevision"`
@@ -276,6 +278,10 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req GenerateImageReq
 	if !httpapi.Decode(w, r, &req) {
+		return
+	}
+	if !req.Accepts(req.Prompt) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
 		return
 	}
 	var billing *imagebilling.Selection
@@ -335,6 +341,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		ProjectID:      projUUID.String(),
 		TargetID:       targetID,
 		BaseRevision:   req.BaseRevision,
+		Selection:      req.Selection,
 		Prompt:         req.Prompt,
 		IdempotencyKey: req.IdempotencyKey,
 		ArtifactID:     artifactID,
@@ -459,6 +466,7 @@ type CapabilitiesResponse struct {
 }
 
 type ImageCapability struct {
+	Layouts       []layouts.Option        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
 	ProviderMode  string                  `json:"providerMode"`
 	BYOKProviders []imagebilling.Provider `json:"byokProviders,omitempty"`
@@ -473,6 +481,7 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
+			Layouts:       layouts.Options(),
 			Available:     available,
 			ProviderMode:  mode,
 			BYOKProviders: h.service.ImageBillingProviders(),
@@ -515,6 +524,7 @@ func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Reques
 	if job != nil && kind == JobKindEdit {
 		resp := jobResponse(job)
 		resp["prompt"] = job.Prompt
+		job.addSelection(resp)
 		httpapi.JSON(w, http.StatusOK, map[string]any{"job": resp})
 		return
 	}
@@ -552,8 +562,8 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	//Validate prompt length at backend
-	if utf8.RuneCountInString(strings.TrimSpace(req.Prompt)) > 2000 {
-		httpapi.Error(w, http.StatusBadRequest, "prompt_too_long", "Prompt vượt quá 2000 ký tự.")
+	if utf8.RuneCountInString(req.Prompt) > layouts.MaxPromptChars {
+		httpapi.Error(w, http.StatusBadRequest, "prompt_too_long", "Prompt vượt quá 10000 ký tự.")
 		return
 	}
 
@@ -567,6 +577,10 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if utf8.RuneCountInString(enhanced) > layouts.MaxPromptChars {
+		httpapi.Error(w, http.StatusBadGateway, "enhance_failed", "Enhanced prompt exceeds 10000 characters.")
+		return
+	}
 	httpapi.JSON(w, http.StatusOK, map[string]string{
 		"originalPrompt": req.Prompt,
 		"enhancedPrompt": enhanced,

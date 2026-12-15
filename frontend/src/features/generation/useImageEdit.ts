@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
-import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditImageRequest, type ImageEditJob, type ImageEditSource } from "@/features/images/api";
+import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditImageRequest, type ImageEditJob, type ImageEditSource, type LayoutSelection } from "@/features/images/api";
 import { boundedImageRequest } from "@/features/images/request-lifetime";
 import { defaultDeadlines } from "@/features/images/workflow";
 import type { ImageBilling } from "@/features/image-billing/model";
 import { immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
-import { PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
+import { selectionOf } from "./layoutPrompt";
+import { promptLength, PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 
 export type EditDraftSource = ImageEditSource | { file: File };
 
@@ -28,7 +29,7 @@ function readAttempt(key: string): Attempt | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
     const req = saved?.request;
-    if (!req || typeof req.prompt !== "string" || !req.prompt.trim() || req.prompt.length > PROMPT_MAX_LENGTH ||
+    if (!req || typeof req.prompt !== "string" || !req.prompt.trim() || promptLength(req.prompt) > PROMPT_MAX_LENGTH ||
       typeof req.idempotencyKey !== "string" || !req.idempotencyKey ||
       (saved.jobId !== undefined && (typeof saved.jobId !== "string" || !saved.jobId))) return null;
     const sourceAssetId = typeof req.sourceAssetId === "string" ? req.sourceAssetId : "";
@@ -38,7 +39,7 @@ function readAttempt(key: string): Attempt | null {
     const imageBilling = req.imageBilling === undefined ? undefined : parseImageBilling(req.imageBilling);
     if (imageBilling === null) return null;
     return {
-      request: { ...source, prompt: req.prompt, idempotencyKey: req.idempotencyKey, ...(imageBilling ? { imageBilling } : {}) },
+      request: { ...source, ...selectionOf(req), prompt: req.prompt, idempotencyKey: req.idempotencyKey, ...(imageBilling ? { imageBilling } : {}) },
       jobId: saved.jobId,
     };
   } catch { return null; }
@@ -142,7 +143,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         if (!active()) return;
         checkJob(job, projectId, activeArtifactId, { jobId: activeJobId, idempotencyKey: pollRequestKey });
         if (!isPending(job)) saveAttempt(current!.key, null);
-        setState(previous => ({ ...previous, job: { ...job, prompt: job.prompt ?? previous.job?.prompt }, error: null }));
+        setState(previous => ({ ...previous, job: { ...selectionOf(previous.job ?? {}), ...job, prompt: job.prompt ?? previous.job?.prompt }, error: null }));
         if (isPending(job)) timer = setTimeout(() => void refresh(), defaultDeadlines.intervalMs);
       } catch {
         if (active()) setState(previous => ({ ...previous, error: "statusFailed" }));
@@ -153,7 +154,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string): Promise<SubmitOutcome> {
+  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string, selection: LayoutSelection = {}): Promise<SubmitOutcome> {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return "keep-draft";
     const { controller, key } = current;
@@ -164,8 +165,9 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     // an unknown paid outcome is different: a new key may incur a new charge.
     if (!attempt && unknownJob && confirmedNewEditForJob !== unknownJob.jobId) return "keep-draft";
     const description = prompt.trim();
-    if (!attempt && (!description || description.length > PROMPT_MAX_LENGTH || !source || !billing)) return "keep-draft";
-    // Snapshot the billing choice before upload starts; retry never reads the selector.
+    if (!attempt && (!description || promptLength(description) > PROMPT_MAX_LENGTH || !source || !billing)) return "keep-draft";
+    // Snapshot both choices before upload. Retrying uses only the original request.
+    const selectedLayout = selectionOf(selection);
     const selectedBilling = billing?.source === "user" ? immutableImageBilling(billing) : undefined;
     sending.current = controller;
     let storedForRetry = false;
@@ -181,7 +183,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
           selected = { sourceAssetId: uploaded.assetId };
         } else selected = source;
         attempt = { request: {
-          ...selected, prompt: description, idempotencyKey: crypto.randomUUID(),
+          ...selected, ...selectedLayout, prompt: description, idempotencyKey: crypto.randomUUID(),
           ...(selectedBilling ? { imageBilling: selectedBilling } : {}),
         } };
       }
@@ -232,7 +234,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         const job = await boundedImageRequest(defaultDeadlines.pollMs, signal => getImageEditStatus(unknownJob.jobId, signal), controller.signal);
         if (!active()) return;
         checkJob(job, projectId, artifactId, { jobId: unknownJob.jobId, idempotencyKey: unknownJob.idempotencyKey });
-        setState(previous => ({ ...previous, busy: null, job: { ...job, prompt: job.prompt ?? previous.job?.prompt } }));
+        setState(previous => ({ ...previous, busy: null, job: { ...selectionOf(previous.job ?? {}), ...job, prompt: job.prompt ?? previous.job?.prompt } }));
       } catch {
         if (active()) setState(previous => ({ ...previous, busy: null, error: "statusFailed" }));
       } finally {

@@ -10,6 +10,7 @@ import { isImageProvider } from "@/features/image-billing/payload";
 export type CapabilityMode = "mock" | "real" | "unavailable";
 
 export type CapabilityState = {
+  layouts?: CapabilitiesResponse["imageGeneration"]["layouts"];
   status: "loading" | "error" | "ready";
   /** Never defaulted: only set when the server answered with a known mode. */
   providerMode?: CapabilityMode;
@@ -23,6 +24,7 @@ export type CapabilityFetcher = (
 ) => Promise<CapabilitiesResponse>;
 
 type CapabilitySnapshot = {
+  layouts?: CapabilitiesResponse["imageGeneration"]["layouts"];
   epoch: number;
   nonce: number;
   status: "loading" | "error" | "ready";
@@ -75,14 +77,14 @@ export function useCapability(
             available: edits.available,
             byokProviders: Array.isArray(edits.byokProviders) ? edits.byokProviders.filter(isImageProvider) : undefined,
           } : undefined;
-          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders, imageEdit }));
+          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders, imageEdit, layouts: res.imageGeneration?.layouts }));
         } else {
-          setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined }));
+          setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined, layouts: undefined }));
         }
       })
       .catch((err: unknown) => {
         if (!alive || (err instanceof Error && err.name === "AbortError")) return;
-        setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined }));
+        setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined, layouts: undefined }));
       });
     return () => {
       alive = false;
@@ -99,10 +101,11 @@ export function useCapability(
         providerMode: undefined,
         byokProviders: undefined,
         imageEdit: undefined,
+        layouts: undefined,
       }));
     },
     []
   );
 
-  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, imageEdit: state.imageEdit, retry };
+  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, imageEdit: state.imageEdit, layouts: state.layouts, retry };
 }

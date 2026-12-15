@@ -172,7 +172,7 @@ func TestIntegrationDirectionsLifecycleAndOwnership(t *testing.T) {
 		"analysisId": current.AnalysisID, "briefId": current.BriefID, "baseWorkspaceVersion": current.Version, "idempotencyKey": key,
 	}
 	set := decodeDirectionResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/direction-sets", create))
-	if !reflect.DeepEqual(directionOptionFormats(set.DirectionSuggestions), []string{"process", "list", "statistics"}) || set.CatalogVersion != "s4-r1" {
+	if !reflect.DeepEqual(directionOptionFormats(set.DirectionSuggestions), []string{"process", "list", "statistics"}) || set.CatalogVersion != "s4-r2" {
 		t.Fatalf("unexpected saved catalog: %+v", set)
 	}
 	afterCreate := decodeWorkspaceResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodGet, "/workspace", nil))

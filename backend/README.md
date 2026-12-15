@@ -80,6 +80,23 @@ goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" up
 - Direct connection được ưu tiên cho migration; nếu không có IPv6 dùng Session pooler.
 - Mọi thay đổi schema phải nằm trong migration mới (số tiếp theo), không sửa migration cũ.
 
+### Triển khai migration 00018 cho Studio
+
+- Kiểm tra cả lịch sử Goose và schema: 00015–00017 thuộc luồng Google OAuth. Migration 00018 cài schema layout nếu chưa có; nếu nhánh cũ đã tạo đúng schema layout thì giữ nguyên dữ liệu. Dừng và đối chiếu nếu schema chỉ có một phần hoặc sai kiểu/ràng buộc; không tự sửa lịch sử đánh số. Down chỉ gỡ schema do 00018 tạo và từ chối nếu có lựa chọn layout hoặc prompt quá 2.000 ký tự. Chạy `goose -dir db/migrations validate`, `sqlc generate` và `sqlc vet`, rồi kiểm tra trên PostgreSQL riêng.
+- Chạy migration trước khi triển khai API và worker, sau đó cập nhật frontend. Backend mới đọc `last_layout_id` và `last_variant_id` khi tải artifact. Lệnh ALTER TABLE có thể khóa bảng `documents` trong lúc PostgreSQL kiểm tra dữ liệu hiện có. Chọn thời điểm ít ghi nếu bảng lớn.
+- Kiểm tra lưu, tải lại và tạo ảnh với 10.000 ký tự cùng một biến thể. Hai trường tùy chọn `layoutId` và `variantId` đi cùng `prompt` khi lưu bản nháp, tạo hoặc chỉnh ảnh. PATCH chỉ đổi tên giữ nguyên lựa chọn. PATCH gửi prompt mà bỏ cả hai ID sẽ chọn bố cục tự do.
+- Nếu phải quay lại ứng dụng cũ, giữ schema mới và kiểm tra các bản nháp vượt giới hạn cũ trước khi cho phép chỉnh sửa. Đợi các job có lựa chọn bố cục xử lý xong trước khi hạ phiên bản worker. Worker cũ không hiểu hai ID mới.
+
+Truy vấn chỉ đọc sau migration để đánh giá tác động khi rollback ứng dụng hoặc thử `down` trên DB test:
+
+```sql
+SELECT count(*) FILTER (WHERE char_length(last_prompt) > 2000) AS long_drafts,
+       count(*) FILTER (WHERE last_layout_id <> '' OR last_variant_id <> '') AS selected_layouts
+FROM public.documents;
+```
+
+Phần `down` sẽ dừng nếu một trong hai số đếm khác 0 để bảo vệ nội dung và lựa chọn đã lưu.
+
 ## Seed fixture
 
 Sau migration, nạp fixture dùng chung:

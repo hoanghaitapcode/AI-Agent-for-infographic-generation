@@ -9,12 +9,14 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"infocraft.local/api/internal/layouts"
 )
 
 const (
 	// BatchCompilerVersion identifies the prompt wording. Changing any
 	// instruction line below requires a new version.
-	BatchCompilerVersion = "s4-r1"
+	BatchCompilerVersion = "s4-r3"
 	batchPromptBudget    = 2000
 	batchMaxPages        = 5
 )
@@ -58,6 +60,7 @@ type BatchCompileInput struct {
 	Goal        string
 	Audience    string
 	Format      string
+	LayoutID    string
 	Facts       map[string]string // fact ID -> approved literal
 }
 
@@ -66,6 +69,7 @@ type CompiledPage struct {
 	Title      string
 	Prompt     string
 	PromptHash string
+	LayoutID   string
 }
 
 var (
@@ -99,6 +103,11 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 		return nil, invalidOutline("An approved outline must contain 1–5 pages.")
 	}
 	goal, format := batchGoals[in.Goal], batchFormats[in.Format]
+	layout := layouts.ForFormat(in.Format)
+	// Older direction snapshots only stored the format.
+	if layout.ID == "" || (in.LayoutID != "" && in.LayoutID != layout.ID) {
+		return nil, invalidOutline("Unknown layout for this format.")
+	}
 	style, palette := batchStyles[in.Outline.Style], batchPalettes[in.Outline.Palette]
 	if goal == "" || format == "" || style == "" || palette == "" {
 		return nil, invalidOutline("The outline uses an unknown goal, format, style or palette.")
@@ -151,6 +160,7 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 			fmt.Fprintf(&b, "Giữ nguyên từng dữ kiện: %s\n", strings.Join(facts, " | "))
 		}
 		b.WriteString("Chỉ dùng nội dung ở trên, không thêm số liệu, tên riêng hay ý mới. Chữ tiếng Việt đủ dấu, rõ ràng, dễ đọc.")
+		// Reserve the full copy budget; the image job expands the layout at dispatch.
 		prompt := b.String()
 		if length := utf8.RuneCountInString(prompt); length > batchPromptBudget {
 			err := problem(http.StatusUnprocessableEntity, "prompt_budget_exceeded",
@@ -159,7 +169,7 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 			return nil, err
 		}
 		sum := sha256.Sum256([]byte(prompt))
-		compiled = append(compiled, CompiledPage{PageID: page.ID, Title: title, Prompt: prompt, PromptHash: hex.EncodeToString(sum[:])})
+		compiled = append(compiled, CompiledPage{LayoutID: layout.ID, PageID: page.ID, Title: title, Prompt: prompt, PromptHash: hex.EncodeToString(sum[:])})
 	}
 	return compiled, nil
 }

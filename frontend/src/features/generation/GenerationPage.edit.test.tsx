@@ -125,7 +125,7 @@ it("protects a local upload and keeps a rejected Edit draft until an attempt is 
   const upload = new Promise<Response>(resolve => { finishUpload = resolve; });
   let uploads = 0;
   let rejectEdit = true;
-  stubWorkspace(request => {
+  const calls = stubWorkspace(request => {
     if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [], nextBefore: null });
     if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
     if (request.path === "/api/v1/assets/upload") {
@@ -136,9 +136,20 @@ it("protects a local upload and keeps a rejected Edit draft until an attempt is 
         Response.json({ ...request.body as EditImageRequest, kind: "edit_image", jobId, projectId, artifactId, status: "queued" });
     }
     return new Response("", { status: 404 });
-  });
+  }, () => ({
+    providerMode: "real", imageGeneration: {
+      available: true, providerMode: "real",
+      layouts: [{
+        id: "linear-progression", vi: "Tuần tự", en: "Linear progression", instruction: "Show steps.",
+        variants: [{ id: "process", vi: "Quy trình", en: "Process", instruction: "Number the steps." }],
+      }],
+    },
+  }));
   await mount(navigation);
   fireEvent.change(screen.getByLabelText("Tải ảnh nguồn"), { target: { files: [new File(["test"], "draft.png", { type: "image/png" })] } });
+  const form = within(screen.getByRole("button", { name: "Chỉnh ảnh" }).closest("form")!);
+  fireEvent.change(form.getByLabelText("Bố cục infographic"), { target: { value: "linear-progression" } });
+  fireEvent.change(form.getByLabelText("Biến thể bố cục"), { target: { value: "process" } });
   inputPrompt("Giữ bản nháp này");
   submit();
   expect(navigation).toHaveBeenLastCalledWith({ dirty: true, busy: true });
@@ -152,6 +163,11 @@ it("protects a local upload and keeps a rejected Edit draft until an attempt is 
   submit();
   await tick();
   expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false });
+  const edits = calls.filter(request => request.path === `${path}/images/edit`);
+  expect(edits).toHaveLength(2);
+  for (const request of edits) {
+    expect(request.body).toMatchObject({ layoutId: "linear-progression", variantId: "process" });
+  }
 });
 
 it("edits a selected version, respects the version viewed during processing, and can edit the new result", async () => {
@@ -295,7 +311,7 @@ it("only checks the known job after an unknown provider outcome until a new char
   expect(requests[1].idempotencyKey).not.toBe(requests[0].idempotencyKey);
 });
 
-it("freezes the private edit independently from Generate and replays it after reload even when admission turns off", async () => {
+it.each([false, true])("freezes private Edit separately from Generate and replays after reload with admission off (layout: %s)", async withLayout => {
   const first = version(1);
   const credentialId = "55555555-5555-4555-8555-555555555555";
   let admit = true;
@@ -313,7 +329,13 @@ it("freezes the private edit independently from Generate and replays it after re
     }
     return new Response("", { status: 404 });
   }, () => ({
-    providerMode: "unavailable", imageGeneration: { providerMode: "unavailable", available: false, byokProviders: ["gemini"] },
+    providerMode: "unavailable", imageGeneration: {
+      providerMode: "unavailable", available: false, byokProviders: ["gemini"],
+      layouts: withLayout && admit ? [{
+        id: "linear-progression", vi: "Tuần tự", en: "Linear progression", instruction: "Show steps.",
+        variants: [{ id: "process", vi: "Quy trình", en: "Process", instruction: "Number the steps." }],
+      }] : [],
+    },
     imageEdit: { available: false, byokProviders: admit ? ["openai"] : [] },
   }));
   const mounted = await mount();
@@ -324,6 +346,11 @@ it("freezes the private edit independently from Generate and replays it after re
   expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "GPTi2 mặc định của InfoCraft" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
   inputPrompt("Đổi nền");
+  if (withLayout) {
+    const form = within(editSubmit().closest("form")!);
+    fireEvent.change(form.getByLabelText("Bố cục infographic"), { target: { value: "linear-progression" } });
+    fireEvent.change(form.getByLabelText("Biến thể bố cục"), { target: { value: "process" } });
+  }
   expect(editSubmit().disabled).toBe(true);
   fireEvent.change(editSource(), { target: { value: "openai" } });
   expect(editSubmit().disabled).toBe(true);
@@ -341,6 +368,7 @@ it("freezes the private edit independently from Generate and replays it after re
   const requests = calls.filter(call => call.path === `${path}/images/edit`);
   expect(requests).toHaveLength(2);
   expect(requests[0].body).toEqual({ sourceVersionId: first.versionId, prompt: "Đổi nền", idempotencyKey: expect.any(String),
+    ...(withLayout ? { layoutId: "linear-progression", variantId: "process" } : {}),
     imageBilling: { source: "user", provider: "openai", credentialId } });
   expect(requests[1].body).toEqual(requests[0].body);
   expect(screen.getByRole("button", { name: "Xem ảnh đã chỉnh" })).toBeTruthy();

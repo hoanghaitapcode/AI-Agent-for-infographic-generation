@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -191,8 +192,11 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 // submitPage reserves the image job outside any transaction. The image module
 // replays the stored job for a repeated key, so a lost response is harmless.
 func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage) error {
-	job, submitErr := s.imageJobs.GenerateImage(ctx, sc.owner.String(), sc.project.String(), page.TargetID,
-		int64(page.BaseRevision), page.Prompt, page.ImageIdempotencyKey.String, page.OutputArtifactID.String())
+	job, submitErr := s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
+		OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
+		BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
+		ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{LayoutID: page.LayoutID},
+	})
 	var failure []byte
 	switch {
 	case submitErr == nil:

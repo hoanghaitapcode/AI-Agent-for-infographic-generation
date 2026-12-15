@@ -382,6 +382,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		r.Post("/projects/{id}/artifacts/{artifactId}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
 		r.Get("/projects/{id}/artifacts/{artifactId}/jobs/latest", imageHandler.LatestArtifactJobHandler)
 		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
+		r.Post("/projects/{id}/images/suggest-layouts", imageHandler.SuggestLayouts)
 		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

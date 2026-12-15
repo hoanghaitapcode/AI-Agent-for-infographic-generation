@@ -1,0 +1,53 @@
+package layouts
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestProviderGuidanceAcrossSources(t *testing.T) {
+	for _, option := range Options() {
+		for _, v := range append([]Variant{{}}, option.Variants...) {
+			s := Selection{LayoutID: option.ID, VariantID: v.ID}
+			t.Run(option.ID+"/"+v.ID, func(t *testing.T) {
+				const source = "Tái chế nhựa"
+				guidance := strings.TrimPrefix(s.ProviderPrompt(source), source)
+				long := strings.Repeat("界", MaxPromptChars)
+				if s.ProviderPrompt(long) != long+guidance || utf8.RuneCountInString(guidance) > guidanceBudget {
+					t.Fatal("guidance changed or exceeded budget")
+				}
+				if strings.Contains(guidance, "Variants:") || strings.Contains(guidance, "Recommended Pairings:") {
+					t.Fatal("unselected options included")
+				}
+				for _, key := range []string{"Structure", "Visual Elements", "Text Placement", "Information Density Rules", "Module Archetypes"} {
+					body := current.sections[s.LayoutID][key]
+					if body == "" {
+						continue
+					}
+					if strings.Count(guidance, "\n"+key+":\n") != 1 {
+						t.Errorf("expected one %s", key)
+					}
+					for _, line := range strings.Split(body, "\n") {
+						expected := strings.TrimSpace(line)
+						if replacement, ok := v.rules[strings.TrimPrefix(expected, "- ")]; ok {
+							if strings.Contains(guidance, expected+"\n") {
+								t.Errorf("retained %q", expected)
+							}
+							if replacement == "" {
+								continue
+							}
+							expected = "- " + replacement
+						}
+						if !strings.Contains(guidance, expected) {
+							t.Errorf("missing %q", expected)
+						}
+					}
+				}
+				if v.ID != "" && (strings.Count(guidance, v.Focus) != 1 || strings.Count(guidance, v.Instruction) != 1) {
+					t.Fatal("missing or duplicate variant")
+				}
+			})
+		}
+	}
+}

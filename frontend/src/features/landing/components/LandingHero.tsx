@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { ROUTES } from "@/lib/constants/routes";
 import { useLandingStarter } from "../hooks/useLandingStarter";
 import { FramePreview } from "./FramePreview";
@@ -17,10 +17,10 @@ export function LandingHero() {
       <p className={styles.heroDescription}>{t("description")}</p>
       <form id="start" className={styles.promptForm} onSubmit={event => { event.preventDefault(); void start(); }} aria-busy={pending}>
         <label htmlFor="landing-prompt" className="sr-only">{t("promptLabel")}</label>
-        <textarea id="landing-prompt" rows={2} maxLength={PROMPT_MAX_LENGTH} required disabled={pending} value={prompt}
-          onChange={event => setPrompt(event.target.value)} placeholder={t("promptPlaceholder")} aria-describedby="landing-prompt-help" />
+        <textarea id="landing-prompt" rows={2} required disabled={pending} value={prompt}
+          onChange={event => setPrompt(limitPrompt(event.target.value))} placeholder={t("promptPlaceholder")} aria-describedby="landing-prompt-help" />
         <div className={styles.promptActions}>
-          <span className="text-xs tabular-nums text-muted-foreground">{prompt.length} / {PROMPT_MAX_LENGTH}</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{promptLength(prompt)} / {PROMPT_MAX_LENGTH}</span>
           <Button type="submit" disabled={pending || !prompt.trim()}>
             {pending ? t("opening") : t("create")}
             {pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}

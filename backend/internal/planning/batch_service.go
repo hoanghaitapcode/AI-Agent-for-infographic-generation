@@ -20,7 +20,7 @@ import (
 // calls a provider itself: it reserves image jobs and reads their committed state.
 type ImageJobs interface {
 	ProviderMode() string
-	GenerateImage(ctx context.Context, ownerID, projectID, targetID string, baseRevision int64, prompt, idempotencyKey string, artifactIDs ...string) (*images.Job, error)
+	GenerateImageAdvanced(ctx context.Context, params images.GenerateImageParams) (*images.Job, error)
 	GetJobStatus(ctx context.Context, ownerID, jobID string) (*images.Job, string, error)
 }
 
@@ -141,6 +141,7 @@ func (s *Service) compileApproved(ctx context.Context, tx pgx.Tx, q *dbgen.Queri
 	for _, direction := range set.Options {
 		if direction.ID == outline.DirectionID {
 			compile.Format = direction.Format
+			compile.LayoutID = direction.LayoutID
 		}
 	}
 	for _, unit := range analysis.Units {
@@ -260,7 +261,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
 			BatchID: row.ID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
 			OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
-			Prompt: page.Prompt, PromptHash: page.PromptHash,
+			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID,
 		}); err != nil {
 			return GenerationBatch{}, err
 		}

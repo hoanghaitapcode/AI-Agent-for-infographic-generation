@@ -35,8 +35,8 @@ RETURNING *;
 
 -- name: InsertGenerationBatchPage :exec
 INSERT INTO generation_batch_pages (
-    batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+    batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, layout_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 
 -- name: ListGenerationBatchPages :many
 SELECT * FROM generation_batch_pages WHERE batch_id = $1 ORDER BY page_index;

@@ -76,10 +76,17 @@ func TestArtifactAPIIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM document_versions WHERE document_id=$1`, first.Artifact.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("PATCH created version: %d %v", count, err)
 	}
+	long := strings.Repeat("ạ", 10000)
+	request(owner, "PATCH", path, `{"prompt":"`+long+`","layoutId":"linear-progression","variantId":"process"}`, 200)
+	request(owner, "PATCH", path, `{"name":"Renamed"}`, 200)
+	if err := json.Unmarshal(request(owner, "GET", path, "", 200).Body.Bytes(), &loaded); err != nil || loaded.Artifact.Prompt != long || loaded.Artifact.VariantID != "process" || loaded.Artifact.LayoutID != "linear-progression" {
+		t.Fatal("draft lost", err)
+	}
+	request(owner, "PATCH", path, `{"prompt":"hi","layoutId":"hub-spoke","variantId":"process"}`, 400)
 	request(owner, "PATCH", path, `{"prompt":""}`, 200)
 	request(owner, "PATCH", path, `{}`, 400)
 	request(owner, "PATCH", path, `{"name":" "}`, 400)
-	request(owner, "PATCH", path, `{"prompt":"`+strings.Repeat("x", 2001)+`"}`, 400)
+	request(owner, "PATCH", path, `{"prompt":"`+strings.Repeat("x", 10001)+`"}`, 400)
 	request(owner, "POST", base, `{"ownerId":"spoof"}`, 400)
 	request(owner, "GET", "/projects/not-a-uuid/artifacts", "", 400)
 	request(owner, "GET", base+"/not-a-uuid", "", 400)

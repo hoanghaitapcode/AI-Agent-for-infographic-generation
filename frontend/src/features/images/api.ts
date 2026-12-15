@@ -14,7 +14,9 @@ export type AssetResponse = {
   createdAt: string;
 };
 
-export type GenerateJobRequest = {
+export type LayoutSelection = { layoutId?: string; variantId?: string };
+
+export type GenerateJobRequest = LayoutSelection & {
   targetId: string;
   baseRevision: number;
   prompt: string;
@@ -28,9 +30,9 @@ export type ImageEditSource =
   | { sourceAssetId: string; sourceVersionId?: never }
   | { sourceVersionId: string; sourceAssetId?: never };
 
-export type EditImageRequest = ImageEditSource & { prompt: string; idempotencyKey: string; imageBilling?: ImageBilling };
+export type EditImageRequest = ImageEditSource & LayoutSelection & { prompt: string; idempotencyKey: string; imageBilling?: ImageBilling };
 
-export type ImageEditJob = {
+export type ImageEditJob = LayoutSelection & {
   kind: "edit_image";
   jobId: string;
   projectId: string;
@@ -102,7 +104,7 @@ export type JobStatusResponse = {
   idempotencyKey?: string;
 };
 
-type LatestGeneration = JobStatusResponse & {
+type LatestGeneration = JobStatusResponse & LayoutSelection & {
   idempotencyKey: string; prompt: string; providerJobId?: string; size?: string; quality?: string; imageBilling?: unknown;
 };
 
@@ -160,11 +162,15 @@ export function applyImageVersion(projectId: string, artifactId: string, version
   }, readDocument);
 }
 
+export type ImageLayout = ImageVariant & { variants?: ImageVariant[] };
+export type ImageVariant = { id: string; vi: string; en: string; instruction: string };
+
 export type CapabilitiesResponse = {
   providerMode: "mock" | "real" | "unavailable";
   imageGeneration: {
     available: boolean;
     byokProviders?: ImageProvider[];
+    layouts?: ImageLayout[];
     providerMode: "mock" | "real" | "unavailable";
   };
   imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };
@@ -277,4 +283,3 @@ export type EnhancePromptResponse = {
 };
 
 export const imageAPI = createImageAPI();
-

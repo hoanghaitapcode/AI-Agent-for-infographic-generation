@@ -4,9 +4,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import type { ImageLayout, ImageVersion } from "@/features/images/api";
+import { LayoutPicker } from "./LayoutPicker";
+import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageBillingSelectProps, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
-import type { ImageVersion } from "@/features/images/api";
 import type { EditDraftSource, useImageEdit } from "./useImageEdit";
 import styles from "./generation.module.css";
 
@@ -22,7 +24,10 @@ const failureMessages = {
   rate_limit_exceeded: "rateLimit",
 } as const;
 
-export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, onDraftDirtyChange }: {
+export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+  layouts?: ImageLayout[];
+  generatedAssetId?: string | null;
+  generatedDraft?: ImageDraft;
   edit: ReturnType<typeof useImageEdit>;
   selectedVersion?: ImageVersion;
   versions: ImageVersion[];
@@ -39,7 +44,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
   const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
   const [choice, setChoice] = useState<ImageBillingSelection>(PLATFORM);
   const [pickedSource, setPickedSource] = useState<EditDraftSource>();
-  const [pickedPrompt, setPickedPrompt] = useState<string | null>(null);
+  const [pickedPrompt, setPickedPrompt] = useState<ImageDraft | null>(null);
   const [recoverable, setRecoverable] = useState(false);
   const [filePreview, setFilePreview] = useState<string>();
   const [fileError, setFileError] = useState<"fileTooLarge" | "invalidFile" | null>(null);
@@ -54,14 +59,19 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
   const sourceAssetId = frozen?.sourceAssetId ?? edit.job?.sourceAssetId;
   const source: EditDraftSource | undefined = (edit.pending || edit.error === "unconfirmed" ? undefined : pickedSource) ??
     (sourceVersionId ? { sourceVersionId } : sourceAssetId ? { sourceAssetId } : undefined);
-  const prompt = (edit.pending || edit.error === "unconfirmed" ? frozen?.prompt ?? edit.job?.prompt : pickedPrompt) ??
-    frozen?.prompt ?? edit.job?.prompt ?? "";
+  const previous = frozen ?? edit.job;
+  const restored = readImageDraft({ prompt: previous?.prompt ?? "", ...selectionOf(previous ?? {}) });
+  const draft = edit.pending || edit.error === "unconfirmed" ? restored : pickedPrompt ?? restored;
   const file = source && "file" in source ? source.file : undefined;
   const sourceVersion = source && "sourceVersionId" in source ? versions.find(version => version.versionId === source.sourceVersionId) : undefined;
   const previewAssetId = sourceVersion?.assetId ?? (source && "sourceAssetId" in source ? source.sourceAssetId : undefined) ??
     (source && "sourceVersionId" in source && edit.job?.sourceVersionId === source.sourceVersionId ? edit.job?.sourceAssetId : undefined);
   const previewUrl = file ? filePreview : previewAssetId ? `/api/v1/assets/${encodeURIComponent(previewAssetId)}` : undefined;
   const retrying = edit.error === "unconfirmed";
+  const inherit = !draft.prompt && pickedPrompt === null && !retrying && !edit.pending &&
+    previewAssetId && previewAssetId === generatedAssetId;
+  const imageDraft = inherit && generatedDraft ? { prompt: "", ...selectionOf(readImageDraft(generatedDraft)) } : draft;
+  const { prompt } = imageDraft;
   const dirty = (pickedSource !== undefined || pickedPrompt !== null) && !(retrying && recoverable);
   useEffect(() => { onDraftDirtyChange(dirty); }, [dirty, onDraftDirtyChange]);
   useEffect(() => () => onDraftDirtyChange(false), [onDraftDirtyChange]);
@@ -79,7 +89,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
     (providers.length > 0 || displayed.source === "user");
   const canSubmit = !edit.busy && !edit.pending && (retrying ||
     (!fileError && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
-      source && prompt.trim() && prompt.length <= PROMPT_MAX_LENGTH));
+      source && prompt.trim() && promptLength(prompt) <= PROMPT_MAX_LENGTH));
   const failure = edit.job?.errorCode;
   const failureMessage = failure && Object.hasOwn(failureMessages, failure)
     ? failureMessages[failure as keyof typeof failureMessages] : "editFailed";
@@ -91,7 +101,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
     if (!canSubmit) return;
     const confirmation = confirmedNewEditForJob;
     setConfirmedNewEditForJob(undefined);
-    const outcome = await edit.submit(source, prompt, billingAvailable ? billing : null, confirmation);
+    const outcome = await edit.submit(source, prompt, billingAvailable ? billing : null, confirmation, imageDraft);
     setRecoverable(outcome === "recoverable");
     if (outcome === "accepted") {
       setPickedSource(undefined);
@@ -100,7 +110,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
     } else if (outcome === "keep-draft" && retrying && frozen) {
       // A replay restored after navigation may have no local draft of its own.
       setPickedSource(previous => previous ?? source);
-      setPickedPrompt(previous => previous ?? frozen.prompt);
+      setPickedPrompt(previous => previous ?? readImageDraft(frozen));
     }
   }
 
@@ -137,8 +147,9 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
       </div>}
       {source && <div className={styles.imageEditPrompt}>
         <label htmlFor="image-edit-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
-        <textarea id="image-edit-prompt" rows={3} maxLength={PROMPT_MAX_LENGTH} placeholder={t("promptPlaceholder")} value={prompt}
-          disabled={disabled || locked} onChange={event => setPickedPrompt(event.target.value)} />
+        <textarea id="image-edit-prompt" rows={3} placeholder={t("promptPlaceholder")} value={prompt}
+          disabled={disabled || locked} onChange={event => setPickedPrompt({ ...imageDraft, prompt: limitPrompt(event.target.value) })} />
+        <LayoutPicker layouts={layouts} draft={imageDraft} disabled={disabled || locked} onChange={setPickedPrompt} />
       </div>}
       {showBilling && <ImageBillingSelect value={displayed} onChange={setChoice}
         credentials={credentials} platformAvailable={platformAvailable} availableProviders={providers}
