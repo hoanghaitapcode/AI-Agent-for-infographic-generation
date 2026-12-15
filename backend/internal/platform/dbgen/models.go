@@ -77,6 +77,7 @@ type GenerationBatchPage struct {
 	AppliedRevision     pgtype.Int4        `json:"applied_revision"`
 	ApplyIdempotencyKey pgtype.UUID        `json:"apply_idempotency_key"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	LayoutID            string             `json:"layout_id"`
 }
 
 type GoogleRecoveryChallenge struct {

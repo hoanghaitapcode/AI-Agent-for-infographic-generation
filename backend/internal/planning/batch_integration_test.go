@@ -24,6 +24,7 @@ import (
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/testutil"
 )
@@ -105,8 +106,8 @@ type lossyImages struct {
 	lose int
 }
 
-func (l *lossyImages) GenerateImage(ctx context.Context, owner, project, target string, revision int64, prompt, key string, artifactIDs ...string) (*images.Job, error) {
-	job, err := l.ImageJobs.GenerateImage(ctx, owner, project, target, revision, prompt, key, artifactIDs...)
+func (l *lossyImages) GenerateImageAdvanced(ctx context.Context, params images.GenerateImageParams) (*images.Job, error) {
+	job, err := l.ImageJobs.GenerateImageAdvanced(ctx, params)
 	if err == nil && l.lose > 0 {
 		l.lose--
 		return nil, errors.New("response lost")
@@ -305,14 +306,14 @@ func assertProcessPagePrompt(t *testing.T, page BatchPage, sent string) {
 	t.Helper()
 	const marker = "\n\n[Layout: linear-progression] "
 	const intro = "\nLayout guidance only."
-	if strings.Count(page.Prompt, marker) != 1 || strings.Contains(page.Prompt, intro) {
-		t.Fatalf("page %s: expected one compact process layout", page.PageID)
+	if strings.Contains(page.Prompt, marker) || strings.Contains(page.Prompt, intro) {
+		t.Fatalf("page %s: stored copy contains layout guidance", page.PageID)
 	}
 	if page.PromptHash != fmt.Sprintf("%x", sha256.Sum256([]byte(page.Prompt))) {
 		t.Fatalf("page %s: hash does not match the stored prompt", page.PageID)
 	}
 	guidance, ok := strings.CutPrefix(sent, page.Prompt)
-	if !ok || !strings.HasPrefix(guidance, intro) || strings.Count(guidance, intro) != 1 || strings.Contains(guidance, marker) {
+	if !ok || !strings.HasPrefix(guidance, marker+layouts.ForFormat("process").Instruction+intro) || strings.Count(guidance, intro) != 1 || strings.Count(guidance, marker) != 1 {
 		t.Fatalf("page %s: provider must receive the stored prompt followed by one layout expansion", page.PageID)
 	}
 	for _, section := range []string{"Structure:\n- Linear arrangement", "Visual Elements:\n- Numbered steps", "Text Placement:\n- Title at top"} {
@@ -334,7 +335,7 @@ func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
 		t.Fatalf("start must allocate one artifact and call no provider: submits=%d artifacts=%d", h.adapter.submits(), h.artifactCount())
 	}
 	page := batch.Pages[0]
-	if batch.CompilerVersion != "s4-r2" || batch.ProviderMode != "mock" || page.TargetID != batchFrameID || page.BaseRevision != 2 || page.Attempt != 0 ||
+	if batch.CompilerVersion != "s4-r3" || batch.ProviderMode != "mock" || page.TargetID != batchFrameID || page.BaseRevision != 2 || page.Attempt != 0 ||
 		!strings.Contains(page.Prompt, "Tiêu đề: Trang 1: thu gom rác") || !strings.Contains(page.Prompt, "Giữ nguyên từng dữ kiện: 120 | 25%") {
 		t.Fatalf("unexpected page mapping: %+v", page)
 	}
@@ -351,6 +352,10 @@ func TestIntegrationBatchGeneratesAndAppliesApprovedPages(t *testing.T) {
 		t.Fatalf("page result is incomplete: %+v", page)
 	}
 	assertProcessPagePrompt(t, page, h.adapter.prompts[0])
+	if h.count(`SELECT count(*) FROM jobs WHERE id=$1 AND request_payload->>'prompt'=$2
+        AND request_payload->>'layoutId'='linear-progression'`, *page.ImageJobID, page.Prompt) != 1 {
+		t.Fatal("job must persist the approved copy separately from the selected layout")
+	}
 	if output, _ = h.document(page.OutputArtifactID); output.Revision != 2 || output.Elements[0].AssetID != nil {
 		t.Fatal("the image was saved before the user confirmed it")
 	}
@@ -502,6 +507,10 @@ func TestIntegrationBatchStartIsAtomicAndIdempotent(t *testing.T) {
 		t.Fatalf("a second run was allocated or the active one is not named: %s", response.Body.String())
 	}
 
+	// Mutable output preferences must not change an already queued page.
+	if _, err := h.pool.Exec(h.ctx, `UPDATE documents SET last_layout_id='dashboard' WHERE id=$1`, first.Pages[0].OutputArtifactID); err != nil {
+		t.Fatal(err)
+	}
 	// The response of the image reservation is lost: the next step repeats it
 	// with the stored key and the provider is still called once.
 	lossy := &lossyImages{ImageJobs: h.images, lose: 1}
@@ -516,7 +525,10 @@ func TestIntegrationBatchStartIsAtomicAndIdempotent(t *testing.T) {
 	if h.adapter.submits() != 1 || reserved.Pages[0].ImageJobID != nil || storedKey != "batch:"+first.ID+":page-1:1" {
 		t.Fatalf("reservation state is wrong: submits=%d %+v", h.adapter.submits(), reserved.Pages[0])
 	}
+	restarted, _ = h.newService(h.images)
 	done := h.advance(restarted, first.ID)
+	assertProcessPagePrompt(t, done.Pages[0], h.adapter.prompts[0])
+	assertProcessPagePrompt(t, done.Pages[1], h.adapter.prompts[1])
 	h.expect(done, "completed:succeeded,succeeded")
 	if h.adapter.submits() != 2 || *done.Pages[0].IdempotencyKey != storedKey || done.Pages[0].Attempt != 1 ||
 		h.count(`SELECT count(*) FROM jobs WHERE project_id=$1`, h.sc.project) != 2 {
@@ -526,6 +538,31 @@ func TestIntegrationBatchStartIsAtomicAndIdempotent(t *testing.T) {
 	request["contentHash"] = outline.ContentHash
 	if replay := h.decode(h.request(h.sc, http.MethodPost, "/generation-batches", request), http.StatusAccepted); replay.ID != first.ID || replay.Status != batchCompleted || h.artifactCount() != 3 {
 		t.Fatalf("replay after completion changed the result: %+v", replay)
+	}
+
+	// Model an s4-r2 page awaiting dispatch at upgrade. Replay must not
+	// recompile it or apply a second layout to its old inline instructions.
+	legacyRequest := h.startPayload(h.approve(1), newID())
+	legacy := h.decode(h.request(h.sc, http.MethodPost, "/generation-batches", legacyRequest), http.StatusAccepted)
+	layout := layouts.ForFormat("process")
+	inline := legacy.Pages[0].Prompt + "\n\n[Layout: " + layout.ID + "] " + layout.Instruction
+	if _, err := h.pool.Exec(h.ctx, `UPDATE generation_batches SET compiler_version='s4-r2' WHERE id=$1`, legacy.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.pool.Exec(h.ctx, `UPDATE generation_batch_pages SET layout_id='', prompt=$2, prompt_hash=$3 WHERE batch_id=$1`,
+		legacy.ID, inline, fmt.Sprintf("%x", sha256.Sum256([]byte(inline)))); err != nil {
+		t.Fatal(err)
+	}
+	replay := h.decode(h.request(h.sc, http.MethodPost, "/generation-batches", legacyRequest), http.StatusAccepted)
+	if replay.ID != legacy.ID || replay.CompilerVersion != "s4-r2" || replay.Pages[0].Prompt != inline {
+		t.Fatal("replay recompiled an existing batch")
+	}
+	finished := h.advance(h.service, legacy.ID)
+	h.expect(finished, "completed:succeeded")
+	if h.adapter.submits() != 3 || h.adapter.prompts[2] != layouts.Expand(inline) ||
+		h.count(`SELECT count(*) FROM jobs WHERE id=$1 AND request_payload->>'prompt'=$2 AND NOT (request_payload ? 'layoutId')`,
+			*finished.Pages[0].ImageJobID, inline) != 1 {
+		t.Fatal("legacy reservation must keep the original request and expand inline instructions once")
 	}
 }
 

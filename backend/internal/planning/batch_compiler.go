@@ -16,7 +16,7 @@ import (
 const (
 	// BatchCompilerVersion identifies the prompt wording. Changing any
 	// instruction line below requires a new version.
-	BatchCompilerVersion = "s4-r2"
+	BatchCompilerVersion = "s4-r3"
 	batchPromptBudget    = 2000
 	batchMaxPages        = 5
 )
@@ -69,6 +69,7 @@ type CompiledPage struct {
 	Title      string
 	Prompt     string
 	PromptHash string
+	LayoutID   string
 }
 
 var (
@@ -159,7 +160,7 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 			fmt.Fprintf(&b, "Giữ nguyên từng dữ kiện: %s\n", strings.Join(facts, " | "))
 		}
 		b.WriteString("Chỉ dùng nội dung ở trên, không thêm số liệu, tên riêng hay ý mới. Chữ tiếng Việt đủ dấu, rõ ràng, dễ đọc.")
-		fmt.Fprintf(&b, "\n\n[Layout: %s] %s", layout.ID, layout.Instruction)
+		// Reserve the full copy budget; the image job expands the layout at dispatch.
 		prompt := b.String()
 		if length := utf8.RuneCountInString(prompt); length > batchPromptBudget {
 			err := problem(http.StatusUnprocessableEntity, "prompt_budget_exceeded",
@@ -168,7 +169,7 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 			return nil, err
 		}
 		sum := sha256.Sum256([]byte(prompt))
-		compiled = append(compiled, CompiledPage{PageID: page.ID, Title: title, Prompt: prompt, PromptHash: hex.EncodeToString(sum[:])})
+		compiled = append(compiled, CompiledPage{LayoutID: layout.ID, PageID: page.ID, Title: title, Prompt: prompt, PromptHash: hex.EncodeToString(sum[:])})
 	}
 	return compiled, nil
 }
