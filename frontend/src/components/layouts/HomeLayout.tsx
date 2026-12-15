@@ -29,11 +29,10 @@ export function HomeLayout({ children }: { children: ReactNode }) {
     <Brand />{session.failed ? <><p role="alert" className="max-w-md text-center text-sm text-destructive">{t("projects.checkError")}</p><Button onClick={session.retry}>{t("projects.retry")}</Button></>
       : <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />{t("projects.checking")}</p>}
   </main>;
-  return <HomeContext.Provider value={{ query, setQuery, guardNavigation: navigation.guardNavigation, reportNavigationState: navigation.reportNavigationState }}>
+  return <HomeContext.Provider key={session.user.id} value={{ query, setQuery, guardNavigation: navigation.guardNavigation, reportNavigationState: navigation.reportNavigationState }}>
     <MotionConfig reducedMotion="user"><div className={`${APP_THEME_CLASS} ${styles.shell}`}>
       <aside className={styles.sidebar}><div className={styles.sidebarBrand}><Brand href={ROUTES.projects} onNavigate={event => navigation.guardNavigation(event, ROUTES.projects)} /></div>
         <DashboardNavigation onSettings={() => setSettingsOpen(true)} />
-        <div className={styles.sidebarNote}><p>{t("projects.dashboard.sidebarTitle")}</p><span>{t("projects.dashboard.sidebarDescription")}</span></div>
       </aside>
       <div className={styles.workspace}>
         <DashboardHeader user={session.user} query={query} onQueryChange={setQuery} onSettings={() => setSettingsOpen(true)} showSearch={pathname === ROUTES.projects}

@@ -20,7 +20,9 @@ async function mockAPI(page: Page, failFirst = false) {
       }
       return route.fulfill({ json: document });
     }
-    if (path.endsWith("/images/enhance-prompt")) return route.fulfill({ json: { enhancedPrompt: "A vibrant illustrated garden with soft light" } });
+    if (path.endsWith("/images/enhance-prompt")) return route.fulfill({
+      json: { originalPrompt: route.request().postDataJSON().prompt, enhancedPrompt: "A vibrant illustrated garden with soft light" },
+    });
     if (path.endsWith("/images/generate")) {
       const body = route.request().postDataJSON();
       requests.push(body);
@@ -31,6 +33,7 @@ async function mockAPI(page: Page, failFirst = false) {
     if (path.endsWith(`/assets/${assetId}`)) return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64") });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [{ id: projectId, name: "A greener tomorrow", createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" }], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project: { id: projectId, name: "A greener tomorrow", createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" } } });
+    if (path === `/api/v1/projects/${projectId}/preview`) return route.fulfill({ json: { kind: "empty" } });
     return route.fallback();
   });
   return { requests, saves };
@@ -45,7 +48,9 @@ test("sends the prompt and image options and applies the result after confirmati
   const api = await mockAPI(page);
   await page.goto(`/projects/${projectId}/generate`);
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/generate$`));
-  await expect(page.getByRole("heading", { name: "What will you imagine today?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Image Studio" })).toBeVisible();
+  await expect(page.getByLabel("Aspect ratio").locator("option:checked")).toHaveText("1:1 (Square)");
+  await expect(page.getByRole("button", { name: /^Standard/, pressed: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate illustration", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Minimal", exact: true })).toHaveCount(0);
@@ -65,7 +70,7 @@ test("sends the prompt and image options and applies the result after confirmati
   expect(api.saves).toHaveLength(1);
   await page.getByRole("button", { name: "Apply to document", exact: true }).click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(api.saves).toHaveLength(2);
   expect(errors).toEqual([]);
 });

@@ -48,14 +48,25 @@ UPDATE generation_batch_pages SET
     updated_at = clock_timestamp()
 WHERE batch_id = $1 AND page_id = $2;
 
+-- name: GetGenerationBatchSweepCutoff :one
+SELECT statement_timestamp()::timestamptz AS sweep_cutoff;
+
 -- name: ListGenerationBatchWork :many
 -- Batches the coordinator must look at: a running batch, any batch with an
 -- image request in flight, and active batches waiting on an unknown outcome.
-SELECT b.id, b.owner_id, b.project_id, b.artifact_id FROM generation_batches b
-WHERE b.status = 'running'
-    OR EXISTS (SELECT 1 FROM generation_batch_pages p
-        WHERE p.batch_id = b.id AND p.state IN ('dispatching', 'generating'))
-    OR (b.status IN ('paused', 'needs_attention') AND EXISTS (SELECT 1 FROM generation_batch_pages p
-        WHERE p.batch_id = b.id AND p.state = 'unknown'))
+SELECT b.id, b.owner_id, b.project_id, b.artifact_id, b.created_at
+FROM generation_batches b
+WHERE b.created_at <= sqlc.arg(scan_through)::timestamptz
+    AND (
+        sqlc.narg(after_created_at)::timestamptz IS NULL
+        OR (b.created_at, b.id) > (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid)
+    )
+    AND (
+        b.status = 'running'
+        OR EXISTS (SELECT 1 FROM generation_batch_pages p
+            WHERE p.batch_id = b.id AND p.state IN ('dispatching', 'generating'))
+        OR (b.status IN ('paused', 'needs_attention') AND EXISTS (SELECT 1 FROM generation_batch_pages p
+            WHERE p.batch_id = b.id AND p.state = 'unknown'))
+    )
 ORDER BY b.created_at, b.id
-LIMIT 50;
+LIMIT sqlc.arg(page_size)::integer;

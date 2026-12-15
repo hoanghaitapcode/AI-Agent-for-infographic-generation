@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"infocraft.local/api/internal/platform/httpapi"
@@ -17,14 +18,16 @@ type RegisterRequest struct {
 }
 
 type LoginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	LinkGoogle bool   `json:"linkGoogle,omitempty"`
 }
 
 type Handler struct {
 	service      *Service
 	cookieSecure bool
 	googleCfg    GoogleConfig
+	recoveryMail RecoveryMailSender
 }
 
 func NewHandler(service *Service) *Handler {
@@ -78,7 +81,17 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, rawToken, expiresAt, err := h.service.Login(r.Context(), req.Email, req.Password)
+	var link *googleLinkProof
+	if req.LinkGoogle {
+		var err error
+		link, err = h.readGoogleLinkProof(r)
+		if err != nil {
+			h.clearGoogleLinkProof(w, r)
+			httpapi.Error(w, http.StatusConflict, "google_link_expired", "Start again with Google to link this account.")
+			return
+		}
+	}
+	user, rawToken, expiresAt, err := h.service.login(r.Context(), req.Email, req.Password, link)
 	if err != nil {
 		if errors.Is(err, ErrAccountDisabled) {
 			httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
@@ -88,10 +101,17 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusUnauthorized, "invalid_credentials", "Email hoặc mật khẩu không chính xác.")
 			return
 		}
+		if errors.Is(err, ErrGoogleLinkEmailMismatch) || errors.Is(err, ErrGoogleIdentityConflict) {
+			httpapi.Error(w, http.StatusConflict, "google_link_conflict", "The verified Google account cannot be linked to this account.")
+			return
+		}
 		httpapi.ServiceError(w, r, err)
 		return
 	}
 
+	if link != nil {
+		h.clearGoogleLinkProof(w, r)
+	}
 	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"message": "Login successful",
@@ -250,8 +270,17 @@ func (h *Handler) GoogleCallbackHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	_, rawToken, expiresAt, err := h.service.LoginOrRegisterOAuth(r.Context(), userInfo.Email, userInfo.Name)
+	_, rawToken, expiresAt, err := h.service.LoginOrRegisterOAuth(r.Context(), *userInfo)
 	if err != nil {
+		if errors.Is(err, ErrOAuthLinkRequired) {
+			if err := h.setGoogleLinkProof(w, r, *userInfo); err != nil {
+				http.Redirect(w, r, loginURL+"?error=google_auth_failed", http.StatusFound)
+				return
+			}
+			next := url.QueryEscape(SafeDestination(stateData.Destination))
+			http.Redirect(w, r, loginURL+"?error=account_link_required&next="+next, http.StatusFound)
+			return
+		}
 		if errors.Is(err, ErrAccountDisabled) {
 			http.Redirect(w, r, loginURL+"?error=account_disabled", http.StatusFound)
 			return
@@ -291,8 +320,16 @@ func (h *Handler) GoogleTokenHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, rawToken, expiresAt, err := h.service.LoginOrRegisterOAuth(r.Context(), userInfo.Email, userInfo.Name)
+	user, rawToken, expiresAt, err := h.service.LoginOrRegisterOAuth(r.Context(), *userInfo)
 	if err != nil {
+		if errors.Is(err, ErrOAuthLinkRequired) {
+			if err := h.setGoogleLinkProof(w, r, *userInfo); err != nil {
+				httpapi.Error(w, http.StatusServiceUnavailable, "google_link_unavailable", "Google account linking is unavailable.")
+				return
+			}
+			httpapi.Error(w, http.StatusConflict, "account_link_required", "Sign in with the existing account to link Google.")
+			return
+		}
 		if errors.Is(err, ErrAccountDisabled) {
 			httpapi.Error(w, http.StatusUnauthorized, "account_disabled", "Tài khoản của bạn đã bị vô hiệu hóa.")
 			return

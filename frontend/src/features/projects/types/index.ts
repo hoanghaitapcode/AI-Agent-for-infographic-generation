@@ -8,6 +8,7 @@ export interface Project {
 }
 export interface ProjectListResponse { items: Project[]; limit: number; offset: number }
 export interface ProjectResponse { project: Project }
+export type ProjectPreview = { kind: "image"; assetId: string } | { kind: "document"; spec: DocumentSpec } | { kind: "empty" };
 export interface CreateProjectResponse extends ProjectResponse { document: DocumentSpec }
 export interface CreateProjectInput { name: string }
 export interface ProjectPaginationOptions { limit?: number; offset?: number }

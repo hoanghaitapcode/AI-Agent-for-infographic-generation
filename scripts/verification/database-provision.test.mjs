@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const requiredTestCount = JSON.parse(readFileSync(new URL("./required-db-tests.json", import.meta.url), "utf8")).length;
+
 test("R14-T03: owned disposable DB runs migrations, seed twice and complete required inventory, then is removed", { timeout: 180_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), "r14-db-acceptance-"));
   try {
@@ -16,7 +18,7 @@ test("R14-T03: owned disposable DB runs migrations, seed twice and complete requ
     const report = JSON.parse(readFileSync(join(dir, "database.json"), "utf8"));
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(report.status, "pass");
-    assert.deepEqual(report.required, { executed: 30, pass: 30, fail: 0, skip: 0, not_run: 0 });
+    assert.deepEqual(report.required, { executed: requiredTestCount, pass: requiredTestCount, fail: 0, skip: 0, not_run: 0 });
     for (const name of ["migrate-up", "migrate-down", "migrate-up-again", "seed-first", "seed-again", "go-test", "inventory"]) {
       assert.ok(report.steps.some(step => step.name === name && step.status === "pass"), name);
     }

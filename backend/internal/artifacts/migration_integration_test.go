@@ -104,7 +104,7 @@ func TestImagePromptMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-	raw, err := os.ReadFile("../../db/migrations/00015_image_prompt.sql")
+	raw, err := os.ReadFile("../../db/migrations/00018_image_prompt.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestImagePromptMigration(t *testing.T) {
 		}
 		run("ROLLBACK TO SAVEPOINT before_invalid")
 	}
-	run("CREATE TEMP TABLE documents(last_prompt text NOT NULL CHECK (char_length(last_prompt)<=2000)); INSERT INTO documents VALUES ('saved')")
+	run("CREATE TEMP TABLE documents(last_prompt text NOT NULL DEFAULT '' CONSTRAINT documents_last_prompt_check CHECK (char_length(last_prompt)<=2000)); INSERT INTO documents VALUES ('saved')")
 	run(up)
 	var saved string
 	if err := tx.QueryRow(ctx, "SELECT last_prompt||last_layout_id||last_variant_id FROM pg_temp.documents").Scan(&saved); err != nil || saved != "saved" {
@@ -141,4 +141,27 @@ func TestImagePromptMigration(t *testing.T) {
 	run(down)
 	reject("UPDATE pg_temp.documents SET last_prompt=repeat('x',2001)")
 	run(up)
+
+	// An older layout deployment already has the same schema, without the
+	// ownership marker. Reconcile without replacing constraints or dropping data.
+	run("COMMENT ON CONSTRAINT documents_variant_requires_layout ON pg_temp.documents IS 'preexisting layout'")
+	run("UPDATE pg_temp.documents SET last_prompt=repeat('x',2001), last_layout_id='hub-spoke', last_variant_id='radial'")
+	run(up)
+	run(down)
+	var length int
+	var layout, variant, comment string
+	if err := tx.QueryRow(ctx, `SELECT char_length(last_prompt),last_layout_id,last_variant_id,
+		(SELECT obj_description(oid, 'pg_constraint') FROM pg_constraint
+			WHERE conrelid='pg_temp.documents'::regclass AND conname='documents_variant_requires_layout')
+		FROM pg_temp.documents`).Scan(&length, &layout, &variant, &comment); err != nil ||
+		length != 2001 || layout != "hub-spoke" || variant != "radial" || comment != "preexisting layout" {
+		t.Fatalf("adopted schema or data changed: %d %q %q %q: %v", length, layout, variant, comment, err)
+	}
+
+	// A partially applied or differently configured layout is not safe to adopt.
+	run("ALTER TABLE pg_temp.documents ALTER COLUMN last_variant_id DROP DEFAULT")
+	reject(up)
+	run("ALTER TABLE pg_temp.documents ALTER COLUMN last_variant_id SET DEFAULT ''")
+	run("ALTER TABLE pg_temp.documents DROP CONSTRAINT documents_variant_requires_layout")
+	reject(up)
 }

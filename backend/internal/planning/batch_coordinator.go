@@ -43,20 +43,41 @@ func (s *Service) RunBatchCoordinator(ctx context.Context) {
 }
 
 func (s *Service) advanceBatches(ctx context.Context) {
-	rows, err := s.queries.ListGenerationBatchWork(ctx)
+	const pageSize = 50
+	cutoff, err := s.queries.GetGenerationBatchSweepCutoff(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			//Log tam de dung bao loi
-			// slog.WarnContext(ctx, "generation batch scan failed")
+			slog.WarnContext(ctx, "generation batch scan setup failed")
 		}
 		return
 	}
-	for _, row := range rows {
-		sc := scope{owner: row.OwnerID, project: row.ProjectID, artifact: row.ArtifactID}
-		if err := s.advanceBatch(ctx, sc, row.ID); err != nil && ctx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) {
-			// Errors can quote user copy, so only the batch is identified.
-			slog.WarnContext(ctx, "generation batch step failed", "batchId", row.ID.String())
+
+	// Keep the sweep finite even while new batches are created. A batch that
+	// cannot advance still counts toward the cursor, so it cannot block later work.
+	scan := dbgen.ListGenerationBatchWorkParams{ScanThrough: cutoff, PageSize: pageSize}
+	for ctx.Err() == nil {
+		rows, err := s.queries.ListGenerationBatchWork(ctx, scan)
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.WarnContext(ctx, "generation batch scan failed")
+			}
+			return
 		}
+		for _, row := range rows {
+			if ctx.Err() != nil {
+				return
+			}
+			sc := scope{owner: row.OwnerID, project: row.ProjectID, artifact: row.ArtifactID}
+			if err := s.advanceBatch(ctx, sc, row.ID); err != nil && ctx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) {
+				// Errors can quote user copy, so only the batch is identified.
+				slog.WarnContext(ctx, "generation batch step failed", "batchId", row.ID.String())
+			}
+		}
+		if len(rows) < pageSize {
+			return
+		}
+		last := rows[len(rows)-1]
+		scan.AfterCreatedAt, scan.AfterID = last.CreatedAt, last.ID
 	}
 }
 

@@ -21,6 +21,7 @@ async function workspaceAPI(page: Page) {
     if (path.endsWith("/capabilities")) return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     if (path === "/api/v1/projects") return route.fulfill({ json: { items: [project], limit: 12, offset: 0 } });
     if (path === `/api/v1/projects/${projectId}`) return route.fulfill({ json: { project } });
+    if (path === `/api/v1/projects/${projectId}/preview`) return route.fulfill({ json: { kind: "empty" } });
     if (path === `/api/v1/projects/${projectId}/document`) return route.fulfill({ json: docs.get(firstId) });
     const base = `/api/v1/projects/${projectId}/artifacts`;
     if (path === base) {
@@ -87,8 +88,8 @@ test("the sidebar stays mounted while creating and switching artifacts", async (
   await expect(prompt).toHaveValue(state.items[0].prompt);
   const firstArtifact = page.getByRole("button", { name: "123123", exact: true });
   const originalRow = await firstArtifact.elementHandle();
-  await page.getByRole("button", { name: "Create artifact", exact: true }).click();
-  await page.getByLabel("Artifact name", { exact: true }).fill("Hihihih");
+  await page.getByRole("button", { name: "Create design", exact: true }).click();
+  await page.getByLabel("Design name", { exact: true }).fill("Hihihih");
   try {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${secondPath}$`));
@@ -115,8 +116,8 @@ test("an empty project opens its first artifact after creation", async ({ page, 
   state.items.length = 0;
   const projectPath = `/projects/${projectId}`;
   await page.goto(projectPath);
-  await page.getByRole("button", { name: "Create artifact", exact: true }).first().click();
-  await page.getByLabel("Artifact name", { exact: true }).fill("First artifact");
+  await page.getByRole("button", { name: "Create design", exact: true }).first().click();
+  await page.getByLabel("Design name", { exact: true }).fill("First artifact");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${projectPath}/artifacts/${secondId}$`));
   await expect(page.getByRole("button", { name: "First artifact", exact: true })).toHaveAttribute("aria-current", "page");
@@ -137,8 +138,8 @@ test("workspace keeps its shell and shared reads across create, rename and delet
     artifacts: reads.filter(path => path === `/api/v1/projects/${projectId}/artifacts`).length,
   });
   expect(sharedReads()).toEqual({ projects: 1, artifacts: 1 });
-  await page.getByRole("button", { name: "Create artifact", exact: true }).click();
-  await page.getByLabel("Artifact name", { exact: true }).fill("Second artifact");
+  await page.getByRole("button", { name: "Create design", exact: true }).click();
+  await page.getByLabel("Design name", { exact: true }).fill("Second artifact");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
   await expect(page.getByLabel("What would you like to create?")).toHaveValue("");
@@ -147,7 +148,7 @@ test("workspace keeps its shell and shared reads across create, rename and delet
   expect(state.documentRequests.filter(id => id === secondId)).toHaveLength(0);
   const planningBefore = reads.filter(path => path.endsWith("/planning/workspace")).length;
   await page.getByRole("button", { name: "Rename Second artifact", exact: true }).click();
-  await page.getByLabel("Artifact name", { exact: true }).fill("Renamed artifact");
+  await page.getByLabel("Design name", { exact: true }).fill("Renamed artifact");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Renamed artifact", exact: true })).toBeVisible();
   expect(reads.filter(path => path.endsWith("/planning/workspace")).length).toBe(planningBefore);
@@ -180,8 +181,8 @@ test("project workspace manages independent artifacts and restores a generated r
   const prompt = page.getByLabel("What would you like to create?");
   await prompt.fill("Keep the first artifact independent");
   await expect.poll(() => state.items[0].prompt).toBe("Keep the first artifact independent");
-  await page.getByRole("button", { name: "Create artifact", exact: true }).click();
-  await page.getByLabel("Artifact name", { exact: true }).fill("City illustration");
+  await page.getByRole("button", { name: "Create design", exact: true }).click();
+  await page.getByLabel("Design name", { exact: true }).fill("City illustration");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
   await expect(prompt).toHaveValue("");
@@ -191,7 +192,7 @@ test("project workspace manages independent artifacts and restores a generated r
   expect(state.generationRequests[0]).toMatchObject({ artifactId: secondId, prompt: "A green city beside the sea" });
   await page.getByRole("button", { name: "Apply to document", exact: true }).click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(state.docs.get(firstId)!.elements).toHaveLength(0);
   expect(state.docs.get(secondId)!.elements).toHaveLength(1);
   await page.getByRole("button", { name: "First artifact", exact: true }).click();
@@ -201,13 +202,13 @@ test("project workspace manages independent artifacts and restores a generated r
   await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
   await page.reload();
   await expect(prompt).toHaveValue("A green city beside the sea");
-  await expect(page.getByRole("button", { name: "Applied", exact: true })).toBeVisible();
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("artifact-workspace-desktop.png"), fullPage: true });
   expect(state.docs.get(secondId)).toMatchObject({ revision: 3, elements: [{ assetId }] });
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /editor/i })).toHaveCount(0);
   await page.getByRole("button", { name: "Rename City illustration", exact: true }).click();
-  await page.getByLabel("Artifact name", { exact: true }).fill("Final illustration");
+  await page.getByLabel("Design name", { exact: true }).fill("Final illustration");
   await page.getByRole("button", { name: "Save", exact: true }).last().click();
   await expect(page.getByRole("heading", { name: "Final illustration", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Delete Final illustration", exact: true }).click();
@@ -263,9 +264,9 @@ test("Vietnamese mobile workspace exposes the artifact sidebar without overflow"
   await workspaceAPI(page);
   await page.goto(`/projects/${projectId}`);
   await expect(page.getByLabel("Bạn muốn tạo hình ảnh gì?")).toBeVisible();
-  await page.getByRole("button", { name: "Mở danh sách artifact", exact: true }).click();
+  await page.getByRole("button", { name: "Mở danh sách thiết kế", exact: true }).click();
   await expect(page.getByRole("button", { name: "First artifact", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Tạo artifact", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tạo thiết kế", exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("artifact-sidebar-mobile.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

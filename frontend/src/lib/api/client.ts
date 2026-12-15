@@ -1,20 +1,29 @@
-import { TransportError, assertSameOriginBase, transport } from "./transport";
+import {
+  TransportError, assertSameOriginBase, createBrowserTransport, transport, type TransportOptions,
+} from "./transport";
 
 /**
  * Typed API error surface shared by domain clients (auth/projects/artifacts).
  * Transport classification is normalized to status + stable code.
  */
 export class APIError extends Error {
-  constructor(public readonly status: number, public readonly code: string, message: string) {
-    super(message);
+  readonly currentRevision?: number;
+  readonly httpMessage?: string;
+
+  constructor(public readonly status: number, public readonly code: string, message: string,
+    details: { cause?: unknown; currentRevision?: number; httpMessage?: string } = {}) {
+    super(message, { cause: details.cause });
     this.name = "APIError";
+    this.currentRevision = details.currentRevision;
+    this.httpMessage = details.httpMessage;
   }
 }
 
 function toApiError(error: unknown): APIError {
   if (error instanceof APIError) return error;
   if (error instanceof TransportError) {
-    return new APIError(error.status ?? 0, error.code ?? error.kind, error.message);
+    return new APIError(error.status ?? 0, error.code ?? (error.kind === "http" ? "request_failed" : error.kind), error.message,
+      { cause: error, currentRevision: error.currentRevision, httpMessage: error.httpMessage });
   }
   if (error instanceof DOMException && (error.name === "AbortError" || error.name === "TimeoutError")) {
     return new APIError(0, error.name === "TimeoutError" ? "timeout" : "cancelled", error.message);
@@ -22,37 +31,24 @@ function toApiError(error: unknown): APIError {
   return new APIError(0, "network", "Không thể kết nối máy chủ.");
 }
 
-/**
- * Legacy thin domain adapter over the shared transport. Prefer feature
- * decoders; this keeps existing call sites compiling while they migrate.
- */
-export async function apiClient<T>(
-  endpoint: string,
-  options: RequestInit & { timeoutMs?: number } = {},
-): Promise<T> {
-  assertSameOriginBase();
-  const method = (options.method ?? "GET").toUpperCase() as TransportOptionsMethod;
-  const headers = new Headers(options.headers);
-  const init: Parameters<typeof transport>[1] = {
-    method,
-    signal: options.signal ?? undefined,
-    cache: options.cache ?? undefined,
-    timeoutMs: options.timeoutMs,
-    headers,
-  };
-  if (options.body !== undefined && options.body !== null) {
-    if (typeof options.body === "string") init.body = options.body;
-    else if (options.body instanceof FormData || options.body instanceof Blob) init.body = options.body;
-    else init.body = JSON.parse(String(options.body));
+export function readJsonObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError("Expected a JSON object.");
   }
-  try {
-    return await transport<T>(endpoint, init, ({ body }) => {
-      if (body === undefined || body === null) return {} as T;
-      return body as T;
-    });
-  } catch (error) {
-    throw toApiError(error);
-  }
+  return value as Record<string, unknown>;
 }
 
-type TransportOptionsMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
+/** Feature endpoints decode the response before publishing it to the UI. */
+export function createJsonRequest(fetchImpl?: typeof fetch) {
+  const send = fetchImpl ? createBrowserTransport(fetchImpl) : transport;
+  return async function request<T>(endpoint: string, options: TransportOptions, decode: (value: unknown) => T): Promise<T> {
+    assertSameOriginBase();
+    try {
+      return await send(endpoint, options, ({ body }) => decode(body));
+    } catch (error) {
+      throw toApiError(error);
+    }
+  };
+}
+
+export const requestJson = createJsonRequest();

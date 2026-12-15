@@ -1,5 +1,7 @@
-import { apiClient } from "@/lib/api/client";
+import { APIError, createJsonRequest, readJsonObject, requestJson } from "@/lib/api/client";
+import type { TransportOptions } from "@/lib/api/transport";
 import type { DocumentSpec } from "@/features/editor/types";
+import { readDocument } from "@/features/editor/api/documents";
 
 import type { ImageBilling, ImageProvider } from "@/features/image-billing/model";
 
@@ -50,19 +52,20 @@ function artifactPath(projectId: string, artifactId: string) {
 }
 
 export function editImage(projectId: string, artifactId: string, request: EditImageRequest, signal: AbortSignal) {
-  return apiClient<ImageEditJob>(`${artifactPath(projectId, artifactId)}/images/edit`, {
-    method: "POST", body: JSON.stringify(request), signal,
-  });
+  return requestJson(`${artifactPath(projectId, artifactId)}/images/edit`, {
+    method: "POST", body: request, signal,
+  }, readJob<ImageEditJob>);
 }
 
 export function getLatestImageEdit(projectId: string, artifactId: string, signal: AbortSignal) {
-  return apiClient<{ job: ImageEditJob | null }>(`${artifactPath(projectId, artifactId)}/jobs/latest?kind=edit_image`, {
-    signal, cache: "no-store",
+  return requestJson(`${artifactPath(projectId, artifactId)}/jobs/latest?kind=edit_image`, { signal }, value => {
+    const { job } = readJsonObject(value);
+    return { job: job === null ? null : readJob<ImageEditJob>(job) };
   });
 }
 
 export function getImageEditStatus(jobId: string, signal: AbortSignal) {
-  return apiClient<ImageEditJob>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { signal, cache: "no-store" });
+  return requestJson(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { signal }, readJob<ImageEditJob>);
 }
 
 export type JobResponse = {
@@ -101,6 +104,23 @@ export type JobStatusResponse = {
   idempotencyKey?: string;
 };
 
+type LatestGeneration = JobStatusResponse & LayoutSelection & {
+  idempotencyKey: string; prompt: string; providerJobId?: string; size?: string; quality?: string; imageBilling?: unknown;
+};
+
+export function getLatestImageGeneration(projectId: string, artifactId: string, signal: AbortSignal) {
+  return requestJson(`${artifactPath(projectId, artifactId)}/jobs/latest`, { signal }, value => {
+    const { job } = readJsonObject(value);
+    if (job === null) return { job: null };
+    const latest = readJob<LatestGeneration>(job);
+    if (typeof latest.idempotencyKey !== "string" || typeof latest.prompt !== "string" ||
+        typeof latest.targetId !== "string" || !Number.isInteger(latest.baseRevision)) {
+      throw new TypeError("Unexpected latest generation response.");
+    }
+    return { job: latest };
+  });
+}
+
 export type ImageVersion = {
   versionId: string;
   versionNumber: number;
@@ -117,18 +137,29 @@ function imageVersionsPath(projectId: string, artifactId: string) {
   return `${artifactPath(projectId, artifactId)}/image-versions`;
 }
 
-export function listImageVersions(projectId: string, artifactId: string, before: number | null, signal: AbortSignal) {
-  const query = new URLSearchParams({ limit: "20" });
+export function listImageVersions(projectId: string, artifactId: string, before: number | null, signal: AbortSignal, limit = 20) {
+  const query = new URLSearchParams({ limit: String(limit) });
   if (before !== null) query.set("before", String(before));
-  return apiClient<ImageVersionPage>(`${imageVersionsPath(projectId, artifactId)}?${query}`, { signal, timeoutMs: 15000, cache: "no-store" });
+  return requestJson<ImageVersionPage>(`${imageVersionsPath(projectId, artifactId)}?${query}`, { signal, timeoutMs: 15000 }, value => {
+    const { items, nextBefore } = readJsonObject(value);
+    if (!Array.isArray(items) || (nextBefore !== null && typeof nextBefore !== "number")) {
+      throw new TypeError("Unexpected image version collection.");
+    }
+    return { items: items.map(value => {
+      const item = readJsonObject(value);
+      if (typeof item.versionId !== "string" || typeof item.assetId !== "string" ||
+          typeof item.assetUrl !== "string" || !Number.isInteger(item.versionNumber)) {
+        throw new TypeError("Unexpected image version.");
+      }
+      return item as unknown as ImageVersion;
+    }), nextBefore };
+  });
 }
 
-export function applyImageVersion(projectId: string, artifactId: string, versionId: string, targetId: string, baseRevision: number, signal: AbortSignal) {
-  return apiClient<DocumentSpec>(`${imageVersionsPath(projectId, artifactId)}/${encodeURIComponent(versionId)}/apply`, {
-    method: "POST",
-    body: JSON.stringify({ targetId, baseRevision }),
-    signal,
-  });
+export function applyImageVersion(projectId: string, artifactId: string, versionId: string, targetId: string, baseRevision: number, signal: AbortSignal): Promise<DocumentSpec> {
+  return requestJson(`${imageVersionsPath(projectId, artifactId)}/${encodeURIComponent(versionId)}/apply`, {
+    method: "POST", body: { targetId, baseRevision }, signal,
+  }, readDocument);
 }
 
 export type ImageLayout = ImageVariant & { variants?: ImageVariant[] };
@@ -145,15 +176,10 @@ export type CapabilitiesResponse = {
   imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };
 };
 
-export class ImageAPIError extends Error {
-  readonly status: number;
-  readonly code: string;
-
+export class ImageAPIError extends APIError {
   constructor(status: number, code: string, message: string) {
-    super(message);
+    super(status, code, message);
     this.name = "ImageAPIError";
-    this.status = status;
-    this.code = code;
   }
 }
 
@@ -170,10 +196,32 @@ const defaultMessages: Record<string, string> = {
   invalid_request: "Invalid request payload.",
 };
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const jobStatuses = new Set(["queued", "running", "succeeded", "failed", "cancelled"]);
 
-export function createImageAPI(request: typeof fetch = (...args) => fetch(...args)) {
+function readJob<T extends JobResponse | JobStatusResponse | ImageEditJob>(value: unknown): T {
+  const job = readJsonObject(value);
+  if (typeof job.jobId !== "string" || !job.jobId || typeof job.projectId !== "string" ||
+      typeof job.status !== "string" || !jobStatuses.has(job.status)) {
+    throw new TypeError("Unexpected image job response.");
+  }
+  return job as unknown as T;
+}
+
+export function createImageAPI(fetchImpl?: typeof fetch) {
+  const request = createJsonRequest(fetchImpl);
+  async function send<T>(
+    path: string, options: TransportOptions, decode: (value: unknown) => T, fallbackCode: string, fallbackMessage: string,
+  ): Promise<T> {
+    try {
+      return await request(path, options, decode);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (!(error instanceof APIError)) throw error;
+      const code = error.code === "request_failed" ? fallbackCode : error.code;
+      throw new ImageAPIError(error.status, code, error.httpMessage ?? defaultMessages[code] ?? fallbackMessage);
+    }
+  }
+
   async function uploadAsset(
     projectId: string,
     file: File,
@@ -187,22 +235,11 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
       formData.append("prompt", prompt);
     }
 
-    const response = await request("/api/v1/assets/upload", {
-      method: "POST",
-      credentials: "same-origin",
-      body: formData,
-      signal,
-    });
-
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const errObj = record(body) && record(body.error) ? body.error : {};
-      const code = typeof errObj.code === "string" ? errObj.code : "upload_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Upload failed.");
-      throw new ImageAPIError(response.status, code, message);
-    }
-
-    return body as AssetResponse;
+    return send("/api/v1/assets/upload", { method: "POST", body: formData, signal }, value => {
+      const asset = readJsonObject(value);
+      if (typeof asset.assetId !== "string" || asset.projectId !== projectId) throw new TypeError("Unexpected upload response.");
+      return asset as unknown as AssetResponse;
+    }, "upload_failed", "Upload failed.");
   }
 
   async function generateImage(
@@ -210,42 +247,13 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     req: GenerateJobRequest,
     signal?: AbortSignal
   ): Promise<JobResponse> {
-    const response = await request(`/api/v1/projects/${encodeURIComponent(projectId)}/images/generate`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(req),
-      signal,
-    });
-
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const errObj = record(body) && record(body.error) ? body.error : {};
-      const code = typeof errObj.code === "string" ? errObj.code : "generate_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Could not start the generation job.");
-      throw new ImageAPIError(response.status, code, message);
-    }
-
-    return body as JobResponse;
+    return send(`/api/v1/projects/${encodeURIComponent(projectId)}/images/generate`, { method: "POST", body: req, signal },
+      readJob<JobResponse>, "generate_failed", "Could not start the generation job.");
   }
 
   async function getJobStatus(jobId: string, signal?: AbortSignal): Promise<JobStatusResponse> {
-    const response = await request(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-    });
-
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const errObj = record(body) && record(body.error) ? body.error : {};
-      const code = typeof errObj.code === "string" ? errObj.code : "job_status_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : (defaultMessages[code] ?? "Could not check the job status.");
-      throw new ImageAPIError(response.status, code, message);
-    }
-
-    return body as JobStatusResponse;
+    return send(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { signal }, readJob<JobStatusResponse>,
+      "job_status_failed", "Could not check the job status.");
   }
 
   async function enhancePrompt(
@@ -253,48 +261,17 @@ export function createImageAPI(request: typeof fetch = (...args) => fetch(...arg
     prompt: string,
     signal?: AbortSignal
   ): Promise<EnhancePromptResponse> {
-    const response = await request(
-      `/api/v1/projects/${encodeURIComponent(projectId)}/images/enhance-prompt`,
-      {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
-        signal,
-      }
-    );
-
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const errObj = record(body) && record(body.error) ? body.error : {};
-      const code = typeof errObj.code === "string" ? errObj.code : "enhance_failed";
-      const message =
-        typeof errObj.message === "string"
-          ? errObj.message
-          : defaultMessages[code] ?? "Prompt enhancement failed.";
-      throw new ImageAPIError(response.status, code, message);
-    }
-
-    return body as EnhancePromptResponse;
+    return send(`/api/v1/projects/${encodeURIComponent(projectId)}/images/enhance-prompt`, { method: "POST", body: { prompt }, signal },
+      value => {
+        const { originalPrompt, enhancedPrompt } = readJsonObject(value);
+        if (typeof originalPrompt !== "string" || typeof enhancedPrompt !== "string") throw new TypeError("Unexpected prompt response.");
+        return { originalPrompt, enhancedPrompt };
+      }, "enhance_failed", "Prompt enhancement failed.");
   }
 
   async function getCapabilities(signal?: AbortSignal): Promise<CapabilitiesResponse> {
-    const response = await request("/api/v1/capabilities", {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-    });
-
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const errObj = record(body) && record(body.error) ? body.error : {};
-      const code = typeof errObj.code === "string" ? errObj.code : "capabilities_failed";
-      const message = typeof errObj.message === "string" ? errObj.message : "Could not load capabilities.";
-      throw new ImageAPIError(response.status, code, message);
-    }
-
-    return body as CapabilitiesResponse;
+    return send("/api/v1/capabilities", { signal }, value => readJsonObject(value) as CapabilitiesResponse,
+      "capabilities_failed", "Could not load capabilities.");
   }
 
   return { uploadAsset, generateImage, getJobStatus, enhancePrompt, getCapabilities };

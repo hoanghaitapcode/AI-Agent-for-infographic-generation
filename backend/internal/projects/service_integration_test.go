@@ -65,12 +65,24 @@ func TestProjectAPIIntegration(t *testing.T) {
 	}
 	path := "/projects/" + testutil.ID(created.Project.ID)
 	request(owner, "GET", path, "", 200)
+	checkPreview := func(kind string, assetID pgtype.UUID) {
+		t.Helper()
+		result := request(owner, "GET", path+"/preview", "", 200)
+		var preview struct {
+			Kind    string      `json:"kind"`
+			AssetID pgtype.UUID `json:"assetId"`
+		}
+		if err := json.Unmarshal(result.Body.Bytes(), &preview); err != nil || preview.Kind != kind || preview.AssetID != assetID {
+			t.Fatalf("expected %s project preview: %s (%v)", kind, result.Body, err)
+		}
+	}
+	checkPreview("empty", pgtype.UUID{})
 	loaded := request(owner, "GET", path+"/document", "", 200)
 	var doc map[string]any
 	if err := json.Unmarshal(loaded.Body.Bytes(), &doc); err != nil || doc["revision"] != float64(1) {
 		t.Fatal("GET document failed")
 	}
-	for _, route := range []struct{ method, path string }{{"GET", path}, {"DELETE", path}, {"GET", path + "/document"}} {
+	for _, route := range []struct{ method, path string }{{"GET", path}, {"DELETE", path}, {"GET", path + "/document"}, {"GET", path + "/preview"}} {
 		request(other, route.method, route.path, "", 404)
 		request(pgtype.UUID{}, route.method, route.path, "", 401)
 	}
@@ -113,6 +125,17 @@ func TestProjectAPIIntegration(t *testing.T) {
 		VALUES ($1,$2,'generate_image','succeeded',gen_random_uuid()::text,'image-1',1,$3,'{}')`, created.Project.ID, spec.DocumentID, asset); err != nil {
 		t.Fatal(err)
 	}
+	checkPreview("image", asset)
+	if _, err := pool.Exec(ctx, `UPDATE documents SET spec = jsonb_set(spec, '{elements}', '[{"kind":"text","text":"Tiêu đề"}]')
+		WHERE id = $1`, spec.DocumentID); err != nil {
+		t.Fatal(err)
+	}
+	checkPreview("document", pgtype.UUID{})
+	if _, err := pool.Exec(ctx, `UPDATE documents SET spec = jsonb_set(spec, '{elements}',
+		jsonb_build_array(jsonb_build_object('kind', 'image', 'assetId', $2::text))) WHERE id = $1`, spec.DocumentID, asset.String()); err != nil {
+		t.Fatal(err)
+	}
+	checkPreview("image", asset)
 	request(owner, "DELETE", path, "", http.StatusNoContent)
 	request(owner, "GET", path, "", 404)
 	request(owner, "GET", path+"/document", "", 404)

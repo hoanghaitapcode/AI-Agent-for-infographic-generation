@@ -10,13 +10,16 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Modal } from "@/components/common/Modal";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
+import { sessionIdentity } from "@/features/auth/session-identity";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import type { DocumentSpec } from "@/features/editor/types";
 import { GenerationPage } from "@/features/generation/GenerationPage";
 import { PlanningWorkspace } from "@/features/generation/planning/PlanningWorkspace";
+import { ConnectedEditor } from "@/features/editor/components/ConnectedEditor";
 import { planningApi } from "@/features/generation/planning/api";
 import type { NavigationState } from "@/types/navigation";
 import { createArtifact, deleteArtifact, listArtifacts, updateArtifact } from "./api";
@@ -50,9 +53,13 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   const pendingAction = useRef<(() => void) | null>(null);
   const mounted = useRef(false);
   const running = useRef(false);
+  const mutationRequest = useRef<ReturnType<typeof createTimedRequest> | null>(null);
   const navigating = useRef(false);
   const listVersion = useRef(0);
-  const startup = useRef<{ projectId: string; retry: number; promise: Promise<[Project, ArtifactListResponse]> } | null>(null);
+  const [readEpoch, setReadEpoch] = useState(() => sessionIdentity.getSnapshot().epoch);
+  const startup = useRef<{
+    projectId: string; retry: number; epoch: number; cancel: () => void; promise: Promise<[Project, ArtifactListResponse]>;
+  } | null>(null);
   const selected = items.find(item => item.id === artifactId);
   const selectedId = selected?.id;
   const firstArtifactId = items[0]?.id;
@@ -64,16 +71,35 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; listVersion.current += 1; };
+    let epoch = sessionIdentity.getSnapshot().epoch;
+    const unsubscribe = sessionIdentity.subscribe(() => {
+      const next = sessionIdentity.getSnapshot();
+      if (next.epoch !== epoch) {
+        epoch = next.epoch;
+        listVersion.current += 1;
+        startup.current?.cancel();
+        startup.current = null;
+        mutationRequest.current?.cancel("session_changed");
+        planningScope.current = null;
+        setPlanningEnabledFor(null);
+        setMobileOpen(false);
+        setNameDialog(null);
+        setDeleteTarget(null);
+        setLeaveOpen(false);
+        pendingAction.current = null;
+      }
+      if (next.userId) setReadEpoch(next.epoch);
+    });
+    return () => { unsubscribe(); mounted.current = false; listVersion.current += 1; };
   }, []);
   useEffect(() => { navigating.current = false; }, [artifactId, mode]);
 
   useEffect(() => {
-    if (!selectedId || analyzing) return;
+    if (!selectedId || analyzing || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     if (planningScope.current?.id === selectedId) return;
     let current = true;
     planningApi({ projectId, artifactId: selectedId }).workspace().then(({ workspace, articlePlanning }) => {
-      if (current) {
+      if (current && sessionIdentity.getSnapshot().epoch === readEpoch) {
         const available = Boolean(
         workspace.projectId === projectId && workspace.artifactId === selectedId &&
         ((articlePlanning?.enabled && articlePlanning.schemaVersion === 1) || workspace.version > 0),
@@ -81,9 +107,9 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         planningScope.current = { id: selectedId, available };
         setPlanningEnabledFor(available ? selectedId : null);
       }
-    }).catch(() => { if (current) setPlanningEnabledFor(null); });
+    }).catch(() => { if (current && sessionIdentity.getSnapshot().epoch === readEpoch) setPlanningEnabledFor(null); });
     return () => { current = false; };
-  }, [projectId, selectedId, analyzing]);
+  }, [projectId, selectedId, analyzing, readEpoch]);
 
   const reportPlanningAvailability = useCallback((available: boolean) => {
     if (!selectedId) return;
@@ -91,31 +117,34 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     setPlanningEnabledFor(available ? selectedId : null);
   }, [selectedId]);
 
-  const handleAuthError = useCallback((error: unknown) => {
-    if (!(error instanceof APIError) || (error.status !== 401 && error.status !== 403)) return false;
-    routerRef.current.replace(`/login?next=${encodeURIComponent(destination.current)}`);
+  const handleAuthError = useCallback((error: unknown, epoch: number) => {
+    if (!(error instanceof APIError) || error.status !== 401) return false;
+    sessionIdentity.end(epoch);
     return true;
   }, []);
 
   const reloadArtifacts = useCallback(async () => {
+    if (sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     const version = ++listVersion.current;
+    const request = createTimedRequest();
     try {
-      const result = await listArtifacts(projectId);
+      const result = await listArtifacts(projectId, request.signal);
       if (!mounted.current || version !== listVersion.current) return;
       setItems(result.items); setLoadFailed(false);
     } catch (error) {
       if (!mounted.current || version !== listVersion.current) return;
-      if (!handleAuthError(error)) setLoadFailed(true);
-    }
-  }, [projectId, handleAuthError]);
+      if (!handleAuthError(error, readEpoch)) setLoadFailed(true);
+    } finally { request.finish(); }
+  }, [projectId, handleAuthError, readEpoch]);
 
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    if (sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     let active = true;
     const version = ++listVersion.current;
-    if (!startup.current || startup.current.projectId !== projectId || startup.current.retry !== retry) {
+    if (!startup.current || startup.current.projectId !== projectId || startup.current.retry !== retry || startup.current.epoch !== readEpoch) {
       const request = createTimedRequest();
-      const entry = { projectId, retry, promise: Promise.all([getProject(projectId, request.signal), listArtifacts(projectId, request.signal)]).then(result => {
+      const entry = { projectId, retry, epoch: readEpoch, cancel: request.cancel, promise: Promise.all([getProject(projectId, request.signal), listArtifacts(projectId, request.signal)]).then(result => {
         request.signal.throwIfAborted(); return result;
       }) };
       startup.current = entry;
@@ -127,16 +156,16 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         setProject(info); setItems(result.items); setLoading(false); setLoadFailed(false);
       }).catch(error => {
         if (!active || version !== listVersion.current) return;
-        if (!handleAuthError(error)) { setLoadFailed(true); setLoading(false); }
+        if (!handleAuthError(error, readEpoch)) { setLoadFailed(true); setLoading(false); }
       });
     return () => { active = false; };
-  }, [projectId, retry, handleAuthError]);
+  }, [projectId, retry, handleAuthError, readEpoch]);
 
   useEffect(() => {
-    if (loading || loadFailed || artifactId || !firstArtifactId || navigating.current) return;
+    if (loading || loadFailed || artifactId || !firstArtifactId || navigating.current || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     navigating.current = true;
     routerRef.current.replace(artifactRoute(projectId, firstArtifactId));
-  }, [projectId, artifactId, firstArtifactId, loading, loadFailed]);
+  }, [projectId, artifactId, firstArtifactId, loading, loadFailed, readEpoch]);
 
   const updateArtifactState = useCallback((id: string, change: Pick<Artifact, "revision" | "prompt" | "layoutId" | "variantId">) => {
     setItems(previous => previous.map(item => item.id === id && (item.revision !== change.revision || item.prompt !== change.prompt || item.layoutId !== change.layoutId || item.variantId !== change.variantId)
@@ -150,7 +179,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
   }, []);
 
   function guard(action: () => void) {
-    if (running.current || navigating.current || navigation.current.busy) return;
+    if (running.current || navigating.current || navigation.current.busy || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     if (navigation.current.dirty) { pendingAction.current = action; setLeaveOpen(true); }
     else action();
   }
@@ -210,14 +239,16 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
 
   async function saveName(event: FormEvent) {
     event.preventDefault();
-    if (!nameDialog || !name.trim() || running.current || navigation.current.busy) return;
+    if (!nameDialog || !name.trim() || running.current || navigation.current.busy || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     running.current = true; setPending(true); setMutationFailed(false);
     ++listVersion.current;
+    const request = createTimedRequest();
+    mutationRequest.current = request;
     try {
       const result = nameDialog.kind === "create"
-        ? await createArtifact(projectId, name.trim())
-        : await updateArtifact(projectId, nameDialog.artifact.id, { name: name.trim() });
-      if (!mounted.current) return;
+        ? await createArtifact(projectId, name.trim(), request.signal)
+        : await updateArtifact(projectId, nameDialog.artifact.id, { name: name.trim() }, request.signal);
+      if (!mounted.current || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
       ++listVersion.current;
       setItems(previous => nameDialog.kind === "create" ? [...previous, result.artifact] : previous.map(item => item.id === result.artifact.id ? result.artifact : item));
       setNameDialog(null);
@@ -227,16 +258,21 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         navigating.current = true; router.push(artifactRoute(projectId, result.artifact.id));
       }
     } catch (error) {
-      if (mounted.current && !handleAuthError(error)) setMutationFailed(true);
-    } finally { running.current = false; if (mounted.current) setPending(false); }
+      if (mounted.current && sessionIdentity.getSnapshot().epoch === readEpoch && !handleAuthError(error, readEpoch)) setMutationFailed(true);
+    } finally {
+      request.finish(); mutationRequest.current = null; running.current = false;
+      if (mounted.current) setPending(false);
+    }
   }
 
   async function remove() {
-    if (!deleteTarget || running.current || navigation.current.busy) throw new Error("busy");
+    if (!deleteTarget || running.current || navigation.current.busy || sessionIdentity.getSnapshot().epoch !== readEpoch) throw new Error("busy");
     running.current = true; setPending(true); ++listVersion.current;
+    const request = createTimedRequest();
+    mutationRequest.current = request;
     try {
-      await deleteArtifact(projectId, deleteTarget.id);
-      if (!mounted.current) return;
+      await deleteArtifact(projectId, deleteTarget.id, request.signal);
+      if (!mounted.current || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
       ++listVersion.current;
       const remaining = items.filter(item => item.id !== deleteTarget.id);
       setItems(remaining);
@@ -245,16 +281,21 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         router.replace(remaining[0] ? artifactRoute(projectId, remaining[0].id) : `/projects/${projectId}`);
       }
     } catch (error) {
-      if (mounted.current) handleAuthError(error);
+      if (mounted.current && sessionIdentity.getSnapshot().epoch === readEpoch) handleAuthError(error, readEpoch);
       throw error;
-    } finally { running.current = false; if (mounted.current) setPending(false); }
+    } finally {
+      request.finish(); mutationRequest.current = null; running.current = false;
+      if (mounted.current) setPending(false);
+    }
   }
 
   const locked = pending || navigationState.busy;
+  const tools: WorkspaceMode[] = ["generate", "layers"];
+  if (planningEnabledFor === selected?.id || mode === "analysis") tools.splice(1, 0, "analysis");
   function artifactList() {
     return <>
       <div className={styles.sideHeading}><h2>{t("listTitle")}</h2><span>{items.length}</span></div>
-      <Button disabled={locked || loading || !project} onClick={() => guard(() => openName({ kind: "create" }))}><Plus size={16} />{t("create")}</Button>
+      <Button variant={items.length ? "default" : "outline"} disabled={locked || loading || !project} onClick={() => guard(() => openName({ kind: "create" }))}><Plus size={16} />{t("create")}</Button>
       <nav aria-label={t("listTitle")} className={styles.list}>
         {items.map(item => <div key={item.id} className={styles.item} data-selected={item.id === artifactId}>
           <button className={styles.select} disabled={locked} aria-current={item.id === artifactId ? "page" : undefined} onClick={() => navigate(artifactRoute(projectId, item.id))}><FileImage size={17} /><span>{item.name}</span></button>
@@ -269,12 +310,16 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     <aside className={styles.sidebar}><Link href="/projects" className={styles.back}><ArrowLeft size={16} />{t("backProjects")}</Link><p className={styles.projectName}>{project?.name ?? t("workspace")}</p>{artifactList()}</aside>
     <div className={styles.workspace}>
       <header className={styles.header}>
-        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="outline" size="icon" className={styles.mobileMenu} aria-label={t("openSidebar")}><Menu /></Button></SheetTrigger>
-          <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects">{t("backProjects")}</Link>{artifactList()}</SheetContent>
+        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetTrigger asChild><Button variant="outline" className={styles.mobileMenu} aria-label={t("openSidebar")}><Menu />{t("listTitle")}</Button></SheetTrigger>
+          <SheetContent className={`app-theme ${styles.mobileSidebar}`}><SheetTitle>{t("listTitle")}</SheetTitle><SheetDescription>{project?.name ?? t("workspace")}</SheetDescription><Link href="/projects" className={styles.back}><ArrowLeft size={16} />{t("backProjects")}</Link>{artifactList()}</SheetContent>
         </Sheet>
-        <div className={styles.heading}><p>{project?.name ?? t("workspace")}</p><h1>{selected?.name ?? t("workspace")}</h1></div>
-        {selected && (planningEnabledFor === selected.id || mode === "analysis") && <nav className={styles.tabs} aria-label={t("contentTabs")}>
-          {(["generate", "analysis"] as const).map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
+        <div className={styles.heading}>
+          {selected && <p>{project?.name ?? t("workspace")}</p>}
+          <h1>{selected?.name ?? project?.name ?? t("workspace")}</h1>
+        </div>
+        <div className={styles.theme}><ThemeSwitcher /></div>
+        {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
+          {tools.map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}
         <div role="status" className={styles.notice}>
           {navigationState.busy && <span>{t("waitForSave")}</span>}
@@ -285,6 +330,8 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
         {loading ? <p role="status" className={styles.empty}>{t("loading")}</p>
           : selected ? mode === "analysis"
               ? <PlanningWorkspace key={`${projectId}:${selected.id}:analysis`} projectId={projectId} artifactId={selected.id} onNavigationStateChange={reportNavigationState} onArtifactsChanged={reloadArtifacts} onAvailabilityChange={reportPlanningAvailability} />
+              : mode === "layers"
+                ? <ConnectedEditor projectId={projectId} artifactId={selected.id} embedded onNavigationStateChange={reportNavigationState} />
               : <GenerationPage key={`${projectId}:${selected.id}:generate`} projectId={projectId} artifactId={selected.id} embedded initialPrompt={selected.prompt}
                   initialProject={project ?? undefined} initialArtifact={selected} initialDocument={createdDocument?.documentId === selected.id ? createdDocument : undefined}
                   onArtifactChanged={updateArtifactState} onNavigationStateChange={reportNavigationState} />

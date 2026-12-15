@@ -55,7 +55,7 @@ function harness(targetId: string | null = null) {
 it("R12-T06: exposes tablist/tab/tabpanel roles with translated names", async () => {
   harness();
   const tabs = screen.getAllByRole("tab");
-  expect(tabs.map((tab) => tab.textContent)).toEqual(["✍️Văn bản AI", "🖼️Ảnh minh họa", "🕒Lịch sử & Xuất"]);
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Văn bản AI", "Ảnh minh họa", "Lịch sử & Xuất"]);
   const tablist = screen.getByRole("tablist");
   expect(tablist.getAttribute("aria-label")).toBe("Bảng điều khiển chỉnh sửa");
   const selected = tabs.filter((tab) => tab.getAttribute("aria-selected") === "true");

@@ -1,5 +1,7 @@
 [
   ["auth", "TestAuthPostgreSQLFlow"],
+  ["auth", "TestGoogleIdentityRequiresPasswordToLinkExistingAccount"],
+  ["auth", "TestGoogleRecoveryPreservesLegacyAccountAndProject"],
   ["auth", "TestR06_T08_PostgreSQLIntegration"],
   ["projects", "TestProjectAPIIntegration"],
   ["projects", "TestProjectCreationRollbackIntegration"],
@@ -28,5 +30,6 @@
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
+  ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]
 ]

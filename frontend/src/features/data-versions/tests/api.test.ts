@@ -152,15 +152,13 @@ describe("Version API Client", () => {
         "/api/v1/projects/project-abc/restore",
         expect.objectContaining({
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
           body: JSON.stringify({
             sourceRevision: 2,
             baseRevision: 5,
           }),
         })
       );
+      expect(new Headers(mockFetch.mock.calls[0][1].headers).get("Content-Type")).toBe("application/json");
       expect(result.revision).toBe(6);
       expect(result.elements[0].id).toBe("elem-1");
     });

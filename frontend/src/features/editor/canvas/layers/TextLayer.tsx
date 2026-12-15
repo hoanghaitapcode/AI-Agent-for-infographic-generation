@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { TextElement } from "../../types";
+import { DocumentText } from "./DocumentText";
+import { textStyle } from "../textLayout";
 
 export interface TextLayerProps {
   element: TextElement;
@@ -23,9 +25,9 @@ export const TextLayer: React.FC<TextLayerProps> = ({
   onTextChange,
   onEndEdit,
 }) => {
-  const { frame, style, text } = element;
+  const { frame, text } = element;
   const { x, y, width, height, rotation = 0, opacity = 1 } = frame;
-  const { fontSize = 16, fontWeight = "400", color = "#000000", textAlign = "left" } = style;
+  const { fontSize, fontWeight, fontFamily, color, textAlign, lineHeight } = textStyle(element, themeFontFamily);
 
   const [prevText, setPrevText] = useState(text);
   const [editText, setEditText] = useState(text);
@@ -46,24 +48,6 @@ export const TextLayer: React.FC<TextLayerProps> = ({
   const cx = x + width / 2;
   const cy = y + height / 2;
   const transform = rotation !== 0 ? `rotate(${rotation} ${cx} ${cy})` : undefined;
-
-  const fontFamily = themeFontFamily
-    ? `"${themeFontFamily}", "Noto Sans", system-ui, sans-serif`
-    : '"Noto Sans", system-ui, sans-serif';
-
-  // SVG textAnchor & X calculation
-  let textAnchor: "start" | "middle" | "end" = "start";
-  let textX = x;
-  if (textAlign === "center") {
-    textAnchor = "middle";
-    textX = cx;
-  } else if (textAlign === "right") {
-    textAnchor = "end";
-    textX = x + width;
-  }
-
-  const lines = (text || "").split("\n");
-  const lineHeight = fontSize * 1.25;
 
   const handleBlur = () => {
     if (onTextChange && editText !== text) {
@@ -97,7 +81,7 @@ export const TextLayer: React.FC<TextLayerProps> = ({
       }`}
     >
       {isEditing && !readOnly && !element.locks.content ? (
-        <foreignObject x={x} y={y} width={width} height={Math.max(height, lines.length * lineHeight + 20)}>
+        <foreignObject x={x} y={y} width={width} height={Math.max(height, lineHeight + 20)}>
           <textarea
             ref={inputRef}
             aria-label={`Sửa nội dung ${element.id}`}
@@ -110,6 +94,7 @@ export const TextLayer: React.FC<TextLayerProps> = ({
               width: "100%",
               height: "100%",
               fontSize: `${fontSize}px`,
+              lineHeight: `${lineHeight}px`,
               fontWeight,
               fontFamily,
               color,
@@ -125,26 +110,7 @@ export const TextLayer: React.FC<TextLayerProps> = ({
           />
         </foreignObject>
       ) : (
-        <text
-          x={textX}
-          y={y + fontSize}
-          textAnchor={textAnchor}
-          fill={color}
-          fontSize={fontSize}
-          fontWeight={fontWeight}
-          fontFamily={fontFamily}
-          data-testid={`text-layer-${element.id}`}
-        >
-          {lines.map((line, idx) => (
-            <tspan
-              key={idx}
-              x={textX}
-              dy={idx === 0 ? 0 : lineHeight}
-            >
-              {line || " "}
-            </tspan>
-          ))}
-        </text>
+        <DocumentText element={element} themeFontFamily={themeFontFamily} testId={`text-layer-${element.id}`} />
       )}
     </g>
   );

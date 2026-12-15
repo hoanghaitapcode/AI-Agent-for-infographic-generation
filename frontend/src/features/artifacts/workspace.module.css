@@ -1,6 +1,6 @@
 .shell { display: flex; min-height: 100dvh; color: var(--foreground); background: var(--background); }
 .sidebar { width: 18rem; flex-shrink: 0; display: flex; flex-direction: column; gap: 1rem; padding: 1.5rem 1rem; border-right: 1px solid var(--border); background: var(--card); }
-.back { display: inline-flex; align-items: center; gap: .5rem; font-size: .875rem; color: var(--muted-foreground); }
+.back { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; font-size: .875rem; color: var(--muted-foreground); }
 .projectName { overflow-wrap: anywhere; font-weight: 650; }
 .sideHeading { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .875rem; }
 .sideHeading span { color: var(--muted-foreground); }
@@ -16,11 +16,13 @@
 .heading { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .heading p { font-size: .75rem; color: var(--muted-foreground); }
 .heading h1 { font-size: 1.125rem; font-weight: 650; }
+.theme button { width: 2.75rem; height: 2.75rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border: 1px solid var(--border); border-radius: .75rem; }
 .tabs button { min-height: 2.75rem; padding: .5rem 1rem; border-radius: .5rem; cursor: pointer; }
 .tabs button[aria-current="page"] { background: var(--primary); color: var(--primary-foreground); }
 .content { flex: 1; min-width: 0; }
-.empty { min-height: 55dvh; padding: 3rem 1.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; }
+.empty { max-width: 40rem; margin: 1.5rem; padding: clamp(1.25rem, 4vw, 2.5rem); display: grid; justify-items: start; gap: .9rem; background: var(--card); border: 1px solid var(--border); border-radius: .75rem; }
+.empty > svg { color: color-mix(in srgb, var(--primary) 65%, var(--foreground)); }
 .empty h2 { font-size: 1.25rem; font-weight: 600; }
 .empty p { color: var(--muted-foreground); max-width: 30rem; }
 .error { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); color: var(--destructive); }
@@ -45,7 +47,8 @@
 .form > p { color: var(--destructive); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
 .mobileMenu { display: none; }
-.mobileSidebar { overflow-y: auto; }
+.mobileSidebar { overflow-y: auto; padding-block-end: max(1.5rem, env(safe-area-inset-bottom)); }
+.mobileSidebar > h2, .mobileSidebar > p { padding-inline-end: 2.5rem; overflow-wrap: anywhere; }
 .shell button:focus-visible, .shell a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .shell button:disabled { cursor: not-allowed; opacity: .55; }
 @media (max-width: 900px) {
@@ -54,6 +57,11 @@
   .header { padding: .75rem 1rem; gap: .75rem; }
 }
 @media (max-width: 480px) {
-  .tabs { width: 100%; }
+  .header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem; }
+  .heading { grid-column: 1; grid-row: 1; }
+  .mobileMenu { grid-column: 2; grid-row: 1; min-height: 2.75rem; }
+  .theme { grid-column: 3; grid-row: 1; }
+  .tabs { grid-column: 1 / -1; grid-row: 2; }
   .tabs button { flex: 1; }
+  .empty { margin: 1rem; }
 }

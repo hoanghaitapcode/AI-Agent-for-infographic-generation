@@ -106,6 +106,17 @@ func (q *Queries) GetGenerationBatchByKey(ctx context.Context, arg GetGeneration
 	return i, err
 }
 
+const getGenerationBatchSweepCutoff = `-- name: GetGenerationBatchSweepCutoff :one
+SELECT statement_timestamp()::timestamptz AS sweep_cutoff
+`
+
+func (q *Queries) GetGenerationBatchSweepCutoff(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getGenerationBatchSweepCutoff)
+	var sweep_cutoff pgtype.Timestamptz
+	err := row.Scan(&sweep_cutoff)
+	return sweep_cutoff, err
+}
+
 const insertGenerationBatch = `-- name: InsertGenerationBatch :one
 INSERT INTO generation_batches (
     id, owner_id, project_id, artifact_id, approved_outline_id, content_hash,
@@ -240,27 +251,48 @@ func (q *Queries) ListGenerationBatchPages(ctx context.Context, batchID pgtype.U
 }
 
 const listGenerationBatchWork = `-- name: ListGenerationBatchWork :many
-SELECT b.id, b.owner_id, b.project_id, b.artifact_id FROM generation_batches b
-WHERE b.status = 'running'
-    OR EXISTS (SELECT 1 FROM generation_batch_pages p
-        WHERE p.batch_id = b.id AND p.state IN ('dispatching', 'generating'))
-    OR (b.status IN ('paused', 'needs_attention') AND EXISTS (SELECT 1 FROM generation_batch_pages p
-        WHERE p.batch_id = b.id AND p.state = 'unknown'))
+SELECT b.id, b.owner_id, b.project_id, b.artifact_id, b.created_at
+FROM generation_batches b
+WHERE b.created_at <= $1::timestamptz
+    AND (
+        $2::timestamptz IS NULL
+        OR (b.created_at, b.id) > ($2::timestamptz, $3::uuid)
+    )
+    AND (
+        b.status = 'running'
+        OR EXISTS (SELECT 1 FROM generation_batch_pages p
+            WHERE p.batch_id = b.id AND p.state IN ('dispatching', 'generating'))
+        OR (b.status IN ('paused', 'needs_attention') AND EXISTS (SELECT 1 FROM generation_batch_pages p
+            WHERE p.batch_id = b.id AND p.state = 'unknown'))
+    )
 ORDER BY b.created_at, b.id
-LIMIT 50
+LIMIT $4::integer
 `
 
+type ListGenerationBatchWorkParams struct {
+	ScanThrough    pgtype.Timestamptz `json:"scan_through"`
+	AfterCreatedAt pgtype.Timestamptz `json:"after_created_at"`
+	AfterID        pgtype.UUID        `json:"after_id"`
+	PageSize       int32              `json:"page_size"`
+}
+
 type ListGenerationBatchWorkRow struct {
-	ID         pgtype.UUID `json:"id"`
-	OwnerID    pgtype.UUID `json:"owner_id"`
-	ProjectID  pgtype.UUID `json:"project_id"`
-	ArtifactID pgtype.UUID `json:"artifact_id"`
+	ID         pgtype.UUID        `json:"id"`
+	OwnerID    pgtype.UUID        `json:"owner_id"`
+	ProjectID  pgtype.UUID        `json:"project_id"`
+	ArtifactID pgtype.UUID        `json:"artifact_id"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 // Batches the coordinator must look at: a running batch, any batch with an
 // image request in flight, and active batches waiting on an unknown outcome.
-func (q *Queries) ListGenerationBatchWork(ctx context.Context) ([]ListGenerationBatchWorkRow, error) {
-	rows, err := q.db.Query(ctx, listGenerationBatchWork)
+func (q *Queries) ListGenerationBatchWork(ctx context.Context, arg ListGenerationBatchWorkParams) ([]ListGenerationBatchWorkRow, error) {
+	rows, err := q.db.Query(ctx, listGenerationBatchWork,
+		arg.ScanThrough,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +305,7 @@ func (q *Queries) ListGenerationBatchWork(ctx context.Context) ([]ListGeneration
 			&i.OwnerID,
 			&i.ProjectID,
 			&i.ArtifactID,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

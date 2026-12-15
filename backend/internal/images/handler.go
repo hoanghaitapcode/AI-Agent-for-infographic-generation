@@ -570,10 +570,10 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 	enhanced, err := h.service.EnhancePrompt(r.Context(), req.Prompt)
 	if err != nil {
 		if errors.Is(err, ErrGeminiKeyMissing) {
-			httpapi.Error(w, http.StatusBadRequest, "gemini_not_configured", "GEMINI_API_KEY chưa được cấu hình trong backend/.env.")
+			httpapi.Error(w, http.StatusBadRequest, "gemini_not_configured", "Tính năng cải thiện prompt chưa được cấu hình.")
 			return
 		}
-		httpapi.Error(w, http.StatusInternalServerError, "enhance_failed", err.Error())
+		httpapi.Error(w, http.StatusInternalServerError, "enhance_failed", "Không thể cải thiện prompt lúc này. Vui lòng thử lại.")
 		return
 	}
 

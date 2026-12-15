@@ -248,10 +248,12 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		ClientSecret: cfg.GoogleClientSecret,
 		RedirectURL:  cfg.GoogleRedirectURL,
 	})
+	authHandler.SetRecoveryMailSender(auth.NewResendRecoveryMailSender(cfg.RecoveryResendKey, cfg.RecoveryMailFrom))
 
 	// Register auth feature routes
 	router.With(webCSRF).Post("/api/v1/auth/register", authHandler.RegisterHandler)
 	router.With(webCSRF).Post("/api/v1/auth/login", authHandler.LoginHandler)
+	router.With(webCSRF).Post(auth.GoogleRecoveryPath, authHandler.GoogleRecoveryHandler)
 	router.With(webCSRF).Post("/api/v1/auth/logout", authHandler.LogoutHandler)
 	router.Get("/api/v1/auth/google", authHandler.GoogleLoginHandler)
 	router.Get("/api/v1/auth/google/callback", authHandler.GoogleCallbackHandler)

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { apiClient } from "@/lib/api/client";
+import { readJsonObject, requestJson } from "@/lib/api/client";
 import { Check, Sparkles } from "lucide-react";
 import { suggestLayouts, summarizeContent } from "./suggestLayouts";
 import { useLocale } from "next-intl";
@@ -14,6 +14,21 @@ type Review = {
   sections: string[] | null;
   recommendations: { layoutId: string; variantId?: string; reason: string }[];
 };
+
+function readReview(value: unknown): Review | { fallback: true } {
+  const data = readJsonObject(value);
+  if (data.fallback === true) return { fallback: true };
+  const { topic, summary, kind, sections, recommendations } = data;
+  if (typeof topic !== "string" || typeof summary !== "string" || typeof kind !== "string" ||
+      (sections != null && (!Array.isArray(sections) || !sections.every(s => typeof s === "string"))) ||
+      !Array.isArray(recommendations)) throw new TypeError("Unexpected layout review");
+  return { topic, summary, kind, sections: sections ?? null, recommendations: recommendations.map(item => {
+    const { layoutId, variantId, reason } = readJsonObject(item);
+    if (typeof layoutId !== "string" || (variantId !== undefined && typeof variantId !== "string") ||
+        typeof reason !== "string") throw new TypeError("Unexpected layout recommendation");
+    return { layoutId, variantId, reason };
+  }) };
+}
 
 export function LayoutPicker({ layouts, draft, disabled, onChange, projectId }: {
   projectId?: string;
@@ -42,10 +57,10 @@ export function LayoutPicker({ layouts, draft, disabled, onChange, projectId }: 
     setRequest(pending);
     let result: Review | null = null;
     try {
-      const response = await apiClient<Review | { fallback: true }>(
+      const response = await requestJson(
         `/api/v1/projects/${encodeURIComponent(projectId)}/images/suggest-layouts`,
-        { method: "POST", body: JSON.stringify({ prompt: text, locale: vi ? "vi" : "en" }),
-          signal: pending.controller.signal, timeoutMs: 17000 },
+        { method: "POST", body: { prompt: text, locale: vi ? "vi" : "en" },
+          signal: pending.controller.signal, timeoutMs: 17000 }, readReview,
       );
       if (!("fallback" in response) && response.recommendations.length &&
         response.recommendations.every(rec => layouts?.some(item => item.id === rec.layoutId &&

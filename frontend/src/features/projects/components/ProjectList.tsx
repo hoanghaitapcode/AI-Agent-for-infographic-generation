@@ -23,11 +23,14 @@ export function ProjectList({ query = "" }: { query?: string }) {
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [sort, setSort] = useState<ProjectSort>("updated");
   const visible = useMemo(() => selectProjects(data.projects, query, filter, sort, locale), [data.projects, query, filter, sort, locale]);
-  return <section aria-label={t("workspace")}>
-    <div className={styles.projectToolbar}>
-      <Button onClick={() => setCreating(true)}><Plus />{t("createNew")}</Button>
-      <Button asChild variant="outline"><Link href={ROUTES.templates}><LayoutTemplate />{t("dashboard.exploreTemplates")}</Link></Button>
-    </div>
+  return <section aria-labelledby="projects-heading">
+    <header className={styles.welcome}>
+      <h1 id="projects-heading">{t("dashboard.title")}</h1>
+      <div className={styles.projectToolbar}>
+        <Button onClick={() => setCreating(true)}><Plus aria-hidden="true" />{t("createNew")}</Button>
+        <Button asChild variant="outline"><Link href={ROUTES.templates}><LayoutTemplate aria-hidden="true" />{t("dashboard.exploreTemplates")}</Link></Button>
+      </div>
+    </header>
     <ProjectFilters filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
     {!data.loading && !data.error && <p role="status" className={styles.resultCount}>{t("dashboard.results", { shown: visible.length, loaded: data.projects.length })}</p>}
     {data.loading ? <ProjectGridSkeleton /> : data.error ? <div className={styles.emptyState}>

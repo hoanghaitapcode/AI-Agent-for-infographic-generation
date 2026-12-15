@@ -1,14 +1,15 @@
 import { StrictMode } from "react";
 import { renderWithI18n as render } from "@/i18n/testing";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { sessionIdentity } from "@/features/auth/session-identity";
 import { DocumentAPIError, type DocumentAPI } from "../api/documents";
 import { useDocumentPersistence } from "../hooks/useDocumentPersistence";
 import { deferred, fixture, titled } from "../tests/fixture";
 import type { DocumentSpec } from "../types";
 import { DocumentSaveToolbar } from "./DocumentSaveToolbar";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); sessionIdentity.invalidate(); });
 
 // Test adapter for TV1's future canvas. It shares the same persistence state
 // and respects readOnly, without introducing a fake editor/auth route in Next.
@@ -21,6 +22,41 @@ function Harness({ api, label = "Tiêu đề" }: { api: DocumentAPI; label?: str
     <DocumentSaveToolbar persistence={persistence} />
   </div>;
 }
+
+it("reloads an aborted initial Layers document once its owner is verified again", async () => {
+  sessionIdentity.begin("owner");
+  const first = deferred<DocumentSpec>();
+  const load = vi.fn<DocumentAPI["load"]>()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ ...titled(fixture(), "Đã tải lại"), revision: 2 });
+  render(<Harness api={{ load, save: vi.fn() }} />);
+
+  act(() => { sessionIdentity.invalidate(); });
+  expect(load.mock.calls[0][1].aborted).toBe(true);
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    sessionIdentity.verify("owner", sessionIdentity.getSnapshot().epoch);
+    first.resolve(fixture());
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText("Tiêu đề")).toHaveProperty("value", "Đã tải lại");
+});
+
+it("keeps the owner's unsaved Layers draft after reverification", async () => {
+  sessionIdentity.begin("owner");
+  const load = vi.fn(async () => fixture());
+  render(<Harness api={{ load, save: vi.fn() }} />);
+  await screen.findByText("Đã lưu · phiên bản 1");
+  fireEvent.change(screen.getByLabelText("Tiêu đề"), { target: { value: "Chưa lưu" } });
+
+  act(() => {
+    sessionIdentity.invalidate();
+    sessionIdentity.verify("owner", sessionIdentity.getSnapshot().epoch);
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("Tiêu đề")).toHaveProperty("value", "Chưa lưu");
+  expect(screen.getByRole("button", { name: "Lưu" })).toHaveProperty("disabled", false);
+});
 
 it("locks editing while saving, shows confirmed revision, and reloads persisted content", async () => {
   let server = fixture();

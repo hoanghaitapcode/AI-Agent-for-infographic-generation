@@ -1,5 +1,5 @@
-import { apiClient } from "@/lib/api/client";
-import { createTimedRequest } from "@/lib/api/request";
+import { readJsonObject, requestJson } from "@/lib/api/client";
+import type { HttpMethod } from "@/lib/api/transport";
 import type { BatchCapability } from "./batch/api";
 
 type Scope = { projectId: string; artifactId: string };
@@ -166,18 +166,9 @@ export type WorkspaceRequest = Pick<Workspace, "sourceId" | "briefId" | "analysi
 
 export function planningApi({ projectId, artifactId }: Scope) {
   const prefix = `/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}/planning`;
-  async function request<T>(path: string, method = "GET", body?: object): Promise<T> {
-    const timed = createTimedRequest(method === "GET" ? 10_000 : 15_000);
-    try {
-      const value = await apiClient<T>(prefix + path, {
-        cache: "no-store", method, signal: timed.signal,
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      timed.signal.throwIfAborted();
-      return value;
-    } finally {
-      timed.finish();
-    }
+  function request<T>(path: string, method: HttpMethod = "GET", body?: object): Promise<T> {
+    return requestJson(prefix + path, { method, body, timeoutMs: method === "GET" ? 10_000 : 15_000 },
+      value => readJsonObject(value) as T);
   }
   return {
     workspace: () => request<{

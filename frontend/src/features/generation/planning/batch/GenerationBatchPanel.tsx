@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Check, CirclePause, CirclePlay, ImagePlus, RefreshCw, RotateCcw, Save, Square } from "lucide-react";
@@ -46,12 +46,23 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   const { batch, approved, busy, error, pendingStart } = b;
   const [dialog, setDialog] = useState<Dialog>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retryFocus = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     onBusyChange?.(busy);
     return () => onBusyChange?.(false);
   }, [busy, onBusyChange]);
 
-  if (b.loading || (!batch && !approvedOutlineId && !pendingStart)) return null;
+  useLayoutEffect(() => {
+    if (b.loading) return;
+    const retry = retryFocus.current;
+    retryFocus.current = null;
+    if (b.bootstrapError || !retry) return;
+    const focused = document.activeElement;
+    if (focused === retry || (!retry.isConnected && focused === document.body)) heading.current?.focus();
+  }, [b.bootstrapError, b.loading]);
+
+  if (!batch && !approvedOutlineId && !pendingStart && !b.bootstrapError && !b.hasRetried) return null;
 
   function open(next: Dialog, event: { currentTarget: HTMLElement }) {
     opener.current = event.currentTarget;
@@ -70,18 +81,38 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   const mode = active && batch ? batch.providerMode : capability.providerMode;
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
-  const canStart = capability.enabled && !active && !disabled && !busy && (approved !== null || pendingStart !== null);
+  const canStart = b.canStart && !active && !disabled && !busy;
   const stale = batch !== null && batch.approvedOutlineId !== approvedOutlineId;
 
   return <section className={styles.section} aria-labelledby="batch-heading">
     <header className={styles.header}>
       <div>
-        <p className={styles.eyebrow}>{t("eyebrow")}</p>
-        <h3 id="batch-heading">{t("title")}</h3>
+        <h3 id="batch-heading" ref={heading} tabIndex={-1}>{t("title")}</h3>
         <p>{t("intro")}</p>
       </div>
       {capability.providerMode !== "unavailable" && <span className={styles.tag}>{t(`mode.${mode === "real" ? "real" : "mock"}`)}</span>}
     </header>
+
+    {b.bootstrapError === "unauthenticated" && <div className={styles.alert}>
+      <p role="alert">{t("errors.unauthenticated")}</p>
+      <Button asChild variant="outline" size="sm">
+        <Link href={`/login?next=${encodeURIComponent(artifactRoute(projectId, artifactId, "analysis"))}`}>{t("signInAgain")}</Link>
+      </Button>
+    </div>}
+    {b.bootstrapError === "request_failed" && <div className={styles.alert}>
+      <p role="alert">{t("bootstrapFailed")}</p>
+      <Button type="button" variant="outline" size="sm" aria-disabled={b.loading || busy}
+        onBlur={event => { if (event.relatedTarget) retryFocus.current = null; }}
+        onClick={event => {
+          if (b.loading || busy) return;
+          const button = event.currentTarget;
+          retryFocus.current = document.activeElement === button ? button : null;
+          b.retryBootstrap();
+        }}>
+        {t("retryBootstrap")}
+      </Button>
+    </div>}
+    {b.loading && <p className={styles.note} role="status">{t("bootstrapLoading")}</p>}
 
     {message && dialog === null && <div className={styles.alert} role="alert">
       <p>{message}</p>
@@ -134,23 +165,23 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
                   <p className={styles.pageErrorDetail}>{page.error.message}</p>
                 )}
               </div>}
-              <div className={styles.actions}>
-                <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
-                {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
-                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("retry_page", page.pageId)}>
-                    <RotateCcw aria-hidden="true" />{t("retry")}</Button>}
-                {page.state === "succeeded" && (page.application === "applied"
-                  ? <span className={styles.saved}><Check size={16} aria-hidden="true" />{t("saved")}</span>
-                  : <Button type="button" size="sm" disabled={busy} onClick={event => open({ kind: "apply", page }, event)}>
-                    <Save aria-hidden="true" />{t("apply")}</Button>)}
-              </div>
+            </div>
+            <div className={`${styles.actions} ${styles.pageActions}`}>
+              {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("retry_page", page.pageId)}>
+                  <RotateCcw aria-hidden="true" />{t("retry")}</Button>}
+              {page.state === "succeeded" && (page.application === "applied"
+                ? <span className={styles.saved}><Check size={16} aria-hidden="true" />{t("saved")}</span>
+                : <Button type="button" size="sm" disabled={busy} onClick={event => open({ kind: "apply", page }, event)}>
+                  <Save aria-hidden="true" />{t("apply")}</Button>)}
+              <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
             </div>
           </li>;
         })}
       </ol>
     </>}
 
-    {!active && <footer className={styles.footer}>
+    {!active && !b.loading && (!b.bootstrapError || pendingStart) && <footer className={styles.footer}>
       <p className={styles.note}>
         {!capability.enabled ? t("unavailable")
           : pendingStart ? t("pendingStart")

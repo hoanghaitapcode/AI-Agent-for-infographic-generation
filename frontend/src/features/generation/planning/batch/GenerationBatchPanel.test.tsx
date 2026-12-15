@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
+import { sessionIdentity } from "@/features/auth/session-identity";
 import type { BatchCapability, BatchPage, GenerationBatch } from "./api";
 import { GenerationBatchPanel } from "./GenerationBatchPanel";
 
@@ -32,6 +33,9 @@ function batchOf(status: GenerationBatch["status"], pages: BatchPage[], values: 
 const ready = (index: number, values: Partial<BatchPage> = {}) => page(index, { state: "succeeded", attempt: 1, assetId: assets[index], ...values });
 const failure = (code: string, retryable = true) => ({ code, message: "failed", retryable });
 const problem = (status: number, code: string) => Response.json({ error: { code, message: code } }, { status });
+const latestPath = `${planning}/generation-batches?limit=1`;
+const outlinePath = `${planning}/outlines/${outlineId}`;
+const pendingKey = `infocraft:batch-start:${userId}:${projectId}:${artifactId}`;
 
 type Call = { method: string; path: string; body: Record<string, unknown> | undefined };
 type Server = { batch: GenerationBatch | null; calls: Call[]; handle?: (call: Call) => Response | Promise<Response> | undefined };
@@ -47,8 +51,8 @@ async function setup(server: Partial<Server> & { capability?: BatchCapability; a
     state.calls.push(call);
     const custom = await state.handle?.(call);
     if (custom) return custom;
-    if (call.path === `${planning}/generation-batches?limit=1`) return Response.json({ items: state.batch ? [state.batch] : [] });
-    if (call.path === `${planning}/outlines/${outlineId}`) return Response.json({ outline });
+    if (call.path === latestPath) return Response.json({ items: state.batch ? [state.batch] : [] });
+    if (call.path === outlinePath) return Response.json({ outline });
     if (call.path === `${planning}/generation-batches/${batchId}`) return Response.json({ batch: state.batch });
     return problem(404, "not_found");
   });
@@ -65,8 +69,197 @@ const click = async (name: string | RegExp, scope: { getByRole: typeof screen.ge
   await flush();
 };
 
-beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); sessionIdentity.begin(userId); });
+afterEach(() => { cleanup(); sessionIdentity.invalidate(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it.each([outlinePath, latestPath])("recovers a failed initial read at %s without starting a batch", async failedPath => {
+  let attempts = 0;
+  const view = await setup({
+    handle: call => call.path === failedPath && ++attempts === 1 ? problem(503, "planning_unavailable") : undefined,
+  });
+  expect(screen.getByRole("alert").textContent).toContain("Không tải được thông tin tạo ảnh.");
+  expect(screen.queryByRole("button", { name: "Tạo 2 ảnh" })).toBeNull();
+
+  await click("Thử tải lại");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", false);
+  expect(view.posts()).toHaveLength(0);
+});
+
+it("recognizes a previously accepted start even when the outline read fails", async () => {
+  const running = batchOf("running", [page(0), page(1)]);
+  sessionStorage.setItem(pendingKey, JSON.stringify({
+    idempotencyKey: running.idempotencyKey, approvedOutlineId: outlineId, contentHash: outline.contentHash, baseWorkspaceVersion: 6,
+  }));
+  const view = await setup({
+    batch: running,
+    handle: call => call.path === outlinePath ? problem(503, "planning_unavailable") : undefined,
+  });
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Không tải được thông tin tạo ảnh.");
+  expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  expect(view.posts()).toHaveLength(0);
+});
+
+it("keeps the original request when the latest batch could not be checked", async () => {
+  const running = batchOf("running", [page(0), page(1)]);
+  const request = { idempotencyKey: running.idempotencyKey, approvedOutlineId: outlineId, contentHash: outline.contentHash, baseWorkspaceVersion: 6 };
+  sessionStorage.setItem(pendingKey, JSON.stringify(request));
+  const view = await setup({
+    handle: call => {
+      if (call.path === latestPath) return problem(503, "planning_unavailable");
+      if (call.method === "POST") return Response.json({ batch: running }, { status: 202 });
+    },
+  });
+  await click("Thử tải lại");
+  expect(view.posts()).toHaveLength(0);
+  expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toEqual(request);
+  await click("Thử lại yêu cầu tạo ảnh");
+  expect(view.posts()).toHaveLength(1);
+  expect(view.posts()[0].body).toEqual(request);
+});
+
+it("keeps a newer batch result if a retry finishes with an older snapshot", async () => {
+  const paused = batchOf("paused", [page(0), page(1)]);
+  let finishLatest!: (response: Response) => void;
+  const latest = new Promise<Response>(resolve => { finishLatest = resolve; });
+  let outlineReads = 0;
+  let latestReads = 0;
+  await setup({
+    batch: paused,
+    handle: call => {
+      if (call.path === outlinePath && ++outlineReads === 1) return problem(503, "planning_unavailable");
+      if (call.path === latestPath && ++latestReads === 2) return latest;
+      if (call.method === "POST") return Response.json({ batch: { ...paused, status: "running" } });
+    },
+  });
+  await click("Thử tải lại");
+  await click("Tiếp tục");
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+  finishLatest(Response.json({ items: [paused] }));
+  await flush();
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("switches to a newer batch from another tab after polling finishes the previous batch", async () => {
+  const running = batchOf("running", [page(0), page(1)]);
+  const completed = batchOf("completed", [ready(0), ready(1)]);
+  const newer = batchOf("running", [page(0)], {
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", createdAt: "2026-11-14T00:00:00Z",
+  });
+  const latest = Promise.withResolvers<Response>();
+  let latestReads = 0;
+  let outlineReads = 0;
+  const view = await setup({
+    batch: running,
+    handle: call => {
+      if (call.path === outlinePath && ++outlineReads === 1) return problem(503, "planning_unavailable");
+      if (call.path === latestPath && ++latestReads === 2) return latest.promise;
+      if (call.path.endsWith(batchId)) return Response.json({ batch: completed });
+      if (call.path.endsWith(newer.id)) return Response.json({ batch: newer });
+    },
+  });
+  await click("Thử tải lại");
+  await flush(2_000);
+  expect(screen.getByText("Đã tạo 2/2 ảnh")).toBeTruthy();
+
+  latest.resolve(Response.json({ items: [newer] }));
+  await flush();
+  expect(screen.getByText("Đã tạo 0/1 ảnh")).toBeTruthy();
+  await flush(2_000);
+  expect(view.state.calls.filter(call => call.path.endsWith(newer.id))).toHaveLength(1);
+});
+
+it("keeps a newer batch when the previous batch's manual status read finishes late", async () => {
+  const current = batchOf("running", [page(0), page(1)]);
+  const newer = batchOf("running", [page(0)], {
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", createdAt: "2026-11-14T00:00:00Z",
+  });
+  const latest = Promise.withResolvers<Response>();
+  const oldStatus = Promise.withResolvers<Response>();
+  let outlineReads = 0;
+  let latestReads = 0;
+  await setup({ batch: current, handle: call => {
+    if (call.path === outlinePath && ++outlineReads === 1) return problem(503, "planning_unavailable");
+    if (call.path === latestPath && ++latestReads === 2) return latest.promise;
+    if (call.path.endsWith(batchId)) return oldStatus.promise;
+  } });
+  await click("Thử tải lại");
+  await click("Kiểm tra trạng thái");
+  latest.resolve(Response.json({ items: [newer] }));
+  await flush();
+  expect(screen.getByText("Đã tạo 0/1 ảnh")).toBeTruthy();
+
+  oldStatus.resolve(Response.json({ batch: current }));
+  await flush();
+  expect(screen.getByText("Đã tạo 0/1 ảnh")).toBeTruthy();
+  expect(screen.queryByText("Đã tạo 0/2 ảnh")).toBeNull();
+});
+
+it("replays an unconfirmed page retry with the original control payload", async () => {
+  const paused = batchOf("paused", [page(0, { state: "failed", attempt: 1 }), page(1)]);
+  const running = batchOf("running", [page(0, { state: "pending", attempt: 1 }), page(1)]);
+  let submissions = 0;
+  const view = await setup({ batch: paused, handle: call => {
+    if (call.method === "POST") return ++submissions === 1
+      ? Promise.reject(new TypeError("control response lost"))
+      : Response.json({ batch: running });
+    if (call.path.endsWith(batchId)) return problem(503, "planning_unavailable");
+  } });
+  await click("Thử lại trang này");
+  await click("Thử lại trang này");
+  expect(view.posts()).toHaveLength(2);
+  expect(view.posts()[1].body).toEqual(view.posts()[0].body);
+  expect(screen.getByRole("button", { name: "Tạm dừng" })).toBeTruthy();
+});
+
+it.each([latestPath, outlinePath])("offers sign-in when bootstrap receives a current 401 at %s", async failedPath => {
+  await setup({ handle: call => call.path === failedPath ? problem(401, "unauthenticated") : undefined });
+  expect(screen.getByRole("alert").textContent).toContain("Phiên đăng nhập đã hết hạn");
+  expect(screen.queryByRole("button", { name: "Thử tải lại" })).toBeNull();
+  const login = screen.getByRole("link", { name: "Đăng nhập lại" });
+  expect(login.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(`/projects/${projectId}/artifacts/${artifactId}?mode=analysis`)}`);
+});
+
+it("ignores a late bootstrap 401 once the same account has been verified in a new session", async () => {
+  const latest = Promise.withResolvers<Response>();
+  let reads = 0;
+  await setup({ handle: call => call.path === latestPath && ++reads === 1 ? latest.promise : undefined });
+  await act(async () => {
+    sessionIdentity.invalidate();
+    sessionIdentity.verify(userId, sessionIdentity.getSnapshot().epoch);
+  });
+  await flush();
+  expect(reads).toBe(2);
+  expect(screen.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", false);
+  latest.resolve(problem(401, "unauthenticated"));
+  await flush();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Đăng nhập lại" })).toBeNull();
+});
+
+it.each([false, true])("restores retry focus only if the user stayed there (moved: %s)", async moved => {
+  const latest = Promise.withResolvers<Response>();
+  let attempts = 0;
+  await setup({
+    handle: call => call.path === latestPath ? (++attempts === 1 ? problem(503, "planning_unavailable") : latest.promise) : undefined,
+  });
+  const retry = screen.getByRole("button", { name: "Thử tải lại" });
+  const other = document.createElement("button");
+  document.body.append(other);
+  try {
+    retry.focus();
+    await click("Thử tải lại");
+    expect(document.activeElement).toBe(retry);
+    if (moved) other.focus();
+    latest.resolve(Response.json({ items: [] }));
+    await flush();
+    expect(document.activeElement).toBe(moved ? other : screen.getByRole("heading", { level: 3 }));
+  } finally {
+    other.remove();
+  }
+});
 
 it("S4-07-T01: starting needs an explicit confirmation that states artifacts, provider mode and output", async () => {
   const view = await setup({
@@ -79,10 +272,10 @@ it("S4-07-T01: starting needs an explicit confirmation that states artifacts, pr
   expect(screen.getByText("Dàn ý đã duyệt gồm 2 trang.")).toBeTruthy();
   await click("Tạo 2 ảnh");
   const dialog = within(screen.getByRole("dialog", { name: "Tạo 2 ảnh từ dàn ý đã duyệt?" }));
-  expect(dialog.getByText(/tạo 2 artifact mới/)).toBeTruthy();
+  expect(dialog.getByText(/tạo 2 thiết kế mới/)).toBeTruthy();
   expect(dialog.getByText(/Chế độ mô phỏng: ảnh là ảnh mẫu/)).toBeTruthy();
   expect(dialog.getByText(/ảnh raster/)).toBeTruthy();
-  expect(dialog.getByText("Artifact chứa dàn ý được giữ nguyên.")).toBeTruthy();
+  expect(dialog.getByText("Thiết kế chứa dàn ý được giữ nguyên.")).toBeTruthy();
   expect(view.posts()).toHaveLength(0);
   await click("Hủy", dialog);
   expect(view.posts()).toHaveLength(0);
@@ -201,8 +394,8 @@ it("S4-07-T09: an image is saved once, only after confirmation, with the current
       return new Promise<Response>(resolve => { release = resolve; });
     },
   });
-  await click("Lưu ảnh vào artifact", within(screen.getAllByRole("listitem")[0]));
-  expect(screen.getByRole("dialog", { name: "Lưu ảnh vào artifact?" }).textContent).toContain("Phân loại rác");
+  await click("Lưu ảnh vào thiết kế", within(screen.getAllByRole("listitem")[0]));
+  expect(screen.getByRole("dialog", { name: "Lưu ảnh vào thiết kế?" }).textContent).toContain("Phân loại rác");
   expect(view.posts()).toHaveLength(0);
   const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Lưu ảnh" });
   fireEvent.click(confirm);
@@ -215,8 +408,8 @@ it("S4-07-T09: an image is saved once, only after confirmation, with the current
   await act(async () => { release(Response.json({ batch: view.state.batch, document: {} })); });
   await flush();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByText("Đã lưu vào artifact")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "Lưu ảnh vào artifact" })).toHaveLength(1);
+  expect(screen.getByText("Đã lưu vào thiết kế")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Lưu ảnh vào thiết kế" })).toHaveLength(1);
   expect(view.changed).toHaveBeenCalledTimes(1);
 });
 
@@ -227,14 +420,17 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
     () => Promise.reject(new TypeError("network")),
     () => Response.json({ batch: batchOf("completed", [ready(0, { application: "applied", appliedRevision: 6 })]), document: {} }),
   ];
+  let revision = 4;
   const view = await setup({
     batch: finished,
     handle: call => {
-      if (call.path === `/api/v1/projects/${projectId}/artifacts/${outputs[0]}`) return Response.json({ artifact: { id: outputs[0], revision: 5 }, document: {} });
+      if (call.path === `/api/v1/projects/${projectId}/artifacts/${outputs[0]}`) {
+        return Response.json({ artifact: { id: outputs[0], revision: ++revision }, document: {} });
+      }
       return call.method === "POST" ? answers.shift()!() : undefined;
     },
   });
-  await click("Lưu ảnh vào artifact");
+  await click("Lưu ảnh vào thiết kế");
   await click("Lưu ảnh", within(screen.getByRole("dialog")));
   let dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByRole("alert").textContent).toContain("Ảnh vẫn được giữ");
@@ -244,19 +440,20 @@ it("S4-07-T10: a rejected or unconfirmed save keeps the image and the dialog, an
   expect(dialog.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
   await click("Thử lưu lại", dialog);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByText("Đã lưu vào artifact")).toBeTruthy();
+  expect(screen.getByText("Đã lưu vào thiết kế")).toBeTruthy();
   const keys = view.posts().map(call => call.body?.idempotencyKey);
   expect(keys).toHaveLength(3);
   // The conflict was a definite answer; the unconfirmed attempt is repeated with its own key.
   expect(keys[1]).not.toBe(keys[0]);
   expect(keys[2]).toBe(keys[1]);
+  expect(view.posts().map(call => call.body?.baseRevision)).toEqual([5, 6, 6]);
 });
 
 it("S4-07-T10: a deleted output artifact is reported without any write", async () => {
   const view = await setup({ batch: batchOf("completed", [ready(0)]) });
-  await click("Lưu ảnh vào artifact");
+  await click("Lưu ảnh vào thiết kế");
   await click("Lưu ảnh", within(screen.getByRole("dialog")));
-  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("hệ thống không tự tạo lại artifact");
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain("hệ thống không tự tạo lại thiết kế");
   expect(view.posts()).toHaveLength(0);
 });
 
@@ -291,7 +488,7 @@ it("S4-07-T12: unavailable generation cannot be started and a batch of an earlie
   expect(screen.getByText(/dùng một bản dàn ý cũ/)).toBeTruthy();
   expect(screen.getByText("Hãy duyệt dàn ý trước khi tạo ảnh.")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Tạo lại từ dàn ý đã duyệt" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("link", { name: "Mở artifact" }).getAttribute("href")).toBe(`/projects/${projectId}/artifacts/${outputs[0]}`);
+  expect(screen.getByRole("link", { name: "Mở thiết kế" }).getAttribute("href")).toBe(`/projects/${projectId}/artifacts/${outputs[0]}`);
 
   cleanup();
   await setup({ disabled: true });

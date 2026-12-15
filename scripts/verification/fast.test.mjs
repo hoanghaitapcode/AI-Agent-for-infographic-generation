@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const requiredTestCount = JSON.parse(readFileSync(new URL("./required-db-tests.json", import.meta.url), "utf8")).length;
 test("R14 fast lane executes Go tests/vet and pinned sqlc generate/vet/drift with an honest skip report", { timeout: 180_000 }, () => {
   const result = spawnSync(process.execPath, [resolve(root, "scripts/verification/fast.mjs"), "backend"], { cwd: root, encoding: "utf8", timeout: 150_000 });
   assert.equal(result.error, undefined);
@@ -14,7 +15,7 @@ test("R14 fast lane executes Go tests/vet and pinned sqlc generate/vet/drift wit
   assert.equal(report.status, "pass");
   assert.equal(report.database_status, "not_run");
   assert.equal(report.all.fail, 0);
-  assert.deepEqual(report.database_required, { executed: 30, pass: 0, fail: 0, skip: 30, not_run: 0 });
+  assert.deepEqual(report.database_required, { executed: requiredTestCount, pass: 0, fail: 0, skip: requiredTestCount, not_run: 0 });
   for (const name of ["go-vet", "go-test", "sqlc-generate", "sqlc-drift", "sqlc-vet"]) assert.ok(report.steps.some(step => step.name === name && step.status === "pass"), name);
 });
 

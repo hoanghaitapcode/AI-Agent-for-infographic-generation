@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
+import { ProjectWorkspace } from "@/features/artifacts/ProjectWorkspace";
+import { SessionSync } from "@/features/auth/components/SessionSync";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { fixture } from "@/features/editor/tests/fixture";
 import type { CapabilitiesResponse, EditImageRequest, ImageEditJob, ImageVersion } from "@/features/images/api";
@@ -13,6 +15,7 @@ const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "22222222-2222-4222-8222-222222222222";
 const jobId = "33333333-3333-4333-8333-333333333333";
 const uploadedId = "44444444-4444-4444-8444-444444444444";
+const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" };
 const path = `/api/v1/projects/${projectId}/artifacts/${artifactId}`;
 const version = (versionNumber: number, parentVersionId: string | null = null): ImageVersion => ({
   versionId: `version-${versionNumber}`, versionNumber, parentVersionId,
@@ -28,7 +31,7 @@ function stubWorkspace(handle: (request: Incoming) => Response | Promise<Respons
     const request = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body };
     calls.push(request);
     if (request.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
-    if (request.path.endsWith(`/projects/${projectId}`)) return Response.json({ project: { id: projectId, name: "Studio" } });
+    if (request.path.endsWith(`/projects/${projectId}`)) return Response.json({ project });
     if (request.path === `${path}/document` && request.method === "GET") return Response.json({ ...fixture(), documentId: artifactId, elements: [] });
     if (request.path === path) return Response.json({ artifact: { id: artifactId, prompt: "" } });
     if (request.path === `${path}/jobs/latest`) return Response.json({ job: null });
@@ -43,8 +46,8 @@ function stubWorkspace(handle: (request: Incoming) => Response | Promise<Respons
 }
 
 const tick = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
-const mount = async () => {
-  const page = render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded />);
+const mount = async (onNavigationStateChange?: React.ComponentProps<typeof GenerationPage>["onNavigationStateChange"]) => {
+  const page = render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded onNavigationStateChange={onNavigationStateChange} />);
   await tick();
   return page;
 };
@@ -52,6 +55,7 @@ const inputPrompt = (value: string) => fireEvent.change(screen.getByLabelText("B
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Chỉnh ảnh" }));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.useFakeTimers();
   sessionStorage.clear();
   vi.stubGlobal("URL", class extends URL {
@@ -60,6 +64,111 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it("preserves the Edit draft across a cross-tab recheck of the same account", async () => {
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [version(1)], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  });
+  render(<><SessionSync /><GenerationPage projectId={projectId} artifactId={artifactId} embedded /></>);
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền nhưng giữ bản nháp");
+  const draft = screen.getByLabelText("Bạn muốn thay đổi điều gì?");
+
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key: "infocraft:session-change", newValue: "login:recheck" })));
+  expect(screen.queryByRole("button", { name: "Chỉnh ảnh" })).toBeNull();
+  await tick();
+
+  expect(screen.getByLabelText("Bạn muốn thay đổi điều gì?")).toBe(draft);
+  expect(draft).toHaveProperty("value", "Đổi nền nhưng giữ bản nháp");
+  expect(screen.getByRole("button", { name: "Chỉnh ảnh" })).toHaveProperty("disabled", false);
+  expect(calls.some(call => call.method !== "GET")).toBe(false);
+});
+
+it("asks before leaving an Edit draft and preserves the source and prompt when staying", async () => {
+  stubWorkspace(request => {
+    if (request.path === `/api/v1/projects/${projectId}/artifacts`) {
+      return Response.json({ items: [{ id: artifactId, projectId, name: "Matcha", revision: 1, prompt: "" }] });
+    }
+    if (request.path.endsWith("/planning/workspace")) {
+      return Response.json({ workspace: { projectId, artifactId, version: 0 }, articlePlanning: { enabled: false } });
+    }
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [version(1)], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  });
+  render(<ProjectWorkspace projectId={projectId} artifactId={artifactId} />);
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  inputPrompt("Đổi nền sang xanh");
+
+  const selectLayers = () => fireEvent.click(screen.getByRole("button", { name: "Lớp chữ" }));
+  const dialog = () => within(screen.getByRole("dialog", { name: "Bỏ thay đổi chưa lưu?" }));
+  selectLayers();
+  fireEvent.click(dialog().getByRole("button", { name: "Ở lại" }));
+  await tick();
+  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Chỉnh ảnh" })).toHaveProperty("disabled", false);
+  expect(screen.getByLabelText("Bạn muốn thay đổi điều gì?")).toHaveProperty("value", "Đổi nền sang xanh");
+
+  selectLayers();
+  fireEvent.click(dialog().getByRole("button", { name: "Bỏ thay đổi và tiếp tục" }));
+  await tick();
+  expect(router.push).toHaveBeenCalledWith(`/projects/${projectId}/artifacts/${artifactId}?mode=layers`);
+});
+
+it("protects a local upload and keeps a rejected Edit draft until an attempt is accepted", async () => {
+  const navigation = vi.fn();
+  let finishUpload!: (response: Response) => void;
+  const upload = new Promise<Response>(resolve => { finishUpload = resolve; });
+  let uploads = 0;
+  let rejectEdit = true;
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    if (request.path === "/api/v1/assets/upload") {
+      return ++uploads === 1 ? upload : Response.json({ projectId, assetId: uploadedId });
+    }
+    if (request.path === `${path}/images/edit`) {
+      return rejectEdit ? Response.json({ error: { code: "invalid_request" } }, { status: 400 }) :
+        Response.json({ ...request.body as EditImageRequest, kind: "edit_image", jobId, projectId, artifactId, status: "queued" });
+    }
+    return new Response("", { status: 404 });
+  }, () => ({
+    providerMode: "real", imageGeneration: {
+      available: true, providerMode: "real",
+      layouts: [{
+        id: "linear-progression", vi: "Tuần tự", en: "Linear progression", instruction: "Show steps.",
+        variants: [{ id: "process", vi: "Quy trình", en: "Process", instruction: "Number the steps." }],
+      }],
+    },
+  }));
+  await mount(navigation);
+  fireEvent.change(screen.getByLabelText("Tải ảnh nguồn"), { target: { files: [new File(["test"], "draft.png", { type: "image/png" })] } });
+  const form = within(screen.getByRole("button", { name: "Chỉnh ảnh" }).closest("form")!);
+  fireEvent.change(form.getByLabelText("Bố cục infographic"), { target: { value: "linear-progression" } });
+  fireEvent.change(form.getByLabelText("Biến thể bố cục"), { target: { value: "process" } });
+  inputPrompt("Giữ bản nháp này");
+  submit();
+  expect(navigation).toHaveBeenLastCalledWith({ dirty: true, busy: true });
+
+  finishUpload(Response.json({ projectId, assetId: uploadedId }));
+  await tick();
+  expect(navigation).toHaveBeenLastCalledWith({ dirty: true, busy: false });
+  expect(screen.getByLabelText("Bạn muốn thay đổi điều gì?")).toHaveProperty("value", "Giữ bản nháp này");
+
+  rejectEdit = false;
+  submit();
+  await tick();
+  expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false });
+  const edits = calls.filter(request => request.path === `${path}/images/edit`);
+  expect(edits).toHaveLength(2);
+  for (const request of edits) {
+    expect(request.body).toMatchObject({ layoutId: "linear-progression", variantId: "process" });
+  }
+});
 
 it("edits a selected version, respects the version viewed during processing, and can edit the new result", async () => {
   const first = version(1);
@@ -122,12 +231,14 @@ it("reuses the same uploaded source and key after a timeout and resumes an accep
     if (request.path === `/api/v1/jobs/${jobId}`) return Response.json(latest);
     return new Response("", { status: 404 });
   });
-  const mounted = await mount();
+  const navigation = vi.fn();
+  const mounted = await mount(navigation);
   fireEvent.change(screen.getByLabelText("Tải ảnh nguồn"), { target: { files: [new File(["test"], "source.png", { type: "image/png" })] } });
   inputPrompt("Đổi nền sang xanh");
   submit();
   await tick(15000);
   expect(posts).toBe(1);
+  expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false });
   mounted.unmount();
   const resumed = await mount();
   fireEvent.click(screen.getByRole("button", { name: "Thử lại yêu cầu chỉnh cũ" }));
