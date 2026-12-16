@@ -127,6 +127,13 @@ func (c *DesignCache) resolveLocked(ctx context.Context, sc DesignScope, in Inpu
 		return DesignSnapshot{}, false, errors.Join(ErrAnalysisUnavailable, err)
 	}
 
+	var ownsProject bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.projects WHERE owner_id = $1 AND id = $2)`, sc.OwnerID, sc.ProjectID).Scan(&ownsProject); err != nil {
+		return DesignSnapshot{}, false, errors.Join(ErrAnalysisUnavailable, err)
+	}
+	if !ownsProject {
+		return DesignSnapshot{}, false, ErrAnalysisUnavailable
+	}
 	d, err := c.analyze(ctx, in)
 	if err != nil {
 		return DesignSnapshot{}, false, err

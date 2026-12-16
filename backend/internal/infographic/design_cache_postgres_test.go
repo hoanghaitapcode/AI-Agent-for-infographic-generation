@@ -72,7 +72,7 @@ func TestIntegrationDesignCacheScopeConcurrencyAndExpiry(t *testing.T) {
 		t.Fatalf("expired analysis was reused: %v", err)
 	}
 	_, err = two.Resolve(ctx, DesignScope{OwnerID: stranger.OwnerID, ProjectID: sc.ProjectID}, input)
-	if !errors.Is(err, ErrAnalysisUnavailable) {
+	if !errors.Is(err, ErrAnalysisUnavailable) || a.calls.Load() != 4 {
 		t.Fatalf("mismatched ownership: %v", err)
 	}
 }
