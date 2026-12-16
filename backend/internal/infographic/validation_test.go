@@ -46,6 +46,7 @@ func TestSourceAndTextContract(t *testing.T) {
 		{"unassigned fact", func(_ *Input, d *Design) { d.StructuredContent.Sections[0].PreservedFacts = []string{} }},
 		{"foreign art direction", func(_ *Input, d *Design) { d.StructuredContent.DesignInstructions = []string{"Dùng màu đỏ"} }},
 		{"credential in output", func(_ *Input, d *Design) { d.StructuredContent.Sections[0].VisualDescription = "api-key: sensitive" }},
+		{"credential in section id", func(_ *Input, d *Design) { d.StructuredContent.Sections[0].ID = "sk-not-a-real-secret-123" }},
 		{"duplicate ids", func(_ *Input, d *Design) {
 			d.StructuredContent.Sections = append(d.StructuredContent.Sections, d.StructuredContent.Sections[0])
 		}},
@@ -104,5 +105,24 @@ func TestExplicitLanguageAndTextModes(t *testing.T) {
 	d.StructuredContent.Sections[0].TextLabels = []string{"a", "b", "c", "d"}
 	if validateContent(in, d) == nil {
 		t.Fatal("too many minimal labels")
+	}
+}
+
+func TestNumericLabelsMustBeSupportedByTheirOwnSection(t *testing.T) {
+	in, d := sampleDesign()
+	const other = "Dùng lại 420 kg bìa."
+	in.Prompt += " " + other
+	d.Analysis.PreservedFacts = append(d.Analysis.PreservedFacts, other)
+	d.StructuredContent.Sections = append(d.StructuredContent.Sections, Section{
+		ID: "cardboard", Heading: "Bìa", Content: other, VisualDescription: "Hộp bìa",
+		TextLabels: []string{"420 kg"}, Dialogues: []string{}, PreservedFacts: []string{other},
+	})
+	if err := validateContent(in, d); err != nil {
+		t.Fatal(err)
+	}
+	sections := d.StructuredContent.Sections
+	sections[0].TextLabels[0], sections[1].TextLabels[0] = sections[1].TextLabels[0], sections[0].TextLabels[0]
+	if err := validateContent(in, d); !errors.Is(err, ErrInvalidDesign) {
+		t.Fatal("quantities swapped between sections")
 	}
 }

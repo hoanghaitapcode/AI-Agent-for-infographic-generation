@@ -103,9 +103,8 @@ func validateContent(in Input, d Design) error {
 	}
 
 	ids, covered := make(map[string]bool), make(map[string]bool)
-	copyFields := []string{c.Title}
 	for _, s := range c.Sections {
-		if !sectionID.MatchString(s.ID) || ids[s.ID] || !cleanText(s.Content, 10000) ||
+		if !sectionID.MatchString(s.ID) || credentialPattern.MatchString(s.ID) || ids[s.ID] || !cleanText(s.Content, 10000) ||
 			!cleanText(s.VisualDescription, 1500) || !validCopy(s, c.TextMode) || !cleanList(s.PreservedFacts, 128, 1500) {
 			return ErrInvalidDesign
 		}
@@ -116,9 +115,15 @@ func validateContent(in Input, d Design) error {
 			}
 			covered[fact] = true
 		}
-		copyFields = append(copyFields, s.Heading, s.Content)
+		copyFields := []string{s.Heading, s.Content}
 		copyFields = append(copyFields, s.TextLabels...)
 		copyFields = append(copyFields, s.Dialogues...)
+		local := numericLiterals(strings.Join(s.PreservedFacts, "\n"))
+		for n := range numericLiterals(strings.Join(copyFields, "\n")) {
+			if !local[n] {
+				return ErrInvalidDesign
+			}
+		}
 	}
 	if len(covered) != len(facts) {
 		return ErrInvalidDesign
@@ -135,7 +140,7 @@ func validateContent(in Input, d Design) error {
 			return ErrInvalidDesign
 		}
 	}
-	for n := range numericLiterals(strings.Join(copyFields, "\n")) {
+	for n := range numericLiterals(c.Title) {
 		if !retained[n] {
 			return ErrInvalidDesign
 		}
