@@ -17,9 +17,9 @@ const CompilerVersion = 1
 var ErrInvalidPromptDesign = errors.New("invalid prompt design")
 
 type PromptDesign struct {
-	StructuredContent StructuredContent
-	PreservedFacts    []string
-	DesignContext     string
+	StructuredContent StructuredContent `json:"structuredContent"`
+	PreservedFacts    []string          `json:"preservedFacts,omitempty"`
+	DesignContext     string            `json:"designContext,omitempty"`
 }
 
 type promptTemplateData struct {
@@ -53,9 +53,15 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		TextLabels []string `json:"textLabels,omitempty"`
 		Dialogues  []string `json:"dialogues,omitempty"`
 	}
+	if carriesCredential(content.Title, design.DesignContext) || carriesCredential(design.PreservedFacts...) || carriesCredential(content.DesignInstructions...) {
+		return "", ErrInvalidPromptDesign
+	}
 	sections := make([]sectionContent, 0, len(content.Sections))
 	labels := make([]sectionLabels, 0, len(content.Sections))
 	for _, s := range content.Sections {
+		if carriesCredential(s.ID, s.Heading, s.Content, s.VisualDescription) || carriesCredential(s.PreservedFacts...) || carriesCredential(s.TextLabels...) || carriesCredential(s.Dialogues...) {
+			return "", ErrInvalidPromptDesign
+		}
 		sections = append(sections, sectionContent{s.ID, s.Content, s.VisualDescription, s.PreservedFacts})
 		if content.TextMode != "none" {
 			labels = append(labels, sectionLabels{s.ID, s.Heading, s.TextLabels, s.Dialogues})
@@ -95,4 +101,13 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		return "", err
 	}
 	return strings.TrimSpace(result.String()), nil
+}
+
+func carriesCredential(values ...string) bool {
+	for _, value := range values {
+		if credentialPattern.MatchString(value) {
+			return true
+		}
+	}
+	return false
 }

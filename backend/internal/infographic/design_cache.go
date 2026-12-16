@@ -41,6 +41,9 @@ func NewDesignCache(pool *pgxpool.Pool, analyzer Analyzer) *DesignCache {
 func NormalizeInput(in Input) Input {
 	in.Prompt = strings.TrimSpace(in.Prompt)
 	in.Locale = strings.ToLower(strings.TrimSpace(in.Locale))
+	if in.Locale == "" {
+		in.Locale = "en"
+	}
 	in.OutputLanguage = strings.ToLower(strings.TrimSpace(in.OutputLanguage))
 	return in
 }
