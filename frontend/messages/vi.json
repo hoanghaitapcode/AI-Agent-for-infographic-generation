@@ -703,7 +703,7 @@
       },
       "design_content_invalid": {
         "title": "Không thể xác minh nội dung đã phân tích",
-        "help": "Chưa gửi yêu cầu tạo ảnh. Hãy kiểm tra các dữ kiện và số liệu trong mô tả rồi thử lại."
+        "help": "Chưa gửi yêu cầu tạo ảnh. Hãy mô tả rõ chủ đề và kiểm tra lại các dữ kiện trước khi thử lại."
       },
       "design_prompt_too_long": {
         "title": "Nội dung thiết kế vượt giới hạn của nhà cung cấp",

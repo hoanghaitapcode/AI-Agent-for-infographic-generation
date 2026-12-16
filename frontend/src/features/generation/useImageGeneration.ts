@@ -26,6 +26,7 @@ import { createImageGenerationWorkflow, isDefinitiveImageSubmitError, type Froze
 function errorKey(error: unknown, fallback: string) {
   const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  if (status === 400 && code === "design_content_invalid") return "designPreparation.design_content_invalid.help";
   if (status === 401) return "sessionExpired";
   if (status === 403 || status === 404) return "notFound";
   if (status === 409) return "documentChanged";

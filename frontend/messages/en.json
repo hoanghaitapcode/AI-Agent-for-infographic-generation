@@ -703,7 +703,7 @@
       },
       "design_content_invalid": {
         "title": "Could not verify the analyzed content",
-        "help": "No image request was sent. Check the facts and figures in your prompt and try again."
+        "help": "No image request was sent. Describe the topic clearly and check the facts in your prompt before trying again."
       },
       "design_prompt_too_long": {
         "title": "The design exceeds the provider’s prompt limit",

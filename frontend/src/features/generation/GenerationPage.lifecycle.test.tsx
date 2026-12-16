@@ -171,3 +171,23 @@ it.each([
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Tạo lại hình ảnh" }).disabled).toBe(false);
   expect(view.calls.filter(req => req.path.endsWith("/images/generate"))).toHaveLength(1);
 });
+
+it("studio: a rejected prompt stays editable instead of entering uncertain replay", async () => {
+  const view = await setup(async req => req.path.endsWith("/images/generate")
+    ? Response.json({ error: { code: "design_content_invalid", message: "PRIVATE REJECTION" } }, { status: 400 })
+    : new Response(null, { status: 404 }));
+  fireEvent.change(promptInput(), { target: { value: "..." } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  expect(screen.getByText(/Hãy mô tả rõ chủ đề/).getAttribute("role")).toBe("alert");
+  expect(screen.queryByText(/PRIVATE REJECTION/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeNull();
+  expect(promptInput().value).toBe("...");
+  expect(promptInput().disabled).toBe(false);
+  fireEvent.change(promptInput(), { target: { value: "Quy trình tái chế giấy" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  const submissions = view.calls.filter(req => req.path.endsWith("/images/generate"));
+  expect(submissions).toHaveLength(2);
+  expect(submissions[1].body).toMatchObject({ prompt: "Quy trình tái chế giấy" });
+});
