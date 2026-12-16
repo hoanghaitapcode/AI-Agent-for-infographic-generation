@@ -1,5 +1,7 @@
 # InfoCraft MCP · Từ yêu cầu trong chat đến infographic chỉnh sửa được
 
+[Bản bàn giao MCP-00 đến MCP-06](HANDOFF.md) tổng hợp chức năng, cách chạy thử, kết quả và phần còn thiếu.
+
 ## Mốc demo
 
 Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `create_infographic` một lần, nhận đường dẫn riêng tư và gửi lại cho người dùng. Khi mở link bằng tài khoản InfoCraft tương ứng, người dùng thấy tiêu đề và từng ý độc lập, có thể sửa chữ, di chuyển khung, lưu và xuất PNG trên web.
@@ -96,7 +98,7 @@ sequenceDiagram
 ```
 
 - TV1 phụ trách [đăng ký và dispatch](../../../backend/internal/mcp/server.go), [tạo dự án](../../../backend/internal/mcp/create.go) và [router](../../../backend/internal/platform/httpserver/router.go). Giao dịch cấp phát khóa theo chủ tài khoản vì lúc bắt đầu chưa có project. Yêu cầu trùng trả cùng tài liệu. Sau commit, job dùng khóa `mcp:<request-id>`. Nếu API dừng giữa hai bước, gửi lại cùng key để tiếp tục.
-- TV2 phụ trách [dựng lớp](../../../backend/internal/mcp/design.go). Canvas 1080 × 1440, tiêu đề `title`, các ý `point-1` đến `point-4`, khung `mcp-illustration` tại (64, 300), rộng 952 và cao 368. JSON đề xuất cho Gemini là `{"layout":"columns","order":[0,1],"illustrationBrief":"…"}`. Chỉ nhận hoán vị đầy đủ của chỉ số nguồn. Backend tự tính tọa độ và lấy chữ gốc theo chỉ số. Gọi model ngoài transaction, lưu kế hoạch đã chọn trước dispatch. Với layout người dùng chọn rõ ràng, ưu tiên lựa chọn đó.
+- TV2 phụ trách [dựng lớp](../../../backend/internal/mcp/design.go). Canvas 1080 × 1440, tiêu đề `title`, các ý `point-1` đến `point-4`, khung `mcp-illustration` tại (100, 300), rộng 880 và cao 374. JSON đề xuất cho Gemini là `{"layout":"columns","order":[0,1],"illustrationBrief":"…"}`. Chỉ nhận hoán vị đầy đủ của chỉ số nguồn. Backend tự tính tọa độ và lấy chữ gốc theo chỉ số. Gọi model ngoài transaction, lưu kế hoạch đã chọn trước dispatch. Với layout người dùng chọn rõ ràng, ưu tiên lựa chọn đó.
 - TV3 phụ trách [worker](../../../backend/internal/images/worker.go) và adapter. Minh họa nằm trong khung riêng để tránh chữ AI chồng lên chữ canvas. Job thành công cùng lần ghi với việc gắn ảnh qua `editing.CommitTx`. Dùng ảnh fixture cho kiểm thử tự động. Khi đo thật ghi provider, model, kích thước, chi phí và lỗi theo jobId.
 - TV4 phụ trách [theo dõi job](../../../frontend/src/features/editor/components/IllustrationSync.tsx) và [ghép ảnh vào bản nháp](../../../frontend/src/features/editor/persistence.ts). Có thể mở link ngay khi job còn chạy.
 
@@ -141,7 +143,7 @@ Khi có staging HTTPS, chạy lại câu chat trên với địa chỉ API và w
 
 ### MCP-02 · Cấu hình và bàn giao kế hoạch cho worker
 
-Áp dụng migration [00020](../../../backend/db/migrations/00020_mcp_design_plan.sql) bằng Goose trước khi chạy backend mới. Cấu hình trong `backend/.env`, dùng `GEMINI_API_KEY` của backend và khởi động lại API. Kết nối lại client để cập nhật mô tả công cụ.
+Áp dụng migration [00021](../../../backend/db/migrations/00021_mcp_design_plan.sql) bằng Goose trước khi chạy backend mới. Cấu hình trong `backend/.env`, dùng `GEMINI_API_KEY` của backend và khởi động lại API. Kết nối lại client để cập nhật mô tả công cụ.
 
 ```dotenv
 INFOCRAFT_MCP_GEMINI_PLANNING=true
@@ -169,7 +171,7 @@ Các lượt gọi đồng thời cùng payload và chủ tài khoản chia sẻ
 Bật Gemini như MCP-02, đặt `USE_MOCK_IMAGE_ADAPTER=false`, cấu hình `GPTI2_API_KEY`, `GPTI2_MODEL=gpt-image-2` và `GPTI2_QUALITY=low` rồi khởi động lại API. Dùng dữ liệu mẫu vì cả hai nhà cung cấp đều nhận dữ liệu và có thể tính phí. Giữ mock cho CI.
 
 1. Gọi `create_infographic` với một khóa mới. Khi Gemini trả kế hoạch hợp lệ, worker nhận mô tả ảnh từ `illustrationBrief`. Khi lập kế hoạch bằng quy tắc, prompt dùng tiêu đề và các ý làm chủ đề.
-2. Job lưu `illustrationOnly=true` trong JSON để GPTi2 bỏ phần chỉ dẫn vẽ chữ của prompt thông thường. Ảnh 1280 × 544 và khung 880 × 374 có cùng tỷ lệ 40:17. Khung bắt đầu ở (100, 300), kết thúc ở y = 674. Nội dung bắt đầu ở y = 704. Chế độ `contain` giữ nguyên ảnh nếu kích thước thực tế khác dự kiến.
+2. Job lưu `illustrationOnly=true` trong JSON để GPTi2 bỏ phần chỉ dẫn vẽ chữ của prompt thông thường. Ảnh 1280 × 544 và khung 880 × 374 có cùng tỷ lệ 40:17. Khung bắt đầu ở (100, 300), kết thúc ở y = 674. Các hàng chữ bắt đầu bên dưới khung và được dàn theo số ý và độ dài nội dung. Chế độ `contain` giữ nguyên ảnh nếu kích thước thực tế khác dự kiến.
 3. Nếu job thất bại, mở `editorUrl` để sửa bản chữ. Lỗi đồng bộ không kích hoạt gửi lại qua endpoint async. Gửi lại cùng khóa và nội dung trả về job cũ. Khóa mới tạo dự án mới và có thể phát sinh phí.
 
 **Kiểm tra cục bộ ngày 16/12/2026.** MCP Inspector gọi tool với “Đọc sách 7 ngày”, bố cục `stacked`. Job `6a4a4c52-88ba-47d7-b858-1115d925a302` trả PNG 1280 × 544. Ảnh có sách mở và bút, kiểm tra bằng mắt thấy trang giấy trống. Sau đăng nhập, Chrome mở đúng Layers ở revision 3, tải ảnh HTTP 200 và hiển thị “Mỗi ngày đọc 15 phút”, “Ghi lại 1 ý chính”. Hai ý ngắn còn cách xa nhau. Bảng giá giao diện ước tính 50 đồng cho ảnh low, chưa đối soát phí thực tế. Kết quả một mẫu không bảo đảm mọi ảnh đều sạch chữ.
