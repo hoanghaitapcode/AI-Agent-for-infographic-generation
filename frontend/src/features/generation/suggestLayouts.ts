@@ -67,9 +67,11 @@ export function summarizeContent(text: string, vi: boolean) {
 export function suggestLayouts(text: string, layouts: ImageLayout[], vi: boolean) {
   const content = text.trim().normalize("NFC").toLowerCase();
   const suggestions = [];
-  for (const [id, pattern, vietnamese, english] of rules) {
+  const matches = rules.filter(([, pattern]) => pattern.test(content));
+  const alternatives = rules.filter(([id]) => id === "hub-spoke" || id === "linear-progression");
+  for (const [id, , vietnamese, english] of new Set([...matches, ...alternatives])) {
     const layout = layouts.find(item => item.id === id);
-    if (layout && pattern.test(content)) {
+    if (layout) {
       suggestions.push({ layout, reason: vi ? vietnamese : english });
       if (suggestions.length === 3) break;
     }
