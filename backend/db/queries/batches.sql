@@ -1,9 +1,17 @@
 -- name: InsertGenerationBatch :one
 INSERT INTO generation_batches (
     id, owner_id, project_id, artifact_id, approved_outline_id, content_hash,
-    base_workspace_version, compiler_version, provider_mode, idempotency_key, request_hash
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    base_workspace_version, compiler_version, provider_mode, idempotency_key, request_hash,
+    billing_source, billing_provider, billing_credential_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
+
+-- name: LockActiveBatchCredential :one
+-- Validate metadata in the batch transaction, without loading the secret or
+-- borrowing a second pool connection. Serialize admission with revocation.
+SELECT id FROM image_credentials
+WHERE id = $1 AND owner_id = $2 AND provider = $3 AND revoked_at IS NULL
+FOR SHARE;
 
 -- name: GetGenerationBatchByKey :one
 SELECT * FROM generation_batches
