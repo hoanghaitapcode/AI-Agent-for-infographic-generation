@@ -450,3 +450,85 @@ test("studio: personal OpenAI edit works with the platform off and saves a separ
   expect(state.versionApplies).toHaveLength(0);
   expect(state.commits).toBe(0);
 });
+
+for (const [width, theme, locale] of [[390, "dark", "vi"], [1440, "light", "en"]] as const) {
+  test(`design suggestions stay editable and never generate an image until requested (${locale}, ${width}px)`, async ({ page, context, baseURL }, info) => {
+    await context.addCookies([
+      { name: "infocraft_locale", value: locale, url: baseURL! },
+      { name: "infocraft_theme", value: theme, url: baseURL! },
+    ]);
+    const vi = locale === "vi";
+    const prompt = vi ? "Tái chế giấy qua ba bước: thu gom, nghiền thành bột, ép thành tờ mới."
+      : "Three steps to recycle paper: collect it, turn it into pulp, and press new sheets.";
+    const analysisId = "66666666-6666-4666-8666-666666666666";
+    const requests: unknown[] = [];
+    const state = await studioAPI(page);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/api/v1/capabilities", route => route.fulfill({ json: {
+      providerMode: "mock", imageGeneration: {
+        available: true, providerMode: "mock",
+        layouts: [
+          { id: "linear-progression", vi: "Quy trình tuần tự", en: "Linear progression", instruction: "Line", variants: [
+            { id: "process", vi: "Các bước thực hiện", en: "Process", instruction: "Steps" },
+            { id: "timeline", vi: "Dòng thời gian", en: "Timeline", instruction: "Dates" },
+          ] },
+          { id: "bento-grid", vi: "Lưới thẻ", en: "Bento grid", instruction: "Cards" },
+        ],
+        styles: [
+          { id: "chalkboard", vi: "Bảng phấn", en: "Chalkboard", group: 2, recommendedLayout: "linear-progression" },
+          { id: "origami", vi: "Gấp giấy", en: "Origami", group: 1, recommendedLayout: "linear-progression" },
+          { id: "bold-graphic", vi: "Pop art", en: "Bold graphic", group: 5, recommendedLayout: "bento-grid" },
+        ],
+      },
+    } }));
+    await page.route(`**/api/v1/projects/${projectId}/images/suggest-designs`, route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { analysisId, recommendations: [
+        { layoutId: "linear-progression", variantId: "process", styleId: "chalkboard",
+          reason: vi ? "Đánh số từng bước như một bài học trên bảng." : "Number each step like a lesson on a blackboard." },
+        { layoutId: "bento-grid", styleId: "bold-graphic",
+          reason: vi ? "Đặt mỗi công đoạn vào một thẻ màu riêng." : "Give each stage a distinct color and card." },
+        { layoutId: "linear-progression", variantId: "process", styleId: "origami",
+          reason: vi ? "Nếp gấp gợi chất liệu giấy qua từng bước." : "Paper folds echo the material at every step." },
+      ] } });
+    });
+
+    await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+    const input = page.locator("#generation-prompt");
+    const suggest = page.getByRole("button", { name: vi ? "Gợi ý thiết kế" : "Suggest designs" });
+    await expect(suggest).toBeDisabled();
+    await input.fill(prompt);
+    await suggest.click();
+    const panel = page.getByRole("region", { name: vi ? "Thiết kế đề xuất" : "Suggested designs" });
+    const cards = panel.getByRole("button");
+    await expect(cards).toHaveCount(3);
+    expect(requests).toEqual([{ prompt, locale }]);
+    const layout = page.getByLabel(vi ? "Bố cục infographic" : "Infographic layout", { exact: true });
+    const variant = page.getByLabel(vi ? "Biến thể bố cục" : "Layout variant", { exact: true });
+    await expect(layout).toHaveValue("");
+    await cards.first().click();
+    await expect(cards.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(layout).toHaveValue("linear-progression");
+    await expect(variant).toHaveValue("process");
+    await expect(page.getByRole("button", { name: vi ? "Bảng phấn" : "Chalkboard", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(input).toHaveValue(prompt);
+    await panel.evaluate(element => element.scrollIntoView({ block: "center" }));
+    await expect.poll(() => panel.locator("img").evaluateAll(images => images.filter(image =>
+      image instanceof HTMLImageElement && image.naturalWidth > 0 && image.getAttribute("src")?.startsWith("/styles/")).length)).toBe(3);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath(`designs-${locale}-${width}.png`), style: "nextjs-portal { display: none; }" });
+
+    await variant.selectOption("timeline");
+    await page.getByRole("button", { name: vi ? "Gấp giấy" : "Origami", exact: true }).click();
+    await expect(cards.first()).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: vi ? "Ẩn gợi ý" : "Hide suggestions" }).click();
+    expect(state.submissions).toHaveLength(0);
+    expect(state.writeAttempts).toBe(0);
+    await page.getByRole("button", { name: vi ? "Tạo hình minh họa" : "Generate illustration", exact: true }).click();
+    await expect.poll(() => state.submissions.length).toBe(1);
+    expect(state.submissions[0]).toMatchObject({ prompt, locale, analysisId, layoutId: "linear-progression", variantId: "timeline", styleId: "origami" });
+    expect(requests).toHaveLength(1);
+  });
+}
