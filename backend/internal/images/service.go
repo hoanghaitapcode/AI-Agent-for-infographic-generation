@@ -2243,7 +2243,16 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return job, nil
 	}
 
-	if job.design != nil {
+	request, prepareErr := prepareImageRequest(ctx, s, job)
+	if prepareErr != nil {
+		var failure *ClassifiedError
+		if !errors.As(prepareErr, &failure) {
+			return job, prepareErr
+		}
+		if err := s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", failure.Message); err != nil {
+			return job, err
+		}
+		job.Status, job.ExecutionPhase, job.ErrorMessage = "failed", "failed", failure.Message
 		return job, nil
 	}
 
@@ -2258,13 +2267,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 7. Submit to external adapter using derived provider request key
-	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
-		Styled:         job.StyleID != "",
-		Prompt:         job.ProviderPrompt(job.Prompt),
-		IdempotencyKey: job.ProviderRequestKey,
-		Size:           job.Size,
-		Quality:        job.Quality,
-	})
+	submitRes, submitErr := s.adapter.Submit(ctx, request)
 	if submitErr != nil {
 		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())
 		job.Status = "failed"
