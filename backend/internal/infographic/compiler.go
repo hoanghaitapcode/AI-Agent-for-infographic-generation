@@ -20,6 +20,7 @@ type PromptDesign struct {
 	StructuredContent StructuredContent `json:"structuredContent"`
 	PreservedFacts    []string          `json:"preservedFacts,omitempty"`
 	DesignContext     string            `json:"designContext,omitempty"`
+	SourceLanguage    string            `json:"sourceLanguage,omitempty"`
 }
 
 type promptTemplateData struct {
@@ -65,7 +66,7 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		sections = append(sections, sectionContent{s.ID, s.Content, s.VisualDescription, s.PreservedFacts})
 		if content.TextMode != "none" {
 			items := s.TextLabels
-			if content.TextMode == "standard" {
+			if content.TextMode == "standard" && (design.SourceLanguage == "" || strings.EqualFold(design.SourceLanguage, content.Language)) {
 				items = withVisibleFacts(content.Title, s)
 			}
 			labels = append(labels, sectionLabels{s.ID, s.Heading, items, s.Dialogues})
@@ -90,6 +91,9 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 			return "", err
 		}
 		textLabels = string(b)
+	}
+	if aspectRatio == "" {
+		aspectRatio = "provider default"
 	}
 	tmpl, err := loadPromptTemplate()
 	if err != nil {
@@ -118,19 +122,21 @@ func carriesCredential(values ...string) bool {
 
 func withVisibleFacts(title string, section Section) []string {
 	labels := append([]string(nil), section.TextLabels...)
+	visible := strings.Join(append(append([]string{title, section.Heading}, labels...), section.Dialogues...), "\n")
+	visibleNumbers := numericLiterals(visible)
 	for _, fact := range section.PreservedFacts {
-		if fact == "" || strings.Contains(title, fact) || strings.Contains(section.Heading, fact) {
+		if fact == "" || strings.Contains(visible, fact) {
 			continue
 		}
-		visible := false
-		for _, text := range append(append([]string(nil), labels...), section.Dialogues...) {
-			if strings.Contains(text, fact) {
-				visible = true
-				break
-			}
+		quantities := numericLiterals(fact)
+		hasNewQuantity := len(quantities) == 0
+		for quantity := range quantities {
+			hasNewQuantity = hasNewQuantity || !visibleNumbers[quantity]
+			visibleNumbers[quantity] = true
 		}
-		if !visible {
+		if hasNewQuantity {
 			labels = append(labels, fact)
+			visible += "\n" + fact
 		}
 	}
 	return labels

@@ -68,6 +68,7 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		prepared = infographic.PromptDesign{
 			StructuredContent: result.Design.StructuredContent,
 			PreservedFacts:    result.Design.Analysis.PreservedFacts,
+			SourceLanguage:    result.Design.Analysis.SourceLanguage,
 		}
 	}
 	prompt, err := infographic.CompilePrompt(job.Selection, aspect, prepared)

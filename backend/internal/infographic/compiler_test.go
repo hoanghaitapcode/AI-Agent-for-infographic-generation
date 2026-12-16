@@ -80,3 +80,25 @@ func TestCompilerNoTextKeepsFactsAsSourceData(t *testing.T) {
 		t.Fatalf("invalid no-text prompt: %v %q", err, out)
 	}
 }
+
+func TestCompilerKeepsTranslatedLabelsAndDoesNotRepeatQuantities(t *testing.T) {
+	design := PromptDesign{SourceLanguage: "vi", StructuredContent: StructuredContent{
+		Language: "en", TextMode: "standard", Title: "Volunteer count",
+		Sections: []Section{{ID: "s1", Content: "48 people participated", TextLabels: []string{"48 people"}, PreservedFacts: []string{"48 người"}}},
+	}}
+	out, err := CompilePrompt(layouts.Selection{}, "", design)
+	_, labelBlock, hasLabels := strings.Cut(out, "## TEXT LABELS")
+	if err != nil || !hasLabels || strings.Contains(labelBlock, "48 người") || strings.Count(labelBlock, "48 people") != 1 {
+		t.Fatalf("translation mixed with verbatim source labels: %v %q", err, labelBlock)
+	}
+	if !strings.Contains(out, "48 người") {
+		t.Fatal("verbatim provenance disappeared from structured content")
+	}
+	design.SourceLanguage = "en"
+	design.StructuredContent.Sections[0].PreservedFacts = []string{"48 people participated"}
+	out, err = CompilePrompt(layouts.Selection{}, "", design)
+	_, labelBlock, _ = strings.Cut(out, "## TEXT LABELS")
+	if err != nil || strings.Contains(labelBlock, "48 people participated") || strings.Count(labelBlock, "48 people") != 1 {
+		t.Fatalf("quantity duplicated in label instructions: %v %q", err, labelBlock)
+	}
+}
