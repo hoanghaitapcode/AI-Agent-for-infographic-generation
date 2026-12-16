@@ -30,6 +30,8 @@ const dbCases = [
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchBYOK"],
+  ["planning", "TestStylePersonalBatch"],
+  ["planning", "TestStyleBatch82"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
   ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
