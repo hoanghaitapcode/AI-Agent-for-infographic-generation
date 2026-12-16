@@ -54,6 +54,8 @@ type Querier interface {
 	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
 	GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwnerParams) (Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
+	GetMCPDesignRequest(ctx context.Context, arg GetMCPDesignRequestParams) (McpRequest, error)
+	GetMCPIllustrationOwner(ctx context.Context, arg GetMCPIllustrationOwnerParams) (pgtype.UUID, error)
 	GetMCPJobID(ctx context.Context, arg GetMCPJobIDParams) (pgtype.UUID, error)
 	GetMCPRequest(ctx context.Context, arg GetMCPRequestParams) (McpRequest, error)
 	GetNextQueuedJob(ctx context.Context) (Job, error)

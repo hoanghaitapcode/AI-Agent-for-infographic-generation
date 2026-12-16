@@ -49,14 +49,15 @@ func designLayers(in createInput) []map[string]any {
 // AttachIllustration runs in the worker transaction. An edited document keeps
 // its current revision and the new image remains available in version history.
 func AttachIllustration(ctx context.Context, tx pgx.Tx, job dbgen.Job) error {
-	if job.TargetID.String != illustrationID || !strings.HasPrefix(job.IdempotencyKey, "mcp:") {
+	rawID, isMCP := strings.CutPrefix(job.IdempotencyKey, "mcp:")
+	var requestID pgtype.UUID
+	if job.TargetID.String != illustrationID || !isMCP || requestID.Scan(rawID) != nil || requestID.String() != rawID {
 		return nil
 	}
-	var owner pgtype.UUID
-	err := tx.QueryRow(ctx, `SELECT owner_id FROM public.mcp_requests
- WHERE 'mcp:' || id::text=$1 AND project_id=$2 AND artifact_id=$3
- AND target_id=$4 AND base_revision=$5 AND idempotency_key LIKE ' create:%'`,
-		job.IdempotencyKey, job.ProjectID, job.DocumentID, illustrationID, job.BaseRevision).Scan(&owner)
+	owner, err := dbgen.New(tx).GetMCPIllustrationOwner(ctx, dbgen.GetMCPIllustrationOwnerParams{
+		ID: requestID, ProjectID: job.ProjectID, ArtifactID: job.DocumentID,
+		TargetID: illustrationID, BaseRevision: job.BaseRevision.Int32, KeyPrefix: designKeyPrefix,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

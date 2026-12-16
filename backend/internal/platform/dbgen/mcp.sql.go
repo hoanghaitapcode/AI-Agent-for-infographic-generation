@@ -52,6 +52,63 @@ func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestPara
 	return i, err
 }
 
+const getMCPDesignRequest = `-- name: GetMCPDesignRequest :one
+SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision FROM public.mcp_requests
+WHERE owner_id = $1 AND idempotency_key = $2 AND target_id = $3
+`
+
+type GetMCPDesignRequestParams struct {
+	OwnerID        pgtype.UUID `json:"owner_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	TargetID       string      `json:"target_id"`
+}
+
+func (q *Queries) GetMCPDesignRequest(ctx context.Context, arg GetMCPDesignRequestParams) (McpRequest, error) {
+	row := q.db.QueryRow(ctx, getMCPDesignRequest, arg.OwnerID, arg.IdempotencyKey, arg.TargetID)
+	var i McpRequest
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.IdempotencyKey,
+		&i.Fingerprint,
+		&i.ArtifactID,
+		&i.TargetID,
+		&i.BaseRevision,
+	)
+	return i, err
+}
+
+const getMCPIllustrationOwner = `-- name: GetMCPIllustrationOwner :one
+SELECT owner_id FROM public.mcp_requests
+WHERE id = $1 AND project_id = $2 AND artifact_id = $3
+  AND target_id = $4 AND base_revision = $5
+  AND starts_with(idempotency_key, $6::text)
+`
+
+type GetMCPIllustrationOwnerParams struct {
+	ID           pgtype.UUID `json:"id"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	ArtifactID   pgtype.UUID `json:"artifact_id"`
+	TargetID     string      `json:"target_id"`
+	BaseRevision int32       `json:"base_revision"`
+	KeyPrefix    string      `json:"key_prefix"`
+}
+
+func (q *Queries) GetMCPIllustrationOwner(ctx context.Context, arg GetMCPIllustrationOwnerParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getMCPIllustrationOwner,
+		arg.ID,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.TargetID,
+		arg.BaseRevision,
+		arg.KeyPrefix,
+	)
+	var owner_id pgtype.UUID
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}
+
 const getMCPJobID = `-- name: GetMCPJobID :one
 SELECT j.id FROM public.jobs j
 JOIN public.projects p ON p.id = j.project_id

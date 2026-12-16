@@ -20,6 +20,9 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
+// Preserve the stored prefix across retries. Legacy generate keys are trimmed.
+const designKeyPrefix = " create:"
+
 type createInput struct {
 	Title          string   `json:"title" jsonschema:"Heading in the original language, up to 80 characters"`
 	Content        []string `json:"content" jsonschema:"One to four editable points, up to 90 characters per point. Preserve numbers and units."`
@@ -100,16 +103,11 @@ func (s *service) reserveDesign(ctx context.Context, owner pgtype.UUID, in creat
 	}
 	payload, _ := json.Marshal(in)
 	fingerprint := sha256.Sum256(payload)
-	// The legacy generate tool trims its keys. A leading space keeps the two namespaces disjoint.
-	key := " create:" + in.IdempotencyKey
-	var project pgtype.UUID
-	err = tx.QueryRow(ctx, `SELECT project_id FROM public.mcp_requests
- WHERE owner_id=$1 AND idempotency_key=$2 AND target_id=$3`, owner, key, illustrationID).Scan(&project)
+	key := designKeyPrefix + in.IdempotencyKey
+	existing, err := q.GetMCPDesignRequest(ctx, dbgen.GetMCPDesignRequestParams{
+		OwnerID: owner, IdempotencyKey: key, TargetID: illustrationID,
+	})
 	if err == nil {
-		existing, err := q.GetMCPRequest(ctx, dbgen.GetMCPRequestParams{OwnerID: owner, ProjectID: project, IdempotencyKey: key})
-		if err != nil {
-			return empty, err
-		}
 		if !bytes.Equal(existing.Fingerprint, fingerprint[:]) {
 			return empty, images.ErrIdempotencyConflict
 		}

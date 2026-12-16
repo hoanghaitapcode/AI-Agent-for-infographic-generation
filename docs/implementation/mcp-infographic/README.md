@@ -12,7 +12,7 @@ Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `cre
 
 | Mã | Phụ trách | Ưu tiên, công | Việc cần bàn giao | Điều kiện nghiệm thu |
 |---|---|---|---|---|
-| MCP-00 | Chung | P0 · đã có code | Tool mới, xác thực, lưu lớp, job, link, chống tạo trùng | Test SDK qua HTTP và PostgreSQL đạt với ảnh fixture |
+| MCP-00 | Chung | P0 · đã nghiệm thu backend | Tool mới, xác thực, lưu lớp, job, link, chống tạo trùng | Test SDK qua HTTP và PostgreSQL đạt với ảnh fixture |
 | MCP-01 | TV1 · MCP và backend | P0 · 0,5 ngày | Kết nối một MCP client thật, cấu hình origin web và Bearer staging, xác nhận cách agent chọn tool | Từ chat chưa có projectId, agent trả đúng editorUrl, hai lần gửi lại cùng key chỉ có một project và một job |
 | MCP-02 | TV2 · Gemini | P0 · 1,5 ngày | Từ nội dung đề xuất thứ tự, bố cục và mô tả ảnh. Validate JSON và dùng bố cục theo quy tắc khi lỗi | Mỗi ý xuất hiện một lần, giữ số và đơn vị, bản kế hoạch đã chọn được lưu để retry nhất quán |
 | MCP-03 | TV3 · GPTi2 và worker | P0 · 1 ngày | Thử minh họa thật cho khung ngang, tinh chỉnh prompt, tỷ lệ và xử lý lỗi | Ảnh đúng chủ đề, không có chữ vẽ sẵn, vừa khung. Lỗi provider vẫn mở được bản chữ và không tự gọi lại có tính phí |
@@ -107,7 +107,10 @@ go -C backend test ./internal/platform/httpserver -run '^TestMCPPostgreSQLIntegr
 ### Tiêu chí hoàn thành demo
 
 - [x] Client SDK tạo được bản có lớp chữ, trả URL đúng route, hai yêu cầu đồng thời tạo cùng job.
-- [x] Worker gắn ảnh fixture vào đúng tài liệu khi revision phù hợp.
+- [x] API web trả bản chữ ở revision 2 cho chủ sở hữu và trả HTTP 404 khi tài khoản khác đọc cùng artifact.
+- [x] Worker gắn ảnh fixture vào đúng tài liệu ở revision 3. API web trả đúng asset của job và giữ nguyên chữ, số liệu, đơn vị.
+- [x] Gửi lại đúng yêu cầu sau khi hoàn tất trả cùng job, link, trạng thái thành công và mã phiên bản ảnh. Đổi nội dung với cùng key trả `idempotency_conflict`.
+- [x] Nếu người dùng đã lưu thay đổi khi chờ ảnh, worker giữ bản đã sửa và lưu ảnh vào lịch sử.
 - [ ] Một phiên chat thật trả link mở đúng dự án, kể cả sau đăng nhập lại.
 - [ ] Gemini chọn bố cục, GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
 - [ ] Mở link trong lúc chạy, nhận ảnh và xử lý xung đột trên web. Xác minh sửa chữ, kéo khung, lịch sử và PNG cả mobile lẫn dark mode.

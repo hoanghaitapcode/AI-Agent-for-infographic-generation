@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"infocraft.local/api/internal/artifacts"
+	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
 	infomcp "infocraft.local/api/internal/mcp"
@@ -62,6 +64,8 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") == "Bearer test-a" {
 				r = r.WithContext(identity.WithUserID(r.Context(), owner))
+			} else if r.Header.Get("Authorization") == "Bearer test-b" {
+				r = r.WithContext(identity.WithUserID(r.Context(), other))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -240,6 +244,41 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		if design["editorUrl"] != want || design["jobId"] == nil {
 			t.Fatalf("unexpected design: %v", design)
 		}
+		readDesign := func(token string, expectedStatus int) editing.Spec {
+			t.Helper()
+			path := fmt.Sprintf("/api/v1/projects/%s/artifacts/%s", design["projectId"], design["artifactId"])
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if res.StatusCode != expectedStatus {
+				t.Fatalf("artifact GET returned %d, expected %d", res.StatusCode, expectedStatus)
+			}
+			if expectedStatus != http.StatusOK {
+				return editing.Spec{}
+			}
+			var result artifacts.Result
+			if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+				t.Fatal(err)
+			}
+			spec, err := editing.Parse(result.Document)
+			if err != nil || spec.DocumentID.String() != design["artifactId"] || spec.Revision != result.Artifact.Revision {
+				t.Fatalf("editor document and metadata disagree: %v", err)
+			}
+			return spec
+		}
+		readDesign("test-b", http.StatusNotFound)
+		draft := readDesign("test-a", http.StatusOK)
+		if draft.Revision != 2 || len(draft.Elements) != 4 || draft.Elements[0]["assetId"] != nil ||
+			draft.Elements[1]["text"] != args["title"] || draft.Elements[2]["text"] != "25% hộ dân" || draft.Elements[3]["text"] != "12 lít/ngày" {
+			t.Fatalf("unexpected initial layers: %+v", draft.Elements)
+		}
 		args["title"] = "Thay đổi"
 		if reply, err := call(a, "create_infographic", args); err != nil || !reply.IsError || !strings.Contains(reply.Content[0].(*sdk.TextContent).Text, "idempotency_conflict") {
 			t.Fatalf("conflict: %v %v", reply, err)
@@ -253,14 +292,20 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 				break
 			}
 		}
-		var revision int
-		var illustration, heading, point string
-		err := pool.QueryRow(ctx, `SELECT d.revision, d.spec#>>'{elements,0,assetId}',d.spec#>>'{elements,1,text}',d.spec#>>'{elements,2,text}'
-		 FROM documents d JOIN projects p ON p.id=d.project_id JOIN jobs j ON j.document_id=d.id
-		 WHERE d.id=$1 AND p.owner_id=$2 AND j.id=$3 AND j.status='succeeded'
-		 AND j.result_asset_id::text=d.spec#>>'{elements,0,assetId}'`, design["artifactId"], owner, design["jobId"]).Scan(&revision, &illustration, &heading, &point)
-		if err != nil || revision != 3 || illustration == "" || heading != "Nước sạch" || point != "25% hộ dân" {
-			t.Fatalf("saved layers: revision=%d title=%s point=%s err=%v", revision, heading, point, err)
+		args["title"] = "Nước sạch"
+		reply, err := call(a, "create_infographic", args)
+		if err != nil || reply.IsError {
+			t.Fatalf("replay after completion: %v %v", reply, err)
+		}
+		completed := reply.StructuredContent.(map[string]any)
+		if completed["jobId"] != design["jobId"] || completed["editorUrl"] != want || completed["status"] != "succeeded" ||
+			completed["resultAssetId"] == nil || completed["versionId"] == nil {
+			t.Fatalf("expected completed original design: %v", completed)
+		}
+		saved := readDesign("test-a", http.StatusOK)
+		if saved.Revision != 3 || len(saved.Elements) != 4 || saved.Elements[0]["assetId"] != completed["resultAssetId"] ||
+			saved.Elements[1]["text"] != args["title"] || saved.Elements[2]["text"] != "25% hộ dân" || saved.Elements[3]["text"] != "12 lít/ngày" {
+			t.Fatalf("unexpected completed layers: %+v", saved.Elements)
 		}
 	})
 
