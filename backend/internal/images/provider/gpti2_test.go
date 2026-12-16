@@ -385,3 +385,36 @@ func TestGPTi2Adapter_CustomSizeAndQuality(t *testing.T) {
 		t.Errorf("expected quality 'medium', got: %v", capturedBody["quality"])
 	}
 }
+
+func TestCompiledImagePromptIsSentWithoutLegacyWrapping(t *testing.T) {
+	const compiled = "IMAGE SPECIFICATIONS\nLanguage: vi\nTEXT LABELS\n120 hộ gia đình"
+	for _, name := range []string{"gpti2", "openai"} {
+		t.Run(name, func(t *testing.T) {
+			sent := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload struct{ Prompt string }
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
+				}
+				sent <- payload.Prompt
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer server.Close()
+			cfg := provider.Config{APIKey: "fixture-key", BaseURL: server.URL, Model: "gpt-image-2", Timeout: 5 * time.Second}
+			req := images.GenerateRequest{Prompt: compiled, Styled: true, Compiled: true}
+			if name == "gpti2" {
+				_, _ = provider.NewGPTi2Adapter(cfg).Execute(context.Background(), req, "fixture")
+			} else {
+				_, _ = provider.NewOpenAIAdapter(cfg).Submit(context.Background(), req)
+			}
+			select {
+			case got := <-sent:
+				if got != compiled {
+					t.Fatalf("provider changed prepared prompt: %q", got)
+				}
+			default:
+				t.Fatal("no generation payload")
+			}
+		})
+	}
+}
