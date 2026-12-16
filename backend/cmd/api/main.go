@@ -77,7 +77,8 @@ func run() error {
 	}()
 	authService := auth.NewService(dbPool)
 	router, worker := httpserver.NewRouterWithWorker(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
-		TextProvider: provider, PlanningService: planningService, MCPTokens: mcpTokens,
+		TextProvider: provider, MCPTokens: mcpTokens,
+		PlanningService: planningService, ApprovedOutlines: planningService,
 	})
 	// The router connects batches to the image workflow, so the coordinator starts after it.
 	background.Go(func() { planningService.RunBatchCoordinator(workerCtx) })

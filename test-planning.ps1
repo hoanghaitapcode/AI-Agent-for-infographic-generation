@@ -1,7 +1,12 @@
-﻿[CmdletBinding()]
+﻿# Run against a local cmd/api connected to a migrated, disposable PostgreSQL DB.
+# With DEV_MODE=true, ENABLE_ARTICLE_PLANNING=true and INFOCRAFT_PLANNING_TEXT_PROVIDER=mock,
+# also set USE_MOCK_IMAGE_ADAPTER=true and run ./test-planning.ps1 -IncludeBatch
+# to check approval, generation, reload and explicit Apply through the normal API.
+[CmdletBinding()]
 param(
     [uri]$ApiBaseUrl = 'http://127.0.0.1:18080',
-    [uri]$WebBaseUrl = 'http://localhost:3000'
+    [uri]$WebBaseUrl = 'http://localhost:3000',
+    [switch]$IncludeBatch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,6 +93,10 @@ $initial = Invoke-Api Get "$planning/workspace"
 Assert-That ($initial.articlePlanning.enabled -and $initial.articlePlanning.textProviderMode -eq 'mock') 'Enable article planning with the mock provider before running the smoke test.'
 Assert-That ($initial.workspace.version -eq 0 -and $null -eq $initial.workspace.analysisId) 'A new workspace must start empty.'
 
+if ($IncludeBatch) {
+    Assert-That ($initial.generationBatch.enabled -and $initial.generationBatch.providerMode -eq 'mock') 'Batch smoke requires the mock image provider and approved-outline wiring.'
+}
+
 # Use a JSON escape so this script also runs in Windows PowerShell 5.1 without a BOM.
 $sourceText = ConvertFrom-Json '"\ud83d\udccc Ca\u0301c h\u1ed9 ph\u00e2n lo\u1ea1i r\u00e1c.\r\nN\u0103m 2025, c\u00f3 120 h\u1ed9 tham gia. Ph\u01b0\u1eddng m\u1edf 3 \u0111i\u1ec3m thu gom."'
 $source = (Invoke-Api Post "$planning/sources" @{
@@ -104,7 +113,8 @@ try {
 $brief = (Invoke-Api Post "$planning/briefs" @{
     content = @{
         goal = 'summarize'; audience = 'Residents'; detail = 'standard'
-        contentLanguage = 'vi'; desiredPageCount = 'auto'; mustKeepNotes = @('120', '999999')
+        contentLanguage = 'vi'; mustKeepNotes = @('120', '999999')
+        desiredPageCount = $(if ($IncludeBatch) { 2 } else { 'auto' })
     }
     idempotencyKey = (New-Key)
 }).brief
@@ -168,7 +178,7 @@ $suggest = @{
     baseWorkspaceVersion = $bound.version; idempotencyKey = (New-Key)
 }
 $directions = (Invoke-Api Post "$planning/direction-sets" $suggest).directionSet
-Assert-That ($directions.catalogVersion -eq 's4-r1') 'Unexpected direction catalog.'
+Assert-That ($directions.catalogVersion -eq 's4-r2') 'Unexpected direction catalog.'
 Assert-That ((@($directions.options | ForEach-Object { $_.format }) -join ',') -eq 'statistics,list') 'Expected grounded statistics followed by list fallback.'
 foreach ($option in $directions.options) {
     Assert-That ($option.style -eq 'minimal' -and $option.palette -eq 'green') 'Brief defaults were not applied to the direction.'
@@ -231,6 +241,13 @@ Assert-That (@($outlineSnapshot.pages).Count -ge 1 -and @($outlineSnapshot.pages
 $unboundOutline = (Invoke-Api Get "$planning/workspace").workspace
 Assert-That ($null -eq $unboundOutline.outlineId -and $null -eq $unboundOutline.approvedOutlineId) 'Worker auto-bound outline without user approval.'
 
+if ($IncludeBatch) {
+    Assert-That (@($outlineSnapshot.pages).Count -eq 2) 'Batch fixture must generate two outline pages.'
+    # Legal outline IDs must work through compilation, request recovery and Apply.
+    $outlineSnapshot.pages[0].id = '_page-1'
+    $outlineSnapshot.pages[1].id = '-page-2'
+}
+
 # S4-06 Outline Draft Save & Approval Smoke Test
 $draftContent = @{
     pages = $outlineSnapshot.pages
@@ -252,6 +269,16 @@ $draftWs = $draftRes.workspace
 Assert-That ($savedDraft.status -eq 'draft' -and $draftWs.version -eq ($selected.version + 1)) 'Draft save failed to increment workspace version or return draft status.'
 Assert-That ($draftWs.outlineId -eq $savedDraft.id -and $null -eq $draftWs.approvedOutlineId) 'Draft save failed to bind outlineId or clear approvedOutlineId.'
 
+if ($IncludeBatch) {
+    $batchPath = "$planning/generation-batches"
+    $unapproved = @{
+        approvedOutlineId = $savedDraft.id; contentHash = $savedDraft.contentHash
+        baseWorkspaceVersion = $draftWs.version; idempotencyKey = (New-Key)
+    }
+    Assert-HttpError 422 { Invoke-Api Post $batchPath $unapproved }
+    Assert-That (@((Invoke-Api Get $batchPath).items).Count -eq 0) 'An unapproved draft created a batch.'
+}
+
 # S4-06 Approve Outline
 $approveReq = @{
     contentHash = $savedDraft.contentHash
@@ -264,6 +291,36 @@ $approvedOutline = $appRes.outline
 $appWs = $appRes.workspace
 Assert-That ($approvedOutline.status -eq 'approved' -and $appWs.approvedOutlineId -eq $savedDraft.id) 'Approval failed to set approved status or bind approvedOutlineId.'
 Assert-That ($appWs.version -eq ($draftWs.version + 1)) 'Approval failed to increment workspace version.'
+
+# S4-07: real API startup, durable worker and coordinator, mock image provider.
+if ($IncludeBatch) {
+    $startRequest = @{
+        approvedOutlineId = $approvedOutline.id; contentHash = $approvedOutline.contentHash
+        baseWorkspaceVersion = $appWs.version; idempotencyKey = (New-Key)
+    }
+    $batch = (Invoke-Api Post $batchPath $startRequest).batch
+    Assert-That ($batch.providerMode -eq 'mock' -and @($batch.pages).Count -eq 2) 'Expected a two-page mock batch.'
+    $replay = (Invoke-Api Post $batchPath $startRequest).batch
+    $list = (Invoke-Api Get "${batchPath}?limit=20").items
+    Assert-That ($replay.id -eq $batch.id -and @($list).Count -eq 1 -and $list[0].id -eq $batch.id) 'Reload or replay did not recover exactly one batch.'
+
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ($batch.status -eq 'running' -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $batch = (Invoke-Api Get "$batchPath/$($batch.id)").batch
+    }
+    Assert-That ($batch.status -eq 'completed') "Batch did not complete: $($batch.status) $($batch.pages.error.code)"
+    Assert-That (($batch.pages.pageId -join ',') -eq '_page-1,-page-2') 'The approved page IDs were not preserved.'
+    Assert-That ($batch.pages[0].imageJobId -ne $batch.pages[1].imageJobId) 'Different pages reused one image job.'
+    foreach ($page in $batch.pages) {
+        Assert-That ($page.state -eq 'succeeded' -and $page.imageJobId -and $page.assetId -and $page.application -eq 'none') 'Expected generated but unapplied pages.'
+        $apply = @{ baseRevision = $page.baseRevision; idempotencyKey = (New-Key) }
+        $result = Invoke-Api Post "$batchPath/$($batch.id)/pages/$($page.pageId)/apply" $apply
+        $applied = $result.batch.pages[$page.index]
+        Assert-That ($applied.application -eq 'applied' -and $result.document.elements[0].assetId -eq $page.assetId) 'Apply did not save the mapped page image.'
+    }
+    Write-Host '[PASS] Unapproved draft rejected; two mock jobs completed; one batch recovered; both pages explicitly applied.'
+}
 
 # S4-06 Editing after approval clears approval
 $postApproveDraftReq = @{

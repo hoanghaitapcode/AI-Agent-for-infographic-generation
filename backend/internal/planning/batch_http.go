@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
@@ -28,9 +29,14 @@ func batchID(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 }
 
 func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc scope) {
-	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey")
+	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling")
 	input := batchInput{OutlineID: f.uuid("approvedOutlineId", false), Version: f.version()}
 	f.read("contentHash", &input.ContentHash, false)
+	if _, present := f.values["imageBilling"]; present {
+		var selection imagebilling.Selection
+		f.read("imageBilling", &selection, false)
+		input.ImageBilling = &selection
+	}
 	key := f.uuid("idempotencyKey", false)
 	if f.err == nil && (input.ContentHash == "" || utf8.RuneCountInString(input.ContentHash) > 128) {
 		f.err = invalidRequest("Invalid content hash.")
@@ -81,7 +87,7 @@ func (s *Service) controlBatchHandler(w http.ResponseWriter, r *http.Request, sc
 		switch {
 		case !slices.Contains([]string{"pause", "resume", "retry_page", "abandon"}, input.Action):
 			f.err = invalidRequest("Unknown batch action.")
-		case retry != (pageID != nil) || (retry && !batchPageID.MatchString(*pageID)):
+		case retry != (pageID != nil) || (retry && !localIDPattern.MatchString(*pageID)):
 			f.err = invalidRequest("pageId is required for retry_page and must be null otherwise.")
 		case retry:
 			input.PageID = *pageID
@@ -105,7 +111,7 @@ func (s *Service) applyPageHandler(w http.ResponseWriter, r *http.Request, sc sc
 	var baseRevision int32
 	f.read("baseRevision", &baseRevision, false)
 	key := f.uuid("idempotencyKey", false)
-	if f.err == nil && (baseRevision < 1 || !batchPageID.MatchString(pageID)) {
+	if f.err == nil && (baseRevision < 1 || !localIDPattern.MatchString(pageID)) {
 		f.err = invalidRequest("Invalid page ID or base revision.")
 	}
 	if f.err != nil {

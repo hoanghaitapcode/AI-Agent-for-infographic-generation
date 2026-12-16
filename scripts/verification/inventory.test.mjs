@@ -27,6 +27,7 @@ const dbCases = [
   ["planning", "TestIntegrationDirectionsRejectStaleLineage"],
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
+  ["planning", "TestIntegrationBatchBYOK"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
   ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -35,19 +36,20 @@ const (
 
 // GenerationBatch is the public view of a batch and its page mapping.
 type GenerationBatch struct {
-	ID                   string      `json:"id"`
-	ProjectID            string      `json:"projectId"`
-	ArtifactID           string      `json:"artifactId"`
-	ApprovedOutlineID    string      `json:"approvedOutlineId"`
-	ContentHash          string      `json:"contentHash"`
-	BaseWorkspaceVersion int64       `json:"baseWorkspaceVersion"`
-	CompilerVersion      string      `json:"compilerVersion"`
-	ProviderMode         string      `json:"providerMode"`
-	Status               string      `json:"status"`
-	IdempotencyKey       string      `json:"idempotencyKey"`
-	CreatedAt            time.Time   `json:"createdAt"`
-	UpdatedAt            time.Time   `json:"updatedAt"`
-	Pages                []BatchPage `json:"pages"`
+	ImageBilling         *imagebilling.Selection `json:"imageBilling,omitempty"`
+	ID                   string                  `json:"id"`
+	ProjectID            string                  `json:"projectId"`
+	ArtifactID           string                  `json:"artifactId"`
+	ApprovedOutlineID    string                  `json:"approvedOutlineId"`
+	ContentHash          string                  `json:"contentHash"`
+	BaseWorkspaceVersion int64                   `json:"baseWorkspaceVersion"`
+	CompilerVersion      string                  `json:"compilerVersion"`
+	ProviderMode         string                  `json:"providerMode"`
+	Status               string                  `json:"status"`
+	IdempotencyKey       string                  `json:"idempotencyKey"`
+	CreatedAt            time.Time               `json:"createdAt"`
+	UpdatedAt            time.Time               `json:"updatedAt"`
+	Pages                []BatchPage             `json:"pages"`
 }
 
 type BatchPage struct {
@@ -78,9 +80,32 @@ func optionalID(id pgtype.UUID) *string {
 	return &value
 }
 
+// Only a validated personal binding may become a paid personal job. A damaged
+// binding must never be interpreted as an omitted (platform) selection.
+func batchBilling(row dbgen.GenerationBatch) (*imagebilling.Selection, error) {
+	stored := imagebilling.Selection{
+		Source: imagebilling.Source(row.BillingSource), Provider: imagebilling.Provider(row.BillingProvider),
+	}
+	if row.BillingCredentialID.Valid {
+		stored.CredentialID = row.BillingCredentialID.String()
+	}
+	if _, err := imagebilling.Normalize(&stored); err != nil {
+		return nil, err
+	}
+	if stored.Source == imagebilling.Platform {
+		return nil, nil // preserve the legacy platform response
+	}
+	return &stored, nil
+}
+
 func batchFromRows(row dbgen.GenerationBatch, pages []dbgen.GenerationBatchPage) (GenerationBatch, error) {
+	billing, err := batchBilling(row)
+	if err != nil {
+		return GenerationBatch{}, err
+	}
 	batch := GenerationBatch{
-		ID: row.ID.String(), ProjectID: row.ProjectID.String(), ArtifactID: row.ArtifactID.String(),
+		ImageBilling: billing,
+		ID:           row.ID.String(), ProjectID: row.ProjectID.String(), ArtifactID: row.ArtifactID.String(),
 		ApprovedOutlineID: row.ApprovedOutlineID.String(), ContentHash: row.ContentHash,
 		BaseWorkspaceVersion: row.BaseWorkspaceVersion, CompilerVersion: row.CompilerVersion,
 		ProviderMode: row.ProviderMode, Status: row.Status, IdempotencyKey: row.IdempotencyKey.String(),
