@@ -30,7 +30,7 @@ func (s *Service) SuggestDesign(ctx context.Context, ownerID, projectID string, 
 	input = infographic.NormalizeInput(input)
 	result, err := s.designCache.Resolve(ctx, infographic.DesignScope{OwnerID: ownerID, ProjectID: projectID}, input)
 	if errors.Is(err, infographic.ErrAnalysisUnavailable) || errors.Is(err, infographic.ErrInvalidDesign) {
-		return infographic.DesignSnapshot{Design: infographic.Design{Recommendations: infographic.FallbackRecommendations(input)}}, nil
+		return infographic.DesignSnapshot{Design: infographic.Design{Recommendations: infographic.FallbackRecommendations(input), RecommendationsFallback: true}}, nil
 	}
 	return result, err
 }

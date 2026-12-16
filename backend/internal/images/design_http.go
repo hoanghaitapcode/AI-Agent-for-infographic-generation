@@ -36,6 +36,7 @@ func (h *Handler) SuggestDesigns(w http.ResponseWriter, r *http.Request) {
 		httpapi.JSON(w, http.StatusOK, struct {
 			AnalysisID      string                       `json:"analysisId,omitempty"`
 			Recommendations []infographic.Recommendation `json:"recommendations"`
-		}{result.ID, result.Design.Recommendations})
+			Fallback        bool                         `json:"fallback,omitempty"`
+		}{result.ID, result.Design.Recommendations, result.Design.RecommendationsFallback})
 	}
 }
