@@ -150,6 +150,15 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 
 	// 2. State machine
 	if job.ExecutionPhase == "reserved" {
+		req, err := prepareImageRequest(ctx, w.service, job)
+		if err != nil {
+			var failure *ClassifiedError
+			if !errors.As(err, &failure) {
+				return err
+			}
+			_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, failure.Code, failure.Message)
+			return finishErr
+		}
 		// CAS transition: reserved -> dispatching trước khi gọi provider
 		claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
 		if err != nil {
@@ -164,7 +173,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		defer cancelExec()
 
 		private := job.isBYOK()
-		execRes, execErr := w.executeJob(execCtx, job)
+		execRes, execErr := w.executePreparedJob(execCtx, job, req)
 
 		if execErr != nil {
 			if private {
@@ -264,7 +273,14 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 }
 
 func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
-	req := GenerateRequest{Styled: job.StyleID != "", Prompt: job.ProviderPrompt(job.Prompt), IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
+	req, err := prepareImageRequest(ctx, w.service, job)
+	if err != nil {
+		return ImageResult{}, err
+	}
+	return w.executePreparedJob(ctx, job, req)
+}
+
+func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
 	private := job.isBYOK()
 	if job.Kind != JobKindEdit {
 		if private {
