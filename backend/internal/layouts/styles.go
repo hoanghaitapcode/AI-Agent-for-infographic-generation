@@ -2,12 +2,15 @@ package layouts
 
 import (
 	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
 	"strings"
 )
 
 // InfoCraft rendering recipes share the stable IDs used by Studio and Batch.
 //
-//go:embed styles/*.md
+//go:embed styles.json styles/*.md
 var styleFiles embed.FS
 
 // Style identifiers are immutable recipes. Publish changed recipes under new IDs.
@@ -19,58 +22,80 @@ type Style struct {
 	Recommended string `json:"recommendedLayout"`
 }
 
-var styles = []Style{
-	{"craft-handmade", "Cắt giấy", "craft handmade", 1, "circular-flow"},
-	{"technical-schematic", "Bản vẽ kỹ thuật", "technical schematic", 4, "dense-modules"},
-	{"storybook-watercolor", "Màu nước", "storybook watercolor", 1, "circular-flow"},
-	{"chalkboard", "Bảng phấn", "chalkboard", 2, "linear-progression"},
-	{"bold-graphic", "Pop art", "bold graphic", 5, "bento-grid"},
-	{"claymation", "Đất sét 3D", "claymation", 3, "circular-flow"},
-	{"hand-drawn-edu", "Vẽ tay giáo dục", "hand drawn edu", 2, "linear-progression"},
-	{"aged-academia", "Học thuật cổ", "aged academia", 2, "winding-roadmap"},
-	{"origami", "Gấp giấy", "origami", 1, "linear-progression"},
-	{"morandi-journal", "Nhật ký Morandi", "morandi journal", 1, "bento-grid"},
-	{"kawaii", "Dễ thương", "kawaii", 3, "circular-flow"},
-	{"lego-brick", "Khối lắp ghép", "lego brick", 3, "bento-grid"},
-	{"ui-wireframe", "Khung giao diện", "ui wireframe", 4, "dense-modules"},
-	{"pop-laboratory", "Phòng thí nghiệm", "pop laboratory", 4, "dense-modules"},
-	{"subway-map", "Bản đồ tuyến", "subway map", 4, "linear-progression"},
-	{"ikea-manual", "Sổ hướng dẫn", "ikea manual", 4, "linear-progression"},
-	{"knolling", "Sắp đặt vật thể", "knolling", 4, "bento-grid"},
-	{"corporate-memphis", "Doanh nghiệp", "corporate memphis", 5, "bento-grid"},
-	{"cyberpunk-neon", "Neon", "cyberpunk neon", 5, "dense-modules"},
-	{"pixel-art", "Điểm ảnh", "pixel art", 5, "bento-grid"},
-	{"retro-pop-grid", "Retro hình học", "retro pop grid", 5, "bento-grid"},
-	{"retro-popup-pop", "Retro cắt dán", "retro popup pop", 5, "bento-grid"},
+type styleRecipe struct {
+	sections reference
+	legacy   string
 }
 
-func Styles() []Style { return append([]Style(nil), styles...) }
+type styleCatalog struct {
+	options []Style
+	recipes map[string]styleRecipe
+}
+
+var styles = mustLoadStyles()
+
+func mustLoadStyles() *styleCatalog {
+	result, err := loadStyles(styleFiles, current)
+	if err != nil {
+		panic(err)
+	}
+	return result
+}
+
+func loadStyles(source fs.FS, layouts *catalog) (*styleCatalog, error) {
+	raw, err := fs.ReadFile(source, "styles.json")
+	if err != nil {
+		return nil, err
+	}
+	result := &styleCatalog{recipes: make(map[string]styleRecipe)}
+	if err := json.Unmarshal(raw, &result.options); err != nil {
+		return nil, fmt.Errorf("styles.json: %w", err)
+	}
+	if len(result.options) == 0 {
+		return nil, fmt.Errorf("styles.json: empty style catalog")
+	}
+	for _, s := range result.options {
+		_, exists := result.recipes[s.ID]
+		if exists || !layoutID.MatchString(s.ID) || strings.TrimSpace(s.VI) == "" || strings.TrimSpace(s.EN) == "" || s.Group < 1 || s.Group > 5 || layouts.sections[s.Recommended] == nil {
+			return nil, fmt.Errorf("styles.json: invalid or duplicate style metadata: %q", s.ID)
+		}
+		path := "styles/" + s.ID + ".md"
+		data, err := fs.ReadFile(source, path)
+		if err != nil {
+			return nil, err
+		}
+		md := strings.TrimSpace(strings.ReplaceAll(string(data), "\r\n", "\n"))
+		parts, err := parseReference(s.ID, md, "Color Palette", "Visual Elements", "Typography", "Best For")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if parts[summary] == "" {
+			return nil, fmt.Errorf("%s: missing description", path)
+		}
+		result.recipes[s.ID] = styleRecipe{
+			sections: parts,
+			// Jobs saved before the design compiler require the original recipe.
+			legacy: "\n[Visual style: " + s.EN + "]\n" + md +
+				"\nApply this reference to the artwork and lettering only. Preserve the requested layout, Text Placement, explicit colors, facts, language, accents and proper nouns. Render legible titles, labels and captions as directed unless explicitly asked for no text. Do not print design instructions or examples.",
+		}
+	}
+	paths, err := fs.Glob(source, "styles/*.md")
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) != len(result.options) {
+		return nil, fmt.Errorf("styles.json: unlisted style reference")
+	}
+	return result, nil
+}
+
+func Styles() []Style { return append([]Style(nil), styles.options...) }
 func ValidStyle(id string) bool {
-	if id == "" {
-		return true
-	}
-	for _, s := range styles {
-		if s.ID == id {
-			return true
-		}
-	}
-	return false
+	_, ok := styles.recipes[id]
+	return id == "" || ok
 }
 
-func styleGuidance(id string) string {
-	if id == "" {
-		return ""
-	}
-	for _, style := range styles {
-		if style.ID == id {
-			source, err := styleFiles.ReadFile("styles/" + id + ".md")
-			if err != nil {
-				panic(err)
-			}
-			markdown := strings.TrimSpace(strings.ReplaceAll(string(source), "\r\n", "\n"))
-			return "\n[Visual style: " + style.EN + "]\n" + markdown +
-				"\nApply this reference to the artwork and lettering only. Preserve the requested layout, Text Placement, explicit colors, facts, language, accents and proper nouns. Render legible titles, labels and captions as directed unless explicitly asked for no text. Do not print design instructions or examples."
-		}
-	}
-	return ""
-}
+func StyleDescription(id string) string { return styles.recipes[id].sections[summary] }
+func StyleBestFor(id string) string     { return styles.recipes[id].sections["Best For"] }
+
+func styleGuidance(id string) string { return styles.recipes[id].legacy }

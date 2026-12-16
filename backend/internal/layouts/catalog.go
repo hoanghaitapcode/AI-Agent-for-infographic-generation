@@ -33,7 +33,7 @@ type metadata struct {
 
 type catalog struct {
 	options  []Option
-	sections map[string]map[string]string
+	sections map[string]reference
 }
 
 var layoutID = regexp.MustCompile("^[a-z]+(-[a-z]+)*$")
@@ -70,7 +70,7 @@ func loadCatalog(source fs.FS) (*catalog, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no layout references")
 	}
-	result := &catalog{sections: make(map[string]map[string]string)}
+	result := &catalog{sections: make(map[string]reference)}
 	for _, path := range paths {
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "references/"), ".md")
 		index, ok := order[id]
@@ -81,7 +81,7 @@ func loadCatalog(source fs.FS) (*catalog, error) {
 		if err != nil {
 			return nil, err
 		}
-		parts, err := parseReference(id, string(raw))
+		parts, err := parseReference(id, string(raw), "Structure", "Best For", "Visual Elements", "Text Placement")
 		if err != nil {
 			return nil, err
 		}
