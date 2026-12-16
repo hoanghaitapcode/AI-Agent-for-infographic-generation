@@ -2,6 +2,7 @@ package planning
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/infographic"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
@@ -199,14 +201,28 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 // submitPage reserves the image job outside any transaction. The image module
 // replays the stored job for a repeated key, so a lost response is harmless.
 func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection, styleID string) error {
-	job, submitErr := s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
-		OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
-		BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
-		ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{StyleID: styleID, LayoutID: page.LayoutID},
-	})
+	var snapshot *infographic.PromptDesign
+	var submitErr error
+	if len(page.DesignSnapshot) > 0 {
+		snapshot = &infographic.PromptDesign{}
+		if err := json.Unmarshal(page.DesignSnapshot, snapshot); err != nil {
+			submitErr = infographic.ErrInvalidPromptDesign
+		}
+	}
+	var job *images.Job
+	if submitErr == nil {
+		job, submitErr = s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
+			OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
+			BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
+			ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{StyleID: styleID, LayoutID: page.LayoutID},
+			ApprovedDesign: snapshot,
+		})
+	}
 	var failure []byte
 	switch {
 	case submitErr == nil:
+	case errors.Is(submitErr, infographic.ErrInvalidPromptDesign):
+		failure = pageError("design_content_invalid", "The approved page snapshot could not be loaded.", false)
 	case errors.Is(submitErr, images.ErrImageCredentialNotFound):
 		failure = pageError("image_credential_not_found", "The selected image credential is unavailable.", false)
 	case errors.Is(submitErr, images.ErrProviderUnavailable):

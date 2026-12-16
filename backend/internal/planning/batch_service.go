@@ -335,10 +335,14 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if err := json.Unmarshal(saved, &prepared); err != nil {
 			return GenerationBatch{}, err
 		}
+		snapshot, err := json.Marshal(page.DesignSnapshot)
+		if err != nil {
+			return GenerationBatch{}, err
+		}
 		if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
 			BatchID: row.ID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
 			OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
-			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID,
+			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID, DesignSnapshot: snapshot,
 		}); err != nil {
 			return GenerationBatch{}, err
 		}

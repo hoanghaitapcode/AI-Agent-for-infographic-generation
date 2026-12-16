@@ -196,8 +196,8 @@ func (q *Queries) InsertGenerationBatch(ctx context.Context, arg InsertGeneratio
 
 const insertGenerationBatchPage = `-- name: InsertGenerationBatchPage :exec
 INSERT INTO generation_batch_pages (
-    batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, layout_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, layout_id, design_snapshot
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertGenerationBatchPageParams struct {
@@ -211,6 +211,7 @@ type InsertGenerationBatchPageParams struct {
 	Prompt           string      `json:"prompt"`
 	PromptHash       string      `json:"prompt_hash"`
 	LayoutID         string      `json:"layout_id"`
+	DesignSnapshot   []byte      `json:"design_snapshot"`
 }
 
 func (q *Queries) InsertGenerationBatchPage(ctx context.Context, arg InsertGenerationBatchPageParams) error {
@@ -225,12 +226,13 @@ func (q *Queries) InsertGenerationBatchPage(ctx context.Context, arg InsertGener
 		arg.Prompt,
 		arg.PromptHash,
 		arg.LayoutID,
+		arg.DesignSnapshot,
 	)
 	return err
 }
 
 const listGenerationBatchPages = `-- name: ListGenerationBatchPages :many
-SELECT batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, attempt, image_idempotency_key, image_job_id, asset_id, state, error, application, applied_revision, apply_idempotency_key, updated_at, layout_id FROM generation_batch_pages WHERE batch_id = $1 ORDER BY page_index
+SELECT batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, attempt, image_idempotency_key, image_job_id, asset_id, state, error, application, applied_revision, apply_idempotency_key, updated_at, layout_id, design_snapshot FROM generation_batch_pages WHERE batch_id = $1 ORDER BY page_index
 `
 
 func (q *Queries) ListGenerationBatchPages(ctx context.Context, batchID pgtype.UUID) ([]GenerationBatchPage, error) {
@@ -263,6 +265,7 @@ func (q *Queries) ListGenerationBatchPages(ctx context.Context, batchID pgtype.U
 			&i.ApplyIdempotencyKey,
 			&i.UpdatedAt,
 			&i.LayoutID,
+			&i.DesignSnapshot,
 		); err != nil {
 			return nil, err
 		}
