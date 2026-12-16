@@ -25,8 +25,8 @@ func (s Selection) Accepts(prompt string) bool {
 	return s.Valid() && utf8.RuneCountInString(prompt) <= MaxPromptChars
 }
 
-// ProviderPrompt is the only point where new selections become instructions.
-// Old jobs and batch prompts may already contain an inline layout suffix.
+// ProviderPrompt preserves the legacy free-form path, including existing
+// jobs and batch prompts that may already contain an inline layout suffix.
 func (s Selection) ProviderPrompt(prompt string) string {
 	return s.layoutPrompt(prompt) + styleGuidance(s.StyleID)
 }
