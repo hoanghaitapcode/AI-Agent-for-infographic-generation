@@ -264,7 +264,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 }
 
 func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
-	req := GenerateRequest{Prompt: job.ProviderPrompt(job.Prompt), IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality}
+	req := GenerateRequest{Prompt: job.ProviderPrompt(job.Prompt), IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality, IllustrationOnly: job.IllustrationOnly}
 	private := job.isBYOK()
 	if job.Kind != JobKindEdit {
 		if private {

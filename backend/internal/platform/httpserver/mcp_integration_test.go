@@ -21,6 +21,7 @@ import (
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/mock"
+	"infocraft.local/api/internal/images/provider"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/dbgen"
@@ -332,6 +333,8 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			AND r.design_plan->'order'='[1,0]'::jsonb
 			AND r.design_plan->>'illustrationBrief'='Two blue water drops'
 			AND j.request_payload->>'prompt' LIKE '%Two blue water drops'
+			AND j.request_payload->>'size'='1280x544'
+			AND j.request_payload->>'illustrationOnly'='true'
 			FROM mcp_requests r JOIN jobs j ON j.document_id=r.artifact_id
 			WHERE j.id=$1`, design["jobId"]).Scan(&planMatches)
 		if err != nil || !planMatches {
@@ -349,6 +352,48 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			saved.Elements[1]["text"] != args["title"] || saved.Elements[2]["text"] != "12 lít/ngày" || saved.Elements[3]["text"] != "25% hộ dân" {
 			t.Fatalf("unexpected completed layers: %+v", saved.Elements)
 		}
+
+		t.Run("GPTi2 failure keeps text and never resubmits", func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var payload struct{ Prompt, Size string }
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil ||
+					r.URL.Path != "/images/generations" || payload.Size != "1280x544" ||
+					!strings.HasSuffix(payload.Prompt, "Two blue water drops") ||
+					!strings.Contains(payload.Prompt, "No typography") || strings.Contains(payload.Prompt, "25%") {
+					t.Errorf("unexpected illustration request: %v %+v", err, payload)
+				}
+				w.WriteHeader(http.StatusGatewayTimeout)
+				_, _ = io.WriteString(w, `{"error":{"message":"cannot complete synchronously"}}`)
+			}))
+			defer upstream.Close()
+			_, failureWorker := NewRouterWithWorker(pool, webAuth, cfg, Adapters{
+				ImageAdapter: provider.NewGPTi2Adapter(provider.Config{BaseURL: upstream.URL, APIKey: "test"}),
+				AssetStore:   store, StagingStore: images.NewFileStagingStore(t.TempDir()),
+			})
+			args["idempotencyKey"] = "illustration-timeout"
+			create := func() map[string]any {
+				t.Helper()
+				response, err := call(a, "create_infographic", args)
+				if err != nil || response.IsError {
+					t.Fatalf("create: %v %v", response, err)
+				}
+				return response.StructuredContent.(map[string]any)
+			}
+			design = create()
+			if processed, err := failureWorker.ProcessOne(ctx); err != nil || !processed {
+				t.Fatalf("worker: %t %v", processed, err)
+			}
+			replay := create()
+			if replay["status"] != "failed" || replay["editorUrl"] != design["editorUrl"] || replay["jobId"] != design["jobId"] || calls.Load() != 1 {
+				t.Fatalf("unexpected replay: %v, upstream calls: %d", replay, calls.Load())
+			}
+			textOnly := readDesign("test-a", http.StatusOK)
+			if textOnly.Revision != 2 || textOnly.Elements[0]["assetId"] != nil || textOnly.Elements[2]["text"] != "12 lít/ngày" {
+				t.Fatalf("lost editable draft: %+v", textOnly.Elements)
+			}
+		})
 	})
 
 	t.Run("preserve edits during generation", func(t *testing.T) {

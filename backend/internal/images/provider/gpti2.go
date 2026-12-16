@@ -197,7 +197,10 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 		quality = req.Quality
 	}
 
-	formattedPrompt := FormatInfographicPrompt(req.Prompt)
+	formattedPrompt := req.Prompt
+	if !req.IllustrationOnly {
+		formattedPrompt = FormatInfographicPrompt(req.Prompt)
+	}
 	payload := gpti2Request{
 		Model:      a.cfg.Model,
 		Prompt:     formattedPrompt,
@@ -279,7 +282,7 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 			errMsg = strings.ToLower(gErr.Error.Message)
 		}
 		// Tự động chuyển sang endpoint bất đồng bộ /images/jobs nếu GPTi2 yêu cầu do timeout hoặc cỡ ảnh
-		if !a.personalBilling && (strings.Contains(errMsg, "longer than") || strings.Contains(errMsg, "synchronously") || strings.Contains(errMsg, "jobs") || strings.Contains(errMsg, "async_required")) {
+		if !a.personalBilling && !req.IllustrationOnly && (strings.Contains(errMsg, "longer than") || strings.Contains(errMsg, "synchronously") || strings.Contains(errMsg, "jobs") || strings.Contains(errMsg, "async_required")) {
 			a.diagnostic("[GPTi2Adapter] Auto-falling back to async jobs endpoint: %s", errMsg)
 			return a.executeAsyncJob(ctx, req, payload, key, jobID)
 		}

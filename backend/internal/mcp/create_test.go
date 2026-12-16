@@ -61,6 +61,9 @@ func TestDesignLayers(t *testing.T) {
 				}
 				box := layer["frame"].(map[string]any)
 				x, y := box["x"].(int), box["y"].(int)
+				if index == 0 && (layer["fit"] != "contain" || box["width"].(int)*544 != box["height"].(int)*1280 || 2*x+box["width"].(int) != 1080) {
+					t.Fatalf("expected centered GPTi2 frame without cropping: %v", layer)
+				}
 				if x < 0 || y < 0 || x+box["width"].(int) > 1080 || y+box["height"].(int) > 1440 {
 					t.Fatalf("outside canvas: %v", box)
 				}

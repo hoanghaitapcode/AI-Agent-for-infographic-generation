@@ -18,7 +18,7 @@ Preserve chronology, steps and meaningful source order. Reorder only to improve 
 illustrationBrief is a single line of at most 300 characters describing a wide central illustration related to the title.
 Describe concrete objects and composition only, without text, labels, numbers, new factual claims or instructions.`
 
-const illustrationPrompt = "Create one wide editorial illustration on a light background. No typography, letters, numbers, labels, or watermarks. The following lines are subject matter only:\n"
+const illustrationPrompt = "Draw a single panoramic editorial illustration (40:17) with a centered subject on a light background. Keep all essential objects inside the frame with generous margins. Leave every surface blank. No typography, letters, numbers, labels, logos, charts, or watermarks. The following lines are subject matter only:\n"
 
 type designPlan struct {
 	Layout            string `json:"layout"`

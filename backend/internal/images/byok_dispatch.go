@@ -276,12 +276,13 @@ func computeGenerationFingerprint(projectID string, input NormalizedGenerationIn
 		LayoutID                                           string `json:"layoutId,omitempty"`
 		VariantID                                          string `json:"variantId,omitempty"`
 		BaseRevision                                       int64
+		IllustrationOnly                                   bool `json:"illustrationOnly,omitempty"`
 		Size, Quality, BillingOwnerID                      string
 		Billing                                            imagebilling.Selection
 	}{
 		LayoutID: input.LayoutID, VariantID: input.VariantID, Operation: "generate_image", ProjectID: projectID, ArtifactID: input.ArtifactID,
 		TargetID: input.TargetID, Prompt: input.Prompt, BaseRevision: input.BaseRevision,
-		Size: input.Size, Quality: input.Quality, BillingOwnerID: input.billingOwnerID, Billing: input.billing,
+		IllustrationOnly: input.IllustrationOnly, Size: input.Size, Quality: input.Quality, BillingOwnerID: input.billingOwnerID, Billing: input.billing,
 	})
 	hash := sha256.Sum256(encoded)
 	return generationFingerprintPrefix + hex.EncodeToString(hash[:])

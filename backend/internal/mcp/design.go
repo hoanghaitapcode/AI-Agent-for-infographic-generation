@@ -29,7 +29,7 @@ func designLayers(in createInput) []map[string]any {
 	}
 	layers := []map[string]any{
 		{"id": illustrationID, "kind": "image", "assetId": nil, "fit": "contain", "altText": in.Title,
-			"frame": frame(64, 300, 952, 368), "locks": unlocked()},
+			"frame": frame(100, 300, 880, 374), "locks": unlocked()},
 		text("title", "heading", in.Title, frame(64, 48, 952, 240), 48, "700", "#10574D"),
 	}
 	columns := 1

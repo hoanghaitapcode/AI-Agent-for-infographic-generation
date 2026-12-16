@@ -95,6 +95,7 @@ type Job struct {
 	Retryable          bool       `json:"retryable,omitempty"`
 	Size               string     `json:"size,omitempty"`
 	Quality            string     `json:"quality,omitempty"`
+	IllustrationOnly   bool       `json:"-"`
 
 	billing        imagebilling.Selection // intentionally not serialized to API clients
 	billingOwnerID string
@@ -130,18 +131,19 @@ type GenerationScope struct {
 
 type NormalizedGenerationInput struct {
 	layouts.Selection
-	Kind            string
-	ArtifactID      string
-	TargetID        string
-	BaseRevision    int64
-	SourceAssetID   string
-	SourceVersionID string
-	Prompt          string
-	IdempotencyKey  string
-	Fingerprint     string
-	DocumentSpec    []byte
-	Size            string
-	Quality         string
+	Kind             string
+	ArtifactID       string
+	TargetID         string
+	BaseRevision     int64
+	SourceAssetID    string
+	SourceVersionID  string
+	Prompt           string
+	IdempotencyKey   string
+	Fingerprint      string
+	DocumentSpec     []byte
+	Size             string
+	Quality          string
+	IllustrationOnly bool
 
 	billing           imagebilling.Selection
 	billingOwnerID    string
@@ -150,16 +152,17 @@ type NormalizedGenerationInput struct {
 
 type GenerateImageParams struct {
 	layouts.Selection
-	OwnerID        string
-	ProjectID      string
-	TargetID       string
-	BaseRevision   int64
-	Prompt         string
-	IdempotencyKey string
-	ArtifactID     string
-	Size           string
-	Quality        string
-	ImageBilling   *imagebilling.Selection
+	OwnerID          string
+	ProjectID        string
+	TargetID         string
+	BaseRevision     int64
+	Prompt           string
+	IdempotencyKey   string
+	ArtifactID       string
+	Size             string
+	Quality          string
+	IllustrationOnly bool
+	ImageBilling     *imagebilling.Selection
 }
 
 type ProviderInfo struct {
@@ -464,6 +467,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		Prompt:             input.Prompt,
 		Size:               input.Size,
 		Quality:            input.Quality,
+		IllustrationOnly:   input.IllustrationOnly,
 		CreatedAt:          time.Now(),
 		UpdatedAt:          time.Now(),
 		RequestFingerprint: input.Fingerprint,
@@ -742,7 +746,7 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 	if strings.HasPrefix(input.Fingerprint, generationFingerprintPrefix) {
 		// Old platform rows did not hash image options. Compare stored values
 		// as well, and use their original hash rather than treating them as v2.
-		if existing.Size != input.Size || existing.Quality != input.Quality {
+		if existing.Size != input.Size || existing.Quality != input.Quality || existing.IllustrationOnly != input.IllustrationOnly {
 			return false
 		}
 		if existing.RequestFingerprint != "" {
@@ -1050,6 +1054,9 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	}
 	if job.Size != "" {
 		payloadMap["size"] = job.Size
+	}
+	if job.IllustrationOnly {
+		payloadMap["illustrationOnly"] = true
 	}
 	if job.Quality != "" {
 		payloadMap["quality"] = job.Quality
@@ -1368,6 +1375,9 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	if input.Size != "" {
 		payloadMap["size"] = input.Size
 	}
+	if input.IllustrationOnly {
+		payloadMap["illustrationOnly"] = true
+	}
 	if input.Quality != "" {
 		payloadMap["quality"] = input.Quality
 	}
@@ -1661,6 +1671,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 
 	var selection layouts.Selection
+	var illustrationOnly bool
 	var promptStr, sizeStr, qualityStr, billingOwnerID string
 	var sourceAssetID, sourceVersionID string
 	var billing imagebilling.Selection
@@ -1673,17 +1684,19 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	if len(row.RequestPayload) > 0 {
 		var payload struct {
 			layouts.Selection
-			Prompt        string          `json:"prompt"`
-			Size          string          `json:"size"`
-			Quality       string          `json:"quality"`
-			ProviderMode  string          `json:"providerMode"`
-			Billing       json.RawMessage `json:"imageBilling"`
-			BillingOwner  string          `json:"imageBillingOwnerId"`
-			SourceAsset   string          `json:"sourceAssetId"`
-			ParentVersion string          `json:"parentVersionId"`
+			Prompt           string          `json:"prompt"`
+			Size             string          `json:"size"`
+			Quality          string          `json:"quality"`
+			IllustrationOnly bool            `json:"illustrationOnly"`
+			ProviderMode     string          `json:"providerMode"`
+			Billing          json.RawMessage `json:"imageBilling"`
+			BillingOwner     string          `json:"imageBillingOwnerId"`
+			SourceAsset      string          `json:"sourceAssetId"`
+			ParentVersion    string          `json:"parentVersionId"`
 		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			selection = payload.Selection
+			illustrationOnly = payload.IllustrationOnly
 			promptStr, sizeStr, qualityStr = payload.Prompt, payload.Size, payload.Quality
 			if payload.ProviderMode != "" && !privateProvider {
 				providerMode = payload.ProviderMode
@@ -1764,6 +1777,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		Prompt:             promptStr,
 		Size:               sizeStr,
 		Quality:            qualityStr,
+		IllustrationOnly:   illustrationOnly,
 		CreatedAt:          row.CreatedAt.Time,
 		UpdatedAt:          row.UpdatedAt.Time,
 		RequestFingerprint: reqFingerprint,
@@ -2141,6 +2155,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		DocumentSpec:      docSpec,
 		Size:              params.Size,
 		Quality:           params.Quality,
+		IllustrationOnly:  params.IllustrationOnly,
 		billing:           billing,
 		legacyFingerprint: computeRequestFingerprint(params.ProjectID, resolvedDocID, params.TargetID, params.BaseRevision, params.Prompt),
 	}
@@ -2221,10 +2236,11 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 
 	// 7. Submit to external adapter using derived provider request key
 	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
-		Prompt:         job.ProviderPrompt(job.Prompt),
-		IdempotencyKey: job.ProviderRequestKey,
-		Size:           job.Size,
-		Quality:        job.Quality,
+		Prompt:           job.ProviderPrompt(job.Prompt),
+		IdempotencyKey:   job.ProviderRequestKey,
+		Size:             job.Size,
+		Quality:          job.Quality,
+		IllustrationOnly: job.IllustrationOnly,
 	})
 	if submitErr != nil {
 		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())

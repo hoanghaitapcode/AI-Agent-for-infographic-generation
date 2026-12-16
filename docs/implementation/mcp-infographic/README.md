@@ -4,7 +4,7 @@
 
 Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `create_infographic` một lần, nhận đường dẫn riêng tư và gửi lại cho người dùng. Khi mở link bằng tài khoản InfoCraft tương ứng, người dùng thấy tiêu đề và từng ý độc lập, có thể sửa chữ, di chuyển khung, lưu và xuất PNG trên web.
 
-**Phạm vi đã triển khai trong backend** gồm tạo dự án, lập kế hoạch bố cục bằng Gemini hoặc quy tắc, lưu artifact và các lớp, tạo job ảnh và trả link Layers. Worker sinh ảnh bất đồng bộ. Nhóm sẽ kiểm tra ảnh GPTi2 thật và trải nghiệm mở web khi job đang chạy ở MCP-03 và MCP-04.
+**Phạm vi đã triển khai trong backend** gồm tạo dự án, lập kế hoạch bố cục bằng Gemini hoặc quy tắc, lưu artifact và các lớp, tạo job ảnh và trả link Layers. Worker sinh ảnh bất đồng bộ. MCP-03 đã kiểm tra ảnh GPTi2 thật sau khi job hoàn tất. MCP-04 phụ trách tab đã mở lúc job đang chạy.
 
 ## Chia việc cho nhóm 4 người
 
@@ -15,7 +15,7 @@ Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `cre
 | MCP-00 | Chung | P0 · đã nghiệm thu backend | Tool mới, xác thực, lưu lớp, job, link, chống tạo trùng | Test SDK qua HTTP và PostgreSQL đạt với ảnh fixture |
 | MCP-01 | TV1 · MCP và backend | P0 · đã nghiệm thu trên môi trường riêng tại máy | Kết nối client chat, cấu hình origin web và Bearer thử nghiệm, xác nhận cách agent chọn tool | Từ chat chưa có projectId, agent trả đúng editorUrl, hai lần gửi lại cùng key chỉ có một project và một job |
 | MCP-02 | TV2 · Gemini | P0 · đã thử Gemini thật | Từ nội dung đề xuất thứ tự, bố cục và mô tả ảnh. Kiểm tra JSON và dùng bố cục theo quy tắc khi lỗi | Mỗi ý xuất hiện một lần, giữ số và đơn vị, bản kế hoạch đã chọn được lưu để retry nhất quán |
-| MCP-03 | TV3 · GPTi2 và worker | P0 · 1 ngày | Thử minh họa thật cho khung ngang, tinh chỉnh prompt, tỷ lệ và xử lý lỗi | Ảnh đúng chủ đề, không có chữ vẽ sẵn, vừa khung. Lỗi provider vẫn mở được bản chữ và không tự gọi lại có tính phí |
+| MCP-03 | TV3 · GPTi2 và worker | P0 · đã thử GPTi2 thật | Sinh minh họa từ brief của Gemini, đồng bộ tỷ lệ với canvas | Ảnh đọc sách vừa khung, không có chữ vẽ sẵn. Test lỗi 504 kiểm tra bản chữ và số lần gọi provider |
 | MCP-04 | TV4 · Editor | P0 · 1,5 ngày | Mở link khi chưa login, quay lại đúng artifact, hiển thị trạng thái và đồng bộ khi ảnh đến | Tab sạch nhận ảnh mới. Tab đang sửa giữ bản nháp, có hành động chọn ảnh từ lịch sử. Xuất PNG đúng bản vừa lưu |
 | MCP-05 | TV1 + TV4 | P1 · 0,5 ngày | Kiểm thử hai tài khoản, mất kết nối, mở link sớm, màn hình nhỏ, dark mode | Có video toàn luồng, PNG, kết quả test, mã lỗi và cách demo dự phòng |
 | MCP-06 | TV2 + TV3 | P1 · 0,5 ngày | Chạy bộ 10 đầu vào Việt/Anh đã chốt, ghi thời gian và chi phí thật | Báo số mẫu giữ đủ dữ kiện, tràn chữ, ảnh chứa chữ, thời gian tạo link và thời gian ảnh sẵn sàng |
@@ -164,6 +164,16 @@ Các lượt gọi đồng thời cùng payload và chủ tài khoản chia sẻ
 
 **Thử nghiệm trên máy với một lượt Gemini thật.** Với “Đọc sách 7 ngày”, Gemini chọn `stacked`. Tài liệu giữ nguyên “Mỗi ngày đọc 15 phút” và “Ghi lại 1 ý chính”. Sau khi khởi động lại API với Gemini tắt, hai lượt gửi lại trả cùng job, link, bố cục và nguồn kế hoạch. Ảnh minh họa dùng fixture. Test tích hợp riêng mô phỏng đổi thứ tự, kiểm tra dữ kiện “25% hộ dân”, “12 lít/ngày” và prompt ảnh đã lưu.
 
+### MCP-03 · Từ mô tả ảnh đến canvas
+
+Bật Gemini như MCP-02, đặt `USE_MOCK_IMAGE_ADAPTER=false`, cấu hình `GPTI2_API_KEY`, `GPTI2_MODEL=gpt-image-2` và `GPTI2_QUALITY=low` rồi khởi động lại API. Dùng dữ liệu mẫu vì cả hai nhà cung cấp đều nhận dữ liệu và có thể tính phí. Giữ mock cho CI.
+
+1. Gọi `create_infographic` với một khóa mới. Khi Gemini trả kế hoạch hợp lệ, worker nhận mô tả ảnh từ `illustrationBrief`. Khi lập kế hoạch bằng quy tắc, prompt dùng tiêu đề và các ý làm chủ đề.
+2. Job lưu `illustrationOnly=true` trong JSON để GPTi2 bỏ phần chỉ dẫn vẽ chữ của prompt thông thường. Ảnh 1280 × 544 và khung 880 × 374 có cùng tỷ lệ 40:17. Khung bắt đầu ở (100, 300), kết thúc ở y = 674. Nội dung bắt đầu ở y = 704. Chế độ `contain` giữ nguyên ảnh nếu kích thước thực tế khác dự kiến.
+3. Nếu job thất bại, mở `editorUrl` để sửa bản chữ. Lỗi đồng bộ không kích hoạt gửi lại qua endpoint async. Gửi lại cùng khóa và nội dung trả về job cũ. Khóa mới tạo dự án mới và có thể phát sinh phí.
+
+**Kiểm tra cục bộ ngày 16/12/2026.** MCP Inspector gọi tool với “Đọc sách 7 ngày”, bố cục `stacked`. Job `6a4a4c52-88ba-47d7-b858-1115d925a302` trả PNG 1280 × 544. Ảnh có sách mở và bút, kiểm tra bằng mắt thấy trang giấy trống. Sau đăng nhập, Chrome mở đúng Layers ở revision 3, tải ảnh HTTP 200 và hiển thị “Mỗi ngày đọc 15 phút”, “Ghi lại 1 ý chính”. Hai ý ngắn còn cách xa nhau. Bảng giá giao diện ước tính 50 đồng cho ảnh low, chưa đối soát phí thực tế. Kết quả một mẫu không bảo đảm mọi ảnh đều sạch chữ.
+
 ### Tiêu chí hoàn thành demo
 
 - [x] Client SDK tạo được bản có lớp chữ, trả URL đúng route, hai yêu cầu đồng thời tạo cùng job.
@@ -173,5 +183,5 @@ Các lượt gọi đồng thời cùng payload và chủ tài khoản chia sẻ
 - [x] Nếu người dùng đã lưu thay đổi khi chờ ảnh, worker giữ bản đã sửa và lưu ảnh vào lịch sử.
 - [x] Một phiên chat thật trả link mở đúng dự án trên môi trường thử riêng, kể cả sau đăng nhập lại.
 - [x] Gemini chọn bố cục, backend giữ các lớp chữ và lưu kế hoạch cho các lượt gửi lại.
-- [ ] GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
+- [x] GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
 - [ ] Mở link trong lúc chạy, nhận ảnh và xử lý xung đột trên web. Xác minh sửa chữ, kéo khung, lịch sử và PNG cả mobile lẫn dark mode.

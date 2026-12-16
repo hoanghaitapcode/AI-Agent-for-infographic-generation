@@ -245,6 +245,11 @@ func (s *service) dispatch(ctx context.Context, request dbgen.McpRequest, prompt
 	// concurrent request and a retry after a crash use the same image job key.
 	params := images.GenerateImageParams{OwnerID: owner.String(), ProjectID: project.String(), ArtifactID: request.ArtifactID.String(),
 		TargetID: request.TargetID, BaseRevision: int64(request.BaseRevision), Prompt: prompt, IdempotencyKey: key}
+	if request.TargetID == illustrationID && strings.HasPrefix(request.IdempotencyKey, designKeyPrefix) {
+		// Match the 40:17 illustration frame in designLayers.
+		params.Size = "1280x544"
+		params.IllustrationOnly = true
+	}
 	if selection.Source == "user" {
 		return s.integrations.GeneratePersonal(ctx, s.images, params, selection)
 	}
