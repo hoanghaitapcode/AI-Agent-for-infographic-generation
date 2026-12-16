@@ -12,6 +12,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
 import { LayoutPicker } from "./LayoutPicker";
+import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { useImageVersions } from "./useImageVersions";
@@ -195,7 +196,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const isEditedResult = Boolean(openedEditAsset || visibleVersion?.operation === "edit" || (!visibleVersion && editFallback));
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
-  const canGenerate = generation.sessionReady && !busy && !waiting && !pollError &&
+  const styleAvailable = !generation.imageDraft.styleId ||
+    capability.styles?.some(item => item.id === generation.imageDraft.styleId);
+  const canGenerate = (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
@@ -224,7 +227,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const revision = generation.document?.revision;
   useEffect(() => {
     if (!loading && artifactId && revision && !generation.promptDirty) {
-      onArtifactChanged?.(artifactId, { revision, layoutId: undefined, variantId: undefined, ...generation.imageDraft });
+      onArtifactChanged?.(artifactId, { revision, styleId: undefined, layoutId: undefined, variantId: undefined, ...generation.imageDraft });
     }
   }, [onArtifactChanged, artifactId, revision, generation.imageDraft, generation.promptDirty, loading]);
   useEffect(() => {
@@ -282,6 +285,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
                   <LayoutPicker projectId={projectId} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
+                  <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
+                    disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
 
                   <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 

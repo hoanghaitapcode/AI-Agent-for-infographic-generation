@@ -31,6 +31,7 @@ type Document struct {
 	LastPrompt    string             `json:"last_prompt"`
 	LastLayoutID  string             `json:"last_layout_id"`
 	LastVariantID string             `json:"last_variant_id"`
+	LastStyleID   string             `json:"last_style_id"`
 }
 
 type DocumentVersion struct {
@@ -58,6 +59,7 @@ type GenerationBatch struct {
 	BillingSource        string             `json:"billing_source"`
 	BillingProvider      string             `json:"billing_provider"`
 	BillingCredentialID  pgtype.UUID        `json:"billing_credential_id"`
+	StyleID              string             `json:"style_id"`
 }
 
 type GenerationBatchPage struct {

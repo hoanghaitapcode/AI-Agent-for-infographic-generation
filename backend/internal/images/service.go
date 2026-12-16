@@ -102,6 +102,9 @@ type Job struct {
 }
 
 func (j *Job) addSelection(data map[string]any) {
+	if j.StyleID != "" {
+		data["styleId"] = j.StyleID
+	}
 	if j.LayoutID != "" {
 		data["layoutId"] = j.LayoutID
 	}
@@ -149,6 +152,7 @@ type NormalizedGenerationInput struct {
 }
 
 type GenerateImageParams struct {
+	stylesDisabled bool
 	layouts.Selection
 	OwnerID        string
 	ProjectID      string
@@ -1350,6 +1354,9 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		kind = JobKindGenerate
 	}
 	payloadMap := map[string]any{"prompt": input.Prompt, "providerMode": provider.ProviderMode}
+	if input.StyleID != "" {
+		payloadMap["styleId"] = input.StyleID
+	}
 	if input.LayoutID != "" {
 		payloadMap["layoutId"] = input.LayoutID
 		payloadMap["variantId"] = input.VariantID
@@ -2149,6 +2156,9 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 4. Validate current document and selected billing only for new jobs.
+	if params.StyleID != "" && (params.stylesDisabled || !layouts.ValidStyle(params.StyleID)) {
+		return nil, ErrProviderUnavailable
+	}
 	if len(docSpec) > 0 {
 		if err := validateTargetElementInSpec(docSpec, params.TargetID, params.BaseRevision); err != nil {
 			return nil, err
@@ -2206,6 +2216,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 
 	// 7. Submit to external adapter using derived provider request key
 	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
+		Styled:         job.StyleID != "",
 		Prompt:         job.ProviderPrompt(job.Prompt),
 		IdempotencyKey: job.ProviderRequestKey,
 		Size:           job.Size,

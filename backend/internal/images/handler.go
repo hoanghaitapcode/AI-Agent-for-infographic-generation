@@ -17,7 +17,8 @@ import (
 )
 
 type Handler struct {
-	service *Service
+	DisableStyles bool
+	service       *Service
 }
 
 func NewHandler(service *Service) *Handler {
@@ -281,7 +282,11 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Accepts(req.Prompt) {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid style or layout selection or prompt longer than 10000 characters.")
+		return
+	}
+	if req.StyleID != "" && utf8.RuneCountInString(req.ProviderPrompt(req.Prompt)) > 3500 {
+		httpapi.Error(w, 422, "prompt_budget_exceeded", "Shorten the prompt to fit the selected style.")
 		return
 	}
 	var billing *imagebilling.Selection
@@ -342,6 +347,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		TargetID:       targetID,
 		BaseRevision:   req.BaseRevision,
 		Selection:      req.Selection,
+		stylesDisabled: h.DisableStyles,
 		Prompt:         req.Prompt,
 		IdempotencyKey: req.IdempotencyKey,
 		ArtifactID:     artifactID,
@@ -466,6 +472,7 @@ type CapabilitiesResponse struct {
 }
 
 type ImageCapability struct {
+	Styles        []layouts.Style         `json:"styles,omitempty"`
 	Layouts       []layouts.Option        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
 	ProviderMode  string                  `json:"providerMode"`
@@ -478,9 +485,14 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	available := mode != "unavailable"
 
 	w.Header().Set("Cache-Control", "no-store")
+	var styles []layouts.Style
+	if !h.DisableStyles {
+		styles = layouts.Styles()
+	}
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
+			Styles:        styles,
 			Layouts:       layouts.Options(),
 			Available:     available,
 			ProviderMode:  mode,

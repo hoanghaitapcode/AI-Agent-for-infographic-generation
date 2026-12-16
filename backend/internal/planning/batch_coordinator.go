@@ -127,6 +127,7 @@ func (s *Service) batchStep(ctx context.Context, sc scope, id pgtype.UUID, chang
 }
 
 type batchAction struct {
+	styleID string
 	billing *imagebilling.Selection
 	page    dbgen.GenerationBatchPage
 	submit  bool
@@ -144,7 +145,7 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 				if err != nil {
 					return row.Status, false, err
 				}
-				action = &batchAction{page: page, submit: page.State == pageDispatching, billing: billing}
+				action = &batchAction{page: page, submit: page.State == pageDispatching, billing: billing, styleID: row.StyleID}
 				return row.Status, false, nil
 			}
 		}
@@ -190,18 +191,18 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 		return progressed, err
 	}
 	if action.submit {
-		return true, s.submitPage(ctx, sc, id, action.page, action.billing)
+		return true, s.submitPage(ctx, sc, id, action.page, action.billing, action.styleID)
 	}
 	return s.followPage(ctx, sc, id, action.page)
 }
 
 // submitPage reserves the image job outside any transaction. The image module
 // replays the stored job for a repeated key, so a lost response is harmless.
-func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection) error {
+func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection, styleID string) error {
 	job, submitErr := s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
 		OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
 		BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
-		ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{LayoutID: page.LayoutID},
+		ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{StyleID: styleID, LayoutID: page.LayoutID},
 	})
 	var failure []byte
 	switch {

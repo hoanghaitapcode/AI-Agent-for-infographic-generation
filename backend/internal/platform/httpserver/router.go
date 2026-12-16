@@ -343,6 +343,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	}
 
 	imageHandler := images.NewHandler(imageService)
+	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
 	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
 		router.Group(func(r chi.Router) {
 			r.Use(infomcp.Authenticate(dbgen.New(pool), adapters.MCPTokens, allowedOrigins, adapters.MCPIntegrations))
@@ -372,6 +373,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		if adapters.PlanningService != nil {
 			adapters.PlanningService.EnableGenerationBatches(imageService, adapters.ApprovedOutlines)
 			adapters.PlanningService.SetBatchBYOKEnabled(cfg.ImageBYOKBatchEnabled)
+			adapters.PlanningService.SetBatchStylesEnabled(cfg.BatchStylesEnabled)
 			adapters.PlanningService.Routes(r)
 		}
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)

@@ -111,7 +111,7 @@ export function useImageGeneration(
   const [savedDraft, setSavedDraft] = useState(imageDraft);
   const { prompt } = imageDraft;
   const setPrompt = (value: string) => setImageDraft(current => ({ ...current, prompt: value }));
-  const dirty = prompt !== savedDraft.prompt || imageDraft.layoutId !== savedDraft.layoutId || imageDraft.variantId !== savedDraft.variantId;
+  const dirty = imageDraft.styleId !== savedDraft.styleId || prompt !== savedDraft.prompt || imageDraft.layoutId !== savedDraft.layoutId || imageDraft.variantId !== savedDraft.variantId;
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [draftError, setDraftError] = useState(false);
   const [saveRetry, setSaveRetry] = useState(0);

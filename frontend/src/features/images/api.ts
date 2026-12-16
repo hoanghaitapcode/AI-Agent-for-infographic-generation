@@ -14,7 +14,8 @@ export type AssetResponse = {
   createdAt: string;
 };
 
-export type LayoutSelection = { layoutId?: string; variantId?: string };
+export type VisualStyle = { id: string; vi: string; en: string; group: number; recommendedLayout: string };
+export type LayoutSelection = { styleId?: string; layoutId?: string; variantId?: string };
 
 export type GenerateJobRequest = LayoutSelection & {
   targetId: string;
@@ -171,6 +172,7 @@ export type CapabilitiesResponse = {
     available: boolean;
     byokProviders?: ImageProvider[];
     layouts?: ImageLayout[];
+    styles?: VisualStyle[];
     providerMode: "mock" | "real" | "unavailable";
   };
   imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };

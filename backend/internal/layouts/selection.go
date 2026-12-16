@@ -5,11 +5,15 @@ import "unicode/utf8"
 const MaxPromptChars = 10_000
 
 type Selection struct {
+	StyleID   string `json:"styleId,omitempty"`
 	LayoutID  string `json:"layoutId,omitempty"`
 	VariantID string `json:"variantId,omitempty"`
 }
 
 func (s Selection) Valid() bool {
+	if !ValidStyle(s.StyleID) {
+		return false
+	}
 	if s.VariantID != "" {
 		_, ok := FindVariant(s.LayoutID, s.VariantID)
 		return ok
@@ -24,6 +28,9 @@ func (s Selection) Accepts(prompt string) bool {
 // ProviderPrompt is the only point where new selections become instructions.
 // Old jobs and batch prompts may already contain an inline layout suffix.
 func (s Selection) ProviderPrompt(prompt string) string {
+	if s.StyleID != "" {
+		return s.styledPrompt(prompt)
+	}
 	if s.LayoutID == "" {
 		return Expand(prompt)
 	}

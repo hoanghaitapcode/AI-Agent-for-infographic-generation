@@ -100,7 +100,7 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 			"2. PRESERVE proper nouns, place names, brand names, and personal names exactly as originally written without translating or changing them.\n"+
 			"3. For all other content, ensure that any text, titles, headings, and labels specified for the infographic are in the same language as the user's input.\n"+
 			"4. Keep the core idea and visual intent of the original request.\n"+
-			"5. Explicitly steer the prompt to create an infographic: describe structured visual sections, modern vector graphic style, clear diagrams or charts, and an informative visual hierarchy.\n"+
+			"5. Explicitly steer the prompt to create an infographic: describe structured visual sections, the user's requested visual style, clear diagrams or charts, and an informative visual hierarchy.\n"+
 			"6. Make it visually descriptive and specific (colors, composition, clean infographic elements).\n"+
 			"7. Stay within 10000 characters. Output ONLY the improved prompt. No greetings, no explanation, no markdown, no quotes.\n\n"+
 			"User input:\n%s", trimmed,

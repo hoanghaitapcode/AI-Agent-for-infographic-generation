@@ -273,13 +273,14 @@ func computeGenerationFingerprint(projectID string, input NormalizedGenerationIn
 	// prompts or user-controlled IDs. Only credential identity is included.
 	encoded, _ := json.Marshal(struct {
 		Operation, ProjectID, ArtifactID, TargetID, Prompt string
+		StyleID                                            string `json:"styleId,omitempty"`
 		LayoutID                                           string `json:"layoutId,omitempty"`
 		VariantID                                          string `json:"variantId,omitempty"`
 		BaseRevision                                       int64
 		Size, Quality, BillingOwnerID                      string
 		Billing                                            imagebilling.Selection
 	}{
-		LayoutID: input.LayoutID, VariantID: input.VariantID, Operation: "generate_image", ProjectID: projectID, ArtifactID: input.ArtifactID,
+		StyleID: input.StyleID, LayoutID: input.LayoutID, VariantID: input.VariantID, Operation: "generate_image", ProjectID: projectID, ArtifactID: input.ArtifactID,
 		TargetID: input.TargetID, Prompt: input.Prompt, BaseRevision: input.BaseRevision,
 		Size: input.Size, Quality: input.Quality, BillingOwnerID: input.billingOwnerID, Billing: input.billing,
 	})

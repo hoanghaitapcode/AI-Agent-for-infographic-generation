@@ -112,7 +112,7 @@ export function LayoutPicker({ layouts, draft, disabled, onChange, projectId }: 
         <button key={layout.id} type="button" aria-pressed={layout.id === id && variant?.id === variantId}
           className="rounded-lg border border-input p-3 text-left hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary/10 disabled:opacity-50"
           disabled={disabled}
-          onClick={() => onChange({ prompt: text, layoutId: layout.id, variantId: variant?.id })}>
+          onClick={() => onChange({ styleId: draft.styleId, prompt: text, layoutId: layout.id, variantId: variant?.id })}>
           <span className="flex items-center justify-between text-sm font-semibold">
             <span>{vi ? layout.vi : layout.en}{variant && ` · ${vi ? variant.vi : variant.en}`}</span>
             {layout.id === id && variant?.id === variantId && <Check size={16} aria-hidden="true" />}
@@ -122,7 +122,7 @@ export function LayoutPicker({ layouts, draft, disabled, onChange, projectId }: 
     </div>}
       <select id={fieldId} value={id} disabled={disabled} onChange={event => {
         const layout = available.find(item => item.id === event.target.value);
-        onChange({ prompt: text, layoutId: layout?.id });
+        onChange({ styleId: draft.styleId, prompt: text, layoutId: layout?.id });
       }}>
         <option value="">{vi ? "Tự do" : "Freeform"}</option>
         {id && !available.some(item => item.id === id) && <option value={id}>{id}</option>}
@@ -133,7 +133,7 @@ export function LayoutPicker({ layouts, draft, disabled, onChange, projectId }: 
       <select id={fieldId + "-variant"} value={variantId ?? ""} disabled={disabled}
         onChange={event => {
           const variant = selected.variants?.find(v => v.id === event.target.value);
-          onChange({ prompt: text, layoutId: selected.id, variantId: variant?.id });
+          onChange({ styleId: draft.styleId, prompt: text, layoutId: selected.id, variantId: variant?.id });
         }}>
         <option value="">{vi ? "Mặc định" : "Default"}</option>
         {selected.variants.map(v => <option key={v.id} value={v.id}>{vi ? v.vi : v.en}</option>)}

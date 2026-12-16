@@ -29,7 +29,7 @@ func (q *Queries) GetActiveGenerationBatch(ctx context.Context, projectID pgtype
 }
 
 const getGenerationBatch = `-- name: GetGenerationBatch :one
-SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id FROM generation_batches
+SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id, style_id FROM generation_batches
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND id = $4
 `
 
@@ -66,12 +66,13 @@ func (q *Queries) GetGenerationBatch(ctx context.Context, arg GetGenerationBatch
 		&i.BillingSource,
 		&i.BillingProvider,
 		&i.BillingCredentialID,
+		&i.StyleID,
 	)
 	return i, err
 }
 
 const getGenerationBatchByKey = `-- name: GetGenerationBatchByKey :one
-SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id FROM generation_batches
+SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id, style_id FROM generation_batches
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND idempotency_key = $4
 `
 
@@ -108,6 +109,7 @@ func (q *Queries) GetGenerationBatchByKey(ctx context.Context, arg GetGeneration
 		&i.BillingSource,
 		&i.BillingProvider,
 		&i.BillingCredentialID,
+		&i.StyleID,
 	)
 	return i, err
 }
@@ -127,9 +129,9 @@ const insertGenerationBatch = `-- name: InsertGenerationBatch :one
 INSERT INTO generation_batches (
     id, owner_id, project_id, artifact_id, approved_outline_id, content_hash,
     base_workspace_version, compiler_version, provider_mode, idempotency_key, request_hash,
-    billing_source, billing_provider, billing_credential_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id
+    billing_source, billing_provider, billing_credential_id, style_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id, style_id
 `
 
 type InsertGenerationBatchParams struct {
@@ -147,6 +149,7 @@ type InsertGenerationBatchParams struct {
 	BillingSource        string      `json:"billing_source"`
 	BillingProvider      string      `json:"billing_provider"`
 	BillingCredentialID  pgtype.UUID `json:"billing_credential_id"`
+	StyleID              string      `json:"style_id"`
 }
 
 func (q *Queries) InsertGenerationBatch(ctx context.Context, arg InsertGenerationBatchParams) (GenerationBatch, error) {
@@ -165,6 +168,7 @@ func (q *Queries) InsertGenerationBatch(ctx context.Context, arg InsertGeneratio
 		arg.BillingSource,
 		arg.BillingProvider,
 		arg.BillingCredentialID,
+		arg.StyleID,
 	)
 	var i GenerationBatch
 	err := row.Scan(
@@ -185,6 +189,7 @@ func (q *Queries) InsertGenerationBatch(ctx context.Context, arg InsertGeneratio
 		&i.BillingSource,
 		&i.BillingProvider,
 		&i.BillingCredentialID,
+		&i.StyleID,
 	)
 	return i, err
 }
@@ -337,7 +342,7 @@ func (q *Queries) ListGenerationBatchWork(ctx context.Context, arg ListGeneratio
 }
 
 const listGenerationBatches = `-- name: ListGenerationBatches :many
-SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id FROM generation_batches
+SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id, style_id FROM generation_batches
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3
 ORDER BY created_at DESC, id DESC
 LIMIT $4
@@ -382,6 +387,7 @@ func (q *Queries) ListGenerationBatches(ctx context.Context, arg ListGenerationB
 			&i.BillingSource,
 			&i.BillingProvider,
 			&i.BillingCredentialID,
+			&i.StyleID,
 		); err != nil {
 			return nil, err
 		}
@@ -415,7 +421,7 @@ func (q *Queries) LockActiveBatchCredential(ctx context.Context, arg LockActiveB
 }
 
 const lockGenerationBatch = `-- name: LockGenerationBatch :one
-SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id FROM generation_batches
+SELECT id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id, style_id FROM generation_batches
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND id = $4
 FOR UPDATE
 `
@@ -453,6 +459,7 @@ func (q *Queries) LockGenerationBatch(ctx context.Context, arg LockGenerationBat
 		&i.BillingSource,
 		&i.BillingProvider,
 		&i.BillingCredentialID,
+		&i.StyleID,
 	)
 	return i, err
 }
@@ -501,7 +508,7 @@ func (q *Queries) SaveGenerationBatchPage(ctx context.Context, arg SaveGeneratio
 const setGenerationBatchStatus = `-- name: SetGenerationBatchStatus :one
 UPDATE generation_batches SET status = $2, updated_at = clock_timestamp()
 WHERE id = $1
-RETURNING id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id
+RETURNING id, owner_id, project_id, artifact_id, approved_outline_id, content_hash, base_workspace_version, compiler_version, provider_mode, status, idempotency_key, request_hash, created_at, updated_at, billing_source, billing_provider, billing_credential_id, style_id
 `
 
 type SetGenerationBatchStatusParams struct {
@@ -530,6 +537,7 @@ func (q *Queries) SetGenerationBatchStatus(ctx context.Context, arg SetGeneratio
 		&i.BillingSource,
 		&i.BillingProvider,
 		&i.BillingCredentialID,
+		&i.StyleID,
 	)
 	return i, err
 }

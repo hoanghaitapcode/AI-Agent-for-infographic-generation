@@ -135,6 +135,32 @@ async function studioAPI(page: Page, privateEdit = false) {
   return state;
 }
 
+test("Style gallery preserves the draft and only submits on Generate", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: {
+    providerMode: "mock", imageGeneration: { available: true, providerMode: "mock", styles: [{ id: "chalkboard", vi: "Bảng phấn", en: "Chalkboard", group: 2, recommendedLayout: "linear-progression" }] },
+  } }));
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.locator("#generation-prompt").fill("Three views of the coast");
+  const open = page.getByRole("button", { name: "View all (1)" });
+  await open.click();
+  const gallery = page.getByRole("dialog", { name: "Style gallery" });
+  await gallery.getByRole("searchbox").fill("bang phan");
+  await gallery.getByRole("button", { name: "Chalkboard" }).click();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await expect(page.getByRole("button", { name: "Chalkboard" })).toHaveAttribute("aria-pressed", "false");
+  const saved = page.waitForResponse(r => r.request().method() === "PATCH" && r.request().postDataJSON().styleId === "chalkboard");
+  await page.getByRole("button", { name: "Chalkboard" }).click();
+  await saved;
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Chalkboard" })).toHaveAttribute("aria-pressed", "true");
+  expect(state.submissions).toHaveLength(0);
+  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await expect.poll(() => state.submissions[0]?.styleId).toBe("chalkboard");
+});
+
 for (const [width, theme] of [[390, "dark"], [390, "light"], [1440, "dark"]] as const) {
   test(`create a project, edit an image, browse history and export at ${width}px in ${theme} mode`, async ({ page, context, baseURL }, info) => {
     await context.addCookies([
