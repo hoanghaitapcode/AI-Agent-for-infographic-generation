@@ -154,11 +154,27 @@ func TestBatchCompilerRejectsCopyOverBudgetWithoutCropping(t *testing.T) {
 	}
 }
 
+func TestBatchCompilerPreservesApprovedLocalPageIDs(t *testing.T) {
+	input := loadApprovedFixture(t)
+	input.Outline.Pages[0].ID = "_page-1"
+	input.Outline.Pages[1].ID = "-" + strings.Repeat("a", 63)
+	pages, err := CompileBatchPrompts(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, page := range pages {
+		if page.PageID != input.Outline.Pages[i].ID {
+			t.Fatalf("page %d: ID changed from %q to %q", i, input.Outline.Pages[i].ID, page.PageID)
+		}
+	}
+}
+
 func TestBatchCompilerRejectsInvalidOutlines(t *testing.T) {
 	cases := map[string]func(*BatchCompileInput){
 		"no pages":       func(in *BatchCompileInput) { in.Outline.Pages = nil },
 		"six pages":      func(in *BatchCompileInput) { in.Outline.Pages = make([]OutlinePage, 6) },
 		"duplicate page": func(in *BatchCompileInput) { in.Outline.Pages[1].ID = in.Outline.Pages[0].ID },
+		"long page ID":   func(in *BatchCompileInput) { in.Outline.Pages[0].ID = strings.Repeat("a", 65) },
 		"unsafe page ID": func(in *BatchCompileInput) { in.Outline.Pages[0].ID = "../page" },
 		"empty title":    func(in *BatchCompileInput) { in.Outline.Pages[0].Title = " \n" },
 		"no sections":    func(in *BatchCompileInput) { in.Outline.Pages[0].Sections = nil },
