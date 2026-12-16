@@ -20,6 +20,7 @@ const dbCases = [
   ["images", "TestR04_PostgreSQL_Integration"],
   ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
   ["infographic", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
+  ["images", "TestIntegrationStudioDesignSuggestAndPrivateGenerate"],
   ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["images", "TestImageVersionsBackfillIntegration"], ["images", "TestImageVersionsDatabaseIntegration"],
   ["versions", "TestVersionAPIIntegration"], ["platform/httpserver", "TestMCPPostgreSQLIntegration"], ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],

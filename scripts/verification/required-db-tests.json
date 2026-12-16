@@ -21,6 +21,7 @@
   ["images", "TestImageVersionsDatabaseIntegration"],
   ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
   ["infographic", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
+  ["images", "TestIntegrationStudioDesignSuggestAndPrivateGenerate"],
   ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["versions", "TestVersionAPIIntegration"],
   ["platform/httpserver", "TestMCPPostgreSQLIntegration"],
