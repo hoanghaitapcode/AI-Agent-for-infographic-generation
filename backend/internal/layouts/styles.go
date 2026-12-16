@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Baoyu infographic references, MIT. See styles/LICENSE and docs/implementation/styles-release.md.
+// InfoCraft rendering recipes share the stable IDs used by Studio and Batch.
 //
 //go:embed styles/*.md
 var styleFiles embed.FS
