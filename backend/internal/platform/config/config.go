@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -40,6 +41,7 @@ type RuntimeConfig struct {
 	APIAddr             string   // e.g. "127.0.0.1:18080"
 	DatabaseURL         string   // PostgreSQL connection string
 	CORSAllowedOrigins  []string // Normalized exact origins
+	MCPWebOrigin        string   // Explicit editor origin, otherwise use the first allowed origin.
 	RequireOrigin       bool     // Whether mutation requests require Origin/Referer
 	CookieSecure        bool     // Whether session cookies have Secure flag
 	UseMockImageAdapter bool     // Explicit mock flag
@@ -241,6 +243,17 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 				Message: "mandatory nonempty allowlist in production",
 			}
 		}
+	}
+
+	if raw := strings.TrimSpace(env("INFOCRAFT_MCP_WEB_ORIGIN")); raw != "" {
+		origin, err := ParseAndValidateOrigin(raw, isProd)
+		if err != nil || !slices.Contains(cfg.CORSAllowedOrigins, origin) {
+			return cfg, &ValidationError{
+				Field:   "INFOCRAFT_MCP_WEB_ORIGIN",
+				Message: "must be a valid web origin listed in CORS_ALLOWED_ORIGINS",
+			}
+		}
+		cfg.MCPWebOrigin = origin
 	}
 
 	// 5. REQUIRE_ORIGIN

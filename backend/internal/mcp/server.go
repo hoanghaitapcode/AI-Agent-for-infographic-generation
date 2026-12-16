@@ -81,8 +81,21 @@ type jobResult struct {
 func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Integrations, webOrigin string) http.Handler {
 	s := &service{pool: pool, queries: dbgen.New(pool), images: imageService, integrations: integrations, webOrigin: webOrigin}
 	server := sdk.NewServer(&sdk.Implementation{Name: "InfoCraft", Version: "1.0.0"}, nil)
-	sdk.AddTool(server, &sdk.Tool{Name: "create_infographic", Description: "Create a new editable InfoCraft project with a generated illustration using platform billing. Provide a title (1–80 characters), content (1–4 short points, up to 90 characters each), layout (stacked or columns), and a fresh idempotencyKey per design. Reuse that key on retries. Return editorUrl to the user. The illustration is asynchronous."}, s.create)
-	sdk.AddTool(server, &sdk.Tool{Name: "generate_infographic", Description: "Start an infographic job. Reuse idempotencyKey only for the same request."}, s.generate)
+	illustration := "The illustration uses platform billing and runs asynchronously."
+	switch imageService.ProviderMode() {
+	case "mock":
+		illustration = "This server uses a free sample illustration asynchronously. No paid image provider is called."
+	case "unavailable":
+		illustration = "Image generation is currently unavailable. Only existing requests can be replayed."
+	}
+	sdk.AddTool(server, &sdk.Tool{
+		Name: "create_infographic",
+		Description: "Use for a new editable infographic from chat. Creates a project automatically. " +
+			"Preserve the user's language, numbers and units. Generate a unique idempotencyKey per design and reuse it on retries. " +
+			"Return editorUrl unchanged as a clickable link and report the current illustration status. " +
+			illustration,
+	}, s.create)
+	sdk.AddTool(server, &sdk.Tool{Name: "generate_infographic", Description: "Generate an image inside an existing InfoCraft project. Requires projectId. For a new editable project use create_infographic. Reuse idempotencyKey only for the same request."}, s.generate)
 	sdk.AddTool(server, &sdk.Tool{Name: "get_infographic_job", Description: "Read the status of an infographic job and obtain its authenticated image download path."}, s.status)
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,

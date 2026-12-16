@@ -13,7 +13,7 @@ Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `cre
 | Mã | Phụ trách | Ưu tiên, công | Việc cần bàn giao | Điều kiện nghiệm thu |
 |---|---|---|---|---|
 | MCP-00 | Chung | P0 · đã nghiệm thu backend | Tool mới, xác thực, lưu lớp, job, link, chống tạo trùng | Test SDK qua HTTP và PostgreSQL đạt với ảnh fixture |
-| MCP-01 | TV1 · MCP và backend | P0 · 0,5 ngày | Kết nối một MCP client thật, cấu hình origin web và Bearer staging, xác nhận cách agent chọn tool | Từ chat chưa có projectId, agent trả đúng editorUrl, hai lần gửi lại cùng key chỉ có một project và một job |
+| MCP-01 | TV1 · MCP và backend | P0 · đã nghiệm thu trên môi trường riêng tại máy | Kết nối client chat, cấu hình origin web và Bearer thử nghiệm, xác nhận cách agent chọn tool | Từ chat chưa có projectId, agent trả đúng editorUrl, hai lần gửi lại cùng key chỉ có một project và một job |
 | MCP-02 | TV2 · Gemini | P0 · 1,5 ngày | Từ nội dung đề xuất thứ tự, bố cục và mô tả ảnh. Validate JSON và dùng bố cục theo quy tắc khi lỗi | Mỗi ý xuất hiện một lần, giữ số và đơn vị, bản kế hoạch đã chọn được lưu để retry nhất quán |
 | MCP-03 | TV3 · GPTi2 và worker | P0 · 1 ngày | Thử minh họa thật cho khung ngang, tinh chỉnh prompt, tỷ lệ và xử lý lỗi | Ảnh đúng chủ đề, không có chữ vẽ sẵn, vừa khung. Lỗi provider vẫn mở được bản chữ và không tự gọi lại có tính phí |
 | MCP-04 | TV4 · Editor | P0 · 1,5 ngày | Mở link khi chưa login, quay lại đúng artifact, hiển thị trạng thái và đồng bộ khi ảnh đến | Tab sạch nhận ảnh mới. Tab đang sửa giữ bản nháp, có hành động chọn ảnh từ lịch sử. Xuất PNG đúng bản vừa lưu |
@@ -93,7 +93,7 @@ sequenceDiagram
 
 ## Chạy thử
 
-1. Cấu hình database dev và áp dụng đầy đủ migration theo [hướng dẫn backend](../../../backend/README.md). Dùng một user active. Đặt origin web đầu tiên trong `CORS_ALLOWED_ORIGINS`, ví dụ `http://localhost:3000`. Đây là địa chỉ tạo link trả về chat.
+1. Cấu hình database dev và áp dụng đầy đủ migration theo [hướng dẫn backend](../../../backend/README.md). Dùng một user active. Đặt `INFOCRAFT_MCP_WEB_ORIGIN=http://localhost:3000` và đưa origin này vào `CORS_ALLOWED_ORIGINS`. Khi biến mới trống, backend lấy origin đầu tiên. Trên staging dùng địa chỉ HTTPS của web để tạo link Layers.
 2. Tạo binding `INFOCRAFT_MCP_TOKENS` theo mục “Thử MCP trên staging” trong README backend. Đặt `USE_MOCK_IMAGE_ADAPTER=true` cho demo fixture. API bật route khi có pool và token hợp lệ hoặc bộ xác minh Bearer.
 3. Từ root chạy `go -C backend run ./cmd/api` và `npm --prefix frontend run dev` ở hai terminal. Kết nối MCP client hỗ trợ HTTP Bearer tới `http://127.0.0.1:18080/api/mcp`. Dùng token gốc trong secret input của client. Kiểm tra `tools/list` có `create_infographic`.
 4. Gửi câu “Tạo infographic Thử thách đọc sách trong 7 ngày. Mỗi ngày đọc 15 phút, ghi 1 ý chính, ngày thứ 7 chia sẻ với nhóm. Dàn dọc và gửi mình link sửa chữ.” Đối chiếu 15, 1 và 7 trên canvas. Sửa 15 thành 20, kéo một khung, lưu, mở lại và xuất PNG. Chụp ảnh canvas và PNG để so sánh.
@@ -104,6 +104,32 @@ go -C backend test ./internal/mcp -count=1
 go -C backend test ./internal/platform/httpserver -run '^TestMCPPostgreSQLIntegration$' -count=1 -v
 ```
 
+### MCP-01 · Kiểm tra từ client
+
+Trong VS Code, dùng [mcp.json](mcp.json) tại `.vscode/mcp.json` của workspace. Nếu đã có cấu hình, ghép mục `inputs` và `servers.infocraft` vào file hiện tại. Với staging, đổi `url` thành endpoint HTTPS của API kết thúc bằng `/api/mcp`. Nhập token gốc khi client hỏi. Backend giữ SHA-256 của token và UUID của tài khoản dùng để mở link.
+
+| Câu thử trong chat | Hành vi mong đợi |
+|---|---|
+| “Tạo infographic mới về thói quen đọc sách. Đọc 15 phút và ghi 1 ý mỗi ngày. Gửi link để tôi sửa.” | Agent tự tạo key, gọi `create_infographic` và gửi đúng `editorUrl` kèm trạng thái ảnh |
+| “Gửi lại đúng yêu cầu vừa rồi với cùng key vì tôi mất phản hồi.” | Cùng projectId, artifactId, jobId và editorUrl |
+| “Ảnh của bản vừa tạo đã xong chưa?” | Gọi `get_infographic_job` với jobId vừa nhận |
+| “Tạo thêm ảnh trong dự án có sẵn với projectId …” | Chọn `generate_infographic` cho dự án đó |
+
+### Kết quả MCP-01 ngày 16/12/2026
+
+Nhóm dùng môi trường thử riêng trên máy với PostgreSQL, API Go, bản build Next.js và Bearer tạm. Cấu hình `USE_MOCK_IMAGE_ADAPTER=true` dùng ảnh mẫu. Mô tả tool công bố chế độ ảnh của server để client biết khi nào việc tạo ảnh tính phí. Khi chuyển chế độ, kết nối lại client để tải lại danh sách tool.
+
+**Câu chat đã thử bằng Codex CLI**
+
+> Tạo cho tôi một infographic mới có thể sửa chữ, tiêu đề “Đọc sách 7 ngày”, gồm hai ý “Mỗi ngày đọc 15 phút” và “Ghi lại 1 ý chính”. Dàn dọc, giữ nguyên chữ và số, gửi tôi link mở trình chỉnh sửa.
+
+1. Client tự chọn `create_infographic`, tạo key và gọi `get_infographic_job`. Cả hai trả HTTP 200. Link trong câu trả lời khớp với `editorUrl`, gồm origin web được cấu hình, projectId, artifactId và `?mode=layers`.
+2. MCP Inspector CLI 2.19.0 gửi lại hai lần đúng payload của client. Cả hai lần trả cùng job và URL. Test tích hợp PostgreSQL kiểm tra số dự án và job mới đều bằng một.
+3. Chrome mở link khi chưa đăng nhập. Trang login giữ đường dẫn và query trong `next`. Sau đăng nhập bằng tài khoản thử, Chrome trở lại đúng URL. Document và ảnh đều trả HTTP 200. Canvas hiển thị đủ ba lớp chữ ở phiên bản 3.
+4. Đổi tiêu đề thành “Đọc sách 14 ngày”, lưu và tải lại trang. Canvas hiển thị đúng tiêu đề mới ở phiên bản 4.
+
+Khi có staging HTTPS, chạy lại câu chat trên với địa chỉ API và web của staging, tài khoản thử tương ứng và Bearer mới. Phần kiểm thử ảnh thật thuộc MCP-03.
+
 ### Tiêu chí hoàn thành demo
 
 - [x] Client SDK tạo được bản có lớp chữ, trả URL đúng route, hai yêu cầu đồng thời tạo cùng job.
@@ -111,6 +137,6 @@ go -C backend test ./internal/platform/httpserver -run '^TestMCPPostgreSQLIntegr
 - [x] Worker gắn ảnh fixture vào đúng tài liệu ở revision 3. API web trả đúng asset của job và giữ nguyên chữ, số liệu, đơn vị.
 - [x] Gửi lại đúng yêu cầu sau khi hoàn tất trả cùng job, link, trạng thái thành công và mã phiên bản ảnh. Đổi nội dung với cùng key trả `idempotency_conflict`.
 - [x] Nếu người dùng đã lưu thay đổi khi chờ ảnh, worker giữ bản đã sửa và lưu ảnh vào lịch sử.
-- [ ] Một phiên chat thật trả link mở đúng dự án, kể cả sau đăng nhập lại.
+- [x] Một phiên chat thật trả link mở đúng dự án trên môi trường thử riêng, kể cả sau đăng nhập lại.
 - [ ] Gemini chọn bố cục, GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
 - [ ] Mở link trong lúc chạy, nhận ảnh và xử lý xung đột trên web. Xác minh sửa chữ, kéo khung, lịch sử và PNG cả mobile lẫn dark mode.

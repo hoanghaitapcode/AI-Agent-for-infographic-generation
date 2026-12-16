@@ -145,7 +145,7 @@ Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qu
 
 ## Thử MCP trên staging
 
-1. Áp dụng các migration hiện tại bằng Goose và dùng tài khoản InfoCraft đang hoạt động. Đặt origin web chính đầu tiên trong `CORS_ALLOWED_ORIGINS` để tạo link Layers. Xem [kế hoạch chung, hợp đồng tool và ca demo](../docs/implementation/mcp-infographic/README.md).
+1. Áp dụng các migration hiện tại bằng Goose và dùng tài khoản InfoCraft đang hoạt động. Đặt `INFOCRAFT_MCP_WEB_ORIGIN` bằng origin web có trong `CORS_ALLOWED_ORIGINS`. Khi bỏ trống, link Layers dùng origin đầu tiên trong danh sách. Xem [kế hoạch chung, hợp đồng tool và ca demo](../docs/implementation/mcp-infographic/README.md).
 2. Tạo token ngẫu nhiên bằng `openssl rand -hex 32`, lấy SHA-256 của chuỗi token nguyên văn và đặt `INFOCRAFT_MCP_TOKENS` trong cấu hình bí mật của API trước khi khởi động. Mỗi token dành cho một tài khoản thử và có thời hạn. Ví dụ cấu trúc (thay cả ba giá trị):
 
    ```json
@@ -154,7 +154,7 @@ Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qu
 
    Token gốc chỉ dùng ở client. Để thu hồi token thử, xóa binding và khởi động lại API. Endpoint dùng bearer staging. OAuth từ xa cần phần tích hợp riêng.
 
-3. Cấu hình VS Code MCP với URL HTTPS của staging và dùng một input bí mật:
+3. Dùng [cấu hình VS Code local](../docs/implementation/mcp-infographic/mcp.json) hoặc cấu hình HTTPS của staging với một input bí mật.
 
    ```json
    {

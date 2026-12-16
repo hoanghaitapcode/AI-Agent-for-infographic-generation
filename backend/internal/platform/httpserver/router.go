@@ -346,10 +346,14 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 
 	imageHandler := images.NewHandler(imageService)
 	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
+		webOrigin := cfg.MCPWebOrigin
+		if webOrigin == "" {
+			webOrigin = allowedOrigins[0]
+		}
 		router.Group(func(r chi.Router) {
 			r.Use(infomcp.Authenticate(dbgen.New(pool), adapters.MCPTokens, allowedOrigins, adapters.MCPIntegrations))
 			r.Use(httpapi.RequireUser)
-			r.Handle(infomcp.Path, infomcp.Handler(pool, imageService, adapters.MCPIntegrations, allowedOrigins[0]))
+			r.Handle(infomcp.Path, infomcp.Handler(pool, imageService, adapters.MCPIntegrations, webOrigin))
 			r.Get(infomcp.AssetPrefix+"{id}", imageHandler.GetAssetHandler)
 		})
 	}

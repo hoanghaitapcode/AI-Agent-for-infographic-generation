@@ -95,6 +95,15 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 	if err != nil || len(tools.Tools) != 3 {
 		t.Fatalf("tools=%v err=%v", tools, err)
 	}
+	var createDescription string
+	for _, tool := range tools.Tools {
+		if tool.Name == "create_infographic" {
+			createDescription = tool.Description
+		}
+	}
+	if !strings.Contains(createDescription, "free sample") || strings.Contains(createDescription, "platform billing") {
+		t.Fatalf("incorrect mock billing description: %q", createDescription)
+	}
 
 	call := func(s *sdk.ClientSession, name string, args map[string]any) (*sdk.CallToolResult, error) {
 		return s.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
@@ -301,6 +310,21 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		if completed["jobId"] != design["jobId"] || completed["editorUrl"] != want || completed["status"] != "succeeded" ||
 			completed["resultAssetId"] == nil || completed["versionId"] == nil {
 			t.Fatalf("expected completed original design: %v", completed)
+		}
+		again, err := call(a, "create_infographic", args)
+		if err != nil || again.IsError {
+			t.Fatalf("second replay: %v %v", again, err)
+		}
+		repeated := again.StructuredContent.(map[string]any)
+		if repeated["jobId"] != design["jobId"] || repeated["editorUrl"] != want {
+			t.Fatalf("second replay changed the design: %v", repeated)
+		}
+		var projects, jobs int
+		err = pool.QueryRow(ctx, `SELECT count(DISTINCT p.id), count(j.id)
+			FROM projects p LEFT JOIN jobs j ON j.project_id=p.id
+			WHERE p.owner_id=$1 AND p.id<>$2`, owner, project).Scan(&projects, &jobs)
+		if err != nil || projects != 1 || jobs != 1 {
+			t.Fatalf("expected a single new project and job, got %d and %d: %v", projects, jobs, err)
 		}
 		saved := readDesign("test-a", http.StatusOK)
 		if saved.Revision != 3 || len(saved.Elements) != 4 || saved.Elements[0]["assetId"] != completed["resultAssetId"] ||

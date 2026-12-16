@@ -14,6 +14,25 @@ func mockEnv(m map[string]string) func(string) string {
 	}
 }
 
+func TestMCPWebOrigin(t *testing.T) {
+	env := map[string]string{
+		"CORS_ALLOWED_ORIGINS":     "https://other.example,https://editor.example",
+		"INFOCRAFT_MCP_WEB_ORIGIN": "https://EDITOR.example:443/",
+	}
+	cfg, err := config.LoadRuntimeConfig(mockEnv(env))
+	if err != nil || cfg.MCPWebOrigin != "https://editor.example" {
+		t.Fatalf("expected normalized explicit editor origin, got %q: %v", cfg.MCPWebOrigin, err)
+	}
+	for _, invalid := range []string{"https://outside.example", "https://editor.example/projects", "https://editor.example?secret=sentinel"} {
+		env["INFOCRAFT_MCP_WEB_ORIGIN"] = invalid
+		_, err := config.LoadRuntimeConfig(mockEnv(env))
+		var field *config.ValidationError
+		if !errors.As(err, &field) || field.Field != "INFOCRAFT_MCP_WEB_ORIGIN" || strings.Contains(err.Error(), "sentinel") {
+			t.Fatalf("expected a redacted origin error, got %v", err)
+		}
+	}
+}
+
 func TestLoadRuntimeConfig_Defaults(t *testing.T) {
 	cfg, err := config.LoadRuntimeConfig(mockEnv(nil))
 	if err != nil {
