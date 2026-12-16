@@ -344,3 +344,18 @@ it("saves and generates a full Unicode prompt independently of layout and varian
   await tick();
   expect(view.posts[0]).toMatchObject(draft);
 });
+
+it("waits through the server's 25-second analysis window before falling back", async () => {
+  const view = await loadStudio({
+    analyze: () => new Promise(resolve => setTimeout(() => resolve(review()), 24_900)),
+  });
+  await tick();
+  fillPrompt();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  await tick(24_900);
+  expect(screen.getByText("Có thứ tự.")).toBeTruthy();
+  expect(view.posts).toHaveLength(0);
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0]).toMatchObject({ analysisId, locale: "vi" });
+});

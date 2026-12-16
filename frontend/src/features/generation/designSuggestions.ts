@@ -51,7 +51,7 @@ export async function suggestDesigns(
   try {
     return await requestJson(
       `/api/v1/projects/${encodeURIComponent(projectId)}/images/suggest-designs`,
-      { method: "POST", body: { prompt, locale }, signal, timeoutMs: 20000 },
+      { method: "POST", body: { prompt, locale }, signal, timeoutMs: 30_000 },
       value => readDesignReview(value, layouts, styles),
     );
   } catch (error) {
