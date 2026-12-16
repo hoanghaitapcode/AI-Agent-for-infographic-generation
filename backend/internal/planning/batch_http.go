@@ -81,7 +81,7 @@ func (s *Service) controlBatchHandler(w http.ResponseWriter, r *http.Request, sc
 		switch {
 		case !slices.Contains([]string{"pause", "resume", "retry_page", "abandon"}, input.Action):
 			f.err = invalidRequest("Unknown batch action.")
-		case retry != (pageID != nil) || (retry && !batchPageID.MatchString(*pageID)):
+		case retry != (pageID != nil) || (retry && !localIDPattern.MatchString(*pageID)):
 			f.err = invalidRequest("pageId is required for retry_page and must be null otherwise.")
 		case retry:
 			input.PageID = *pageID
@@ -105,7 +105,7 @@ func (s *Service) applyPageHandler(w http.ResponseWriter, r *http.Request, sc sc
 	var baseRevision int32
 	f.read("baseRevision", &baseRevision, false)
 	key := f.uuid("idempotencyKey", false)
-	if f.err == nil && (baseRevision < 1 || !batchPageID.MatchString(pageID)) {
+	if f.err == nil && (baseRevision < 1 || !localIDPattern.MatchString(pageID)) {
 		f.err = invalidRequest("Invalid page ID or base revision.")
 	}
 	if f.err != nil {
