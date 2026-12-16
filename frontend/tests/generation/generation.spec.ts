@@ -60,8 +60,8 @@ test("sends the prompt and image options and applies the result after confirmati
   await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
   expect(api.requests).toHaveLength(1);
-  expect(api.requests[0]).toMatchObject({ prompt, size: "1024x1024", quality: "low" });
-  expect(Object.keys(api.requests[0]).sort()).toEqual(["baseRevision", "idempotencyKey", "prompt", "quality", "size", "targetId"]);
+  expect(api.requests[0]).toMatchObject({ prompt, locale: "en", size: "1024x1024", quality: "low" });
+  expect(Object.keys(api.requests[0]).sort()).toEqual(["baseRevision", "idempotencyKey", "locale", "prompt", "quality", "size", "targetId"]);
   expect(api.saves).toHaveLength(1);
   const frame = api.saves[0].elements.at(-1)!.frame;
   expect(frame.width).toBe(frame.height);
