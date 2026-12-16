@@ -148,6 +148,9 @@ func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input s
 			out.WriteString(part.Text)
 		}
 	}
+	if strings.TrimSpace(out.String()) == "" {
+		return "", errors.New("empty Gemini design response")
+	}
 	return out.String(), nil
 }
 
