@@ -76,8 +76,10 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 	}
 	const outputLimit = 128 << 10
 	var reply struct {
-		Design
-		InsufficientContent bool `json:"insufficientContent"`
+		Analysis            Analysis          `json:"analysis"`
+		StructuredContent   StructuredContent `json:"structuredContent"`
+		Recommendations     json.RawMessage   `json:"recommendations"`
+		InsufficientContent bool              `json:"insufficientContent"`
 	}
 	if len(raw) > outputLimit || jsonv2.Unmarshal([]byte(raw), &reply, jsonv2.RejectUnknownMembers(true)) != nil {
 		return Design{}, ErrInvalidDesign
@@ -85,8 +87,8 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 	if reply.InsufficientContent {
 		return Design{}, ErrInvalidInput
 	}
-	d := reply.Design
-	if !validRecommendations(d.Recommendations) {
+	d := Design{Analysis: reply.Analysis, StructuredContent: reply.StructuredContent}
+	if jsonv2.Unmarshal(reply.Recommendations, &d.Recommendations, jsonv2.RejectUnknownMembers(true)) != nil || !validRecommendations(d.Recommendations) {
 		// Local choices can rescue a valid analysis, never invalid content.
 		d.Recommendations = recommend(in.Locale, d.Analysis.ContentType)
 	}

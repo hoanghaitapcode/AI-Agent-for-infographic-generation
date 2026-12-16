@@ -133,3 +133,18 @@ func TestAnalysisUnavailableDoesNotManufactureContent(t *testing.T) {
 		t.Fatal("sent invalid source or canceled request")
 	}
 }
+
+func TestMalformedSuggestionShapeDoesNotDiscardSoundAnalysis(t *testing.T) {
+	in, d := sampleDesign()
+	raw := designJSON(t, d)
+	for _, bad := range []string{`{"unknown":"selection"}`, `[{"layoutId":true}]`, `"not a list"`} {
+		a := NewAnalyzer(designTextFunc(func(context.Context, string, string) (string, error) {
+			return strings.Replace(raw, `"recommendations":null`, `"recommendations":`+bad, 1), nil
+		}))
+		got, err := a.Analyze(context.Background(), in)
+		if err != nil || !reflect.DeepEqual(got.Analysis, d.Analysis) || !reflect.DeepEqual(got.StructuredContent, d.StructuredContent) ||
+			!validRecommendations(got.Recommendations) || got.Recommendations[0].LayoutID != "dashboard" {
+			t.Fatalf("bad suggestions should not require another analysis: %v", err)
+		}
+	}
+}
