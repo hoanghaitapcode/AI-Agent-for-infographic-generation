@@ -114,10 +114,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	}
 
 	startTime := time.Now()
-	formattedPrompt := req.Prompt
-	if !req.Styled {
-		formattedPrompt = FormatInfographicPrompt(req.Prompt)
-	}
+	formattedPrompt := formatGenerationPrompt(req.Prompt, req.Styled)
 	payload := openAIRequest{
 		Model:          a.cfg.Model,
 		Prompt:         formattedPrompt,

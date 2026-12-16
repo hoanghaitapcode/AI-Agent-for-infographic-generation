@@ -14,7 +14,47 @@ import (
 
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/provider"
+	"infocraft.local/api/internal/layouts"
 )
+
+func TestStyledGenerationPayload(t *testing.T) {
+	selection := layouts.Selection{LayoutID: "comic-strip", StyleID: "hand-drawn-edu"}
+	prompt := selection.ProviderPrompt(strings.Repeat("ắ", 10_000))
+	req := images.GenerateRequest{Prompt: prompt, Styled: true}
+	for _, name := range []string{"gpti2", "openai"} {
+		t.Run(name, func(t *testing.T) {
+			sent := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload struct{ Prompt string }
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
+				}
+				sent <- payload.Prompt
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer server.Close()
+			cfg := provider.Config{APIKey: "test", BaseURL: server.URL, Model: "gpt-image-2", Timeout: 5 * time.Second}
+			if name == "gpti2" {
+				_, _ = provider.NewGPTi2Adapter(cfg).Execute(context.Background(), req, "test")
+			} else {
+				_, _ = provider.NewOpenAIAdapter(cfg).Submit(context.Background(), req)
+			}
+			select {
+			case got := <-sent:
+				for _, want := range []string{prompt, "Dialogue in speech bubbles", "Narration in caption boxes", "## Typography", "In-Image Language", "Proper Nouns:"} {
+					if strings.Count(got, want) != 1 {
+						t.Errorf("missing or duplicated directive %.40s", want)
+					}
+				}
+				if strings.Contains(got, "Clean modern vector") {
+					t.Error("default medium conflicts with hand-drawn style")
+				}
+			default:
+				t.Fatal("no generation payload")
+			}
+		})
+	}
+}
 
 func TestGPTi2Adapter_MissingKey(t *testing.T) {
 	adapter := provider.NewGPTi2Adapter(provider.Config{

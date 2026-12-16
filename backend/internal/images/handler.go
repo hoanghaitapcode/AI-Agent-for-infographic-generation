@@ -285,10 +285,6 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid style or layout selection or prompt longer than 10000 characters.")
 		return
 	}
-	if req.StyleID != "" && utf8.RuneCountInString(req.ProviderPrompt(req.Prompt)) > 3500 {
-		httpapi.Error(w, 422, "prompt_budget_exceeded", "Shorten the prompt to fit the selected style.")
-		return
-	}
 	var billing *imagebilling.Selection
 	if len(req.ImageBilling) != 0 {
 		var selected imagebilling.Selection
