@@ -91,6 +91,7 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 	if jsonv2.Unmarshal(reply.Recommendations, &d.Recommendations, jsonv2.RejectUnknownMembers(true)) != nil || !validRecommendations(d.Recommendations) {
 		// Local choices can rescue a valid analysis, never invalid content.
 		d.Recommendations = recommend(in.Locale, d.Analysis.ContentType)
+		d.RecommendationsFallback = true
 	}
 	if err := ValidateDesign(in, d); err != nil {
 		return Design{}, err

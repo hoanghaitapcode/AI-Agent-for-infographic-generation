@@ -50,7 +50,8 @@ func (MockAnalyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 				TextLabels: []string{}, Dialogues: []string{}, PreservedFacts: facts,
 			}},
 		},
-		Recommendations: FallbackRecommendations(in),
+		Recommendations:         FallbackRecommendations(in),
+		RecommendationsFallback: true,
 	}
 	if err := ValidateDesign(in, d); err != nil {
 		return Design{}, err

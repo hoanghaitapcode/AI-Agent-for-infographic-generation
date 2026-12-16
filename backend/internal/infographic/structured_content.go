@@ -35,6 +35,8 @@ type Design struct {
 	Analysis          Analysis          `json:"analysis"`
 	StructuredContent StructuredContent `json:"structuredContent"`
 	Recommendations   []Recommendation  `json:"recommendations"`
+	// Set by the server only; the model cannot claim a suggestion source.
+	RecommendationsFallback bool `json:"recommendationsFallback,omitempty"`
 }
 
 type Analysis struct {

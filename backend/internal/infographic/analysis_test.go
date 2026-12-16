@@ -77,6 +77,7 @@ func TestAnalysisRejectsIncompleteOrHostileOutput(t *testing.T) {
 		{"truncated", raw[:len(raw)-1], ErrInvalidDesign},
 		{"trailing", raw + "{}", ErrInvalidDesign},
 		{"unknown field", `{"apiKey":"sensitive",` + raw[1:], ErrInvalidDesign},
+		{"forged recommendation origin", `{"recommendationsFallback":true,` + raw[1:], ErrInvalidDesign},
 		{"duplicate field", `{"analysis":null,` + raw[1:], ErrInvalidDesign},
 		{"wrong case", strings.Replace(raw, `"analysis"`, `"Analysis"`, 1), ErrInvalidDesign},
 		{"oversized", raw + strings.Repeat(" ", 128<<10), ErrInvalidDesign},
@@ -102,7 +103,7 @@ func TestBadSuggestionsOnlyRecoverWithValidCore(t *testing.T) {
 		d.Recommendations[0] = bad
 		a := NewAnalyzer(designTextFunc(func(context.Context, string, string) (string, error) { return designJSON(t, d), nil }))
 		result, err := a.Analyze(context.Background(), in)
-		if err != nil || !validRecommendations(result.Recommendations) || result.Recommendations[0].LayoutID != "dashboard" ||
+		if err != nil || !result.RecommendationsFallback || !validRecommendations(result.Recommendations) || result.Recommendations[0].LayoutID != "dashboard" ||
 			!reflect.DeepEqual(result.StructuredContent, d.StructuredContent) {
 			t.Fatal("failed to replace only recommendations")
 		}
@@ -142,7 +143,7 @@ func TestMalformedSuggestionShapeDoesNotDiscardSoundAnalysis(t *testing.T) {
 			return strings.Replace(raw, `"recommendations":null`, `"recommendations":`+bad, 1), nil
 		}))
 		got, err := a.Analyze(context.Background(), in)
-		if err != nil || !reflect.DeepEqual(got.Analysis, d.Analysis) || !reflect.DeepEqual(got.StructuredContent, d.StructuredContent) ||
+		if err != nil || !got.RecommendationsFallback || !reflect.DeepEqual(got.Analysis, d.Analysis) || !reflect.DeepEqual(got.StructuredContent, d.StructuredContent) ||
 			!validRecommendations(got.Recommendations) || got.Recommendations[0].LayoutID != "dashboard" {
 			t.Fatalf("bad suggestions should not require another analysis: %v", err)
 		}

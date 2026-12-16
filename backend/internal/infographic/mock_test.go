@@ -27,7 +27,7 @@ func TestMockAnalyzerKeepsOriginalContentAndContract(t *testing.T) {
 			t.Fatalf("invalid mock: %v", err)
 		}
 		c := d.StructuredContent
-		if c.Language != tc.lang || c.TextMode != tc.mode || c.Sections[0].Content != tc.in.Prompt ||
+		if !d.RecommendationsFallback || c.Language != tc.lang || c.TextMode != tc.mode || c.Sections[0].Content != tc.in.Prompt ||
 			!reflect.DeepEqual(d.Analysis.PreservedFacts, tc.facts) {
 			t.Fatal("mock changed source, numbers or explicit language/text instructions")
 		}
