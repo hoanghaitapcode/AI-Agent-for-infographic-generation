@@ -371,6 +371,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		versions.NewHandler(versionRepo, versions.NewRestoreService(versionRepo, editingService)).Routes(r)
 		if adapters.PlanningService != nil {
 			adapters.PlanningService.EnableGenerationBatches(imageService, adapters.ApprovedOutlines)
+			adapters.PlanningService.SetBatchBYOKEnabled(cfg.ImageBYOKBatchEnabled)
 			adapters.PlanningService.Routes(r)
 		}
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)

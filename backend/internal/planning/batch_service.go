@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,7 @@ import (
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -20,6 +22,7 @@ import (
 // calls a provider itself: it reserves image jobs and reads their committed state.
 type ImageJobs interface {
 	ProviderMode() string
+	ImageBillingProviders() []imagebilling.Provider
 	GenerateImageAdvanced(ctx context.Context, params images.GenerateImageParams) (*images.Job, error)
 	GetJobStatus(ctx context.Context, ownerID, jobID string) (*images.Job, string, error)
 }
@@ -40,11 +43,16 @@ func (s *Service) EnableGenerationBatches(imageJobs ImageJobs, outlines Approved
 	}
 }
 
+// SetBatchBYOKEnabled controls admission, never how persisted batches are billed.
+// Configure before starting the coordinator or accepting requests.
+func (s *Service) SetBatchBYOKEnabled(enabled bool) { s.batchBYOKEnabled = enabled }
+
 type batchCapability struct {
-	Enabled         bool   `json:"enabled"`
-	ProviderMode    string `json:"providerMode"`
-	MaxPages        int    `json:"maxPages"`
-	CompilerVersion string `json:"compilerVersion"`
+	BYOKProviders   []imagebilling.Provider `json:"byokProviders,omitempty"`
+	Enabled         bool                    `json:"enabled"`
+	ProviderMode    string                  `json:"providerMode"`
+	MaxPages        int                     `json:"maxPages"`
+	CompilerVersion string                  `json:"compilerVersion"`
 }
 
 func (s *Service) batchCapability() batchCapability {
@@ -52,13 +60,19 @@ func (s *Service) batchCapability() batchCapability {
 	if s.imageJobs != nil && (s.imageJobs.ProviderMode() == "mock" || s.imageJobs.ProviderMode() == "real") {
 		mode = s.imageJobs.ProviderMode()
 	}
+	var providers []imagebilling.Provider
+	if s.batchBYOKEnabled && s.imageJobs != nil {
+		providers = s.imageJobs.ImageBillingProviders()
+	}
 	return batchCapability{
-		Enabled:      s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && mode != "unavailable",
-		ProviderMode: mode, MaxPages: batchMaxPages, CompilerVersion: BatchCompilerVersion,
+		BYOKProviders: providers,
+		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != "unavailable" || len(providers) > 0),
+		ProviderMode:  mode, MaxPages: batchMaxPages, CompilerVersion: BatchCompilerVersion,
 	}
 }
 
 var (
+	errBatchCredential  = problem(http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.", false)
 	errBatchUnavailable = problem(http.StatusServiceUnavailable, "generation_unavailable", "Image generation from an approved outline is unavailable.", true)
 	errNotApproved      = problem(http.StatusUnprocessableEntity, "outline_not_approved", "Approve the outline before generating images.", false)
 	errApprovalStale    = batchConflict("approval_stale", "The approved outline changed. Reload to see the current version.")
@@ -67,9 +81,59 @@ var (
 )
 
 type batchInput struct {
-	OutlineID   pgtype.UUID
-	ContentHash string
-	Version     int64
+	OutlineID    pgtype.UUID
+	ContentHash  string
+	Version      int64
+	ImageBilling *imagebilling.Selection `json:"imageBilling,omitempty"`
+}
+
+// Existing platform request hashes must remain byte-for-byte identical. Only a
+// personal selection adds a field to the hash; the owner is part of the key scope.
+func (input batchInput) fingerprint() ([]byte, error) {
+	selection, err := imagebilling.Normalize(input.ImageBilling)
+	if err != nil {
+		return nil, invalidRequest("Invalid imageBilling selection.")
+	}
+	if selection.Source == imagebilling.Platform {
+		input.ImageBilling = nil
+	}
+	return payloadHash(input)
+}
+
+// Check the selected source, not merely whether any provider is enabled.
+// Only read the credential ID here. The image service validates the vault on
+// each new page reservation, then resolves the secret just before dispatch.
+func (c batchCapability) admit(ctx context.Context, q *dbgen.Queries, owner pgtype.UUID, billing *imagebilling.Selection) (dbgen.InsertGenerationBatchParams, error) {
+	var params dbgen.InsertGenerationBatchParams
+	if !c.Enabled {
+		return params, errBatchUnavailable
+	}
+	if billing == nil || billing.Source == imagebilling.Platform {
+		if c.ProviderMode == "unavailable" {
+			return params, errBatchUnavailable
+		}
+		params.BillingSource, params.ProviderMode = string(imagebilling.Platform), c.ProviderMode
+		return params, nil
+	}
+	if !slices.Contains(c.BYOKProviders, billing.Provider) {
+		return params, errBatchUnavailable
+	}
+	id, ok := parseID(billing.CredentialID)
+	if !ok || id.String() != billing.CredentialID {
+		return params, errBatchCredential
+	}
+	_, err := q.LockActiveBatchCredential(ctx, dbgen.LockActiveBatchCredentialParams{
+		ID: id, OwnerID: owner, Provider: string(billing.Provider),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return params, errBatchCredential
+	}
+	if err != nil {
+		return params, err
+	}
+	params.BillingSource, params.ProviderMode = string(imagebilling.User), "real"
+	params.BillingProvider, params.BillingCredentialID = string(billing.Provider), id
+	return params, nil
 }
 
 func loadBatch(ctx context.Context, q *dbgen.Queries, row dbgen.GenerationBatch) (GenerationBatch, error) {
@@ -183,7 +247,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if s.pool == nil {
 		return GenerationBatch{}, errUnavailable
 	}
-	hash, err := payloadHash(input)
+	hash, err := input.fingerprint()
 	if err != nil {
 		return GenerationBatch{}, err
 	}
@@ -210,9 +274,9 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return GenerationBatch{}, err
 	}
-	capability := s.batchCapability()
-	if !capability.Enabled {
-		return GenerationBatch{}, errBatchUnavailable
+	params, err := s.batchCapability().admit(ctx, q, sc.owner, input.ImageBilling)
+	if err != nil {
+		return GenerationBatch{}, err
 	}
 	compiled, err := s.compileApproved(ctx, tx, q, sc, input)
 	if err != nil {
@@ -227,11 +291,10 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return GenerationBatch{}, err
 	}
-	row, err := q.InsertGenerationBatch(ctx, dbgen.InsertGenerationBatchParams{
-		ID: newID(), OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact,
-		ApprovedOutlineID: input.OutlineID, ContentHash: input.ContentHash, BaseWorkspaceVersion: input.Version,
-		CompilerVersion: BatchCompilerVersion, ProviderMode: capability.ProviderMode, IdempotencyKey: key, RequestHash: hash,
-	})
+	params.ID, params.OwnerID, params.ProjectID, params.ArtifactID = newID(), sc.owner, sc.project, sc.artifact
+	params.ApprovedOutlineID, params.ContentHash, params.BaseWorkspaceVersion = input.OutlineID, input.ContentHash, input.Version
+	params.CompilerVersion, params.IdempotencyKey, params.RequestHash = BatchCompilerVersion, key, hash
+	row, err := q.InsertGenerationBatch(ctx, params)
 	if err != nil {
 		return GenerationBatch{}, err
 	}
