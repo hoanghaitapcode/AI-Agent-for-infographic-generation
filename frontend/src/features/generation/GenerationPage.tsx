@@ -11,6 +11,7 @@ import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useImageGeneration } from "./useImageGeneration";
+import { useDesignSuggestions } from "./useDesignSuggestions";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
@@ -114,6 +115,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
   const accountScope = generation.accountScopeKey;
+  const suggestions = useDesignSuggestions({
+    projectId, accountScope, locale, prompt: generation.prompt, layouts: capability.layouts, styles: capability.styles,
+  });
   const [choice, setChoice] = useState<{ scope: string; value: ImageBillingSelection } | null>(null);
   const [manager, setManager] = useState<{ scope: string; provider: ImageProvider } | null>(null);
   const privateProviders = capability.byokProviders ?? NO_PERSONAL_PROVIDERS;
@@ -198,7 +202,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const pending = waiting || busy === "generate";
   const styleAvailable = !generation.imageDraft.styleId ||
     capability.styles?.some(item => item.id === generation.imageDraft.styleId);
-  const canGenerate = (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
+  const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
@@ -272,6 +276,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     return;
                   }
                   void generation.generate({
+                    locale, analysisId: suggestions.review?.analysisId,
                     ...(useGpti2Settings ? { size: currentSize, quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });
@@ -284,7 +289,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
-                  <LayoutPicker projectId={projectId} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
+                  <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
                   <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
                     disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
 

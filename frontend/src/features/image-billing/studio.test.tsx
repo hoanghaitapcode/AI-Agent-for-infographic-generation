@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
 import { GenerationPage } from "@/features/generation/GenerationPage";
@@ -17,8 +17,16 @@ const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00
 const labels = imageBillingCopy.vi;
 const imageBilling = { source: "user", provider: "openai", credentialId: keyId } as const;
 
+const analysisId = "66666666-6666-4666-8666-666666666666";
+const recommendations = [
+  { layoutId: "linear-progression", variantId: "process", styleId: "chalkboard", reason: "Có thứ tự." },
+  { layoutId: "bento-grid", styleId: "origami", reason: "Mỗi công đoạn có một thẻ." },
+  { layoutId: "hub-spoke", styleId: "craft-handmade", reason: "Các ý liên quan." },
+];
+const review = () => Response.json({ analysisId, recommendations });
+
 type Setup = {
-  analyze?: (prompt: string) => Response;
+  analyze?: (body: { prompt: string; locale: string }) => Response | Promise<Response>;
   platform?: "real" | "unavailable";
   providers?: ImageProvider[];
   keyStatus?: "active" | "revoked";
@@ -41,6 +49,11 @@ async function loadStudio({
     if (path.endsWith("/capabilities")) return Response.json({
       providerMode: platform, imageGeneration: {
         providerMode: platform, available: platform === "real", byokProviders: providers,
+        styles: [
+          { id: "chalkboard", vi: "Bảng phấn", en: "Chalkboard", group: 2, recommendedLayout: "linear-progression" },
+          { id: "origami", vi: "Gấp giấy", en: "Origami", group: 1, recommendedLayout: "bento-grid" },
+          { id: "craft-handmade", vi: "Thủ công", en: "Handmade", group: 1, recommendedLayout: "hub-spoke" },
+        ],
         layouts: [
           { id: "linear-progression", vi: "Tuần tự", en: "Linear", instruction: "Trục.", variants: [
             { id: "process", vi: "Các bước", en: "Process", instruction: "Đánh số." },
@@ -63,7 +76,7 @@ async function loadStudio({
       return Response.json({ artifact: { id: artifactId, prompt } });
     }
     if (path.endsWith("/jobs/latest")) return Response.json({ job: null });
-    if (path.endsWith("/images/suggest-layouts") && analyze) return analyze(body.prompt);
+    if (path.endsWith(`/projects/${projectId}/images/suggest-designs`) && analyze) return analyze(body);
     if (path.endsWith("/images/generate")) {
       posts.push(body);
       return enqueue ? enqueue(body) : new Promise<Response>(() => {});
@@ -88,22 +101,21 @@ const selectPersonal = () => {
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it("uses the inferred topic and explanation for untitled prose", async () => {
-  const analyze = vi.fn(() => Response.json({
-    topic: "Tái chế nhựa", kind: "Quy trình", summary: "Nhựa được xử lý thành hạt.",
-    sections: ["Thu gom", "Tạo hạt"],
-    recommendations: [{ layoutId: "bento-grid", reason: "Mỗi công đoạn có một thẻ." }],
-  }));
-  const view = await loadStudio({ analyze });
+it("offers three designs without creating a job, changing the prompt, or sending billing details", async () => {
+  const analyze = vi.fn(review);
+  const view = await loadStudio({ analyze, providers: ["openai"] });
   await tick();
-  const text = "Nhựa được thu gom, sau đó nung để tạo hạt.";
-  fireEvent.change(promptInput(), { target: { value: text } });
-  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  selectPersonal();
+  const prompt = "Nhựa được thu gom, sau đó nung để tạo hạt.";
+  fireEvent.change(promptInput(), { target: { value: prompt } });
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
-  expect(analyze).toHaveBeenCalledWith(text);
-  expect(screen.getByText("Tái chế nhựa")).toBeTruthy();
-  expect(screen.getByText("Nhựa được xử lý thành hạt.")).toBeTruthy();
-  expect(screen.getByText("Mỗi công đoạn có một thẻ.")).toBeTruthy();
+  expect(analyze).toHaveBeenCalledWith({ prompt, locale: "vi" });
+  const cards = within(screen.getByRole("region", { name: "Thiết kế đề xuất" }));
+  expect(cards.getAllByRole("button", { pressed: false })).toHaveLength(3);
+  expect(cards.getByText("Mỗi công đoạn có một thẻ.")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLSelectElement>("Bố cục infographic").value).toBe("");
+  expect(promptInput().value).toBe(prompt);
   expect(view.posts).toHaveLength(0);
 });
 
@@ -111,14 +123,14 @@ it("keeps suggestions closed after clearing and replacing the prompt", async () 
   await loadStudio({});
   await tick();
   fillPrompt();
-  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
   expect(screen.getByRole("button", { name: "Ẩn gợi ý" })).toBeTruthy();
   fireEvent.change(promptInput(), { target: { value: "" } });
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý bố cục" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý thiết kế" }).disabled).toBe(true);
   fireEvent.change(promptInput(), { target: { value: "8 kỹ năng thời đại số" } });
   expect(screen.queryByRole("button", { name: /Tỏa nhánh/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
   expect(screen.getByRole("button", { name: /Tỏa nhánh/ })).toBeTruthy();
 });
@@ -127,13 +139,13 @@ it("summarizes the current prompt before suggestions and closes on edits", async
   await loadStudio({});
   await tick();
   fireEvent.change(promptInput(), { target: { value: 'Tạo infographic về "Kỹ năng số"\n1. Học tập\n2. Giao tiếp' } });
-  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
   expect(screen.getByText("Chủ đề chính và các ý liên quan · 2 mục")).toBeTruthy();
-  expect(screen.getByText("Kỹ năng số").compareDocumentPosition(screen.getByText("Bố cục đề xuất")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Kỹ năng số").compareDocumentPosition(screen.getByText("Thiết kế đề xuất")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(promptInput(), { target: { value: "So sánh hai phương án" } });
   expect(screen.queryByText("Tóm tắt nội dung")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
   expect(screen.getByText("So sánh, đối chiếu")).toBeTruthy();
 });
@@ -141,7 +153,7 @@ it("summarizes the current prompt before suggestions and closes on edits", async
 it("suggests a hub for skills and applies it only after selection", async () => {
   const view = await loadStudio({});
   await tick();
-  const suggest = screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý bố cục" });
+  const suggest = screen.getByRole<HTMLButtonElement>("button", { name: "Gợi ý thiết kế" });
   expect(suggest.disabled).toBe(true);
   fireEvent.change(promptInput(), { target: { value: "8 kỹ năng thời đại số" } });
   fireEvent.click(suggest);
@@ -212,15 +224,18 @@ it("allows a configured OpenAI key when platform is off and sends no GPTi2 optio
 });
 
 it("recovers a lost response after reload with the exact personal binding, even when revoked", async () => {
-  const first = await loadStudio({ providers: ["openai"] });
+  const first = await loadStudio({ providers: ["openai"], analyze: review });
   await tick();
   fillPrompt();
   selectPersonal();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: /Tỏa nhánh/ }));
   fireEvent.click(submit());
   await tick();
   await tick(15000);
   expect(first.posts).toHaveLength(1);
-  expect(first.posts[0].imageBilling).toEqual(imageBilling);
+  expect(first.posts[0]).toMatchObject({ imageBilling, analysisId, locale: "vi", layoutId: "hub-spoke", styleId: "craft-handmade" });
 
   cleanup();
   const afterReload = await loadStudio({ providers: ["openai"], platform: "unavailable", keyStatus: "revoked",
@@ -238,22 +253,77 @@ it("recovers a lost response after reload with the exact personal binding, even 
   expect(promptInput().value).toBe("Minh họa vùng biển");
 });
 
-it("replaces the suggested variant before generating", async () => {
-  const view = await loadStudio({ analyze: () => Response.json({
-    topic: "Tái chế", kind: "Quy trình", summary: "Xử lý nhựa.", sections: [],
-    recommendations: [{ layoutId: "linear-progression", variantId: "process", reason: "Có thứ tự." }],
-  }) });
+it("keeps the analysis when the user adjusts a design or closes the panel", async () => {
+  const analyze = vi.fn(review);
+  const view = await loadStudio({ analyze });
   await tick();
   fireEvent.change(promptInput(), { target: { value: "Tái chế nhựa" } });
-  fireEvent.click(screen.getByRole("button", { name: "Gợi ý bố cục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
-  fireEvent.click(screen.getByRole("button", { name: /Tuần tự · Các bước/ }));
+  const choice = screen.getByRole("button", { name: /Tuần tự · Các bước/ });
+  fireEvent.click(choice);
+  expect(choice.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Bảng phấn", pressed: true })).toBeTruthy();
   const variant = screen.getByLabelText<HTMLSelectElement>("Biến thể bố cục");
   expect(variant.value).toBe("process");
   fireEvent.change(variant, { target: { value: "timeline" } });
+  expect(choice.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Gấp giấy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ẩn gợi ý" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  expect(analyze).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Ẩn gợi ý" }));
   fireEvent.click(submit());
   await tick();
-  expect(view.posts[0]).toMatchObject({ prompt: "Tái chế nhựa", layoutId: "linear-progression", variantId: "timeline" });
+  const draft = { prompt: "Tái chế nhựa", layoutId: "linear-progression", variantId: "timeline", styleId: "origami" };
+  expect(view.drafts.at(-1)).toEqual(draft);
+  expect(view.posts[0]).toMatchObject({ ...draft, analysisId, locale: "vi" });
+});
+
+it("detaches a completed analysis on edits without clearing the user's choices", async () => {
+  const view = await loadStudio({ analyze: review });
+  await tick();
+  fillPrompt();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: /Tuần tự · Các bước/ }));
+  const prompt = "Dự báo thời tiết mới";
+  fireEvent.change(promptInput(), { target: { value: prompt } });
+  expect(screen.queryByRole("region", { name: "Thiết kế đề xuất" })).toBeNull();
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0]).toMatchObject({ prompt, locale: "vi", layoutId: "linear-progression", variantId: "process", styleId: "chalkboard" });
+  expect(view.posts[0]).not.toHaveProperty("analysisId");
+});
+
+it("fences a late design response as soon as the prompt changes", async () => {
+  let finish!: (value: Response) => void;
+  const view = await loadStudio({ analyze: () => new Promise(resolve => { finish = resolve; }) });
+  await tick();
+  fillPrompt();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  await tick();
+  expect(submit().disabled).toBe(true);
+  fireEvent.change(promptInput(), { target: { value: "Bảo vệ rừng" } });
+  finish(review());
+  await tick();
+  expect(screen.queryByText("Có thứ tự.")).toBeNull();
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0]).not.toHaveProperty("analysisId");
+});
+
+it("keeps server-side rule suggestions selectable without an analysis ID", async () => {
+  const view = await loadStudio({ analyze: () => Response.json({ recommendations }) });
+  await tick();
+  fillPrompt();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: /Mỗi công đoạn/ }));
+  fireEvent.click(submit());
+  await tick();
+  expect(view.posts[0]).toMatchObject({ layoutId: "bento-grid", styleId: "origami" });
+  expect(view.posts[0]).not.toHaveProperty("analysisId");
 });
 
 it("saves and generates a full Unicode prompt independently of layout and variant", async () => {
