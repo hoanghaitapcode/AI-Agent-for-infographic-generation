@@ -20,6 +20,8 @@ export type ImageBillingSelectProps = {
   platformAvailable: boolean;
   availableProviders?: readonly ImageProvider[];
   providerUnavailable?: string;
+  /** Hide unsupported choices without dropping an existing unavailable selection. */
+  hideUnavailable?: boolean;
   disabled?: boolean;
   /** Localized, user-safe job error. Do not pass provider response bodies. */
   error?: string;
@@ -37,6 +39,7 @@ export function ImageBillingSelect({
   platformAvailable,
   availableProviders,
   providerUnavailable,
+  hideUnavailable = false,
   disabled,
   error,
   onManageCredentials,
@@ -71,8 +74,10 @@ export function ImageBillingSelect({
           aria-invalid={(value.source === "platform" && Boolean(error || resolution.issue)) || unavailable || undefined}
           onChange={event => onChange(selectImageBillingSource(event.currentTarget.value as ImageBillingSource))}
         >
-          <option value="platform" disabled={!platformAvailable}>{labels.platform}</option>
-          {imageProviders.map(provider => (
+          {(!hideUnavailable || platformAvailable || source === "platform") &&
+            <option value="platform" disabled={!platformAvailable}>{labels.platform}</option>}
+          {imageProviders.filter(provider => !hideUnavailable || !availableProviders ||
+            availableProviders.includes(provider) || provider === source).map(provider => (
             <option key={provider} value={provider} disabled={availableProviders !== undefined && !availableProviders.includes(provider)}>
               {labels.providers[provider]}
             </option>

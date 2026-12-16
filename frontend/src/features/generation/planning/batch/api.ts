@@ -1,3 +1,5 @@
+import type { ImageBilling, ImageProvider } from "@/features/image-billing";
+import { parseImageBilling } from "@/features/image-billing/payload";
 import { readJsonObject, requestJson } from "@/lib/api/client";
 import type { HttpMethod } from "@/lib/api/transport";
 
@@ -5,7 +7,9 @@ type Scope = { projectId: string; artifactId: string };
 
 export type BatchCapability = {
   enabled: boolean;
+  /** Provider mode describes the platform only, not personal-key availability. */
   providerMode: "mock" | "real" | "unavailable";
+  byokProviders?: ImageProvider[];
   maxPages: number;
   compilerVersion: string;
 };
@@ -31,6 +35,7 @@ export type BatchPage = {
   appliedRevision: number | null;
 };
 export type GenerationBatch = Scope & {
+  imageBilling?: ImageBilling;
   id: string;
   approvedOutlineId: string;
   contentHash: string;
@@ -44,6 +49,7 @@ export type GenerationBatch = Scope & {
   pages: BatchPage[];
 };
 export type StartRequest = {
+  imageBilling?: ImageBilling;
   approvedOutlineId: string;
   contentHash: string;
   baseWorkspaceVersion: number;
@@ -88,7 +94,9 @@ function readBatch(value: unknown, scope: Scope): GenerationBatch {
       (providerMode !== "mock" && providerMode !== "real") || !Array.isArray(pages)) {
     throw new TypeError("Unexpected generation batch response.");
   }
-  return { ...batch, pages: pages.map(readBatchPage) } as GenerationBatch;
+  const imageBilling = parseImageBilling(batch.imageBilling);
+  if (batch.imageBilling !== undefined && !imageBilling) throw new TypeError("Unexpected batch billing source.");
+  return { ...batch, imageBilling: imageBilling ?? undefined, pages: pages.map(readBatchPage) } as GenerationBatch;
 }
 
 function readOutline(value: unknown): { outline: ApprovedOutline } {
@@ -121,7 +129,17 @@ export function batchApi({ projectId, artifactId }: Scope) {
       return { items: items.map(item => readBatch(item, { projectId, artifactId })) };
     }),
     get: (id: string) => request(one(id), readOne),
-    start: (body: StartRequest) => request(batches, readOne, "POST", body),
+    start: (body: StartRequest) => request(batches, value => {
+      const response = readOne(value);
+      const expected = body.imageBilling;
+      const actual = response.batch.imageBilling;
+      if (expected?.source === "user" ? actual?.source !== "user" ||
+          actual.provider !== expected.provider || actual.credentialId !== expected.credentialId ||
+          response.batch.idempotencyKey !== body.idempotencyKey : actual?.source === "user") {
+        throw new TypeError("Inconsistent batch billing response.");
+      }
+      return response;
+    }, "POST", body),
     control: (id: string, body: BatchControlRequest) => request(`${one(id)}/controls`, readOne, "POST", body),
     apply: (id: string, pageId: string, body: BatchApplyRequest) =>
       request(`${one(id)}/pages/${encodeURIComponent(pageId)}/apply`, readOne, "POST", body),
