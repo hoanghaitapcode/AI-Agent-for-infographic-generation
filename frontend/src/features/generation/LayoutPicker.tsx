@@ -20,18 +20,23 @@ export function LayoutPicker({ layouts, draft, disabled, onChange, suggestions }
   if (!layouts?.length && !id) return null;
   const available = layouts ?? [];
   const selected = available.find(item => item.id === id);
+  const label = <label htmlFor={fieldId}>{vi ? "Bố cục infographic" : "Infographic layout"}</label>;
+  const headingId = fieldId + "-heading";
   return <div className={styles.destination}>
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-      <label htmlFor={fieldId}>{vi ? "Bố cục infographic" : "Infographic layout"}</label>
+      {suggestions?.open
+        ? <h3 id={headingId} className="text-sm font-semibold">{vi ? "Thiết kế đề xuất" : "Suggested designs"}</h3>
+        : label}
       {suggestions?.available &&
-        <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded text-sm font-semibold text-primary disabled:opacity-50"
+        <button type="button" className={`${styles.designAccent} inline-flex min-h-10 items-center gap-1.5 rounded text-sm font-semibold disabled:opacity-50`}
           disabled={disabled || !text.trim()} aria-expanded={suggestions.open}
           aria-controls={fieldId + "-designs"} onClick={() => void suggestions.toggle()}>
           <Sparkles size={15} aria-hidden="true" />
           {suggestions.open ? (vi ? "Ẩn gợi ý" : "Hide suggestions") : (vi ? "Gợi ý thiết kế" : "Suggest designs")}
         </button>}
     </div>
-    {suggestions?.available && <div id={fieldId + "-designs"} aria-live="polite">
+    {suggestions?.available && <section id={fieldId + "-designs"} aria-live="polite"
+      hidden={!suggestions.open} aria-labelledby={suggestions.open ? headingId : undefined}>
       {suggestions.pending && <p className="mb-3 text-sm text-muted-foreground" role="status">
         {vi ? "Đang phân tích nội dung…" : "Analyzing content…"}
       </p>}
@@ -41,7 +46,8 @@ export function LayoutPicker({ layouts, draft, disabled, onChange, suggestions }
       </p>}
       {suggestions.open && suggestions.review &&
         <DesignCards review={suggestions.review} draft={draft} disabled={disabled} onChange={onChange} />}
-    </div>}
+    </section>}
+    {suggestions?.open && label}
     <select id={fieldId} value={id} disabled={disabled} onChange={event => {
       const layout = available.find(item => item.id === event.target.value);
       onChange({ styleId: draft.styleId, prompt: text, layoutId: layout?.id });

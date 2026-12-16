@@ -142,7 +142,8 @@ it("summarizes the current prompt before suggestions and closes on edits", async
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
   expect(screen.getByText("Chủ đề chính và các ý liên quan · 2 mục")).toBeTruthy();
-  expect(screen.getByText("Kỹ năng số").compareDocumentPosition(screen.getByText("Thiết kế đề xuất")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const firstDesign = within(screen.getByRole("region", { name: "Thiết kế đề xuất" })).getAllByRole("button")[0];
+  expect(screen.getByText("Kỹ năng số").compareDocumentPosition(firstDesign) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(promptInput(), { target: { value: "So sánh hai phương án" } });
   expect(screen.queryByText("Tóm tắt nội dung")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
