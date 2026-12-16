@@ -1,8 +1,10 @@
 import type { DocumentSpec } from "@/features/editor/types";
+import type { SVGProps } from "react";
 import { DocumentText } from "@/features/editor/canvas/layers/DocumentText";
 
-export function DocumentPreview({ spec, label, emptyFrameLabel, selectedId, className = "h-full w-auto max-w-full shadow-sm" }: {
+export function DocumentPreview({ spec, label, emptyFrameLabel, selectedId, moveHandle, className = "h-full w-auto max-w-full shadow-sm" }: {
   spec: DocumentSpec; label: string; emptyFrameLabel?: string; selectedId?: string | null; className?: string;
+  moveHandle?: Pick<SVGProps<SVGRectElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onLostPointerCapture">;
 }) {
   const selected = spec.elements.find(element => element.id === selectedId)?.frame;
   return <svg role="img" aria-label={label} viewBox={`0 0 ${spec.canvas.width} ${spec.canvas.height}`}
@@ -27,6 +29,9 @@ export function DocumentPreview({ spec, label, emptyFrameLabel, selectedId, clas
     })}
     {selected && <rect aria-hidden="true" x={selected.x} y={selected.y} width={selected.width} height={selected.height}
       transform={`rotate(${selected.rotation ?? 0} ${selected.x + selected.width / 2} ${selected.y + selected.height / 2})`}
-      fill="none" stroke="#087865" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
+      fill={moveHandle ? "transparent" : "none"} stroke="#087865" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke"
+      data-move-frame={moveHandle ? selectedId : undefined}
+      style={{ touchAction: moveHandle ? "none" : undefined, cursor: moveHandle ? "move" : undefined }}
+      {...moveHandle} />}
   </svg>;
 }

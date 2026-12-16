@@ -17,7 +17,7 @@ Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `cre
 | MCP-02 | TV2 · Gemini | P0 · đã thử Gemini thật | Từ nội dung đề xuất thứ tự, bố cục và mô tả ảnh. Kiểm tra JSON và dùng bố cục theo quy tắc khi lỗi | Mỗi ý xuất hiện một lần, giữ số và đơn vị, bản kế hoạch đã chọn được lưu để retry nhất quán |
 | MCP-03 | TV3 · GPTi2 và worker | P0 · đã thử GPTi2 thật | Sinh minh họa từ brief của Gemini, đồng bộ tỷ lệ với canvas | Ảnh đọc sách vừa khung, không có chữ vẽ sẵn. Test lỗi 504 kiểm tra bản chữ và số lần gọi provider |
 | MCP-04 | TV4 · Editor | P0 · đã kiểm tra cục bộ | Mở link khi chưa login, quay lại đúng artifact, hiển thị trạng thái và đồng bộ khi ảnh đến | Tab sạch nhận ảnh mới. Tab đang sửa giữ bản nháp, có hành động chọn ảnh từ lịch sử. Xuất PNG đúng bản vừa lưu |
-| MCP-05 | TV1 + TV4 | P1 · 0,5 ngày | Kiểm thử hai tài khoản, mất kết nối, mở link sớm, màn hình nhỏ, dark mode | Có video toàn luồng, PNG, kết quả test, mã lỗi và cách demo dự phòng |
+| MCP-05 | TV1 + TV4 | P1 · đã kiểm tra cục bộ | Kiểm thử hai tài khoản, mất kết nối, mở link sớm, kéo khung trên mobile và dark mode | Chat trả đúng link, chủ sở hữu giữ bản nháp và xuất PNG, tài khoản thứ hai nhận 404 |
 | MCP-06 | TV2 + TV3 | P1 · 0,5 ngày | Chạy bộ 10 đầu vào Việt/Anh đã chốt, ghi thời gian và chi phí thật | Báo số mẫu giữ đủ dữ kiện, tràn chữ, ảnh chứa chữ, thời gian tạo link và thời gian ảnh sẵn sàng |
 
 **Thứ tự tích hợp.** Sau MCP-00, bốn người chạy MCP-01 đến MCP-04 song song. TV2 và TV3 thống nhất mô tả ảnh trước khi dùng provider thật. TV4 dùng fixture ngay. TV1 tích hợp lần lượt planner, ảnh thật và editor rồi chạy MCP-05. Chỉ chốt số liệu sau MCP-06.
@@ -190,6 +190,16 @@ Thiết kế mới căn giữa tiêu đề, chọn cỡ chữ theo độ dài v�
 
 Ngày 16/12/2026, nhóm thử MCP Inspector, API Go, PostgreSQL tạm và Chrome 390 px dark mode. Provider cục bộ trả chậm ảnh GPTi2 từ MCP-03. Khi r2 đang mở, đổi “Đọc sách 7 ngày” thành “Đọc sách 9 ngày”, nhận ảnh, lưu r4, mở lịch sử và xuất PNG 1080 × 1440. Các test Playwright trong `tests/generation/text-layers.spec.ts` dùng API giả lập ở 320, 390 và 1440 px.
 
+### MCP-05 · Kiểm thử từ chat đến PNG
+
+Ngày 16/12/2026, Codex CLI nhận câu chat mẫu, gọi `create_infographic` và trả đúng `editorUrl`. Hai lần gửi lại cùng khóa trả cùng job. API Go và PostgreSQL chạy riêng trên máy. Provider ảnh cục bộ trả chậm ảnh GPTi2 từ MCP-03 để người kiểm thử có thời gian thao tác khi job còn chạy.
+
+1. Đăng nhập với tài khoản chủ sở hữu và mở link ở 390 px, dark mode. Đổi tiêu đề thành “Đọc sách 9 ngày”. Chặn yêu cầu theo dõi job một lần để mô phỏng mất kết nối. Sau khi bỏ chặn, bấm **Kiểm tra lại**. Ảnh xuất hiện và tiêu đề đang sửa được giữ.
+2. Chọn lớp tiêu đề, kéo trực tiếp trong viền chọn bằng cảm ứng mô phỏng. Vị trí dọc đổi từ 96 xuống 167 trên canvas thật. Lưu r4, mở **Lịch sử & Xuất** và kiểm tra ảnh, chữ tiếng Việt và vị trí tiêu đề trong PNG 1080 × 1440.
+3. Mở cùng link với tài khoản thứ hai. API trả 404 cho dự án và từ chối đọc tài liệu, lịch sử và job với cùng mã. Kiểm thử tích hợp MCP kiểm tra thêm quyền đọc ảnh và tra trạng thái job bằng token tài khoản khác.
+
+Test Playwright bao phủ các kích thước 320, 390 và 1440 px. Thao tác kéo được kiểm tra bằng sự kiện cảm ứng của Chrome. Khi demo cần kết quả ổn định, dùng môi trường thử riêng và cấu hình ảnh mock theo MCP-01. Có thể mở link đã tạo sẵn bằng tài khoản chủ sở hữu để trình diễn chỉnh sửa, lịch sử và xuất PNG.
+
 ### Tiêu chí hoàn thành demo
 
 - [x] Client SDK tạo được bản có lớp chữ, trả URL đúng route, hai yêu cầu đồng thời tạo cùng job.
@@ -201,4 +211,5 @@ Ngày 16/12/2026, nhóm thử MCP Inspector, API Go, PostgreSQL tạm và Chrome
 - [x] Gemini chọn bố cục, backend giữ các lớp chữ và lưu kế hoạch cho các lượt gửi lại.
 - [x] GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
 - [x] Mở link trong lúc chạy, nhận ảnh, giữ bản nháp, kiểm tra sửa chữ, lịch sử và PNG trên mobile và dark mode.
-- [ ] Xác minh kéo khung trên thiết bị cảm ứng trong đợt kiểm thử MCP-05.
+- [x] Kéo khung bằng cảm ứng mô phỏng trong Chrome, lưu lại vị trí và đối chiếu PNG.
+- [x] Xác minh tài khoản thứ hai không đọc được tài liệu và phục hồi bản nháp sau khi kết nối gián đoạn.

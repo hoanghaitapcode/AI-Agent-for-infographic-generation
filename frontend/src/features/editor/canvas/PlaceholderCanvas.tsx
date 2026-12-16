@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, type PointerEvent } from "react";
 import { ImageIcon, LockKeyhole, Plus, Shapes, Type } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { DocumentPreview } from "@/components/common/DocumentPreview";
@@ -23,6 +23,7 @@ export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChan
   const inputId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const newLayer = useRef<string>(null);
+  const drag = useRef<{ pointerId: number; layerId: string; start: DOMPoint; x: number; y: number } | null>(null);
   const textLayers = spec.elements.filter(element => element.kind === "text");
 
   useLayoutEffect(() => {
@@ -31,6 +32,25 @@ export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChan
       newLayer.current = null;
     }
   }, [selectedId]);
+
+  function canvasPoint(event: PointerEvent<SVGRectElement>) {
+    const transform = event.currentTarget.ownerSVGElement?.getScreenCTM();
+    return transform && new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+  }
+
+  function moveFrame(event: PointerEvent<SVGRectElement>) {
+    const gesture = drag.current;
+    if (!gesture || gesture.pointerId !== event.pointerId || selected?.id !== gesture.layerId ||
+        selected.locks.position || readOnly) return;
+    const point = canvasPoint(event);
+    if (!point) return;
+    const { frame } = selected;
+    const x = Math.max(0, Math.min(spec.canvas.width - frame.width, Math.round(gesture.x + point.x - gesture.start.x)));
+    const y = Math.max(0, Math.min(spec.canvas.height - frame.height, Math.round(gesture.y + point.y - gesture.start.y)));
+    if (x === frame.x && y === frame.y) return;
+    onChange({ ...spec, elements: spec.elements.map(element =>
+      element.id === selected.id ? { ...element, frame: { ...frame, x, y } } : element) });
+  }
 
   function addText() {
     const { width, height } = spec.canvas;
@@ -79,7 +99,19 @@ export function PlaceholderCanvas({ spec, readOnly, selectedId, onSelect, onChan
     </div>}
     <div className={styles.artboard}>
       <DocumentPreview spec={spec} label={t("editor.preview")} emptyFrameLabel={t("editor.placeholder")}
-        selectedId={selectedId} className={styles.document} />
+        selectedId={selectedId} className={styles.document}
+        moveHandle={selected && !readOnly && !selected.locks.position ? {
+          onPointerDown: event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            const start = canvasPoint(event);
+            if (!start) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { pointerId: event.pointerId, layerId: selected.id, start, x: selected.frame.x, y: selected.frame.y };
+          },
+          onPointerMove: moveFrame,
+          onPointerUp: moveFrame,
+          onLostPointerCapture: event => { if (drag.current?.pointerId === event.pointerId) drag.current = null; },
+        } : undefined} />
     </div>
   </section>;
 }

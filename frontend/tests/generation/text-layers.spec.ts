@@ -19,6 +19,8 @@ for (const [width, theme, edit] of [[390, "dark", "draft"], [1440, "light", "cle
       { name: "infocraft_theme", value: theme, url: baseURL! },
     ]);
     await page.setViewportSize({ width, height: 850 });
+    const cdp = edit === "draft" ? await context.newCDPSession(page) : null;
+    await cdp?.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     const state = await savedVersions(page);
     const assetId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const job = { projectId, artifactId, jobId: "reading", baseRevision: 2, targetId: "mcp-illustration",
@@ -50,6 +52,22 @@ for (const [width, theme, edit] of [[390, "dark", "draft"], [1440, "light", "cle
     const save = page.getByRole("button", { name: "Lưu", exact: true });
     const title = edit === "clean" ? "Đọc sách 7 ngày" : "Đọc sách 9 ngày";
     if (edit !== "clean") await input.fill(title);
+    if (cdp) {
+      await page.route("**/jobs/reading", route => route.abort("internetdisconnected"));
+      await expect(page.getByRole("button", { name: "Kiểm tra lại" })).toBeVisible();
+      await expect(input).toHaveValue(title);
+      await page.unroute("**/jobs/reading");
+      await page.route("**/jobs/reading", route => route.fulfill({ json: job }));
+      await page.getByRole("button", { name: "Kiểm tra lại" }).click();
+      const frame = page.locator('[data-move-frame="title"]');
+      await frame.scrollIntoViewIfNeeded();
+      const box = (await frame.boundingBox())!;
+      const start = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...start, y: start.y + 18 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect.poll(async () => Number(await frame.getAttribute("y"))).toBeGreaterThan(96);
+    }
     if (edit === "saved") {
       await save.click();
       await expect(page.getByText("Đã lưu · phiên bản 3")).toBeVisible();
@@ -67,6 +85,7 @@ for (const [width, theme, edit] of [[390, "dark", "draft"], [1440, "light", "cle
     const rev = edit === "clean" ? 3 : 4;
     await expect(page.getByText("Đã lưu · phiên bản " + rev)).toBeVisible();
     expect(state.document.elements[1]).toMatchObject({ text: title });
+    if (cdp) expect(state.document.elements[1].frame.y).toBeGreaterThan(96);
     expect(state.document.elements[0]).toMatchObject({ assetId });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: info.outputPath("editor.png"), fullPage: true });
