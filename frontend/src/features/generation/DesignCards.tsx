@@ -13,7 +13,7 @@ export function DesignCards({ review, draft, disabled, onChange }: {
 }) {
   const locale = useLocale() === "vi" ? "vi" : "en";
   const vi = locale === "vi";
-  const summary = review.local && summarizeContent(draft.prompt, vi);
+  const summary = review.source === "offline" && summarizeContent(draft.prompt, vi);
   const title = vi ? "Thiết kế đề xuất" : "Suggested designs";
   return <section className="mb-4 grid gap-2" aria-label={title}>
     {summary && <div className="mb-2 border-l-2 border-primary pl-3 text-sm wrap-anywhere">
@@ -24,7 +24,12 @@ export function DesignCards({ review, draft, disabled, onChange }: {
         {vi ? "Không kết nối được. Gợi ý dựa trên từ khóa." : "Service unavailable. Showing keyword suggestions."}
       </p>
     </div>}
-    <h3 className="text-sm font-semibold">{title}</h3>
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {review.source === "rules" && <span className="rounded-full bg-secondary px-2 py-1 text-xs text-secondary-foreground">
+        {vi ? "Theo quy tắc có sẵn" : "Rule-based suggestions"}
+      </span>}
+    </div>
     <p className="text-xs text-muted-foreground">
       {vi ? "Ảnh mẫu phong cách. Bạn có thể chỉnh từng mục sau khi chọn."
         : "Style samples only. You can adjust each setting after choosing a design."}

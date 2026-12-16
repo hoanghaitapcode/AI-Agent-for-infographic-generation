@@ -13,11 +13,12 @@ export type Design = {
 export type DesignReview = {
   analysisId?: string;
   designs: Design[];
-  local: boolean;
+  source: "server" | "rules" | "offline";
 };
 
 export function readDesignReview(value: unknown, layouts: ImageLayout[], styles: VisualStyle[]): DesignReview {
-  const { analysisId, recommendations } = readJsonObject(value);
+  const { analysisId, recommendations, fallback } = readJsonObject(value);
+  if (fallback !== undefined && typeof fallback !== "boolean") throw new TypeError("Invalid recommendation source");
   if (analysisId != null && analysisId !== "" && (typeof analysisId !== "string" || !UUID_PATTERN.test(analysisId))) {
     throw new TypeError("Invalid analysis ID");
   }
@@ -40,7 +41,7 @@ export function readDesignReview(value: unknown, layouts: ImageLayout[], styles:
     seen.add(key);
     return { layout, variant, style, reason: reason.trim() };
   });
-  return { analysisId: analysisId || undefined, designs, local: false };
+  return { analysisId: analysisId || undefined, designs, source: fallback ? "rules" : "server" };
 }
 
 export async function suggestDesigns(
@@ -62,6 +63,6 @@ export async function suggestDesigns(
       style: styles.find(item => item.recommendedLayout === layout.id) ?? styles[index % styles.length],
     }));
     if (!designs.length) throw error;
-    return { designs, local: true };
+    return { designs, source: "offline" };
   }
 }

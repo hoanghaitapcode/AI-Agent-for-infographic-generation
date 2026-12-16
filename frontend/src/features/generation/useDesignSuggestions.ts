@@ -30,7 +30,7 @@ export function useDesignSuggestions(context: Context) {
 
   async function toggle() {
     if (request) {
-      setRequest(request.review && !request.review.local ? { ...request, open: !request.open } : null);
+      setRequest(request.review && request.review.source !== "offline" ? { ...request, open: !request.open } : null);
       return;
     }
     if (!accountScope || !prompt || !layouts?.length || !styles?.length) return;

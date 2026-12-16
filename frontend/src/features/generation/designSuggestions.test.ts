@@ -24,14 +24,16 @@ describe("design recommendations", () => {
     expect(review.designs[2]?.style).toEqual(styles[1]);
   });
 
-  it.each(["", undefined])("accepts rule-based designs without an analysis ID (%s)", id => {
+  it.each(["", undefined])("accepts designs without an analysis ID (%s)", id => {
     const review = readDesignReview({ analysisId: id, recommendations }, layouts, styles);
     expect(review.analysisId).toBeUndefined();
+    expect(review.source).toBe("server");
     expect(review.designs).toHaveLength(3);
   });
 
   it.each([
     { analysisId: "not-a-uuid", recommendations },
+    { fallback: "true", recommendations },
     { recommendations: [steps, cards] },
     { recommendations: [steps, cards, steps] },
     { recommendations: [steps, cards, { ...cards, variantId: "process" }] },

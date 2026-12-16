@@ -313,17 +313,19 @@ it("fences a late design response as soon as the prompt changes", async () => {
   expect(view.posts[0]).not.toHaveProperty("analysisId");
 });
 
-it("keeps server-side rule suggestions selectable without an analysis ID", async () => {
-  const view = await loadStudio({ analyze: () => Response.json({ recommendations }) });
+it.each([undefined, analysisId])("labels rule-based designs independently of their analysis ID (%s)", async id => {
+  const view = await loadStudio({ analyze: () => Response.json({ recommendations, fallback: true, analysisId: id }) });
   await tick();
   fillPrompt();
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
+  expect(screen.getByText("Theo quy tắc có sẵn")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Mỗi công đoạn/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Ẩn gợi ý" }));
   fireEvent.click(submit());
   await tick();
   expect(view.posts[0]).toMatchObject({ layoutId: "bento-grid", styleId: "origami" });
-  expect(view.posts[0]).not.toHaveProperty("analysisId");
+  expect(view.posts[0].analysisId).toBe(id);
 });
 
 it("saves and generates a full Unicode prompt independently of layout and variant", async () => {
