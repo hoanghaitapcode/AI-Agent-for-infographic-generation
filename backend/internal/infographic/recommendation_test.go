@@ -38,3 +38,19 @@ func TestRejectBadCatalogReferencesOnCacheReads(t *testing.T) {
 		}
 	}
 }
+
+func TestRecommendationMatchesWholeTerms(t *testing.T) {
+	for _, tc := range []struct{ prompt, want string }{
+		{"History of Vietnam", "linear-progression"},
+		{"The processor in a personal computer", "hub-spoke"},
+		{"Recycled paper", "hub-spoke"},
+		{"Quy trình: phân loại rác", "linear-progression"},
+		{"Bus vs. train", "binary-comparison"},
+		{"Thị phần năm 2025: 25%", "dashboard"},
+	} {
+		got := FallbackRecommendations(Input{Prompt: tc.prompt, Locale: "en"})
+		if !validRecommendations(got) || got[0].LayoutID != tc.want {
+			t.Fatalf("misclassified %q: %v", tc.prompt, got)
+		}
+	}
+}

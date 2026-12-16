@@ -2,6 +2,7 @@ package infographic
 
 import (
 	"strings"
+	"unicode"
 
 	"infocraft.local/api/internal/layouts"
 )
@@ -43,10 +44,11 @@ func FallbackRecommendations(in Input) []Recommendation {
 }
 
 func recommend(locale, kind string) []Recommendation {
-	kind = strings.ToLower(kind)
+	words := strings.FieldsFunc(strings.ToLower(kind), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
+	termsInInput := " " + strings.Join(words, " ") + " "
 	has := func(terms ...string) bool {
 		for _, term := range terms {
-			if strings.Contains(kind, term) {
+			if strings.Contains(termsInInput, " "+term+" ") {
 				return true
 			}
 		}
@@ -64,16 +66,16 @@ func recommend(locale, kind string) []Recommendation {
 	case has("cycle", "circular", "vòng đời", "tuần hoàn", "chu kỳ"):
 		add("circular-flow", "", "hand-drawn-edu", "Mũi tên khép kín cho thấy quá trình lặp lại.", "A closed sequence of arrows makes the repeating process clear.")
 		add("circular-flow", "", "craft-handmade", "Nét vẽ tay giúp phân biệt từng giai đoạn của chu kỳ.", "Handmade illustrations distinguish stages around the cycle.")
-	case has("comparison", "contrast", "matrix", "compare", "so sánh", " vs "):
+	case has("comparison", "contrast", "matrix", "compare", "so sánh", "vs"):
 		add("binary-comparison", "a-vs-b", "corporate-memphis", "Hai cột cạnh nhau giúp đối chiếu từng điểm.", "Two aligned columns make differences easy to spot.")
 		add("comparison-matrix", "", "technical-schematic", "Lưới so sánh giữ các tiêu chí thẳng hàng.", "A technical grid aligns the same criteria across alternatives.")
 	case has("story", "narrative", "scenes", "câu chuyện", "truyện"):
 		add("comic-strip", "", "hand-drawn-edu", "Mỗi khung minh họa một cảnh theo thứ tự kể.", "Sequential panels keep the story in reading order.")
 		add("comic-strip", "", "storybook-watercolor", "Màu nước làm các cảnh liền mạch như trang truyện.", "Watercolor panels give successive scenes a storybook feel.")
-	case has("statistics", "metrics", "revenue", "report", "thống kê", "số liệu", "doanh thu", "%"):
+	case has("statistics", "metrics", "revenue", "report", "thống kê", "số liệu", "doanh thu") || strings.Contains(kind, "%"):
 		add("dashboard", "", "corporate-memphis", "Các chỉ số nổi bật giúp đọc nhanh số liệu.", "A dashboard highlights metrics for quick comparison.")
 		add("dashboard", "", "technical-schematic", "Lưới kỹ thuật căn thẳng số liệu và đơn vị.", "A precise grid aligns values with their units.")
-	case has("timeline", "chronology", "lịch sử", "lộ trình", "mốc thời gian"):
+	case has("timeline", "history", "chronology", "lịch sử", "lộ trình", "mốc thời gian"):
 		add("linear-progression", "timeline", "aged-academia", "Trục thời gian giúp đọc đúng thứ tự các sự kiện.", "A timeline clearly orders dated events.")
 		add("winding-roadmap", "", "subway-map", "Các điểm dừng đánh dấu từng cột mốc.", "Route stops mark each milestone along the journey.")
 	case has("process", "sequence", "steps", "tutorial", "quy trình", "hướng dẫn", "các bước"):
