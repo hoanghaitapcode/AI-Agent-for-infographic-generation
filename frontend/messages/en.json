@@ -696,6 +696,20 @@
       "failed": "Generation failed. You can try again.",
       "cancelled": "Generation was cancelled. You can try again."
     },
+    "designPreparation": {
+      "design_analysis_unavailable": {
+        "title": "Content analysis is unavailable",
+        "help": "No image request was sent. Your prompt and settings are unchanged. Try again later."
+      },
+      "design_content_invalid": {
+        "title": "Could not verify the analyzed content",
+        "help": "No image request was sent. Check the facts and figures in your prompt and try again."
+      },
+      "design_prompt_too_long": {
+        "title": "The design exceeds the provider’s prompt limit",
+        "help": "No image request was sent. Shorten your prompt or split the content across several images."
+      }
+    },
     "errorCodes": {
       "insufficient_balance": "Insufficient AI provider balance",
       "invalid_api_key": "Invalid or expired API key",

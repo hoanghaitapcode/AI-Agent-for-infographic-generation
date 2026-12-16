@@ -84,6 +84,10 @@ type GenerationPageProps = {
   onNavigationStateChange?: (state: NavigationState) => void;
 };
 
+const designPreparationErrors = [
+  "design_analysis_unavailable", "design_content_invalid", "design_prompt_too_long",
+] as const;
+
 const knownGenerationErrorCodes = [
   "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
   "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
@@ -207,10 +211,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
   const failedCode = failed && knownGenerationErrorCodes.find(code => code === job.errorCode) || undefined;
-  const failureTitle = failedCode
-    ? getPromptErrorTitle(failedCode, generation.prompt, t(`errorCodes.${failedCode}`))
-    : t(`statuses.${job?.status ?? "failed"}`);
-  const failureDetail = getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
+  const preparation = failed && designPreparationErrors.find(code => code === job.errorCode);
+  const failureTitle = preparation
+    ? t(`designPreparation.${preparation}.title`)
+    : failedCode
+      ? getPromptErrorTitle(failedCode, generation.prompt, t(`errorCodes.${failedCode}`))
+      : t(`statuses.${job?.status ?? "failed"}`);
+  const failureDetail = preparation
+    ? t(`designPreparation.${preparation}.help`)
+    : getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
   const unknownOutcome = job?.errorCode === "provider_outcome_unknown";
   const statusTitle = pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : unknownOutcome ? t("providerOutcomeUnknownTitle") : failed ? failureTitle : s("emptyTitle");
   const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : failed ? failureDetail : s("emptyHelp");

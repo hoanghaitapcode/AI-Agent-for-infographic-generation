@@ -141,3 +141,33 @@ it.each(["artifactId", "idempotencyKey"] as const)("studio: status with a mismat
   expect(screen.queryByRole("button", { name: "Áp dụng vào tài liệu" })).toBeNull();
   expect(screen.getByRole("button", { name: "Kiểm tra trạng thái" })).toBeTruthy();
 });
+
+it.each([
+  ["design_analysis_unavailable", "Chưa phân tích được nội dung"],
+  ["design_content_invalid", "Không thể xác minh nội dung đã phân tích"],
+  ["design_prompt_too_long", "Nội dung thiết kế vượt giới hạn của nhà cung cấp"],
+])("studio: %s preserves the prompt and never retries automatically", async (errorCode, title) => {
+  let accepted: Record<string, unknown> = {};
+  const view = await setup(async req => {
+    if (req.path.endsWith("/images/generate")) {
+      accepted = { ...req.body as object, projectId, artifactId, jobId, status: "queued" };
+      return Response.json(accepted);
+    }
+    if (req.path.endsWith(`/jobs/${jobId}`)) {
+      return Response.json({ ...accepted, status: "failed", errorCode, error: "PRIVATE ANALYZER MESSAGE" });
+    }
+    return new Response(null, { status: 404 });
+  });
+  const prompt = "Quy trình tái chế nhựa";
+  fireEvent.change(promptInput(), { target: { value: prompt } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  await tick(5000);
+  expect(screen.getByText(title)).toBeTruthy();
+  expect(screen.getByText(/Chưa gửi yêu cầu tạo ảnh/)).toBeTruthy();
+  expect(screen.queryByText(/PRIVATE ANALYZER/)).toBeNull();
+  expect(promptInput().value).toBe(prompt);
+  expect(promptInput().disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Tạo lại hình ảnh" }).disabled).toBe(false);
+  expect(view.calls.filter(req => req.path.endsWith("/images/generate"))).toHaveLength(1);
+});
