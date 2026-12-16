@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
@@ -28,9 +29,14 @@ func batchID(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 }
 
 func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc scope) {
-	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey")
+	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling")
 	input := batchInput{OutlineID: f.uuid("approvedOutlineId", false), Version: f.version()}
 	f.read("contentHash", &input.ContentHash, false)
+	if _, present := f.values["imageBilling"]; present {
+		var selection imagebilling.Selection
+		f.read("imageBilling", &selection, false)
+		input.ImageBilling = &selection
+	}
 	key := f.uuid("idempotencyKey", false)
 	if f.err == nil && (input.ContentHash == "" || utf8.RuneCountInString(input.ContentHash) > 128) {
 		f.err = invalidRequest("Invalid content hash.")
