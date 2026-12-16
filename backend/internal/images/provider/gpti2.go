@@ -243,8 +243,8 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 		httpReq.Header.Set("Idempotency-Key", key)
 	}
 
-	a.diagnostic("[GPTi2Adapter] Generating image synchronously: model=%s quality=%s size=%s key=%s prompt=%q",
-		a.cfg.Model, quality, size, a.cfg.RedactKey(), formattedPrompt)
+	a.diagnostic("[GPTi2Adapter] Generating image synchronously: model=%s quality=%s size=%s key=%s promptBytes=%d",
+		a.cfg.Model, quality, size, a.cfg.RedactKey(), len(formattedPrompt))
 
 	resp, err := a.cfg.HTTPClient.Do(httpReq)
 	if err != nil {
