@@ -27,7 +27,7 @@ var styles = []Style{
 	{"bold-graphic", "Pop art", "bold graphic", 5, "bento-grid"},
 	{"claymation", "Đất sét 3D", "claymation", 3, "circular-flow"},
 	{"hand-drawn-edu", "Vẽ tay giáo dục", "hand drawn edu", 2, "linear-progression"},
-	{"aged-academia", "Học thuật cổ", "aged academia", 2, "timeline"},
+	{"aged-academia", "Học thuật cổ", "aged academia", 2, "winding-roadmap"},
 	{"origami", "Gấp giấy", "origami", 1, "linear-progression"},
 	{"morandi-journal", "Nhật ký Morandi", "morandi journal", 1, "bento-grid"},
 	{"kawaii", "Dễ thương", "kawaii", 3, "circular-flow"},
