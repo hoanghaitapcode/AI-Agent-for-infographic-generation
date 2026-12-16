@@ -305,7 +305,9 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	var repo images.Repository = adapters.ImageRepo
 	if repo == nil {
 		if pool != nil {
-			repo = images.NewDBRepository(pool)
+			database := images.NewDBRepository(pool)
+			database.OnJobSuccess = infomcp.AttachIllustration
+			repo = database
 		} else {
 			slog.Warn("Database pool is nil, using in-memory image repository")
 			repo = images.NewMemoryRepository()
@@ -347,7 +349,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		router.Group(func(r chi.Router) {
 			r.Use(infomcp.Authenticate(dbgen.New(pool), adapters.MCPTokens, allowedOrigins, adapters.MCPIntegrations))
 			r.Use(httpapi.RequireUser)
-			r.Handle(infomcp.Path, infomcp.Handler(pool, imageService, adapters.MCPIntegrations))
+			r.Handle(infomcp.Path, infomcp.Handler(pool, imageService, adapters.MCPIntegrations, allowedOrigins[0]))
 			r.Get(infomcp.AssetPrefix+"{id}", imageHandler.GetAssetHandler)
 		})
 	}

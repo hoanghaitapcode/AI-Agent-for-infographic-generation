@@ -805,8 +805,10 @@ type DB interface {
 
 // DBRepository quản lý metadata qua PostgreSQL.
 type DBRepository struct {
-	queries *dbgen.Queries
-	db      DB
+	// OnJobSuccess runs in the same transaction as the worker's terminal write.
+	OnJobSuccess func(context.Context, pgx.Tx, dbgen.Job) error
+	queries      *dbgen.Queries
+	db           DB
 }
 
 func NewDBRepository(db DB) *DBRepository {
@@ -1545,7 +1547,12 @@ func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, lea
 	if err := assetUUID.Scan(resultAssetID); err != nil {
 		return false, fmt.Errorf("invalid asset UUID: %w", err)
 	}
-	_, err := r.queries.FinalizeJobSuccess(ctx, dbgen.FinalizeJobSuccessParams{
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(context.Background())
+	job, err := r.queries.WithTx(tx).FinalizeJobSuccess(ctx, dbgen.FinalizeJobSuccessParams{
 		ID:            jobUUID,
 		LeaseToken:    pgtype.Text{String: leaseToken, Valid: true},
 		ResultAssetID: assetUUID,
@@ -1554,6 +1561,14 @@ func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, lea
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
+		return false, err
+	}
+	if r.OnJobSuccess != nil {
+		if err := r.OnJobSuccess(ctx, tx, job); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
 	return true, nil

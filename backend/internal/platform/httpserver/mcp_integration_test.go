@@ -88,7 +88,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 	}
 	a, b := connect(server.URL, "test-a"), connect(server.URL, "test-b")
 	tools, err := a.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 2 {
+	if err != nil || len(tools.Tools) != 3 {
 		t.Fatalf("tools=%v err=%v", tools, err)
 	}
 
@@ -215,6 +215,79 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			t.Fatalf("download status=%d want=%d err=%v", res.StatusCode, tc.code, err)
 		}
 	}
+
+	t.Run("editable design from chat", func(t *testing.T) {
+		args := map[string]any{"title": "Nước sạch", "content": []string{"25% hộ dân", "12 lít/ngày"}, "layout": "columns", "idempotencyKey": "demo"}
+		for range 2 {
+			go func() {
+				data, err := call(a, "create_infographic", args)
+				responses <- response{data, err}
+			}()
+		}
+		var design map[string]any
+		for range 2 {
+			reply := <-responses
+			if reply.err != nil || reply.data.IsError {
+				t.Fatalf("create: %v %+v", reply.err, reply.data)
+			}
+			current := reply.data.StructuredContent.(map[string]any)
+			if design != nil && (design["jobId"] != current["jobId"] || design["editorUrl"] != current["editorUrl"]) {
+				t.Fatal("retry allocated a second design")
+			}
+			design = current
+		}
+		want := fmt.Sprintf("http://localhost:3000/projects/%s/artifacts/%s?mode=layers", design["projectId"], design["artifactId"])
+		if design["editorUrl"] != want || design["jobId"] == nil {
+			t.Fatalf("unexpected design: %v", design)
+		}
+		args["title"] = "Thay đổi"
+		if reply, err := call(a, "create_infographic", args); err != nil || !reply.IsError || !strings.Contains(reply.Content[0].(*sdk.TextContent).Text, "idempotency_conflict") {
+			t.Fatalf("conflict: %v %v", reply, err)
+		}
+		for range 3 {
+			processed, err := worker.ProcessOne(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !processed {
+				break
+			}
+		}
+		var revision int
+		var illustration, heading, point string
+		err := pool.QueryRow(ctx, `SELECT d.revision, d.spec#>>'{elements,0,assetId}',d.spec#>>'{elements,1,text}',d.spec#>>'{elements,2,text}'
+		 FROM documents d JOIN projects p ON p.id=d.project_id JOIN jobs j ON j.document_id=d.id
+		 WHERE d.id=$1 AND p.owner_id=$2 AND j.id=$3 AND j.status='succeeded'
+		 AND j.result_asset_id::text=d.spec#>>'{elements,0,assetId}'`, design["artifactId"], owner, design["jobId"]).Scan(&revision, &illustration, &heading, &point)
+		if err != nil || revision != 3 || illustration == "" || heading != "Nước sạch" || point != "25% hộ dân" {
+			t.Fatalf("saved layers: revision=%d title=%s point=%s err=%v", revision, heading, point, err)
+		}
+	})
+
+	t.Run("preserve edits during generation", func(t *testing.T) {
+		args := map[string]any{"title": "Trước khi sửa", "content": []string{"12 lít/ngày"}, "idempotencyKey": "early-edit"}
+		reply, err := call(a, "create_infographic", args)
+		if err != nil || reply.IsError {
+			t.Fatalf("create: %v %v", reply, err)
+		}
+		design := reply.StructuredContent.(map[string]any)
+		if _, err := pool.Exec(ctx, `UPDATE documents SET revision=revision+1,
+			spec=jsonb_set(jsonb_set(spec, '{revision}', to_jsonb(revision+1)), '{elements,1,text}', '"Đã sửa"')
+			WHERE id=$1`, design["artifactId"]); err != nil {
+			t.Fatal(err)
+		}
+		if processed, err := worker.ProcessOne(ctx); err != nil || !processed {
+			t.Fatalf("worker: processed=%t err=%v", processed, err)
+		}
+		var preserved bool
+		err = pool.QueryRow(ctx, `SELECT d.revision=3 AND d.spec#>>'{elements,1,text}'='Đã sửa'
+			AND d.spec#>>'{elements,0,assetId}' IS NULL AND j.status='succeeded'
+			FROM documents d JOIN jobs j ON j.document_id=d.id
+			JOIN image_versions v ON v.job_id=j.id WHERE j.id=$1`, design["jobId"]).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatalf("expected user revision and image history: %v", err)
+		}
+	})
 
 	t.Run("pending handoffs", func(t *testing.T) {
 		var credential pgtype.UUID

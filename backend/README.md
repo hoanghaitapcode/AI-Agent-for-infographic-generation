@@ -145,7 +145,7 @@ Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qu
 
 ## Thử MCP trên staging
 
-1. Áp dụng migration `00011_mcp_requests.sql` bằng Goose. Dùng tài khoản InfoCraft đang hoạt động và chuẩn bị `projectId`. Có thể chọn thêm `artifactId` của một artifact có đúng một khung ảnh mở khóa.
+1. Áp dụng các migration hiện tại bằng Goose và dùng tài khoản InfoCraft đang hoạt động. Đặt origin web chính đầu tiên trong `CORS_ALLOWED_ORIGINS` để tạo link Layers. Xem [kế hoạch chung, hợp đồng tool và ca demo](../docs/implementation/mcp-infographic/README.md).
 2. Tạo token ngẫu nhiên bằng `openssl rand -hex 32`, lấy SHA-256 của chuỗi token nguyên văn và đặt `INFOCRAFT_MCP_TOKENS` trong cấu hình bí mật của API trước khi khởi động. Mỗi token dành cho một tài khoản thử và có thời hạn. Ví dụ cấu trúc (thay cả ba giá trị):
 
    ```json
@@ -163,12 +163,12 @@ Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qu
    }
    ```
 
-4. Bật GPTi2 bằng khóa thử của hệ thống để demo ảnh thật. Với `USE_MOCK_IMAGE_ADAPTER=true`, luồng dùng ảnh fixture. Gọi `generate_infographic` với prompt tiếng Việt, `projectId` và một `idempotencyKey` mới. Hiện tool dùng phí `platform`. Khi thiếu `artifactId`, API tạo artifact và khung ảnh trong project.
+4. Bật GPTi2 bằng khóa thử của hệ thống để demo ảnh thật. Với `USE_MOCK_IMAGE_ADAPTER=true`, luồng dùng ảnh fixture. Gọi `create_infographic` với `title`, `content` (mảng các ý), `layout` và `idempotencyKey` để nhận `editorUrl` của dự án mới. Tool dùng phí `platform`. Khi cần sinh ảnh trong dự án đã có, dùng `generate_infographic` với `prompt`, `projectId`, `idempotencyKey` và tùy chọn `artifactId` có đúng một khung ảnh mở khóa.
 5. Dùng `get_infographic_job` với `jobId` đã nhận. Khi hoàn tất, ảnh nhỏ có thể hiển thị ngay trong MCP client. Để tải ảnh gốc, nối `assetPath` với origin của endpoint và gửi cùng bearer qua HTTP GET. Đường tải yêu cầu token của chủ ảnh.
 
 ### Chỉ dẫn mẫu cho agent MCP
 
-> Hỏi người dùng project và prompt. Giữ một `idempotencyKey` ổn định cho cùng yêu cầu, kể cả khi phản hồi bị gián đoạn. Sau khi tạo, giữ `jobId` và dùng tool tra trạng thái với khoảng nghỉ giữa các lần gọi. Khi thành công, hiển thị ảnh nếu có hoặc trả đường tải đã xác thực. Khi lỗi hoặc `provider_outcome_unknown`, báo trạng thái và mã lỗi của job đó.
+> Với thiết kế mới, giữ nguyên dữ kiện, chọn stacked hoặc columns, gọi create_infographic và gửi editorUrl cho người dùng kèm trạng thái ảnh. Dùng cùng idempotencyKey nếu phản hồi bị gián đoạn. Nếu người dùng muốn theo dõi ảnh, tra trạng thái bằng jobId với khoảng nghỉ giữa các lần gọi. Khi lỗi hoặc provider_outcome_unknown, báo trạng thái và mã lỗi của job đó.
 
 Kiểm thử tích hợp MCP nằm trong bộ PostgreSQL của repo. Ca này dùng client Go qua Streamable HTTP, dữ liệu thử và ảnh fixture.
 

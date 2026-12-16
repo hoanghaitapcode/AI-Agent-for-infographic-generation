@@ -34,6 +34,7 @@ var (
 )
 
 type service struct {
+	webOrigin    string
 	pool         *pgxpool.Pool
 	queries      *dbgen.Queries
 	images       *images.Service
@@ -77,9 +78,10 @@ type jobResult struct {
 	VersionID      string  `json:"versionId,omitempty"`
 }
 
-func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Integrations) http.Handler {
-	s := &service{pool: pool, queries: dbgen.New(pool), images: imageService, integrations: integrations}
+func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Integrations, webOrigin string) http.Handler {
+	s := &service{pool: pool, queries: dbgen.New(pool), images: imageService, integrations: integrations, webOrigin: webOrigin}
 	server := sdk.NewServer(&sdk.Implementation{Name: "InfoCraft", Version: "1.0.0"}, nil)
+	sdk.AddTool(server, &sdk.Tool{Name: "create_infographic", Description: "Create a new editable InfoCraft project with a generated illustration using platform billing. Provide a title (1–80 characters), content (1–4 short points, up to 90 characters each), layout (stacked or columns), and a fresh idempotencyKey per design. Reuse that key on retries. Return editorUrl to the user. The illustration is asynchronous."}, s.create)
 	sdk.AddTool(server, &sdk.Tool{Name: "generate_infographic", Description: "Start an infographic job. Reuse idempotencyKey only for the same request."}, s.generate)
 	sdk.AddTool(server, &sdk.Tool{Name: "get_infographic_job", Description: "Read the status of an infographic job and obtain its authenticated image download path."}, s.status)
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
@@ -203,6 +205,11 @@ func (s *service) start(ctx context.Context, owner pgtype.UUID, in generateInput
 		return nil, err
 	}
 
+	return s.dispatch(ctx, request, in.Prompt, selection)
+}
+
+func (s *service) dispatch(ctx context.Context, request dbgen.McpRequest, prompt string, selection BillingSelection) (*images.Job, error) {
+	owner, project := request.OwnerID, request.ProjectID
 	key := "mcp:" + request.ID.String()
 	jobID, err := s.queries.GetMCPJobID(ctx, dbgen.GetMCPJobIDParams{
 		ID: project, OwnerID: owner, IdempotencyKey: key, DocumentID: request.ArtifactID,
@@ -218,7 +225,7 @@ func (s *service) start(ctx context.Context, owner pgtype.UUID, in generateInput
 	// The allocation above is committed before reserving the image job. Both a
 	// concurrent request and a retry after a crash use the same image job key.
 	params := images.GenerateImageParams{OwnerID: owner.String(), ProjectID: project.String(), ArtifactID: request.ArtifactID.String(),
-		TargetID: request.TargetID, BaseRevision: int64(request.BaseRevision), Prompt: in.Prompt, IdempotencyKey: key}
+		TargetID: request.TargetID, BaseRevision: int64(request.BaseRevision), Prompt: prompt, IdempotencyKey: key}
 	if selection.Source == "user" {
 		return s.integrations.GeneratePersonal(ctx, s.images, params, selection)
 	}
