@@ -1,0 +1,98 @@
+package infographic
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"text/template"
+
+	"infocraft.local/api/internal/infographic/references"
+	"infocraft.local/api/internal/layouts"
+)
+
+const CompilerVersion = 1
+
+var ErrInvalidPromptDesign = errors.New("invalid prompt design")
+
+type PromptDesign struct {
+	StructuredContent StructuredContent
+	PreservedFacts    []string
+	DesignContext     string
+}
+
+type promptTemplateData struct {
+	Layout, Variant, Style, AspectRatio, Language, TextMode string
+	LayoutGuidance, StyleGuidance, Content, TextLabels      string
+}
+
+var loadPromptTemplate = sync.OnceValues(func() (*template.Template, error) {
+	return template.New("infographic").Option("missingkey=error").Parse(references.BasePrompt())
+})
+
+func CompilePrompt(selection layouts.Selection, aspectRatio string, design PromptDesign) (string, error) {
+	content := design.StructuredContent
+	if !selection.Valid() || len(content.Sections) == 0 || strings.TrimSpace(content.Language) == "" {
+		return "", ErrInvalidPromptDesign
+	}
+	switch content.TextMode {
+	case "standard", "minimal", "none":
+	default:
+		return "", ErrInvalidPromptDesign
+	}
+	type sectionContent struct {
+		ID                string   `json:"id"`
+		Content           string   `json:"content,omitempty"`
+		VisualDescription string   `json:"visualDescription,omitempty"`
+		PreservedFacts    []string `json:"preservedFacts,omitempty"`
+	}
+	type sectionLabels struct {
+		ID         string   `json:"id"`
+		Heading    string   `json:"heading,omitempty"`
+		TextLabels []string `json:"textLabels,omitempty"`
+		Dialogues  []string `json:"dialogues,omitempty"`
+	}
+	sections := make([]sectionContent, 0, len(content.Sections))
+	labels := make([]sectionLabels, 0, len(content.Sections))
+	for _, s := range content.Sections {
+		sections = append(sections, sectionContent{s.ID, s.Content, s.VisualDescription, s.PreservedFacts})
+		if content.TextMode != "none" {
+			labels = append(labels, sectionLabels{s.ID, s.Heading, s.TextLabels, s.Dialogues})
+		}
+	}
+	structured, err := json.Marshal(struct {
+		Context            string           `json:"context,omitempty"`
+		DesignInstructions []string         `json:"designInstructions,omitempty"`
+		PreservedFacts     []string         `json:"preservedFacts,omitempty"`
+		Sections           []sectionContent `json:"sections"`
+	}{design.DesignContext, content.DesignInstructions, design.PreservedFacts, sections})
+	if err != nil {
+		return "", err
+	}
+	textLabels := ""
+	if content.TextMode != "none" {
+		b, err := json.Marshal(struct {
+			Title    string          `json:"title,omitempty"`
+			Sections []sectionLabels `json:"sections"`
+		}{content.Title, labels})
+		if err != nil {
+			return "", err
+		}
+		textLabels = string(b)
+	}
+	tmpl, err := loadPromptTemplate()
+	if err != nil {
+		return "", err
+	}
+	var result bytes.Buffer
+	err = tmpl.Execute(&result, promptTemplateData{
+		Layout: selection.LayoutID, Variant: selection.VariantID, Style: selection.StyleID, AspectRatio: aspectRatio,
+		Language: content.Language, TextMode: content.TextMode, LayoutGuidance: selection.LayoutGuidance(),
+		StyleGuidance: selection.StyleGuidance(), Content: string(structured), TextLabels: textLabels,
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(result.String()), nil
+}
