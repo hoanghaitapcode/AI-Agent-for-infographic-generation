@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"infocraft.local/api/internal/images/byokprovider"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/infographic"
 )
@@ -84,8 +85,15 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 
 func compiledPromptError(job *Job, prompt string) string {
 	const openAIImagePromptMax = 32_000
-	if job.billing.Provider == imagebilling.OpenAI && utf8.RuneCountInString(prompt) > openAIImagePromptMax {
-		return "design_prompt_too_long"
+	switch job.billing.Provider {
+	case imagebilling.OpenAI:
+		if utf8.RuneCountInString(prompt) > openAIImagePromptMax || len(prompt) > byokprovider.MaxPromptBytes {
+			return "design_prompt_too_long"
+		}
+	case imagebilling.Gemini:
+		if len(prompt) > byokprovider.MaxPromptBytes {
+			return "design_prompt_too_long"
+		}
 	}
 	return ""
 }

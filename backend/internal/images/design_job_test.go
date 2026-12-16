@@ -66,3 +66,21 @@ func TestCompiledApprovedPageSkipsTextAnalysisAndPreservesLabels(t *testing.T) {
 		t.Fatalf("approved snapshot was not used verbatim: %v", err)
 	}
 }
+
+func TestCompiledPromptChecksBytesAndCharactersBeforeProvider(t *testing.T) {
+	for _, tc := range []struct {
+		provider imagebilling.Provider
+		source   string
+		want     string
+	}{
+		{imagebilling.OpenAI, strings.Repeat("ạ", 20_000), ""},
+		{imagebilling.OpenAI, strings.Repeat("a", 32_001), "design_prompt_too_long"},
+		{imagebilling.OpenAI, strings.Repeat("ạ", 22_000), "design_prompt_too_long"},
+		{imagebilling.Gemini, strings.Repeat("ạ", 22_000), "design_prompt_too_long"},
+	} {
+		job := &Job{billing: imagebilling.Selection{Provider: tc.provider}}
+		if got := compiledPromptError(job, tc.source); got != tc.want {
+			t.Errorf("provider %s, bytes %d: got %q want %q", tc.provider, len(tc.source), got, tc.want)
+		}
+	}
+}
