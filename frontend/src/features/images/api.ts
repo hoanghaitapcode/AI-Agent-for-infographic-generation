@@ -17,14 +17,19 @@ export type AssetResponse = {
 export type VisualStyle = { id: string; vi: string; en: string; group: number; recommendedLayout: string };
 export type LayoutSelection = { styleId?: string; layoutId?: string; variantId?: string };
 
-export type GenerateJobRequest = LayoutSelection & {
+export type GenerateOptions = {
+  size?: string;
+  quality?: string;
+  imageBilling?: ImageBilling;
+  locale?: "vi" | "en";
+  analysisId?: string;
+};
+
+export type GenerateJobRequest = LayoutSelection & GenerateOptions & {
   targetId: string;
   baseRevision: number;
   prompt: string;
   idempotencyKey?: string;
-  size?: string;
-  quality?: string;
-  imageBilling?: ImageBilling;
 };
 
 export type ImageEditSource =

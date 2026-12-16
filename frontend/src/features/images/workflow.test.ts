@@ -90,7 +90,7 @@ describe("ImageGenerationWorkflow", () => {
     expect(workflow.getState().attempt).toBeNull();
   });
 
-  it("freezes a personal billing payload and replays it instead of using a new source", async () => {
+  it("replays the original billing and design context after a lost response", async () => {
     const generate = vi.fn()
       .mockRejectedValueOnce(Object.assign(new Error("lost response"), { kind: "network" }))
       .mockRejectedValueOnce({ status: 404, code: "image_credential_not_found" });
@@ -100,12 +100,14 @@ describe("ImageGenerationWorkflow", () => {
     });
     workflow.setScope({ projectId: "p1", targetId: "img-1", baseRevision: 3, sessionEpoch: 1 });
     const source = { source: "user" as const, provider: "openai" as const, credentialId: "old-key" };
-    await workflow.start({ prompt: "mountain", imageBilling: source });
+    const context = { analysisId: uuid, locale: "vi" } as const;
+    await workflow.start({ prompt: "mountain", imageBilling: source, ...context });
     source.credentialId = "new-key";
     expect(Object.isFrozen(workflow.getState().attempt?.imageBilling)).toBe(true);
 
-    await workflow.start({ prompt: "new input", imageBilling: { source: "platform" } });
+    await workflow.start({ prompt: "new input", locale: "en", imageBilling: { source: "platform" } });
     expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate.mock.calls[0]?.[1]).toMatchObject(context);
     expect(generate.mock.calls[0]?.[1].imageBilling).toEqual({ ...source, credentialId: "old-key" });
     expect(generate.mock.calls[1]?.[1]).toEqual(generate.mock.calls[0]?.[1]);
     expect(workflow.getState().attempt).toBeNull();
