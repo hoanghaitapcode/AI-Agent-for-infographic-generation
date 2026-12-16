@@ -21,6 +21,45 @@ function setup(restoreMock?: Mock<DocumentRestoreFn>) {
 }
 
 describe("document persistence", () => {
+  async function waitingForImage() {
+    const { store, api } = setup();
+    const base = fixture();
+    base.elements.push({ kind: "image", id: "mcp-illustration", altText: "Book", assetId: null, fit: "contain",
+      locks: { content: false, position: false, size: false }, frame: { x: 100, y: 300, width: 880, height: 374 } });
+    api.load.mockResolvedValueOnce(base);
+    await store.load();
+    const remote = { ...base, revision: 2, elements: base.elements.map(el => el.id === "mcp-illustration" ? { ...el, assetId: "book" } : el) };
+    return { store, api, base, remote };
+  }
+
+  it("merges only an image during typing, even after a racing save returned 409", async () => {
+    const { store, api, base, remote } = await waitingForImage();
+    store.updateDraft(titled(base, "Draft"));
+    api.save.mockRejectedValueOnce(new DocumentAPIError(409, "revision_conflict", "Conflict", 2));
+    expect(await store.save()).toBe(false);
+    const response = deferred<DocumentSpec>();
+    api.load.mockReturnValueOnce(response.promise);
+    const pending = store.syncIllustration("book", 1, new AbortController().signal);
+    store.updateDraft(titled(base, "Latest edit"));
+    response.resolve(remote);
+    expect(await pending).toBe("attached");
+    expect(store.snapshot()).toMatchObject({ draft: titled(remote, "Latest edit"), savedRevision: 2, dirty: true, currentRevision: null });
+    expect(await store.save()).toBe(true);
+    expect(api.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not adopt another tab's text or an aborted session response", async () => {
+    const { store, api, remote } = await waitingForImage();
+    const before = store.snapshot();
+    api.load.mockResolvedValueOnce(titled(remote, "Different text"));
+    expect(await store.syncIllustration("book", 1, new AbortController().signal)).toBe("changed");
+    const scope = new AbortController();
+    api.load.mockResolvedValueOnce(remote);
+    const pending = store.syncIllustration("book", 1, scope.signal);
+    scope.abort();
+    await expect(pending).rejects.toBeDefined();
+    expect(store.snapshot()).toBe(before);
+  });
   it("keeps one draft, sends loaded revision and waits for save acknowledgement", async () => {
     const { store, api } = setup();
     await store.load();

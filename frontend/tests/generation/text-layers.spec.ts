@@ -11,6 +11,78 @@ const longTitle = "Việt Nam có nhiều thành phố xanh\nĐi bộ mỗi ngà
 const initialTitle = "Thành phố xanh";
 const savedBody = "Gần nhà, gần trường";
 
+for (const [width, theme, edit] of [[390, "dark", "draft"], [1440, "light", "clean"], [320, "light", "saved"]] as const) {
+  test(`MCP illustration arrives during ${edit} at ${width}px in ${theme}`, async ({ page, context, baseURL }, info) => {
+    test.setTimeout(90000);
+    await context.addCookies([
+      { name: "infocraft_locale", value: "vi", url: baseURL! },
+      { name: "infocraft_theme", value: theme, url: baseURL! },
+    ]);
+    await page.setViewportSize({ width, height: 850 });
+    const state = await savedVersions(page);
+    const assetId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const job = { projectId, artifactId, jobId: "reading", baseRevision: 2, targetId: "mcp-illustration",
+      idempotencyKey: "mcp:reading", prompt: "An open book", status: "running", resultAssetId: "" };
+    const locks = { content: false, size: false, position: false };
+    const text = (id: string, value: string, y: number): TextElement => ({
+      id, kind: "text", role: id === "title" ? "heading" : "body", locks, text: value,
+      frame: { x: 100, y, width: 880, height: 144 },
+      style: id === "title" ? { fontSize: 84, fontWeight: "700", textAlign: "center", color: "#10574D" }
+        : { fontSize: 56, fontWeight: "600", textAlign: "left", color: "#18312F" },
+    });
+    state.document = { ...state.document, revision: 2, canvas: { width: 1080, height: 1440, backgroundColor: "#ffffff" },
+      elements: [
+        { kind: "image", id: job.targetId, assetId: null, fit: "contain", altText: "Book", locks,
+          frame: { x: 100, y: 300, width: 880, height: 374 } },
+        text("title", "Đọc sách 7 ngày", 96), text("point-1", "Mỗi ngày đọc 15 phút", 853), text("point-2", "Ghi lại 1 ý chính", 1025),
+        ...[829, 1001].map((y, i) => ({ id: "divider-" + i, kind: "shape" as const, shapeType: "rectangle" as const,
+          frame: { x: 100, y, width: 880, height: 5 }, locks, style: { fill: "#70B6A5", stroke: "#70B6A5", strokeWidth: 0 } })),
+      ] };
+    state.revisions.set(2, state.document);
+    await page.route("**/jobs/latest", route => route.fulfill({ json: { job } }));
+    await page.route("**/jobs/reading", route => route.fulfill({ json: job }));
+    await page.route("**/assets/" + assetId, route => route.fulfill({ contentType: "image/png",
+      path: process.env.MCP_TEST_PNG || "../backend/testdata/placeholder.png" }));
+    await page.goto(url + "?mode=layers");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(page.getByText(/Đang tạo ảnh minh họa/)).toBeVisible();
+    const input = page.getByLabel("Tiêu đề", { exact: true });
+    const save = page.getByRole("button", { name: "Lưu", exact: true });
+    const title = edit === "clean" ? "Đọc sách 7 ngày" : "Đọc sách 9 ngày";
+    if (edit !== "clean") await input.fill(title);
+    if (edit === "saved") {
+      await save.click();
+      await expect(page.getByText("Đã lưu · phiên bản 3")).toBeVisible();
+    } else {
+      state.document = { ...state.document, revision: 3, elements: state.document.elements.map(el =>
+        el.kind === "image" ? { ...el, assetId } : el) };
+      state.revisions.set(3, state.document);
+    }
+    Object.assign(job, { status: "succeeded", resultAssetId: assetId });
+    if (edit === "saved") await page.getByRole("button", { name: "Thêm ảnh từ lịch sử" }).click();
+    const preview = page.getByRole("img", { name: "Bản xem trước infographic", exact: true });
+    await expect(preview.locator("image")).toHaveAttribute("data-asset-id", assetId, { timeout: 10000 });
+    await expect(input).toHaveValue(title);
+    if (edit !== "clean") await save.click();
+    const rev = edit === "clean" ? 3 : 4;
+    await expect(page.getByText("Đã lưu · phiên bản " + rev)).toBeVisible();
+    expect(state.document.elements[1]).toMatchObject({ text: title });
+    expect(state.document.elements[0]).toMatchObject({ assetId });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath("editor.png"), fullPage: true });
+    await page.getByRole("tab", { name: "Lịch sử & Xuất" }).click();
+    await page.getByRole("button", { name: "Xem trước phiên bản r" + rev, exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator('[data-text-layer="title"] text')).toHaveAccessibleName(title);
+    const waiting = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Xuất PNG (r" + rev + ")" }).click();
+    const file = await waiting;
+    await file.saveAs(info.outputPath("export.png"));
+    const png = await readFile((await file.path())!);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1440]);
+  });
+}
+
 async function savedVersions(page: Page) {
   const title: TextElement = {
     kind: "text", id: "heading", role: "heading", text: initialTitle,

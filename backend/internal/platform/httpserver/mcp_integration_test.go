@@ -293,7 +293,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		}
 		readDesign("test-b", http.StatusNotFound)
 		draft := readDesign("test-a", http.StatusOK)
-		if draft.Revision != 2 || len(draft.Elements) != 4 || draft.Elements[0]["assetId"] != nil ||
+		if draft.Revision != 2 || len(draft.Elements) != 5 || draft.Elements[0]["assetId"] != nil ||
 			draft.Elements[1]["text"] != args["title"] || draft.Elements[2]["text"] != "12 lít/ngày" || draft.Elements[3]["text"] != "25% hộ dân" {
 			t.Fatalf("unexpected initial layers: %+v", draft.Elements)
 		}
@@ -348,7 +348,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			t.Fatalf("expected a single new project and job, got %d and %d: %v", projects, jobs, err)
 		}
 		saved := readDesign("test-a", http.StatusOK)
-		if saved.Revision != 3 || len(saved.Elements) != 4 || saved.Elements[0]["assetId"] != completed["resultAssetId"] ||
+		if saved.Revision != 3 || len(saved.Elements) != 5 || saved.Elements[0]["assetId"] != completed["resultAssetId"] ||
 			saved.Elements[1]["text"] != args["title"] || saved.Elements[2]["text"] != "12 lít/ngày" || saved.Elements[3]["text"] != "25% hộ dân" {
 			t.Fatalf("unexpected completed layers: %+v", saved.Elements)
 		}

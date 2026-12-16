@@ -52,11 +52,15 @@ func TestDesignLayers(t *testing.T) {
 		for count := 1; count <= 4; count++ {
 			in := createInput{Title: "Thử nghiệm", Content: []string{"10%", "20%", "30%", "40%"}[:count], Layout: layout}
 			layers := designLayers(in)
-			if len(layers) != count+2 || layers[0]["kind"] != "image" || layers[1]["text"] != in.Title {
+			rows := count
+			if layout == "columns" {
+				rows = (count + 1) / 2
+			}
+			if len(layers) != count+2+rows || layers[0]["kind"] != "image" || layers[1]["text"] != in.Title {
 				t.Fatal("missing illustration or title")
 			}
 			for index, layer := range layers {
-				if index >= 2 && layer["text"] != in.Content[index-2] {
+				if index >= 2 && index < count+2 && layer["text"] != in.Content[index-2] {
 					t.Fatal("changed source text")
 				}
 				box := layer["frame"].(map[string]any)
