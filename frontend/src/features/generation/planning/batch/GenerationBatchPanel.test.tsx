@@ -494,3 +494,133 @@ it("S4-07-T12: unavailable generation cannot be started and a batch of an earlie
   await setup({ disabled: true });
   expect((screen.getByRole("button", { name: "Tạo 2 ảnh" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+const credentialsPath = "/api/v1/me/image-credentials";
+const personalOnly: BatchCapability = { ...mock, providerMode: "unavailable", byokProviders: ["openai"] };
+const personal = { source: "user", provider: "openai", credentialId: "key-one" } as const;
+const keys = () => Response.json({ credentials: [
+  { provider: "openai", id: personal.credentialId, status: "active", label: "Đồ án" },
+  { provider: "openai", id: "old", status: "revoked", label: "Cũ" },
+  { provider: "gemini", id: "other", status: "active", label: "Khác" },
+] });
+
+it("keeps a personal-only batch request and its key through reload and disabled admissions", async () => {
+  const first = await setup({ capability: personalOnly, handle: call => {
+    if (call.path === credentialsPath) return keys();
+    if (call.method === "POST") throw new TypeError("response lost");
+  } });
+  await click("Tạo 2 ảnh");
+  const sheet = within(screen.getByRole("dialog"));
+  expect(sheet.getByRole("combobox", { name: "Nguồn phí" }).textContent).toBe("OpenAI API");
+  expect(sheet.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", true);
+  expect(sheet.queryByText(/ảnh là ảnh mẫu/)).toBeNull();
+  const credential = sheet.getByRole("combobox", { name: "Khóa cá nhân" });
+  expect(credential.textContent).toBe("Chọn một khóaĐồ án");
+  fireEvent.change(credential, { target: { value: personal.credentialId } });
+  await click("Tạo 2 ảnh", sheet);
+  const request = first.posts()[0].body;
+  expect(request?.imageBilling).toEqual(personal);
+  expect(sheet.queryByRole("combobox")).toBeNull();
+  expect(sheet.getByText("Nguồn phí đã chọn: Khóa cá nhân · OpenAI API")).toBeTruthy();
+  expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toEqual(request);
+  cleanup();
+  // Unknown fields in persisted JSON must not be sent to the API.
+  sessionStorage.setItem(pendingKey, JSON.stringify({ ...request, extra: "unexpected", imageBilling: { ...personal, apiKey: "never" } }));
+  const second = await setup({ capability: { ...mock, providerMode: "unavailable", enabled: false }, handle: call => {
+    if (call.method === "POST") return Response.json({ batch: batchOf("running", [page(0), page(1)], {
+      providerMode: "real", imageBilling: personal, idempotencyKey: String(request?.idempotencyKey),
+    }) });
+  } });
+  await click("Thử lại yêu cầu tạo ảnh");
+  expect(second.posts().map(call => call.body)).toEqual([request]);
+  expect(second.state.calls.some(call => call.path === credentialsPath)).toBe(false);
+  expect(screen.getByText("Nguồn phí đã chọn: Khóa cá nhân · OpenAI API")).toBeTruthy();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(sessionStorage.getItem(pendingKey)).toBeNull();
+});
+
+it("does not downgrade malformed personal requests to a platform replay", async () => {
+  sessionStorage.setItem(pendingKey, JSON.stringify({
+    idempotencyKey: batchId, approvedOutlineId: outlineId, contentHash: "hash", baseWorkspaceVersion: 6,
+    imageBilling: { source: "user", provider: "openai" },
+  }));
+  const view = await setup();
+  expect(screen.queryByRole("button", { name: "Thử lại yêu cầu tạo ảnh" })).toBeNull();
+  expect(view.posts()).toHaveLength(0);
+  await click("Tạo 2 ảnh");
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(view.posts()).toHaveLength(0);
+});
+
+it("never falls back on a revoked key, and does not render provider detail or retry the revoked page", async () => {
+  const view = await setup({ capability: { ...personalOnly, providerMode: "real" }, handle: call => {
+    if (call.path === credentialsPath) return keys();
+    if (call.method === "POST") return problem(404, "image_credential_not_found");
+  } });
+  await click("Tạo 2 ảnh");
+  const sheet = within(screen.getByRole("dialog"));
+  const source = sheet.getByRole("combobox", { name: "Nguồn phí" });
+  fireEvent.change(source, { target: { value: "openai" } });
+  fireEvent.change(sheet.getByRole("combobox", { name: "Khóa cá nhân" }), { target: { value: personal.credentialId } });
+  await click("Tạo 2 ảnh", sheet);
+  expect(view.posts()[0].body?.imageBilling).toEqual(personal);
+  expect(sheet.getByRole("alert").textContent).toContain("Khóa cá nhân không còn dùng được");
+  expect(sheet.getByRole("combobox", { name: "Nguồn phí" })).toHaveProperty("value", "openai");
+  expect(sheet.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", true);
+  expect(sheet.getByRole("button", { name: "Tải lại danh sách khóa" })).toBeTruthy();
+  expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  cleanup();
+  const failed = page(1, { state: "failed", attempt: 1,
+    error: { ...failure("image_credential_not_found", false), message: "private server detail" } });
+  await setup({ batch: batchOf("needs_attention", [ready(0), failed], { providerMode: "real", imageBilling: personal }) });
+  expect(screen.getByText(/không tự chuyển sang khóa khác/)).toBeTruthy();
+  expect(screen.queryByText(/private server detail/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Thử lại trang này" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Lưu ảnh vào thiết kế" })).toBeTruthy();
+});
+
+it("unlocks a definitive admission rejection, but keeps an uncertain personal replay frozen", async () => {
+  let attempts = 0;
+  const view = await setup({ capability: { ...mock, byokProviders: ["openai"] }, handle: call => {
+    if (call.path === credentialsPath) return keys();
+    if (call.method !== "POST") return;
+    if (++attempts === 2) return Response.json({ batch: batchOf("running", [page(0), page(1)]) });
+    return problem(503, "generation_unavailable");
+  } });
+  await click("Tạo 2 ảnh");
+  const sheet = within(screen.getByRole("dialog"));
+  await click("Tạo 2 ảnh", sheet);
+  expect(view.posts()[0].body).not.toHaveProperty("imageBilling");
+  expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  fireEvent.change(sheet.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: "openai" } });
+  fireEvent.change(sheet.getByRole("combobox", { name: "Khóa cá nhân" }), { target: { value: personal.credentialId } });
+  await click("Tạo 2 ảnh", sheet);
+  // A response missing the personal binding must not be presented as a platform success.
+  expect(sheet.getByRole("alert").textContent).toContain("Chưa xác nhận được kết quả");
+  expect(sheet.queryByRole("combobox")).toBeNull();
+  await click("Tạo 2 ảnh", sheet);
+  expect(view.posts()[2].body).toEqual(view.posts()[1].body);
+  expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toEqual(view.posts()[1].body);
+});
+
+it.each(["gpti2", "openai", "gemini"] as const)("confirms the selected %s key instead of the mock platform", async provider => {
+  const binding = { source: "user", provider, credentialId: "selected" } as const;
+  const view = await setup({ capability: { ...mock, byokProviders: [provider] }, handle: call => {
+    if (call.path === credentialsPath) return Response.json({ credentials: [
+      { id: binding.credentialId, provider, status: "active", label: "Project" },
+    ] });
+    if (call.method === "POST") return Response.json({ batch: batchOf("running", [page(0), page(1)], {
+      providerMode: "real", imageBilling: binding, idempotencyKey: String(call.body?.idempotencyKey),
+    }) });
+  } });
+  await click("Tạo 2 ảnh");
+  const sheet = within(screen.getByRole("dialog"));
+  expect(sheet.getByText(/ảnh là ảnh mẫu/)).toBeTruthy();
+  fireEvent.change(sheet.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: provider } });
+  expect(sheet.getByText(/Nhà cung cấp thật: mỗi ảnh có thể phát sinh phí/)).toBeTruthy();
+  expect(sheet.getByRole("button", { name: "Tạo 2 ảnh" })).toHaveProperty("disabled", true);
+  fireEvent.change(sheet.getByRole("combobox", { name: "Khóa cá nhân" }), { target: { value: binding.credentialId } });
+  await click("Tạo 2 ảnh", sheet);
+  expect(view.posts().map(call => call.body?.imageBilling)).toEqual([binding]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

@@ -2,22 +2,25 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Check, CirclePause, CirclePlay, ImagePlus, RefreshCw, RotateCcw, Save, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { artifactRoute } from "@/features/artifacts/types";
+import { imageBillingCopy, type ImageBilling } from "@/features/image-billing";
+import { BatchStartForm } from "./BatchStartForm";
 import { assetUrl, type BatchCapability, type BatchPage, type GenerationBatch } from "./api";
 import { useGenerationBatch } from "./useGenerationBatch";
 import styles from "./batch.module.css";
 
 const knownErrors = [
+  "image_credential_not_found", "idempotency_conflict", "invalid_request",
   "unconfirmed", "unauthenticated", "generation_unavailable", "outline_not_approved", "approval_stale", "workspace_conflict",
   "inconsistent_references", "invalid_outline", "prompt_budget_exceeded", "batch_active", "batch_closed", "invalid_batch_state",
   "unknown_outcome_pending", "attempt_limit_reached", "page_not_ready", "revision_conflict", "target_locked", "target_unavailable", "not_found",
 ] as const;
 const pageErrors = [
-  "provider_outcome_unknown", "provider_unavailable", "provider_timeout",
+  "image_credential_not_found", "provider_outcome_unknown", "provider_unavailable", "provider_timeout",
   "target_unavailable", "target_changed", "attempt_limit_reached",
   "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",
   "server_draining", "content_policy_violation", "invalid_size", "invalid_quality",
@@ -42,6 +45,10 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   onBusyChange?: (busy: boolean) => void;
 }) {
   const t = useTranslations("batch");
+  const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const billingLabel = (billing?: ImageBilling) => billing?.source === "user"
+    ? t("personalSource", { provider: labels.providers[billing.provider] })
+    : labels.platform;
   const b = useGenerationBatch({ projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, onArtifactsChanged });
   const { batch, approved, busy, error, pendingStart } = b;
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -78,7 +85,8 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   const done = batch?.pages.filter(page => page.state === "succeeded").length ?? 0;
   const unknown = batch?.pages.some(page => page.state === "unknown") ?? false;
   const pageCount = approved?.pages.length ?? 0;
-  const mode = active && batch ? batch.providerMode : capability.providerMode;
+  const mode = batch?.providerMode ?? (pendingStart?.imageBilling?.source === "user"
+    ? "real" : capability.byokProviders?.length ? null : capability.providerMode);
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
   const canStart = b.canStart && !active && !disabled && !busy;
@@ -90,7 +98,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
         <h3 id="batch-heading" ref={heading} tabIndex={-1}>{t("title")}</h3>
         <p>{t("intro")}</p>
       </div>
-      {capability.providerMode !== "unavailable" && <span className={styles.tag}>{t(`mode.${mode === "real" ? "real" : "mock"}`)}</span>}
+      {mode && mode !== "unavailable" && <span className={styles.tag}>{t(`mode.${mode === "real" ? "real" : "mock"}`)}</span>}
     </header>
 
     {b.bootstrapError === "unauthenticated" && <div className={styles.alert}>
@@ -124,6 +132,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
         <div>
           <p role="status" aria-live="polite" className={styles.progress}>{t("progress", { done, total: batch.pages.length })}</p>
           <p className={styles.state} data-status={batch.status}>{t(`status.${batch.status}`)}</p>
+          {batch.providerMode === "real" && <p className={styles.note}>{t("lockedSource", { source: billingLabel(batch.imageBilling) })}</p>}
           {stale && <p className={styles.note}>{t("staleOutline")}</p>}
           {unknown && active && <p className={styles.note}>{t("unknownHelp")}</p>}
           {b.pollInterrupted && <p className={styles.note}>{t("pollInterrupted")}</p>}
@@ -161,13 +170,11 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
               </p>
               {page.error && <div className={styles.pageErrorBlock}>
                 <p className={styles.pageError}>{t(failure ? `pageErrors.${failure}` : "pageErrors.generic")}</p>
-                {page.error.message && page.error.message !== "Image generation failed for this page." && (
-                  <p className={styles.pageErrorDetail}>{page.error.message}</p>
-                )}
               </div>}
             </div>
             <div className={`${styles.actions} ${styles.pageActions}`}>
-              {page.state === "failed" && active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
+              {page.state === "failed" && page.error?.code !== "image_credential_not_found" &&
+                active && batch.status !== "running" && !unknown && page.attempt < page.maxAttempts &&
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void b.control("retry_page", page.pageId)}>
                   <RotateCcw aria-hidden="true" />{t("retry")}</Button>}
               {page.state === "succeeded" && (page.application === "applied"
@@ -183,11 +190,13 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
 
     {!active && !b.loading && (!b.bootstrapError || pendingStart) && <footer className={styles.footer}>
       <p className={styles.note}>
-        {!capability.enabled ? t("unavailable")
-          : pendingStart ? t("pendingStart")
+        {pendingStart ? t("pendingStart")
+          : !capability.enabled ? t("unavailable")
             : approved ? t("ready", { count: pageCount })
               : t("needsApproval")}
       </p>
+      {pendingStart?.imageBilling?.source === "user" &&
+        <p className={styles.note}>{t("lockedSource", { source: billingLabel(pendingStart.imageBilling) })}</p>}
       {pendingStart
         ? <Button type="button" disabled={!canStart} onClick={() => void b.start()}>{t("retryStart")}</Button>
         : <Button type="button" disabled={!canStart} onClick={event => open({ kind: "start" }, event)}>
@@ -196,16 +205,11 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
 
     <Modal open={dialog?.kind === "start"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
       title={t("startTitle", { count: pageCount })} description={t("startDescription", { count: pageCount })}>
-      <ul className={styles.facts}>
-        <li>{t(`startMode.${capability.providerMode === "real" ? "real" : "mock"}`)}</li>
-        <li>{t("startOutput")}</li>
-        <li>{t("startSource")}</li>
-      </ul>
-      {message && <p className={styles.dialogError} role="alert">{message}</p>}
-      <div className={styles.dialogActions}>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>{t("cancel")}</Button>
-        <Button type="button" disabled={busy || !canStart} onClick={() => void confirm(b.start)}>{t(busy ? "starting" : "startConfirm", { count: pageCount })}</Button>
-      </div>
+      {dialog?.kind === "start" && <BatchStartForm key={b.accountScope}
+        capability={capability} accountScope={b.accountScope} pending={pendingStart}
+        count={pageCount} busy={busy} canStart={canStart} message={message} credentialRejected={error === "image_credential_not_found"}
+        clearError={b.clearError} onCancel={() => setDialog(null)}
+        onConfirm={billing => void confirm(() => b.start(billing))} />}
     </Modal>
 
     <Modal open={dialog?.kind === "abandon"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
