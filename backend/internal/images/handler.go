@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/infographic"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
@@ -267,6 +268,9 @@ type GenerateImageReq struct {
 	Size            string          `json:"size,omitempty"`
 	Quality         string          `json:"quality,omitempty"`
 	ImageBilling    json.RawMessage `json:"imageBilling,omitempty"`
+	Locale          string          `json:"locale,omitempty"`
+	OutputLanguage  string          `json:"outputLanguage,omitempty"`
+	AnalysisID      string          `json:"analysisId,omitempty"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
@@ -284,6 +288,14 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	if !req.Accepts(req.Prompt) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid style or layout selection or prompt longer than 10000 characters.")
 		return
+	}
+	if req.AnalysisID != "" {
+		if _, ok := httpapi.UUID(w, req.AnalysisID); !ok {
+			return
+		}
+		if req.Locale == "" {
+			req.Locale = "en"
+		}
 	}
 	var billing *imagebilling.Selection
 	if len(req.ImageBilling) != 0 {
@@ -350,9 +362,13 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		Size:           req.Size,
 		Quality:        req.Quality,
 		ImageBilling:   billing,
+		DesignLocale:   req.Locale,
+		OutputLanguage: req.OutputLanguage,
 	})
 	if err != nil {
-		if errors.Is(err, imagebilling.ErrInvalidSelection) {
+		if errors.Is(err, infographic.ErrInvalidInput) {
+			httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
+		} else if errors.Is(err, imagebilling.ErrInvalidSelection) {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
 		} else if errors.Is(err, ErrImageCredentialNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")

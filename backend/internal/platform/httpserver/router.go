@@ -19,6 +19,7 @@ import (
 	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
+	"infocraft.local/api/internal/infographic"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
@@ -157,6 +158,7 @@ type Adapters struct {
 	TextProvider    textprovider.Provider
 	AssetStore      images.AssetStore
 	ImageEnhancer   images.PromptEnhancer
+	DesignAnalyzer  infographic.Analyzer
 	ImageRepo       images.Repository
 	StagingStore    images.StagingStore
 	ImageExecutor   images.Executor
@@ -314,14 +316,25 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 
 	imageService := images.NewService(store, imgAdapter, repo)
 	imageService.SetProviderMode(cfg.ImageProviderMode)
+	var gemini *images.GeminiEnhancer
+	if cfg.GeminiAPIKey != "" {
+		gemini = images.NewGeminiEnhancer(images.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel})
+	}
 	if adapters.ImageEnhancer != nil {
 		imageService.SetEnhancer(adapters.ImageEnhancer)
-	} else if cfg.GeminiAPIKey != "" {
-		imageService.SetEnhancer(images.NewGeminiEnhancer(images.GeminiConfig{
-			APIKey: cfg.GeminiAPIKey,
-			Model:  cfg.GeminiModel,
-		}))
+	} else if gemini != nil {
+		imageService.SetEnhancer(gemini)
 	}
+	analyzer := adapters.DesignAnalyzer
+	if analyzer == nil {
+		switch {
+		case cfg.ImageProviderMode == config.ProviderModeMock:
+			analyzer = infographic.MockAnalyzer{}
+		case gemini != nil:
+			analyzer = infographic.NewAnalyzer(gemini)
+		}
+	}
+	imageService.SetDesignCache(infographic.NewDesignCache(pool, analyzer))
 	billingVault := configureImageBilling(pool, cfg, imageService)
 	var worker *images.JobWorker = adapters.JobWorker
 	if worker == nil && (imgAdapter != nil || billingVault != nil) && enableWorker {
@@ -386,6 +399,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		r.Get("/projects/{id}/artifacts/{artifactId}/jobs/latest", imageHandler.LatestArtifactJobHandler)
 		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
 		r.Post("/projects/{id}/images/suggest-layouts", imageHandler.SuggestLayouts)
+		r.Post("/projects/{id}/images/suggest-designs", imageHandler.SuggestDesigns)
 		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
