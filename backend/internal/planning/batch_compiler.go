@@ -146,6 +146,9 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 				fmt.Fprintf(&b, "%d. %s — %s\n", number+1, heading, text)
 			}
 			structured := infographic.Section{ID: section.ID, Heading: section.Heading, Content: section.Text}
+			if text != "" {
+				structured.TextLabels = []string{section.Text}
+			}
 			if structured.ID == "" {
 				structured.ID = fmt.Sprintf("section-%d", number+1)
 			}

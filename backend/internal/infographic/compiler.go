@@ -64,7 +64,11 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		}
 		sections = append(sections, sectionContent{s.ID, s.Content, s.VisualDescription, s.PreservedFacts})
 		if content.TextMode != "none" {
-			labels = append(labels, sectionLabels{s.ID, s.Heading, s.TextLabels, s.Dialogues})
+			items := s.TextLabels
+			if content.TextMode == "standard" {
+				items = withVisibleFacts(content.Title, s)
+			}
+			labels = append(labels, sectionLabels{s.ID, s.Heading, items, s.Dialogues})
 		}
 	}
 	structured, err := json.Marshal(struct {
@@ -110,4 +114,24 @@ func carriesCredential(values ...string) bool {
 		}
 	}
 	return false
+}
+
+func withVisibleFacts(title string, section Section) []string {
+	labels := append([]string(nil), section.TextLabels...)
+	for _, fact := range section.PreservedFacts {
+		if fact == "" || strings.Contains(title, fact) || strings.Contains(section.Heading, fact) {
+			continue
+		}
+		visible := false
+		for _, text := range append(append([]string(nil), labels...), section.Dialogues...) {
+			if strings.Contains(text, fact) {
+				visible = true
+				break
+			}
+		}
+		if !visible {
+			labels = append(labels, fact)
+		}
+	}
+	return labels
 }
