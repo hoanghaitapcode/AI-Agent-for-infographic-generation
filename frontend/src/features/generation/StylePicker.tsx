@@ -46,7 +46,7 @@ export function StylePicker({ options, value, layout, disabled, batch, onChange 
   if (active && !quick.includes(active)) quick[quick.length - 1] = active;
   const visible = options.filter(item => (!group || item.group === group) && normalize(item.vi + " " + item.en).includes(normalize(query)));
   const card = (item: VisualStyle, gallery = false) => (
-    <button type="button" key={item.id} disabled={disabled} className={css.tile}
+    <button type="button" key={item.id} disabled={disabled} className={css.tile} aria-label={name(item)}
       aria-pressed={item.id === (gallery ? pending : value)}
       onClick={() => gallery ? setPending(item.id) : onChange(item.id)}>
       <Image src={`/styles/${item.id}.svg`} alt="" width={480} height={255} unoptimized />
