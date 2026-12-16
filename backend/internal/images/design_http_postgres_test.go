@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -44,6 +46,10 @@ func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
 	platform := &noPlatformExecutor{}
 	vault := &fakeBillingVault{owner: testutil.ID(owner), provider: credentials.ProviderOpenAI, apiKey: "fixture-credential", id: "account-credential-id"}
 	var sent []GenerateRequest
+	var fixture bytes.Buffer
+	if err := png.Encode(&fixture, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
+		t.Fatal(err)
+	}
 	newService := func() (*JobWorker, *chi.Mux) {
 		svc := NewService(store, nil, repo)
 		svc.SetDesignCache(infographic.NewDesignCache(pool, analyzer))
@@ -54,7 +60,7 @@ func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
 					t.Fatal("selected key was replaced")
 				}
 				sent = append(sent, request)
-				return ImageResult{ImageBytes: createValidPNG(16, 16), MIMEType: "image/png"}, nil
+				return ImageResult{ImageBytes: fixture.Bytes(), MIMEType: "image/png"}, nil
 			},
 		}, true)
 		h := NewHandler(svc)
