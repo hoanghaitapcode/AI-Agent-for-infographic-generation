@@ -31,7 +31,8 @@ func TestStylePersonalBatch(t *testing.T) {
 		t.Fatal("unexpected billing")
 	}
 	for _, p := range b.personal.prompts {
-		if strings.Count(p, "[Visual style:") != 1 || !strings.Contains(p, "chalkboard") || !strings.Contains(p, "linear-progression") {
+		if strings.Count(p, "[Visual style:") != 1 || !strings.Contains(p, "# chalkboard") || !strings.Contains(p, "linear-progression") ||
+			strings.Count(p, "Text Placement:\n") != 1 || strings.Count(p, "## Typography") != 1 {
 			t.Fatal("style or layout lost")
 		}
 	}

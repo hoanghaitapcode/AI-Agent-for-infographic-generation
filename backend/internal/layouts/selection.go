@@ -28,9 +28,10 @@ func (s Selection) Accepts(prompt string) bool {
 // ProviderPrompt is the only point where new selections become instructions.
 // Old jobs and batch prompts may already contain an inline layout suffix.
 func (s Selection) ProviderPrompt(prompt string) string {
-	if s.StyleID != "" {
-		return s.styledPrompt(prompt)
-	}
+	return s.layoutPrompt(prompt) + styleGuidance(s.StyleID)
+}
+
+func (s Selection) layoutPrompt(prompt string) string {
 	if s.LayoutID == "" {
 		return Expand(prompt)
 	}
