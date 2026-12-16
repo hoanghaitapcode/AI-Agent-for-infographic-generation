@@ -26,7 +26,7 @@ const designKeyPrefix = " create:"
 type createInput struct {
 	Title          string   `json:"title" jsonschema:"Heading in the original language, up to 80 characters"`
 	Content        []string `json:"content" jsonschema:"One to four editable points, up to 90 characters per point. Preserve numbers and units."`
-	Layout         string   `json:"layout,omitempty" jsonschema:"stacked (default) or columns"`
+	Layout         string   `json:"layout,omitempty" jsonschema:"Omit or use auto unless the user explicitly requests stacked or columns."`
 	IdempotencyKey string   `json:"idempotencyKey" jsonschema:"Stable unique key for this request, up to 200 bytes"`
 }
 
@@ -34,16 +34,18 @@ type createResult struct {
 	jobResult
 	ProjectID string `json:"projectId"`
 	EditorURL string `json:"editorUrl"`
+	Layout    string `json:"layout"`
+	Planner   string `json:"planner"`
 }
 
 func (in *createInput) normalize() error {
 	in.Title = strings.TrimSpace(in.Title)
 	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
 	if in.Layout == "" {
-		in.Layout = "stacked"
+		in.Layout = "auto"
 	}
-	if in.Layout != "stacked" && in.Layout != "columns" {
-		return errors.New("invalid_request: layout must be stacked or columns.")
+	if in.Layout != "auto" && in.Layout != "stacked" && in.Layout != "columns" {
+		return errors.New("invalid_request: layout must be auto, stacked or columns.")
 	}
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > 200 || strings.ContainsRune(in.IdempotencyKey, 0) {
 		return errors.New("invalid_request: Supply a stable idempotencyKey of 1–200 bytes.")
@@ -76,17 +78,66 @@ func (s *service) create(ctx context.Context, _ *sdk.CallToolRequest, in createI
 	if err != nil {
 		return nil, createResult{}, toolError(err)
 	}
-	prompt := "Create one wide editorial illustration on a light background. No typography, letters, numbers, labels, or watermarks. The following lines are subject matter only:\n" + in.Title + "\n" + strings.Join(in.Content, "\n")
-	job, err := s.dispatch(ctx, request, prompt, BillingSelection{Source: "platform"})
+	plan := rulesPlan(in)
+	if len(request.DesignPlan) > 0 {
+		if err := json.Unmarshal(request.DesignPlan, &plan); err != nil {
+			return nil, createResult{}, toolError(err)
+		}
+	}
+	job, err := s.dispatch(ctx, request, plan.prompt(in), BillingSelection{Source: "platform"})
 	if err != nil {
 		return nil, createResult{}, toolError(err)
 	}
 	link := s.webOrigin + "/projects/" + request.ProjectID.String() + "/artifacts/" + request.ArtifactID.String() + "?mode=layers"
-	return nil, createResult{jobResult: result(job), ProjectID: request.ProjectID.String(), EditorURL: link}, nil
+	return nil, createResult{jobResult: result(job), ProjectID: request.ProjectID.String(), EditorURL: link, Layout: plan.Layout, Planner: plan.Source}, nil
+}
+
+func designFingerprint(in createInput) []byte {
+	payload, _ := json.Marshal(in)
+	sum := sha256.Sum256(payload)
+	return sum[:]
+}
+
+func matchesDesign(request dbgen.McpRequest, in createInput, fingerprint []byte) bool {
+	// Older requests normalized omitted layouts to stacked before hashing.
+	if len(request.DesignPlan) == 0 && in.Layout == "auto" {
+		in.Layout = "stacked"
+		fingerprint = designFingerprint(in)
+	}
+	return bytes.Equal(request.Fingerprint, fingerprint)
 }
 
 func (s *service) reserveDesign(ctx context.Context, owner pgtype.UUID, in createInput) (dbgen.McpRequest, error) {
+	fingerprint := designFingerprint(in)
+	lookup := dbgen.GetMCPDesignRequestParams{OwnerID: owner, IdempotencyKey: designKeyPrefix + in.IdempotencyKey, TargetID: illustrationID}
+	// Concurrent identical calls share one provider call on this server.
+	value, err, _ := s.designs.Do(owner.String()+string(fingerprint), func() (any, error) {
+		existing, err := s.queries.GetMCPDesignRequest(ctx, lookup)
+		if err == nil {
+			return existing, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if s.images.ProviderMode() == "unavailable" {
+			return nil, images.ErrProviderUnavailable
+		}
+		plan := s.planDesign(ctx, in)
+		return s.saveDesign(ctx, lookup, fingerprint, plan.ordered(in), plan)
+	})
+	if err != nil {
+		return dbgen.McpRequest{}, err
+	}
+	request := value.(dbgen.McpRequest)
+	if !matchesDesign(request, in, fingerprint) {
+		return dbgen.McpRequest{}, images.ErrIdempotencyConflict
+	}
+	return request, nil
+}
+
+func (s *service) saveDesign(ctx context.Context, lookup dbgen.GetMCPDesignRequestParams, fingerprint []byte, in createInput, plan designPlan) (dbgen.McpRequest, error) {
 	var empty dbgen.McpRequest
+	owner := lookup.OwnerID
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return empty, err
@@ -101,23 +152,13 @@ func (s *service) reserveDesign(ctx context.Context, owner pgtype.UUID, in creat
 	if user.Status != "active" {
 		return empty, pgx.ErrNoRows
 	}
-	payload, _ := json.Marshal(in)
-	fingerprint := sha256.Sum256(payload)
-	key := designKeyPrefix + in.IdempotencyKey
-	existing, err := q.GetMCPDesignRequest(ctx, dbgen.GetMCPDesignRequestParams{
-		OwnerID: owner, IdempotencyKey: key, TargetID: illustrationID,
-	})
+	// Another replica may have committed a different plan during the model call.
+	existing, err := q.GetMCPDesignRequest(ctx, lookup)
 	if err == nil {
-		if !bytes.Equal(existing.Fingerprint, fingerprint[:]) {
-			return empty, images.ErrIdempotencyConflict
-		}
 		return existing, tx.Commit(ctx)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return empty, err
-	}
-	if s.images.ProviderMode() == "unavailable" {
-		return empty, images.ErrProviderUnavailable
 	}
 	created, err := q.CreateProject(ctx, dbgen.CreateProjectParams{OwnerID: owner, Name: in.Title})
 	if err != nil {
@@ -140,9 +181,13 @@ func (s *service) reserveDesign(ctx context.Context, owner pgtype.UUID, in creat
 	if err != nil {
 		return empty, err
 	}
+	encodedPlan, err := json.Marshal(plan)
+	if err != nil {
+		return empty, err
+	}
 	request, err := q.CreateMCPRequest(ctx, dbgen.CreateMCPRequestParams{
 		OwnerID: owner, ProjectID: created.ID, ArtifactID: doc.Artifact.ID, TargetID: illustrationID,
-		BaseRevision: spec.Revision, IdempotencyKey: key, Fingerprint: fingerprint[:],
+		BaseRevision: spec.Revision, IdempotencyKey: lookup.IdempotencyKey, Fingerprint: fingerprint, DesignPlan: encodedPlan,
 	})
 	if err != nil {
 		return empty, err

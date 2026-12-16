@@ -42,11 +42,12 @@ type RuntimeConfig struct {
 	DatabaseURL         string   // PostgreSQL connection string
 	CORSAllowedOrigins  []string // Normalized exact origins
 	MCPWebOrigin        string   // Explicit editor origin, otherwise use the first allowed origin.
-	RequireOrigin       bool     // Whether mutation requests require Origin/Referer
-	CookieSecure        bool     // Whether session cookies have Secure flag
-	UseMockImageAdapter bool     // Explicit mock flag
-	ImageProviderMode   string   // "mock" | "real" | "unavailable"
-	AllowDBFallback     bool     // Whether to allow startup if DB is down (rejected in production)
+	MCPGeminiPlanning   bool
+	RequireOrigin       bool   // Whether mutation requests require Origin/Referer
+	CookieSecure        bool   // Whether session cookies have Secure flag
+	UseMockImageAdapter bool   // Explicit mock flag
+	ImageProviderMode   string // "mock" | "real" | "unavailable"
+	AllowDBFallback     bool   // Whether to allow startup if DB is down (rejected in production)
 
 	// Asset and Provider settings
 	AssetStorageDir           string
@@ -353,6 +354,10 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 
 	cfg.GeminiAPIKey = strings.TrimSpace(env("GEMINI_API_KEY"))
 	cfg.GeminiModel = strings.TrimSpace(env("GEMINI_MODEL"))
+	cfg.MCPGeminiPlanning, err = ParseBool("INFOCRAFT_MCP_GEMINI_PLANNING", env("INFOCRAFT_MCP_GEMINI_PLANNING"), false)
+	if err != nil {
+		return cfg, err
+	}
 	cfg.OpenAIImageModel = strings.TrimSpace(env("OPENAI_IMAGE_MODEL"))
 	cfg.GeminiImageModel = strings.TrimSpace(env("GEMINI_IMAGE_MODEL"))
 	cfg.ImageBYOKEnabled, err = ParseBool("IMAGE_BYOK_ENABLED", env("IMAGE_BYOK_ENABLED"), false)

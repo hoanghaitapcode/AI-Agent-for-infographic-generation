@@ -86,11 +86,7 @@ func (review layoutReview) valid() bool {
 
 func (g *GeminiEnhancer) reviewLayout(ctx context.Context, prompt, locale string) (layoutReview, bool) {
 	data, _ := json.Marshal(map[string]string{"source": prompt, "locale": locale})
-	result, err := g.generate(ctx, geminiRequest{
-		System:   &geminiContent{Parts: []geminiPart{{Text: layoutInstruction()}}},
-		Contents: []geminiContent{{Parts: []geminiPart{{Text: string(data)}}}},
-		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 2048},
-	})
+	result, err := g.GenerateJSON(ctx, layoutInstruction(), string(data))
 	var review layoutReview
 	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &review) != nil || !review.valid() {
 		return layoutReview{}, false

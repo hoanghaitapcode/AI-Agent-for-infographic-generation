@@ -3,14 +3,29 @@ package mcp
 import (
 	"strings"
 	"testing"
+
+	"infocraft.local/api/internal/platform/dbgen"
 )
+
+func TestLegacyDesignFingerprint(t *testing.T) {
+	in := createInput{Title: "Nước sạch", Content: []string{"25%"}, Layout: "stacked", IdempotencyKey: "legacy"}
+	request := dbgen.McpRequest{Fingerprint: designFingerprint(in)}
+	in.Layout = "auto"
+	if !matchesDesign(request, in, designFingerprint(in)) {
+		t.Fatal("an omitted layout must replay pre-planner requests")
+	}
+	request.DesignPlan = []byte(`{"source":"rules"}`)
+	if matchesDesign(request, in, designFingerprint(in)) {
+		t.Fatal("new requests must distinguish explicit layouts from automatic ones")
+	}
+}
 
 func TestCreateInput(t *testing.T) {
 	valid := func() createInput {
 		return createInput{Title: " Năng lượng ", Content: []string{" 25% điện mặt trời "}, IdempotencyKey: " demo "}
 	}
 	in := valid()
-	if err := in.normalize(); err != nil || in.Layout != "stacked" || in.Content[0] != "25% điện mặt trời" || in.Title != "Năng lượng" || in.IdempotencyKey != "demo" {
+	if err := in.normalize(); err != nil || in.Layout != "auto" || in.Content[0] != "25% điện mặt trời" || in.Title != "Năng lượng" || in.IdempotencyKey != "demo" {
 		t.Fatalf("normalize: %+v %v", in, err)
 	}
 	for name, change := range map[string]func(*createInput){

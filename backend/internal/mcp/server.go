@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sync/singleflight"
 
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/editing"
@@ -34,6 +35,7 @@ var (
 )
 
 type service struct {
+	designs      singleflight.Group
 	webOrigin    string
 	pool         *pgxpool.Pool
 	queries      *dbgen.Queries
@@ -43,6 +45,7 @@ type service struct {
 
 // Integrations connects optional handoffs to the MCP service.
 type Integrations struct {
+	PlanJSON func(ctx context.Context, instruction, data string) (string, error)
 	// VerifyBearer returns a zero UUID and nil for an invalid token, or an error if verification is unavailable.
 	VerifyBearer     func(context.Context, string) (pgtype.UUID, error)
 	GeneratePersonal func(context.Context, *images.Service, images.GenerateImageParams, BillingSelection) (*images.Job, error)
@@ -87,6 +90,9 @@ func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Inte
 		illustration = "This server uses a free sample illustration asynchronously. No paid image provider is called."
 	case "unavailable":
 		illustration = "Image generation is currently unavailable. Only existing requests can be replayed."
+	}
+	if integrations.PlanJSON != nil {
+		illustration += " Layout planning uses Gemini and may incur a separate text generation charge."
 	}
 	sdk.AddTool(server, &sdk.Tool{
 		Name: "create_infographic",

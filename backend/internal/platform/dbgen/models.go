@@ -144,6 +144,7 @@ type McpRequest struct {
 	ArtifactID     pgtype.UUID `json:"artifact_id"`
 	TargetID       string      `json:"target_id"`
 	BaseRevision   int32       `json:"base_revision"`
+	DesignPlan     []byte      `json:"design_plan"`
 }
 
 type OauthIdentity struct {

@@ -346,6 +346,10 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 
 	imageHandler := images.NewHandler(imageService)
 	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
+		if adapters.MCPIntegrations.PlanJSON == nil && cfg.MCPGeminiPlanning && cfg.GeminiAPIKey != "" {
+			gemini := images.NewGeminiEnhancer(images.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel})
+			adapters.MCPIntegrations.PlanJSON = gemini.GenerateJSON
+		}
 		webOrigin := cfg.MCPWebOrigin
 		if webOrigin == "" {
 			webOrigin = allowedOrigins[0]

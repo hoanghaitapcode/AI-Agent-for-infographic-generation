@@ -13,9 +13,9 @@ import (
 
 const createMCPRequest = `-- name: CreateMCPRequest :one
 INSERT INTO public.mcp_requests
-    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision
+    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan
 `
 
 type CreateMCPRequestParams struct {
@@ -26,6 +26,7 @@ type CreateMCPRequestParams struct {
 	ArtifactID     pgtype.UUID `json:"artifact_id"`
 	TargetID       string      `json:"target_id"`
 	BaseRevision   int32       `json:"base_revision"`
+	DesignPlan     []byte      `json:"design_plan"`
 }
 
 func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestParams) (McpRequest, error) {
@@ -37,6 +38,7 @@ func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestPara
 		arg.ArtifactID,
 		arg.TargetID,
 		arg.BaseRevision,
+		arg.DesignPlan,
 	)
 	var i McpRequest
 	err := row.Scan(
@@ -48,12 +50,13 @@ func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestPara
 		&i.ArtifactID,
 		&i.TargetID,
 		&i.BaseRevision,
+		&i.DesignPlan,
 	)
 	return i, err
 }
 
 const getMCPDesignRequest = `-- name: GetMCPDesignRequest :one
-SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision FROM public.mcp_requests
+SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan FROM public.mcp_requests
 WHERE owner_id = $1 AND idempotency_key = $2 AND target_id = $3
 `
 
@@ -75,6 +78,7 @@ func (q *Queries) GetMCPDesignRequest(ctx context.Context, arg GetMCPDesignReque
 		&i.ArtifactID,
 		&i.TargetID,
 		&i.BaseRevision,
+		&i.DesignPlan,
 	)
 	return i, err
 }
@@ -135,7 +139,7 @@ func (q *Queries) GetMCPJobID(ctx context.Context, arg GetMCPJobIDParams) (pgtyp
 }
 
 const getMCPRequest = `-- name: GetMCPRequest :one
-SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision FROM public.mcp_requests
+SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan FROM public.mcp_requests
 WHERE owner_id = $1 AND project_id = $2 AND idempotency_key = $3
 `
 
@@ -157,6 +161,7 @@ func (q *Queries) GetMCPRequest(ctx context.Context, arg GetMCPRequestParams) (M
 		&i.ArtifactID,
 		&i.TargetID,
 		&i.BaseRevision,
+		&i.DesignPlan,
 	)
 	return i, err
 }

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,9 +72,16 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		})
 	}
 	const fixture = "../../../testdata/placeholder.png"
+	var plannerCalls atomic.Int32
 	router, worker := NewRouterWithWorker(pool, webAuth, cfg, Adapters{
 		MCPTokens: tokens, AssetStore: store, StagingStore: images.NewFileStagingStore(t.TempDir()),
 		ImageAdapter: mock.NewMockAdapter(fixture),
+		MCPIntegrations: infomcp.Integrations{
+			PlanJSON: func(ctx context.Context, instruction, data string) (string, error) {
+				plannerCalls.Add(1)
+				return `{"layout":"stacked","order":[1,0],"illustrationBrief":"Two blue water drops"}`, nil
+			},
+		},
 	})
 	server := httptest.NewServer(router)
 	defer server.Close()
@@ -250,7 +258,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			design = current
 		}
 		want := fmt.Sprintf("http://localhost:3000/projects/%s/artifacts/%s?mode=layers", design["projectId"], design["artifactId"])
-		if design["editorUrl"] != want || design["jobId"] == nil {
+		if design["editorUrl"] != want || design["jobId"] == nil || design["planner"] != "gemini" || design["layout"] != "columns" {
 			t.Fatalf("unexpected design: %v", design)
 		}
 		readDesign := func(token string, expectedStatus int) editing.Spec {
@@ -285,7 +293,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		readDesign("test-b", http.StatusNotFound)
 		draft := readDesign("test-a", http.StatusOK)
 		if draft.Revision != 2 || len(draft.Elements) != 4 || draft.Elements[0]["assetId"] != nil ||
-			draft.Elements[1]["text"] != args["title"] || draft.Elements[2]["text"] != "25% hộ dân" || draft.Elements[3]["text"] != "12 lít/ngày" {
+			draft.Elements[1]["text"] != args["title"] || draft.Elements[2]["text"] != "12 lít/ngày" || draft.Elements[3]["text"] != "25% hộ dân" {
 			t.Fatalf("unexpected initial layers: %+v", draft.Elements)
 		}
 		args["title"] = "Thay đổi"
@@ -316,8 +324,18 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			t.Fatalf("second replay: %v %v", again, err)
 		}
 		repeated := again.StructuredContent.(map[string]any)
-		if repeated["jobId"] != design["jobId"] || repeated["editorUrl"] != want {
+		if repeated["jobId"] != design["jobId"] || repeated["editorUrl"] != want || repeated["planner"] != "gemini" || plannerCalls.Load() != 1 {
 			t.Fatalf("second replay changed the design: %v", repeated)
+		}
+		var planMatches bool
+		err = pool.QueryRow(ctx, `SELECT r.design_plan->>'layout'='columns'
+			AND r.design_plan->'order'='[1,0]'::jsonb
+			AND r.design_plan->>'illustrationBrief'='Two blue water drops'
+			AND j.request_payload->>'prompt' LIKE '%Two blue water drops'
+			FROM mcp_requests r JOIN jobs j ON j.document_id=r.artifact_id
+			WHERE j.id=$1`, design["jobId"]).Scan(&planMatches)
+		if err != nil || !planMatches {
+			t.Fatalf("stored plan or job prompt mismatch: %v", err)
 		}
 		var projects, jobs int
 		err = pool.QueryRow(ctx, `SELECT count(DISTINCT p.id), count(j.id)
@@ -328,7 +346,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 		}
 		saved := readDesign("test-a", http.StatusOK)
 		if saved.Revision != 3 || len(saved.Elements) != 4 || saved.Elements[0]["assetId"] != completed["resultAssetId"] ||
-			saved.Elements[1]["text"] != args["title"] || saved.Elements[2]["text"] != "25% hộ dân" || saved.Elements[3]["text"] != "12 lít/ngày" {
+			saved.Elements[1]["text"] != args["title"] || saved.Elements[2]["text"] != "12 lít/ngày" || saved.Elements[3]["text"] != "25% hộ dân" {
 			t.Fatalf("unexpected completed layers: %+v", saved.Elements)
 		}
 	})
@@ -340,6 +358,9 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			t.Fatalf("create: %v %v", reply, err)
 		}
 		design := reply.StructuredContent.(map[string]any)
+		if design["planner"] != "rules" || design["layout"] != "stacked" {
+			t.Fatalf("expected fallback for incorrect point count: %v", design)
+		}
 		if _, err := pool.Exec(ctx, `UPDATE documents SET revision=revision+1,
 			spec=jsonb_set(jsonb_set(spec, '{revision}', to_jsonb(revision+1)), '{elements,1,text}', '"Đã sửa"')
 			WHERE id=$1`, design["artifactId"]); err != nil {

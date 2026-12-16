@@ -4,7 +4,7 @@
 
 Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `create_infographic` một lần, nhận đường dẫn riêng tư và gửi lại cho người dùng. Khi mở link bằng tài khoản InfoCraft tương ứng, người dùng thấy tiêu đề và từng ý độc lập, có thể sửa chữ, di chuyển khung, lưu và xuất PNG trên web.
 
-**Phạm vi đã triển khai trong backend** gồm tạo dự án mới, artifact, bản ghi phiên bản, các lớp, job ảnh và link Layers. Worker thực hiện sinh ảnh bất đồng bộ. Bố cục hiện theo quy tắc. Phần Gemini, chất lượng ảnh GPTi2 thật và trải nghiệm mở web khi job đang chạy thuộc các task tiếp theo. Skill hướng dẫn agent là tùy chọn.
+**Phạm vi đã triển khai trong backend** gồm tạo dự án, lập kế hoạch bố cục bằng Gemini hoặc quy tắc, lưu artifact và các lớp, tạo job ảnh và trả link Layers. Worker sinh ảnh bất đồng bộ. Nhóm sẽ kiểm tra ảnh GPTi2 thật và trải nghiệm mở web khi job đang chạy ở MCP-03 và MCP-04.
 
 ## Chia việc cho nhóm 4 người
 
@@ -14,7 +14,7 @@ Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `cre
 |---|---|---|---|---|
 | MCP-00 | Chung | P0 · đã nghiệm thu backend | Tool mới, xác thực, lưu lớp, job, link, chống tạo trùng | Test SDK qua HTTP và PostgreSQL đạt với ảnh fixture |
 | MCP-01 | TV1 · MCP và backend | P0 · đã nghiệm thu trên môi trường riêng tại máy | Kết nối client chat, cấu hình origin web và Bearer thử nghiệm, xác nhận cách agent chọn tool | Từ chat chưa có projectId, agent trả đúng editorUrl, hai lần gửi lại cùng key chỉ có một project và một job |
-| MCP-02 | TV2 · Gemini | P0 · 1,5 ngày | Từ nội dung đề xuất thứ tự, bố cục và mô tả ảnh. Validate JSON và dùng bố cục theo quy tắc khi lỗi | Mỗi ý xuất hiện một lần, giữ số và đơn vị, bản kế hoạch đã chọn được lưu để retry nhất quán |
+| MCP-02 | TV2 · Gemini | P0 · đã thử Gemini thật | Từ nội dung đề xuất thứ tự, bố cục và mô tả ảnh. Kiểm tra JSON và dùng bố cục theo quy tắc khi lỗi | Mỗi ý xuất hiện một lần, giữ số và đơn vị, bản kế hoạch đã chọn được lưu để retry nhất quán |
 | MCP-03 | TV3 · GPTi2 và worker | P0 · 1 ngày | Thử minh họa thật cho khung ngang, tinh chỉnh prompt, tỷ lệ và xử lý lỗi | Ảnh đúng chủ đề, không có chữ vẽ sẵn, vừa khung. Lỗi provider vẫn mở được bản chữ và không tự gọi lại có tính phí |
 | MCP-04 | TV4 · Editor | P0 · 1,5 ngày | Mở link khi chưa login, quay lại đúng artifact, hiển thị trạng thái và đồng bộ khi ảnh đến | Tab sạch nhận ảnh mới. Tab đang sửa giữ bản nháp, có hành động chọn ảnh từ lịch sử. Xuất PNG đúng bản vừa lưu |
 | MCP-05 | TV1 + TV4 | P1 · 0,5 ngày | Kiểm thử hai tài khoản, mất kết nối, mở link sớm, màn hình nhỏ, dark mode | Có video toàn luồng, PNG, kết quả test, mã lỗi và cách demo dự phòng |
@@ -36,7 +36,7 @@ Endpoint Streamable HTTP tại `/api/mcp`. Tool mới dùng phí nền tảng. H
 ```
 
 - `title` từ 1 đến 80 ký tự. `content` gồm 1–4 dòng độc lập, mỗi ý 1–90 ký tự. Agent cần hỏi lại khi nội dung vượt giới hạn hoặc cần bỏ dữ kiện.
-- `layout` mặc định là `stacked`. Chọn `columns` cho hai cột, ví dụ so sánh hai phương án. Một ý luôn chiếm một cột rộng.
+- Bỏ qua `layout` hoặc dùng `auto` để hệ thống chọn bố cục. Chỉ định `stacked` cho danh sách dọc hoặc `columns` cho hai cột. Một ý luôn chiếm một cột rộng.
 - `idempotencyKey` do client hoặc agent tạo, 1–200 byte, dùng lại khi gửi lại cùng yêu cầu. Đổi key khi người dùng muốn tạo bản mới. Chủ sở hữu lấy từ Bearer.
 - Phản hồi mẫu bên dưới dùng ID minh họa. Agent gửi nguyên `editorUrl` và nói rõ ảnh đang xử lý nếu job còn chờ. Link yêu cầu phiên đăng nhập web đúng tài khoản. `assetPath` của job là ảnh minh họa riêng lẻ.
 
@@ -46,6 +46,8 @@ Endpoint Streamable HTTP tại `/api/mcp`. Tool mới dùng phí nền tảng. H
   "artifactId": "cfa4f328-61eb-4353-8640-3093c474e791",
   "jobId": "0334b2a3-aa63-49a2-9392-02e0602a30a1",
   "status": "queued",
+  "planner": "gemini",
+  "layout": "stacked",
   "executionPhase": "reserved",
   "retryable": false,
   "editorUrl": "http://localhost:3000/projects/11cb03c5-ff60-41af-b398-d7d99c3f518a/artifacts/cfa4f328-61eb-4353-8640-3093c474e791?mode=layers"
@@ -67,12 +69,19 @@ Endpoint Streamable HTTP tại `/api/mcp`. Tool mới dùng phí nền tảng. H
 sequenceDiagram
     participant C as Chat / MCP client
     participant M as InfoCraft MCP
+    participant G as Gemini
     participant D as PostgreSQL
     participant W as Image worker
     participant E as Editor Layers
     C->>M: create_infographic
     M->>M: Xác thực chủ tài khoản và kiểm tra input
-    M->>D: Tìm yêu cầu cũ hoặc tạo project, artifact, lớp và mcp_request
+    M->>D: Tìm yêu cầu cũ của chủ tài khoản
+    opt Yêu cầu mới và đã bật Gemini
+        M->>G: Tiêu đề, các ý, layout
+        G-->>M: Bố cục, thứ tự chỉ số, mô tả ảnh
+        M->>M: Kiểm tra JSON và giữ nguyên chữ gốc
+    end
+    M->>D: Dùng lại yêu cầu cũ hoặc lưu dự án, lớp và kế hoạch cùng giao dịch
     M->>D: Tìm hoặc đặt job theo mã yêu cầu
     M-->>C: editorUrl, jobId, status
     C-->>E: Người dùng mở link
@@ -130,6 +139,31 @@ Nhóm dùng môi trường thử riêng trên máy với PostgreSQL, API Go, b�
 
 Khi có staging HTTPS, chạy lại câu chat trên với địa chỉ API và web của staging, tài khoản thử tương ứng và Bearer mới. Phần kiểm thử ảnh thật thuộc MCP-03.
 
+### MCP-02 · Cấu hình và bàn giao kế hoạch cho worker
+
+Áp dụng migration [00020](../../../backend/db/migrations/00020_mcp_design_plan.sql) bằng Goose trước khi chạy backend mới. Cấu hình trong `backend/.env`, dùng `GEMINI_API_KEY` của backend và khởi động lại API. Kết nối lại client để cập nhật mô tả công cụ.
+
+```dotenv
+INFOCRAFT_MCP_GEMINI_PLANNING=true
+GEMINI_MODEL=gemini-3.1-flash-lite
+USE_MOCK_IMAGE_ADAPTER=true
+```
+
+Mặc định tính năng Gemini tắt. Bật tùy chọn này cho phép gửi tiêu đề, các ý và yêu cầu bố cục tới Gemini. Phí sinh văn bản độc lập với chế độ ảnh mock. Dùng một key yêu cầu mới để thử từng trường hợp.
+
+| Tình huống | Kết quả |
+|---|---|
+| `auto` và Gemini trả kế hoạch hợp lệ | `planner=gemini`, `layout` là bố cục đã chọn |
+| Đã yêu cầu bố cục cụ thể | Giữ bố cục người dùng chọn. Gemini vẫn có thể sắp thứ tự và mô tả ảnh |
+| Tắt tính năng, thiếu khóa, lỗi provider, quá 12 giây hoặc JSON sai | `planner=rules`, giữ thứ tự gốc, mặc định xếp dọc khi chọn tự động |
+| Gửi lại sau khi đã lưu | Dùng lại kế hoạch và job. Thay đổi cấu hình không làm đổi kết quả cũ |
+
+[Planner](../../../backend/internal/mcp/planner.go) chỉ nhận đủ các chỉ số từ 0 đến số ý trừ 1, mỗi chỉ số đúng một lần. Backend chọn nguyên văn từng ý và tính tọa độ. `illustrationBrief` dài tối đa 300 ký tự, chỉ dùng cho prompt ảnh. PostgreSQL lưu `layout`, `order`, `illustrationBrief` nếu có và `source` trong `mcp_requests.design_plan` cùng giao dịch với tài liệu. Worker nhận prompt qua job hiện có.
+
+Các lượt gọi đồng thời cùng payload và chủ tài khoản chia sẻ một lần lập kế hoạch trong cùng tiến trình API. Nếu chạy nhiều replica, mỗi replica có thể gọi Gemini trước khi nhìn thấy giao dịch của replica khác. Tất cả dùng kế hoạch được lưu đầu tiên.
+
+**Thử nghiệm trên máy với một lượt Gemini thật.** Với “Đọc sách 7 ngày”, Gemini chọn `stacked`. Tài liệu giữ nguyên “Mỗi ngày đọc 15 phút” và “Ghi lại 1 ý chính”. Sau khi khởi động lại API với Gemini tắt, hai lượt gửi lại trả cùng job, link, bố cục và nguồn kế hoạch. Ảnh minh họa dùng fixture. Test tích hợp riêng mô phỏng đổi thứ tự, kiểm tra dữ kiện “25% hộ dân”, “12 lít/ngày” và prompt ảnh đã lưu.
+
 ### Tiêu chí hoàn thành demo
 
 - [x] Client SDK tạo được bản có lớp chữ, trả URL đúng route, hai yêu cầu đồng thời tạo cùng job.
@@ -138,5 +172,6 @@ Khi có staging HTTPS, chạy lại câu chat trên với địa chỉ API và w
 - [x] Gửi lại đúng yêu cầu sau khi hoàn tất trả cùng job, link, trạng thái thành công và mã phiên bản ảnh. Đổi nội dung với cùng key trả `idempotency_conflict`.
 - [x] Nếu người dùng đã lưu thay đổi khi chờ ảnh, worker giữ bản đã sửa và lưu ảnh vào lịch sử.
 - [x] Một phiên chat thật trả link mở đúng dự án trên môi trường thử riêng, kể cả sau đăng nhập lại.
-- [ ] Gemini chọn bố cục, GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
+- [x] Gemini chọn bố cục, backend giữ các lớp chữ và lưu kế hoạch cho các lượt gửi lại.
+- [ ] GPTi2 tạo ảnh thật, có kết quả kiểm tra chữ và số liệu.
 - [ ] Mở link trong lúc chạy, nhận ảnh và xử lý xung đột trên web. Xác minh sửa chữ, kéo khung, lịch sử và PNG cả mobile lẫn dark mode.

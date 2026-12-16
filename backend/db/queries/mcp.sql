@@ -4,8 +4,8 @@ WHERE owner_id = $1 AND project_id = $2 AND idempotency_key = $3;
 
 -- name: CreateMCPRequest :one
 INSERT INTO public.mcp_requests
-    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: GetMCPJobID :one

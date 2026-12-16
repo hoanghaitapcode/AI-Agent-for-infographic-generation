@@ -58,7 +58,8 @@ func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
 }
 
 type geminiPart struct {
-	Text string `json:"text"`
+	Text    string `json:"text"`
+	Thought bool   `json:"thought,omitempty"`
 }
 
 type geminiContent struct {
@@ -73,10 +74,24 @@ type geminiRequest struct {
 
 type geminiResponse struct {
 	Candidates []struct {
-		Content struct {
+		FinishReason string `json:"finishReason"`
+		Content      struct {
 			Parts []geminiPart `json:"parts"`
 		} `json:"content"`
 	} `json:"candidates"`
+}
+
+// GenerateJSON sends source data separately from instructions. The caller
+// validates the returned JSON against its own domain contract.
+func (g *GeminiEnhancer) GenerateJSON(ctx context.Context, instruction, data string) (string, error) {
+	if strings.TrimSpace(g.cfg.APIKey) == "" {
+		return "", ErrGeminiKeyMissing
+	}
+	return g.generate(ctx, geminiRequest{
+		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
+		Contents: []geminiContent{{Parts: []geminiPart{{Text: data}}}},
+		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 2048},
+	})
 }
 
 // Enhance gửi prompt thô sang Google Gemini để viết lại thành prompt infographic chuyên nghiệp.
@@ -146,7 +161,8 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 			continue
 		}
 
-		respBytes, err := io.ReadAll(resp.Body)
+		const responseLimit = 1 << 20
+		respBytes, err := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("read gemini response: %w", err)
@@ -163,6 +179,9 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 			return "", lastErr
 		}
 
+		if len(respBytes) > responseLimit {
+			return "", errors.New("Gemini response too large")
+		}
 		var gResp geminiResponse
 		if err := json.Unmarshal(respBytes, &gResp); err != nil {
 			return "", fmt.Errorf("unmarshal gemini response: %w", err)
@@ -172,6 +191,19 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 			return "", errors.New("Gemini không trả về kết quả")
 		}
 
+		if reqPayload.System != nil {
+			candidate := gResp.Candidates[0]
+			if len(gResp.Candidates) != 1 || (candidate.FinishReason != "" && candidate.FinishReason != "STOP") {
+				return "", errors.New("incomplete Gemini JSON response")
+			}
+			var output strings.Builder
+			for _, part := range candidate.Content.Parts {
+				if !part.Thought {
+					output.WriteString(part.Text)
+				}
+			}
+			return output.String(), nil
+		}
 		enhanced := strings.TrimSpace(gResp.Candidates[0].Content.Parts[0].Text)
 		enhanced = strings.Trim(enhanced, `"'`+"`")
 		return enhanced, nil
