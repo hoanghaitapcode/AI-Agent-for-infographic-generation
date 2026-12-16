@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -73,8 +72,6 @@ type CompiledPage struct {
 }
 
 var (
-	batchPageID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-
 	batchGoals    = map[string]string{"summarize": "tóm tắt nội dung", "communicate": "truyền thông", "guide": "hướng dẫn thực hiện"}
 	batchFormats  = map[string]string{"list": "danh sách", "process": "quy trình theo bước", "timeline": "dòng thời gian", "comparison": "so sánh", "statistics": "số liệu nổi bật"}
 	batchStyles   = map[string]string{"minimal": "tối giản", "friendly": "thân thiện", "editorial": "biên tập báo chí"}
@@ -120,7 +117,7 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 	compiled := make([]CompiledPage, 0, len(pages))
 	for index, page := range pages {
 		title := promptText(page.Title)
-		if !batchPageID.MatchString(page.ID) || seen[page.ID] || title == "" || len(page.Sections) == 0 {
+		if !localIDPattern.MatchString(page.ID) || seen[page.ID] || title == "" || len(page.Sections) == 0 {
 			return nil, invalidOutline("Each page needs a unique ID, a title and at least one section.")
 		}
 		seen[page.ID] = true
