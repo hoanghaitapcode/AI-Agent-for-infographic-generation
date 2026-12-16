@@ -1,0 +1,74 @@
+"use client";
+
+import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
+import {
+  ImageBillingSelect, imageBillingCopy, resolveImageBilling, selectImageBillingSource,
+  type ImageBilling, type ImageBillingSelection,
+} from "@/features/image-billing";
+import { isImageProvider } from "@/features/image-billing/payload";
+import { useImageCredentials } from "@/features/image-billing/useImageCredentials";
+import type { BatchCapability, StartRequest } from "./api";
+import styles from "./batch.module.css";
+
+export function BatchStartForm({
+  capability, accountScope, pending, count, busy, canStart, message, credentialRejected, clearError, onCancel, onConfirm,
+}: {
+  capability: BatchCapability;
+  accountScope: string | null;
+  pending: StartRequest | null;
+  count: number;
+  busy: boolean;
+  canStart: boolean;
+  message: string | null;
+  credentialRejected: boolean;
+  clearError: () => void;
+  onCancel: () => void;
+  onConfirm: (billing: ImageBilling) => void;
+}) {
+  const t = useTranslations("batch");
+  const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const providers = Array.isArray(capability.byokProviders) ? capability.byokProviders.filter(isImageProvider) : [];
+  const platform = capability.providerMode === "real" || capability.providerMode === "mock";
+  const credentials = useImageCredentials(accountScope, providers.length > 0);
+  // This is a new, independent choice. Never inherit Generate/Edit or auto-select a personal key.
+  const [choice, setChoice] = useState<ImageBillingSelection>(() =>
+    selectImageBillingSource(platform ? "platform" : providers[0] ?? "platform"));
+  const unavailable = choice.source === "user" && !providers.includes(choice.provider);
+  const resolution = resolveImageBilling(choice, credentials.state, platform);
+  // A lost-response retry is the original request, even after admission or key availability changes.
+  const billing = pending ? pending.imageBilling ?? { source: "platform" as const }
+    : unavailable || credentialRejected ? null : resolution.billing;
+  const displayed = pending ? billing : choice;
+  const live = displayed?.source === "user" || capability.providerMode === "real";
+  return <>
+    <div className={styles.billing}>
+      {pending && billing?.source === "user"
+        ? <p>{t("lockedSource", { source: t("personalSource", { provider: labels.providers[billing.provider] }) })}</p>
+        : !pending && (providers.length > 0 || choice.source === "user")
+          ? <ImageBillingSelect hideUnavailable labels={labels} value={choice}
+            onChange={next => { clearError(); setChoice(next); }}
+            credentials={credentials.state} availableProviders={providers} platformAvailable={platform}
+            providerUnavailable={t("errors.generation_unavailable")} disabled={busy}
+            error={credentialRejected ? message ?? undefined : undefined}
+            onRetryCredentials={() => { credentials.retry(); clearError(); }} />
+          : live && <p>{labels.platformBilling}</p>}
+      {!pending && choice.source === "user" && resolution.issue === "missingCredential" &&
+        <p className={styles.note}>{t("addKeyHint")}</p>}
+      {!pending && providers.length > 0 && <p className={styles.note}>{t("oneSource")}</p>}
+    </div>
+    <ul className={styles.facts}>
+      <li>{t(live ? "startMode.real" : "startMode.mock")}</li>
+      <li>{t("startOutput")}</li>
+      <li>{t("startSource")}</li>
+    </ul>
+    {message && !credentialRejected && <p className={styles.dialogError} role="alert">{message}</p>}
+    <div className={styles.dialogActions}>
+      <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t("cancel")}</Button>
+      <Button type="button" disabled={busy || !canStart || !billing} onClick={() => { if (billing) onConfirm(billing); }}>
+        {t(busy ? "starting" : "startConfirm", { count })}
+      </Button>
+    </div>
+  </>;
+}

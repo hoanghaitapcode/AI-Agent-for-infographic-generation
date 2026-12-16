@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
@@ -126,8 +127,9 @@ func (s *Service) batchStep(ctx context.Context, sc scope, id pgtype.UUID, chang
 }
 
 type batchAction struct {
-	page   dbgen.GenerationBatchPage
-	submit bool
+	billing *imagebilling.Selection
+	page    dbgen.GenerationBatchPage
+	submit  bool
 }
 
 func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool, error) {
@@ -138,7 +140,11 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 		// the batch status, so pausing or ending a run never loses a result.
 		for _, page := range pages {
 			if pageInFlight(page.State) {
-				action = &batchAction{page: page, submit: page.State == pageDispatching}
+				billing, err := batchBilling(row)
+				if err != nil {
+					return row.Status, false, err
+				}
+				action = &batchAction{page: page, submit: page.State == pageDispatching, billing: billing}
 				return row.Status, false, nil
 			}
 		}
@@ -184,22 +190,24 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 		return progressed, err
 	}
 	if action.submit {
-		return true, s.submitPage(ctx, sc, id, action.page)
+		return true, s.submitPage(ctx, sc, id, action.page, action.billing)
 	}
 	return s.followPage(ctx, sc, id, action.page)
 }
 
 // submitPage reserves the image job outside any transaction. The image module
 // replays the stored job for a repeated key, so a lost response is harmless.
-func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage) error {
+func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection) error {
 	job, submitErr := s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
 		OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
 		BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
-		ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{LayoutID: page.LayoutID},
+		ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{LayoutID: page.LayoutID},
 	})
 	var failure []byte
 	switch {
 	case submitErr == nil:
+	case errors.Is(submitErr, images.ErrImageCredentialNotFound):
+		failure = pageError("image_credential_not_found", "The selected image credential is unavailable.", false)
 	case errors.Is(submitErr, images.ErrProviderUnavailable):
 		failure = pageError("provider_unavailable", "Image generation is temporarily unavailable.", true)
 	case errors.Is(submitErr, images.ErrProjectNotFound):

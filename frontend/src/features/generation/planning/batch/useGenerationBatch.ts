@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
+import type { ImageBilling } from "@/features/image-billing";
+import { imageBillingSessionScope, immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
 import { batchApi, type ApprovedOutline, type BatchAction, type BatchApplyRequest, type BatchCapability, type BatchControlRequest, type GenerationBatch, type StartRequest } from "./api";
 
@@ -20,8 +22,8 @@ function isNewerBatch(candidate: GenerationBatch, current: GenerationBatch) {
 }
 
 function errorCode(error: unknown) {
-  if (error instanceof APIError) return error.status === 0 ? "unconfirmed" : error.status === 401 ? "unauthenticated" : error.code;
-  return "unconfirmed";
+  if (!(error instanceof APIError) || error.status === 0 || error.code === "invalid_response") return "unconfirmed";
+  return error.status === 401 ? "unauthenticated" : error.code;
 }
 
 function rejected(error: unknown) {
@@ -32,8 +34,17 @@ function rejected(error: unknown) {
 function readPending(key: string): StartRequest | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(key) ?? "null") as Partial<StartRequest> | null;
-    return value && typeof value.idempotencyKey === "string" && typeof value.approvedOutlineId === "string" &&
-      typeof value.contentHash === "string" && typeof value.baseWorkspaceVersion === "number" ? value as StartRequest : null;
+    if (!value || typeof value.idempotencyKey !== "string" || typeof value.approvedOutlineId !== "string" ||
+        typeof value.contentHash !== "string" || typeof value.baseWorkspaceVersion !== "number" ||
+        !Number.isInteger(value.baseWorkspaceVersion)) return null;
+    // Whitelist replay fields. A malformed personal binding is never a platform retry.
+    const imageBilling = parseImageBilling(value.imageBilling);
+    if (value.imageBilling !== undefined && !imageBilling) return null;
+    return {
+      idempotencyKey: value.idempotencyKey, approvedOutlineId: value.approvedOutlineId,
+      contentHash: value.contentHash, baseWorkspaceVersion: value.baseWorkspaceVersion,
+      ...(imageBilling && { imageBilling }),
+    };
   } catch {
     return null;
   }
@@ -207,15 +218,16 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
     return false;
   }
 
-  const canStart = capability.enabled && sessionReady && !loading && bootstrapError !== "unauthenticated" &&
-    (pendingStart !== null || (!bootstrapError && approved !== null));
+  const canStart = sessionReady && !loading && bootstrapError !== "unauthenticated" &&
+    (pendingStart !== null || (capability.enabled && !bootstrapError && approved !== null));
 
-  const start = () => {
-    if (!canStart) return Promise.resolve(false);
+  const start = (billing?: ImageBilling) => {
+    if (!canStart || (!pendingStart && !billing)) return Promise.resolve(false);
     // A retry repeats the stored request, so a lost response never allocates twice.
     const request = pendingStart ?? (approved && {
       approvedOutlineId: approved.id, contentHash: approved.contentHash,
       baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
+      ...(billing?.source === "user" && { imageBilling: immutableImageBilling(billing) }),
     });
     if (!request) return Promise.resolve(false);
     return run(async read => {
@@ -229,7 +241,10 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
         await acceptMutation(response.batch, read);
         onArtifactsChanged?.();
       } catch (error) {
-        if (rejected(error) && isCurrent(read)) {
+        // This specific admission error precedes allocation. Never unlock an uncertain replay on a 5xx.
+        const unavailable = !pendingStart && error instanceof APIError &&
+          error.status === 503 && error.code === "generation_unavailable";
+        if ((rejected(error) || unavailable) && isCurrent(read)) {
           writePending(storage, null);
           setPendingStart(null);
         }
@@ -286,6 +301,7 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
 
   return {
     batch, approved, loading, bootstrapError, retryBootstrap, hasRetried: bootstrapRetry > 0, canStart, busy, error, pendingStart, pollInterrupted,
+    accountScope: sessionReady ? imageBillingSessionScope(session) : null,
     start, refresh, control, apply, clearError: () => setError(null),
   };
 }

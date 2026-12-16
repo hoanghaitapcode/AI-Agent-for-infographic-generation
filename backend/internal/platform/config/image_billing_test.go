@@ -9,7 +9,7 @@ import (
 
 func TestImageBillingConfigOptionalAndVersioned(t *testing.T) {
 	cfg, err := LoadRuntimeConfig(func(string) string { return "" })
-	if err != nil || cfg.ImageBYOKEnabled || cfg.ImageCredentialKeys != nil || cfg.ImageProviderMode != ProviderModeUnavailable {
+	if err != nil || cfg.ImageBYOKBatchEnabled || cfg.ImageBYOKEnabled || cfg.ImageCredentialKeys != nil || cfg.ImageProviderMode != ProviderModeUnavailable {
 		t.Fatalf("legacy configuration changed: error=%v", err)
 	}
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
@@ -18,10 +18,11 @@ func TestImageBillingConfigOptionalAndVersioned(t *testing.T) {
 		"IMAGE_CREDENTIAL_KEYS":        fmt.Sprintf(`{"v1":%q,"v2":%q}`, key, key),
 		"OPENAI_IMAGE_MODEL":           "image-test",
 		"IMAGE_BYOK_ENABLED":           "true",
+		"IMAGE_BYOK_BATCH_ENABLED":     "true",
 	}
 	cfg, err = LoadRuntimeConfig(func(k string) string { return values[k] })
 	if err != nil || len(cfg.ImageCredentialKeys) != 2 || cfg.ImageCredentialKeyVersion != "v2" ||
-		!cfg.ImageBYOKEnabled || cfg.ImageProviderMode != ProviderModeUnavailable || cfg.OpenAIImageModel != "image-test" {
+		!cfg.ImageBYOKBatchEnabled || !cfg.ImageBYOKEnabled || cfg.ImageProviderMode != ProviderModeUnavailable || cfg.OpenAIImageModel != "image-test" {
 		t.Fatalf("cannot configure BYOK independently: error=%v", err)
 	}
 }

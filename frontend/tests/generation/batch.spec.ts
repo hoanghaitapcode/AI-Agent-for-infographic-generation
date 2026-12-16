@@ -38,7 +38,7 @@ function batchOf(status: string, pages: PageState[], providerMode = "mock"): Bat
 }
 const ready = (index: number, values: Record<string, unknown> = {}) => batchPage(index, { state: "succeeded", attempt: 1, assetId: assets[index], ...values });
 
-async function batchFixture(page: Page, initial: Batch | null, providerMode = "mock", outlineStatus: "approved" | "draft" = "approved") {
+async function batchFixture(page: Page, initial: Batch | null, providerMode = "mock", outlineStatus: "approved" | "draft" = "approved", byokProviders?: string[]) {
   const scope = { projectId, artifactId, createdAt };
   const state = { batch: initial, posts: [] as { path: string; body: Record<string, unknown> }[], unhandled: [] as string[], revision: 2 };
   const workspace = {
@@ -47,7 +47,7 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
   };
   const evidence = { sourceId, start: 0, end: text.length, quote: text };
   const json: Record<string, unknown> = {
-    "/workspace": { workspace, articlePlanning: { enabled: true, schemaVersion: 1 }, generationBatch: { enabled: true, providerMode, maxPages: 5, compilerVersion: "s4-r1" } },
+    "/workspace": { workspace, articlePlanning: { enabled: true, schemaVersion: 1 }, generationBatch: { enabled: true, providerMode, byokProviders, maxPages: 5, compilerVersion: "s4-r1" } },
     [`/sources/${sourceId}`]: { source: { ...scope, id: sourceId, title: "Recycling", text } },
     [`/briefs/${briefId}`]: { brief: { ...scope, id: briefId, goal: "guide", audience: "General readers", detail: "standard", contentLanguage: "vi", desiredPageCount: "auto", mustKeepNotes: [] } },
     [`/analyses/${analysisId}`]: { analysis: {
@@ -75,6 +75,9 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
     const path = new URL(request.url()).pathname;
     const method = request.method();
     if (method === "GET" && path === "/api/v1/capabilities") return route.fulfill({ json: planningCapabilities });
+    if (byokProviders && method === "GET" && path === "/api/v1/me/image-credentials") {
+      return route.fulfill({ json: { credentials: [{ provider: "openai", id: "project-key", label: "Research", status: "active" }] } });
+    }
     if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
     if (path === projectPath) return route.fulfill({ json: { project: { id: projectId, name: "Recycling", createdAt, updatedAt: createdAt } } });
     if (path === `${projectPath}/artifacts`) return route.fulfill({ json: { items: [{ id: artifactId, projectId, name: "Article", prompt: "", revision: 1, updatedAt: createdAt }] } });
@@ -89,7 +92,10 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
       state.posts.push({ path: suffix, body });
       if (suffix === "/generation-batches") {
         expect(body).toMatchObject({ approvedOutlineId: outlineId, contentHash: "hash-1", baseWorkspaceVersion: 6 });
-        state.batch = batchOf("running", [batchPage(0, { state: "generating", attempt: 1 }), batchPage(1)], providerMode);
+        state.batch = {
+          ...batchOf("running", [batchPage(0, { state: "generating", attempt: 1 }), batchPage(1)], body.imageBilling ? "real" : providerMode),
+          idempotencyKey: body.idempotencyKey, imageBilling: body.imageBilling,
+        };
         return route.fulfill({ status: 202, json: { batch: state.batch } });
       }
       if (suffix === `/generation-batches/${batchId}/pages/page-1/apply`) {
@@ -244,5 +250,44 @@ test("mobile dark: a failed page is retried and an unknown outcome is ended from
   await expect(panel.getByText("Đã kết thúc", { exact: true })).toBeVisible();
   expect(state.posts.at(-1)).toMatchObject({ body: { action: "abandon", pageId: null } });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(state.unhandled).toEqual([]);
+});
+
+test("Batch BYOK: personal-only confirmation and same-request recovery after a lost response", async ({ page, context, baseURL }, info) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await batchFixture(page, null, "unavailable", "approved", ["openai"]);
+  let first: Record<string, unknown> | undefined;
+  await page.route(url => url.pathname === planningPath + "/generation-batches", route => {
+    if (route.request().method() !== "POST" || first) return route.fallback();
+    first = route.request().postDataJSON();
+    return route.abort("failed");
+  });
+  await page.goto(routePath);
+  const panel = page.locator('section[aria-labelledby="batch-heading"]');
+  await panel.getByRole("button", { name: "Generate 2 images" }).click();
+  const dialog = page.getByRole("dialog", { name: "Generate 2 images from the approved outline?" });
+  const confirm = dialog.getByRole("button", { name: "Generate 2 images" });
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByText(/Live provider: each image may be charged/)).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "Billing source" }).locator("option")).toHaveText(["OpenAI API"]);
+  await dialog.getByRole("combobox", { name: "Personal API key" }).selectOption({ label: "Research" });
+  await expect(dialog.getByText(/Uses “Research”/)).toBeVisible();
+  await expect(confirm).toBeEnabled();
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("batch-byok-confirm-390.png") });
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("not confirmed");
+  expect(first?.imageBilling).toEqual({ source: "user", provider: "openai", credentialId: "project-key" });
+  await page.reload();
+  await expect(panel.getByText("Billing source: Personal key · OpenAI API")).toBeVisible();
+  await panel.getByRole("button", { name: "Retry the generation request" }).click();
+  await expect(panel.getByText("0 of 2 images generated")).toBeVisible();
+  expect(state.posts.map(post => post.body)).toEqual([first]);
+  await page.reload();
+  await expect(panel.getByText("Billing source: Personal key · OpenAI API")).toBeVisible();
+  await expect(panel.getByRole("combobox")).toHaveCount(0);
+  await expect(panel.getByText("Mock mode", { exact: true })).toHaveCount(0);
+  await panel.screenshot({ path: info.outputPath("batch-byok-reloaded-390.png") });
   expect(state.unhandled).toEqual([]);
 });

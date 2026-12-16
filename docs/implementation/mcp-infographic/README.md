@@ -200,6 +200,10 @@ Ngày 16/12/2026, Codex CLI nhận câu chat mẫu, gọi `create_infographic` v
 
 Test Playwright bao phủ các kích thước 320, 390 và 1440 px. Thao tác kéo được kiểm tra bằng sự kiện cảm ứng của Chrome. Khi demo cần kết quả ổn định, dùng môi trường thử riêng và cấu hình ảnh mock theo MCP-01. Có thể mở link đã tạo sẵn bằng tài khoản chủ sở hữu để trình diễn chỉnh sửa, lịch sử và xuất PNG.
 
+### MCP-06 · Kiểm tra tích hợp trước khi merge
+
+Migration MCP dùng `00021_mcp_design_plan.sql`. Phiên bản `00020` trên `main` thuộc BYOK Batch. Nếu từng chạy bản MCP cũ có migration MCP số `00020` trên PostgreSQL thử dùng một lần, tạo lại DB thử từ bộ migration mới. Với DB cần giữ dữ liệu đã chạy bản MCP cũ, xác minh schema và lịch sử Goose trước khi nâng cấp vì Goose chỉ phân biệt theo số phiên bản.
+
 ### Tiêu chí hoàn thành demo
 
 - [x] Client SDK tạo được bản có lớp chữ, trả URL đúng route, hai yêu cầu đồng thời tạo cùng job.

@@ -55,6 +55,9 @@ type GenerationBatch struct {
 	RequestHash          []byte             `json:"request_hash"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	BillingSource        string             `json:"billing_source"`
+	BillingProvider      string             `json:"billing_provider"`
+	BillingCredentialID  pgtype.UUID        `json:"billing_credential_id"`
 }
 
 type GenerationBatchPage struct {
