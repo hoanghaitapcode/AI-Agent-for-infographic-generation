@@ -20,3 +20,5 @@
 Trong môi trường mock, dùng bộ phân tích giả lập; ngoài mock, Studio dùng Gemini Text của hệ thống, độc lập với key sinh ảnh của người dùng. Nếu Gemini Text lỗi, Studio không chuyển sang gọi ảnh trả phí. Các job không dùng pipeline mới và thao tác Edit giữ hành vi cũ.
 
 **Kiểm chứng:** bộ kiểm thử compiler gồm 2.310 trường hợp, kiểm tra thêm HTTP/worker với dữ liệu giả, cách ly cache trong PostgreSQL, retry BYOK và đường chạy Batch. Không bao gồm chấm chất lượng chữ hoặc hình qua API sinh ảnh thật; vòng đó cần thống nhất chi phí trước.
+
+Bản thử nghiệm dùng PostgreSQL 17 qua TLS: 36/36 ca bắt buộc, 1.198 kiểm tra Go đạt và 1 ca trình duyệt Go tùy chọn không chạy. Vitest đạt 400/400; hai hành trình Studio qua Chromium dùng HTTP fixture ở 390 px (VI, nền tối) và 1.440 px (EN, nền sáng). Race test phạm vi catalog/compiler đạt; toàn bộ nhóm race Image R04 không được dùng làm tiêu chí xanh vì đã tái hiện lỗi cạnh tranh ở bản gốc.
