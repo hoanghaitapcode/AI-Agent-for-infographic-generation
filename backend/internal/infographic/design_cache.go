@@ -134,7 +134,7 @@ func (c *DesignCache) resolveLocked(ctx context.Context, sc DesignScope, in Inpu
 	}
 	err = tx.QueryRow(ctx, `
 		INSERT INTO public.image_design_analyses (owner_id, project_id, input_hash, schema_version, design, expires_at)
-		SELECT owner_id, id, $3, $4, $5, statement_timestamp() + $6 * interval '1 second'
+		SELECT owner_id, id, $3, $4, $5, statement_timestamp() + $6::integer * interval '1 second'
 		FROM public.projects WHERE owner_id = $1 AND id = $2
 		ON CONFLICT (owner_id, project_id, input_hash, schema_version) DO UPDATE
 		SET id = gen_random_uuid(), design = excluded.design, created_at = excluded.created_at, expires_at = excluded.expires_at
