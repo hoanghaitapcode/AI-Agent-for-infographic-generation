@@ -195,6 +195,26 @@ Thêm mục infocraft vào trong mcpServers. Giữ lại các MCP đã có trong
 ```
 Quay lại Manage MCPs và refresh.
 
+
+
+Cách test với agent codex:
+Sidebar -> Plugins -> Manage -> Add -> Add MCP Server
+Trong màn hình Connect to a custom MCP của Codex, bạn điền như sau:
+
+Name: infocraft
+
+Type: chọn Streamable HTTP (không chọn STDIO)
+
+URL: http://127.0.0.1:18080/api/mcp
+
+Xác thực token:
+
+Bearer token env var: để trống
+Headers:
+  Key: Authorization
+  Value: Bearer <Ctrl+V dán token từ clipboard> (nhớ có 1 dấu cách sau chữ Bearer)
+Headers from environment variables: để trống
+
 ### Kiểm tra staging bằng CLI
 
 Nạp `INFOCRAFT_SMOKE_OWNER_TOKEN`, `INFOCRAFT_SMOKE_OTHER_TOKEN` và `INFOCRAFT_SMOKE_EXPIRED_TOKEN` từ kho bí mật. Hai khóa đầu thuộc hai tài khoản staging khác nhau và còn hạn. Khóa thứ ba phải là khóa đã hết hạn trong cấu hình staging. Nhập theo cách tránh ghi vào lịch sử terminal. Thay hai origin ví dụ bên dưới bằng địa chỉ staging thật. API từ xa phải dùng HTTPS.
