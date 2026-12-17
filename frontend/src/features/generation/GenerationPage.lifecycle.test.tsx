@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
 import { GenerationPage } from "./GenerationPage";
+import { ToastProvider } from "@/components/ui/toast";
 import { fixture } from "@/features/editor/tests/fixture";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { logout } from "@/features/auth/api";
@@ -36,7 +37,7 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
     return handle(req);
   };
   vi.stubGlobal("fetch", request);
-  await act(async () => { render(<GenerationPage projectId={projectId} artifactId={artifactId} embedded />); });
+  await act(async () => { render(<ToastProvider><GenerationPage projectId={projectId} artifactId={artifactId} embedded /></ToastProvider>); });
   return { calls };
 }
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -163,13 +164,46 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
   await tick(0);
   await tick(5000);
-  expect(screen.getByText(title)).toBeTruthy();
-  expect(screen.getByText(/Chưa gửi yêu cầu tạo ảnh/)).toBeTruthy();
+  expect(screen.getAllByText(title)).toHaveLength(2);
+  const toast = within(screen.getByRole("region", { name: "Thông báo kết quả thao tác" })).getByRole("alert");
+  expect(toast.textContent).toContain(title);
+  expect(toast.textContent).toContain("Chưa gửi yêu cầu tạo ảnh");
+  expect(screen.queryByText("Chưa tạo được hình minh họa.")).toBeNull();
   expect(screen.queryByText(/PRIVATE ANALYZER/)).toBeNull();
   expect(promptInput().value).toBe(prompt);
   expect(promptInput().disabled).toBe(false);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Tạo lại hình ảnh" }).disabled).toBe(false);
   expect(view.calls.filter(req => req.path.endsWith("/images/generate"))).toHaveLength(1);
+});
+
+it.each([0, 9000])("studio: retry after %d ms does not replay the previous analysis failure", async delay => {
+  const nextId = "66666666-6666-4666-8666-666666666666";
+  let accepted: Record<string, unknown> = {};
+  let submissions = 0;
+  await setup(async req => {
+    if (req.path.endsWith("/images/generate")) {
+      const id = ++submissions === 1 ? jobId : nextId;
+      accepted = { ...req.body as object, projectId, artifactId, jobId: id, status: "queued" };
+      return Response.json(accepted);
+    }
+    if (req.path.endsWith(`/jobs/${jobId}`)) {
+      return Response.json({ ...accepted, status: "failed", errorCode: "design_analysis_unavailable" });
+    }
+    if (req.path.endsWith(`/jobs/${nextId}`)) return Response.json({ ...accepted, status: "running" });
+    return new Response(null, { status: 404 });
+  });
+  const notifications = within(screen.getByRole("region", { name: "Thông báo kết quả thao tác" }));
+  fireEvent.change(promptInput(), { target: { value: "Câu lạc bộ Barcelona" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  await tick(0);
+  await tick(3000);
+  expect(notifications.getByRole("alert").textContent).toContain("Chưa phân tích được nội dung");
+  await tick(delay);
+  fireEvent.click(screen.getByRole("button", { name: "Tạo lại hình ảnh" }));
+  await tick(0);
+  expect(submissions).toBe(2);
+  expect(notifications.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("Chưa phân tích được nội dung")).toBeNull();
 });
 
 it("studio: a rejected prompt stays editable instead of entering uncertain replay", async () => {
@@ -179,7 +213,7 @@ it("studio: a rejected prompt stays editable instead of entering uncertain repla
   fireEvent.change(promptInput(), { target: { value: "..." } });
   fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
   await tick(0);
-  expect(screen.getByText(/Hãy mô tả rõ chủ đề/).getAttribute("role")).toBe("alert");
+  expect(screen.getByText(/Hãy mô tả rõ chủ đề/, { selector: '[role="alert"]' })).toBeTruthy();
   expect(screen.queryByText(/PRIVATE REJECTION/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeNull();
   expect(promptInput().value).toBe("...");

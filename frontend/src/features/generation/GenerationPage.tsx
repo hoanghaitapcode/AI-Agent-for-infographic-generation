@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { useImageGeneration } from "./useImageGeneration";
+import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
@@ -83,10 +83,6 @@ type GenerationPageProps = {
   onArtifactChanged?: (id: string, change: ImageDraft & { revision: number }) => void;
   onNavigationStateChange?: (state: NavigationState) => void;
 };
-
-const designPreparationErrors = [
-  "design_analysis_unavailable", "design_content_invalid", "design_prompt_too_long",
-] as const;
 
 const knownGenerationErrorCodes = [
   "insufficient_balance", "invalid_api_key", "rate_limit_exceeded", "too_many_jobs",

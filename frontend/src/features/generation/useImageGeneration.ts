@@ -23,6 +23,10 @@ import { imageBillingSessionScope, immutableImageBilling, parseImageBilling } fr
 import { boundedImageRequest } from "@/features/images/request-lifetime";
 import { createImageGenerationWorkflow, isDefinitiveImageSubmitError, type FrozenAttempt } from "@/features/images/workflow";
 
+export const designPreparationErrors = [
+  "design_analysis_unavailable", "design_content_invalid", "design_prompt_too_long",
+] as const;
+
 function errorKey(error: unknown, fallback: string) {
   const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
@@ -243,7 +247,13 @@ export function useImageGeneration(
       });
     } else if (state.phase === "failed" && state.job && (state.job.status === "failed" || state.job.status === "cancelled")) {
       setPolling(false);
-      notify({ id: `generation:${projectId}`, kind: "error", message: "generation.generationFailed" });
+      const preparation = designPreparationErrors.find(code => code === state.job?.errorCode);
+      notify({
+        id: `generation:${projectId}`,
+        kind: "error",
+        title: preparation ? `generation.designPreparation.${preparation}.title` : undefined,
+        message: preparation ? `generation.designPreparation.${preparation}.help` : "generation.generationFailed",
+      });
     }
     if (state.appliedJobId) setAppliedJob(state.appliedJobId);
   }), [workflow, notify, projectId, remember, attempt]);
@@ -479,6 +489,7 @@ export function useImageGeneration(
     const settled = Boolean(live.job && (live.job.status === "succeeded" || live.job.status === "failed" || live.job.status === "cancelled"));
     if (live.phase === "submitting" || live.phase === "polling" || (live.attempt?.jobId && !settled)) return;
     await run("generate", async (signal, isCurrent, onCommitted) => {
+      notify({ id: `generation:${projectId}`, kind: "dismiss" });
       let request = currentAttempt.current;
       if (!request || request.jobId) {
         if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }

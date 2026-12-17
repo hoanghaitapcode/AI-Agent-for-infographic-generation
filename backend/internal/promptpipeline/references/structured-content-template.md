@@ -3,6 +3,10 @@
 In structuredContent, use the output language for title, heading, textLabels
 and dialogues. Put explicit visual directions (colors, mood, arrangement) in
 designInstructions as exact prompt excerpts, not on-image copy or facts.
+For a topic alone, return an empty designInstructions array. Never add a
+suggested palette or layout here. Put suggestions in recommendations only.
+If the source states only a topic, use empty preservedFacts arrays rather
+than guessing facts, dates or quantities about it.
 
 Give each section a unique stable id. Organize sections around the viewer's
 learning objectives, following the source order when it matters. Distinguish:

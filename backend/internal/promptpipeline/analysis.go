@@ -88,6 +88,21 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 		return Design{}, ErrInvalidInput
 	}
 	d := Design{Analysis: reply.Analysis, StructuredContent: reply.StructuredContent}
+	// Gemini sometimes suggests a palette or composition for a topic-only
+	// prompt. Only literal user directions may override the selected style.
+	directions := d.StructuredContent.DesignInstructions
+	if directions != nil {
+		if !cleanList(directions, 12, 500) {
+			return Design{}, ErrInvalidDesign
+		}
+		kept := directions[:0]
+		for _, direction := range directions {
+			if strings.Contains(in.Prompt, direction) {
+				kept = append(kept, direction)
+			}
+		}
+		d.StructuredContent.DesignInstructions = kept
+	}
 	if jsonv2.Unmarshal(reply.Recommendations, &d.Recommendations, jsonv2.RejectUnknownMembers(true)) != nil || !validRecommendations(d.Recommendations) {
 		// Local choices can rescue a valid analysis, never invalid content.
 		d.Recommendations = recommend(in.Locale, d.Analysis.ContentType)

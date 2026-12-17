@@ -245,8 +245,8 @@ export class ImageGenerationWorkflow {
     this.epoch += 1;
   }
 
-  private rememberAttempt(attempt: FrozenAttempt) {
-    this.emit({ attempt: Object.freeze({ ...attempt, imageBilling: immutableImageBilling(attempt.imageBilling) }) });
+  private rememberAttempt(attempt: FrozenAttempt, changes: Partial<ImageWorkflowState> = {}) {
+    this.emit({ ...changes, attempt: Object.freeze({ ...attempt, imageBilling: immutableImageBilling(attempt.imageBilling) }) });
   }
 
   clearAttempt() {
@@ -259,8 +259,8 @@ export class ImageGenerationWorkflow {
    */
   seed(attempt: FrozenAttempt): void {
     if (this.disposed) return;
-    this.rememberAttempt(attempt);
-    this.emit({ error: null, job: null, phase: attempt.jobId ? "polling" : "idle" });
+    // Never publish the new attempt alongside the previous job's terminal state.
+    this.rememberAttempt(attempt, { error: null, job: null, phase: attempt.jobId ? "polling" : "idle" });
   }
 
   private validateJobResponse(
