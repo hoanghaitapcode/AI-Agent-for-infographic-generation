@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { POSTER_PROMPT_HEADER } from "./poster/layout";
 import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { getMe } from "@/features/auth/api";
 import { sessionIdentity } from "@/features/auth/session-identity";
@@ -360,7 +361,8 @@ export function useImageGeneration(
         if (cached) {
           currentAttempt.current = cached;
           setAttempt(cached);
-          setTargetId(cached.targetId);
+          setTargetId(cached.prompt.startsWith(POSTER_PROMPT_HEADER) && spec.elements.some(element => element.id === "poster-background")
+            ? "poster-background" : cached.targetId);
           // Restore all frozen request options without auto-submitting.
           const frozen = { ...cached, artifactId: artifactId ?? null };
           workflow.seed(frozen);
@@ -368,7 +370,7 @@ export function useImageGeneration(
             // Resume tracking a known job without creating a new generation.
             workflow.recover(frozen, epoch);
           }
-          if (!artifactId || !cached.jobId) setImageDraft(readImageDraft(cached));
+          if ((!artifactId || !cached.jobId) && !cached.prompt.startsWith(POSTER_PROMPT_HEADER)) setImageDraft(readImageDraft(cached));
         } else {
           try {
             const draftKey = generationDraftKey(user.id, projectId);
@@ -466,7 +468,10 @@ export function useImageGeneration(
     }
   }
 
-  async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling }) {
+  async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling; backgroundPrompt?: string }) {
+    // Keep the ordinary Studio prompt and layout independent from the background job.
+    const draft: ImageDraft = options?.backgroundPrompt ? { prompt: options.backgroundPrompt } : imageDraft;
+    const { prompt } = draft;
     const replaying = currentAttempt.current !== null && !currentAttempt.current.jobId;
     if ((!replaying && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || loading || polling || pollError) return;
     // A tracked job that has not settled owns the request slot. Checked against
@@ -478,18 +483,23 @@ export function useImageGeneration(
     await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
-        if (artifactId) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
+        if (artifactId && !options?.backgroundPrompt) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
         let spec = await clients.document.load(projectId, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
-        let selected = targetId;
+        if (options?.backgroundPrompt && spec.revision !== document?.revision) {
+          throw new DocumentAPIError(409, "revision_conflict", "The document changed.");
+        }
+        let selected = options?.backgroundPrompt
+          ? spec.elements.find(element => element.kind === "image" && !element.locks.content)?.id ?? ""
+          : targetId;
         if (!selected) {
           const id = pendingFrame.current ?? `illustration-${crypto.randomUUID()}`;
           pendingFrame.current = id;
           const existing = spec.elements.find(element => element.id === id);
           if (!existing) {
             const size = Math.min(512, spec.canvas.width, spec.canvas.height);
-            const frame: ImageElement = { id, kind: "image", assetId: null, fit: "contain", altText: Array.from(prompt.trim()).slice(0, 100).join(""),
+            const frame: ImageElement = { id, kind: "image", assetId: null, fit: "contain", altText: options?.backgroundPrompt ? "Poster" : Array.from(prompt.trim()).slice(0, 100).join(""),
               frame: { x: Math.floor((spec.canvas.width - size) / 2), y: Math.floor((spec.canvas.height - size) / 2), width: size, height: size },
               locks: { position: false, size: false, content: false } };
             const next = await clients.document.save(projectId, { ...spec, elements: [...spec.elements, frame] }, signal);
@@ -512,7 +522,7 @@ export function useImageGeneration(
           projectId,
           targetId: selected,
           baseRevision: spec.revision,
-          prompt: prompt.trim(), ...selectionOf(imageDraft),
+          prompt: prompt.trim(), ...selectionOf(draft),
           idempotencyKey: crypto.randomUUID(),
           size: options?.size,
           quality: options?.quality,
@@ -619,6 +629,24 @@ export function useImageGeneration(
     }, "applyFailed");
   }
 
+  async function savePoster(spec: DocumentSpec, sample?: File) {
+    if (!document || !artifactId || spec.documentId !== document.documentId || spec.revision !== document.revision) return false;
+    return run("apply", async (signal, isCurrent, onCommitted) => {
+      const asset = sample ? await clients.image.uploadAsset(projectId, sample, undefined, signal) : null;
+      if (!isCurrent()) return;
+      signal.throwIfAborted();
+      const next = asset ? { ...spec, elements: spec.elements.map(element =>
+        element.kind === "image" && element.id === "poster-background" ? { ...element, assetId: asset.assetId } : element) } : spec;
+      const saved = await clients.document.save(projectId, next, signal);
+      if (!isCurrent()) return;
+      signal.throwIfAborted();
+      onCommitted(document, saved);
+      setDocument(saved);
+      setTargetId("poster-background");
+      notify({ id: `generation:${projectId}`, kind: "success", message: "generation.appliedToast" });
+    }, "applyFailed");
+  }
+
   function reloadDocument() {
     return run("apply", async (signal, isCurrent) => {
       const latest = await clients.document.load(projectId, signal);
@@ -645,5 +673,5 @@ export function useImageGeneration(
     attempt, job, busy, polling, pollError, retryPolling, actionError, billingError, clearBillingError: () => setBillingError(null),
     applied: Boolean(job && (appliedJob === job.jobId || document?.elements.some(element =>
       element.id === job.targetId && element.kind === "image" && element.assetId === job.resultAssetId))),
-    generate, enhance, apply, reloadDocument };
+    generate, enhance, apply, savePoster, reloadDocument };
 }

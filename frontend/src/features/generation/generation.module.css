@@ -22,6 +22,7 @@
 .pageHeading :is(h1, h2) { font-size: clamp(27px, 2.7vw, 36px); font-weight: 700; line-height: 1.2; letter-spacing: -.035em; }
 .pageHeading > p { font-size: 14px; line-height: 1.55; color: var(--muted-foreground); margin-top: 6px; }
 .body { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.body[hidden] { display: none; }
 .promptPanel, .resultPanel { min-width: 0; border: 1px solid var(--border); border-radius: 15px; background: var(--card); }
 .promptPanel { padding: 19px; }
 .panelHeading { margin-bottom: 17px; padding-bottom: 12px; border-bottom: 1px solid var(--border); font-size: 17px; font-weight: 700; line-height: 1.35; }

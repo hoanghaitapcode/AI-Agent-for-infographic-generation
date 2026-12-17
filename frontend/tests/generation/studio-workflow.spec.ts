@@ -424,3 +424,93 @@ test("studio: personal OpenAI edit works with the platform off and saves a separ
   expect(state.versionApplies).toHaveLength(0);
   expect(state.commits).toBe(0);
 });
+
+test("poster: two renderers share editable copy, a single background job, a saved revision and PNG previews", async ({ page, context, baseURL }, info) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);
+  const state = await studioAPI(page);
+  state.versioned = true;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const download = page.getByRole("link", { name: "Xuất PNG", exact: true });
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await button("Sinh nền và chèn chữ").click();
+  await expect(download).toBeVisible();
+  for (const mode of ["Canvas", "HTML/CSS"]) {
+    await button(mode).click();
+    await expect(download).toBeVisible();
+    const preview = page.getByAltText("Bản xem trước có chữ");
+    const url = await preview.getAttribute("src");
+    expect(url).toMatch(/^blob:/);
+    expect(await download.getAttribute("href")).toBe(url);
+    const downloaded = page.waitForEvent("download");
+    await download.click();
+    const file = await downloaded;
+    await file.saveAs(info.outputPath(file.suggestedFilename()));
+    const bytes = await readFile(await file.path());
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1080, 1350]);
+  }
+  await button("Mẫu Giấy cũ thành giấy mới").click();
+  await expect(download).toBeVisible();
+  await button("Mẫu Hai cách pha cà phê").click();
+  await expect(download).toBeVisible();
+  expect(state.submissions).toHaveLength(0);
+  await page.getByLabel("Tiêu đề poster").fill("Cà phê Việt");
+  await button("Canvas").click();
+  await expect(button("Cà phê Việt")).toBeVisible();
+  await button("Tạo nền không chữ").click();
+  await expect.poll(() => state.submissions.length).toBe(1);
+  expect(state.submissions[0]).toMatchObject({ size: "768x1024", prompt: expect.stringContaining("Cà phê Việt") });
+  await expect(page.getByLabel("Nền đang dùng")).toHaveValue(/33333333-/);
+  await button("HTML/CSS").click();
+  await button("Pha phin").click();
+  await page.getByLabel("Chữ đang chọn").fill("Phin Việt");
+  await button("Lưu vào thiết kế").click();
+  await button("Lưu phiên bản").click();
+  await expect(button("Đã lưu")).toBeVisible();
+  expect(state.document.elements[0]).toMatchObject({ kind: "image", assetId: state.job?.resultAssetId });
+  expect(state.document.elements.some(el => el.kind === "text" && el.text === "Phin Việt")).toBe(true);
+  await page.reload();
+  await expect(page.getByLabel("Đề mục 1")).toHaveValue("Phin Việt");
+  await expect(page.getByLabel("Tiêu đề poster")).toHaveValue("Cà phê Việt");
+  await page.setViewportSize({ width: 390, height: 820 });
+  await expect(download).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByLabel("Chú thích 1").fill("Nội dung quá dài ".repeat(8));
+  await page.getByLabel("Cỡ chữ", { exact: true }).fill("500");
+  await expect(page.getByText(/Chữ tràn khung/)).toBeVisible();
+  await expect(download).toHaveCount(0);
+  expect(state.submissions).toHaveLength(1);
+});
+
+test("poster: validate AI plans before generating and retain edits on revision conflict", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  let valid = false;
+  await page.route("**/images/plan-poster", route => {
+    expect(route.request().postDataJSON()).toEqual({ source: "Thử chia nội dung" });
+    return route.fulfill({ json: { title: "Tái chế", tone: "light", style: "Watercolor", structure: "sequence",
+      sections: valid ? [{ heading: "Thu gom", body: "Thu gom giấy." }, { heading: "Phân loại", body: "Tách tạp chất." }] : [] } });
+  });
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await button("Background with editable text").click();
+  await page.getByLabel("Source material").fill("Thử chia nội dung");
+  await button("Plan with Gemini").click();
+  await expect(page.getByText(/Planning failed/)).toBeVisible();
+  await expect(page.getByLabel("Poster title")).toHaveValue("Góc vườn ban mai");
+  valid = true;
+  await button("Plan with Gemini").click();
+  await expect(page.getByLabel("Poster title")).toHaveValue("Tái chế");
+  await button("Generate text-free background").click();
+  await expect(page.getByRole("combobox", { name: "Background", exact: true })).toHaveValue(assetId);
+  await expect.poll(() => state.commits).toBe(1);
+  state.applyStatus = 409;
+  await page.getByLabel("Heading 1").fill("Thu gom lại");
+  await button("Refit text").click();
+  await button("Save design").click();
+  await button("Save revision").click();
+  await expect(page.getByRole("dialog").getByText(/design changed elsewhere/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Heading 1")).toHaveValue("Thu gom lại");
+  expect(state.commits).toBe(1);
+  expect(state.submissions).toHaveLength(1);
+});
