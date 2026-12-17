@@ -16,7 +16,8 @@ import { useSavedDirection } from "./useSavedDirection";
 import type { useImageGeneration } from "../useImageGeneration";
 import type { useImageVersions } from "../useImageVersions";
 import { POSTER_LIMITS, buildBackgroundPrompt, buildPosterSpec, fitLayout, type PosterInput, type PosterSettings } from "./layout";
-import { backgroundOf, examples, inputFromSpec, isPoster, plannedPoster, readPlan, recoverPlan, settingsOf, SAMPLE, SAMPLE_URL, withBackground } from "./model";
+import { backgroundOf, examples, inputFromSpec, isPoster, plannedPoster, readPlan, recoverPlan, settingsOf, SAMPLE, SAMPLE_URL, syncPosterCopy, withBackground } from "./model";
+import { requestComposition } from "./requestComposition";
 import { PosterPreview } from "./PosterPreview";
 import { usePosterPreview, type Renderer } from "./usePosterPreview";
 import studio from "../generation.module.css";
@@ -50,6 +51,9 @@ export function PosterStudio({ projectId, layouts, generation, base, history, bi
   });
   const [dirty, setDirty] = useState(false);
   const [renderer, setRenderer] = useState<Renderer>("Canvas");
+  const [alternate, setAlternate] = useState<DocumentSpec>();
+  const [composing, setComposing] = useState(false);
+  const [compositionError, setCompositionError] = useState("");
   const [planning, setPlanning] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState("");
@@ -109,7 +113,46 @@ export function PosterStudio({ projectId, layouts, generation, base, history, bi
   }, [onState]);
 
   function change(next: DocumentSpec) { setSpec(next); setDirty(true); }
+  function switchRenderer(mode: Renderer) {
+    if (locked || renderer === mode) return;
+    if (alternate) {
+      setAlternate(spec);
+      setSpec(syncPosterCopy(alternate, spec));
+    }
+    setRenderer(mode);
+  }
+
+  async function compose() {
+    if (locked || request.current || renderer !== "HTML/CSS") return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPlanning(true);
+    setComposing(true);
+    setCompositionError("");
+    try {
+      const next = await requestComposition(projectId, spec, input, preview.loadAsset, controller.signal);
+      if (!controller.signal.aborted) {
+        setAlternate(alternate ?? spec);
+        change(next);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof APIError && error.code === "gemini_not_configured") {
+        setCompositionError(vi ? "Chưa cấu hình Gemini." : "Gemini is unavailable.");
+      } else if (error instanceof Error && error.message === "text_overflow") {
+        setCompositionError(vi ? "Chữ không vừa khung. Bản cũ vẫn còn. Hãy thử lại hoặc rút ngắn nội dung." : "Text did not fit. Your previous design is intact. Retry or shorten the copy.");
+      } else {
+        setCompositionError(vi ? "Chưa nhận được bố cục hợp lệ. Bản cũ vẫn còn. Vui lòng thử lại." : "Could not load a valid layout. Your previous design is intact. Please retry.");
+      }
+    } finally {
+      request.current = null;
+      setPlanning(false);
+      setComposing(false);
+    }
+  }
   function layout(next: PosterInput, nextAsset = asset) {
+    setAlternate(undefined);
+    setCompositionError("");
     change(buildPosterSpec(base, fitLayout(next), nextAsset));
     setSettings(settingsOf(next));
     setStyle(next.style);
@@ -222,12 +265,27 @@ export function PosterStudio({ projectId, layouts, generation, base, history, bi
         </select></label>
         {history.hasOlder && <Button variant="ghost" size="sm" disabled={history.loading} onClick={history.loadOlder}>{t("imageHistory.older")}</Button>}
         {history.error && <Button variant="outline" size="sm" onClick={history.retry}>{t("imageHistory.retry")}</Button>}
-        <PosterPreview vi={vi} spec={spec} disabled={locked} preview={preview} renderer={renderer} setRenderer={setRenderer}
+        <PosterPreview vi={vi} spec={spec} disabled={locked} preview={preview} renderer={renderer} setRenderer={switchRenderer}
+          compositionControls={renderer === "HTML/CSS" && <div className={styles.composition}>
+            <div className={styles.row}>
+              <Button size="sm" disabled={locked || !valid || needsPair} onClick={compose}><Sparkles />
+                {composing ? vi ? "Đang dàn trang…" : "Composing…"
+                  : alternate ? vi ? "Dàn lại bằng Gemini" : "Recompose with Gemini"
+                  : vi ? "Dàn trang bằng Gemini" : "Compose with Gemini"}
+              </Button>
+              {composing && <Button size="sm" variant="ghost" onClick={() => request.current?.abort()}>{t("cancel")}</Button>}
+              {alternate && <Button size="sm" variant="ghost" disabled={locked} onClick={() => {
+                change(syncPosterCopy(alternate, spec)); setAlternate(undefined); setCompositionError("");
+              }}>{vi ? "Dùng bố cục Canvas" : "Use Canvas layout"}</Button>}
+            </div>
+            <p>{vi ? "Gửi ảnh nền thu nhỏ và nội dung poster cho Gemini để dàn chữ. Giữ nguyên ảnh nền và bố cục Canvas." : "Send a background thumbnail and poster copy to Gemini to arrange the text. The image and Canvas layout stay intact."}</p>
+            {compositionError && <p role="alert">{compositionError}</p>}
+          </div>}
           onChange={change} onSave={() => setConfirm(true)} saved={saved} canSave={!needsPair} />
       </div>
       <Modal open={confirm && generation.sessionReady} onOpenChange={setConfirm} busy={planning || Boolean(busy)}
         title={vi ? "Lưu poster vào thiết kế?" : "Save this poster?"}
-        description={vi ? "Ảnh nền và các lớp chữ sẽ thay thế bố cục hiện tại trong một phiên bản mới. Nội dung nguồn và lựa chọn bộ dựng chỉ dùng trong phiên này." : "The background and text layers will replace the current layout in a new revision. Source notes and renderer selection are session-only."}>
+        description={alternate ? (vi ? "Chỉ bố cục đang xem và các lớp chữ của nó được lưu vào phiên bản mới. Bản so sánh chỉ có trong phiên này." : "Only the visible layout and its editable layers will be saved. The comparison is available in this session only.") : vi ? "Ảnh nền và các lớp chữ sẽ thay thế bố cục hiện tại trong một phiên bản mới. Nội dung nguồn và lựa chọn bộ dựng chỉ dùng trong phiên này." : "The background and text layers will replace the current layout in a new revision. Source notes and renderer selection are session-only."}>
         {actionError && <p role="alert" className={studio.error}>{actionError}</p>}
         {problem && <p role="alert" className={studio.error}>{problem}</p>}
         <div className="mt-5 flex justify-end gap-2">

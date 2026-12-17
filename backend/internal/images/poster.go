@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/layouts"
@@ -26,7 +27,16 @@ type posterPlan struct {
 }
 
 func (p posterPlan) valid() bool {
-	if !validLabel(p.Title, 80) || !validLabel(p.Style, 160) || (p.Tone != "light" && p.Tone != "dark") || len(p.Sections) < 2 || len(p.Sections) > 4 {
+	return p.validCopy(false)
+}
+
+// User-edited posters can also use the grid preset and omit captions or style.
+func (p posterPlan) validCopy(edited bool) bool {
+	label := func(value string, limit int, optional bool) bool {
+		return !strings.ContainsRune(value, 0) && (validLabel(value, limit) ||
+			(edited && optional && utf8.RuneCountInString(value) <= limit))
+	}
+	if !label(p.Title, 80, false) || !label(p.Style, 160, true) || (p.Tone != "light" && p.Tone != "dark") || len(p.Sections) < 2 || len(p.Sections) > 4 {
 		return false
 	}
 	switch p.Structure {
@@ -35,11 +45,15 @@ func (p posterPlan) valid() bool {
 			return false
 		}
 	case "sequence", "editorial":
+	case "grid":
+		if !edited {
+			return false
+		}
 	default:
 		return false
 	}
 	for _, s := range p.Sections {
-		if !validLabel(s.Heading, 45) || !validLabel(s.Body, 150) {
+		if !label(s.Heading, 45, false) || !label(s.Body, 150, true) {
 			return false
 		}
 	}
@@ -81,14 +95,21 @@ func (g *GeminiEnhancer) planPoster(ctx context.Context, req posterRequest) (pos
 	return plan, true
 }
 
-func (h *Handler) PlanPoster(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) authorizePoster(w http.ResponseWriter, r *http.Request) bool {
 	project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
 	if !ok {
-		return
+		return false
 	}
 	owner := ownerIDFromContext(r)
 	if owner == "" || !h.service.repo.VerifyProjectOwner(r.Context(), project.String(), owner) {
 		httpapi.Error(w, 404, "not_found", "Project not found.")
+		return false
+	}
+	return true
+}
+
+func (h *Handler) PlanPoster(w http.ResponseWriter, r *http.Request) {
+	if !h.authorizePoster(w, r) {
 		return
 	}
 	var req posterRequest

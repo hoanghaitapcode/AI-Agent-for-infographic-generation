@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultLoadAsset } from "@/features/data-versions/export/canvasRenderer";
 import { canvasToBlob } from "@/features/data-versions/export/exportPng";
 import type { DocumentSpec } from "@/features/editor/types";
@@ -22,16 +22,20 @@ type Snapshot = { spec: DocumentSpec; renderer: Renderer; url?: string; error?: 
 export function usePosterPreview(spec: DocumentSpec, renderer: Renderer) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [retry, setRetry] = useState(0);
-  const cache = useRef<{ id: string; image: Promise<HTMLImageElement> } | null>(null);
+  const cache = useRef<{ id: string; image: HTMLImageElement } | null>(null);
+
+  const loadAsset = useCallback(async (id: string) => {
+    if (cache.current?.id === id) return cache.current.image;
+    const image = await load(id);
+    cache.current = { id, image };
+    return image;
+  }, []);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(async () => {
       try {
-        const canvas = await engines[renderer](spec, id => {
-          if (cache.current?.id !== id) cache.current = { id, image: load(id) };
-          return cache.current.image;
-        });
+        const canvas = await engines[renderer](spec, loadAsset);
         if (!active) return;
         const blob = await canvasToBlob(canvas);
         if (active) setSnapshot({ spec, renderer, url: URL.createObjectURL(blob) });
@@ -42,13 +46,13 @@ export function usePosterPreview(spec: DocumentSpec, renderer: Renderer) {
       }
     }, 90);
     return () => { active = false; clearTimeout(timer); };
-  }, [spec, renderer, retry]);
+  }, [spec, renderer, retry, loadAsset]);
 
   const url = snapshot?.url;
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   const current = snapshot?.spec === spec && snapshot.renderer === renderer;
   return {
-    url, ready: current && !snapshot.error && Boolean(url), error: current ? snapshot.error : undefined,
+    loadAsset, url, ready: current && !snapshot.error && Boolean(url), error: current ? snapshot.error : undefined,
     retry() { cache.current = null; setSnapshot(undefined); setRetry(n => n + 1); },
   };
 }

@@ -574,3 +574,54 @@ test("poster: reuse Studio layouts, suggestions and the saved planning direction
   await button("Full image").click();
   await expect(field("Infographic layout")).toHaveValue("bento-grid");
 });
+
+test("poster: compose HTML on demand, protect Canvas, keep edits and save the visible layout", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const font = page.getByRole("combobox", { name: "Page font" });
+  const block = { x: 120, y: 40, width: 840, padding: 18, gap: 14, headingSize: 44, bodySize: 26,
+    align: "left", flow: "stack", ink: "#002211", paper: "#fffcef", opacity: 0.9, radius: 20 };
+  let calls = 0;
+  await page.route("**/images/compose-poster", async route => {
+    calls++;
+    const body = route.request().postDataJSON();
+    expect(body.title).toBe("Góc vườn ban mai");
+    expect(Buffer.from(body.preview, "base64").subarray(0, 3).toString("hex")).toBe("ffd8ff");
+    expect(body).not.toHaveProperty("source");
+    expect(body).not.toHaveProperty("assetId");
+    const sections = [330, 665, 1000].map(y => ({ ...block, y, flow: "inline" }));
+    if (calls === 2) sections[1].y = sections[0].y;
+    return route.fulfill({ json: { font: "Arial", accent: "#334455", title: block, sections } });
+  });
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await button("Background with editable text").click();
+  await button("Generate text-free background").click();
+  await expect(page.getByRole("combobox", { name: "Background", exact: true })).toHaveValue(assetId);
+  await expect(font).toHaveValue("Georgia");
+  await button("HTML/CSS").click();
+  expect(calls).toBe(0);
+  await button("Compose with Gemini").click();
+  await expect(font).toHaveValue("Arial");
+  await page.getByLabel("Heading 1").fill("Nắng đầu ngày");
+  await button("Recompose with Gemini").click();
+  await expect(page.getByText(/Your previous design is intact/)).toBeVisible();
+  await expect(font).toHaveValue("Arial");
+  await button("Canvas").click();
+  await expect(font).toHaveValue("Georgia");
+  await expect(button("Nắng đầu ngày")).toBeVisible();
+  await button("HTML/CSS").click();
+  await expect(font).toHaveValue("Arial");
+  await button("Save design").click();
+  await button("Save revision").click();
+  await expect(button("Saved")).toBeVisible();
+  expect(state.document.theme.fontFamily).toBe("Arial");
+  expect(state.document.elements.find(el => el.id === "poster-heading-1")).toMatchObject({
+    text: "Nắng đầu ngày", frame: { x: 138, y: 348 },
+  });
+  await page.reload();
+  await expect(font).toHaveValue("Arial");
+  await expect(button("Nắng đầu ngày")).toBeVisible();
+  expect(calls).toBe(2);
+  expect(state.submissions).toHaveLength(1);
+});

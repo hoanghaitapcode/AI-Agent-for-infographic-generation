@@ -100,3 +100,22 @@ export function inputFromSpec(spec: DocumentSpec, style: string): PosterInput {
     tone: spec.canvas.backgroundColor.toLowerCase() === "#102734" ? "dark" : "light",
   };
 }
+
+// Only content and the background travel between two independently edited
+// layouts. Preserve each renderer's frames, typography and decorations.
+export function syncPosterCopy(target: DocumentSpec, source: DocumentSpec): DocumentSpec {
+  const copy = new Map(source.elements.flatMap(el => el.kind === "text" ? [[el.id, el.text] as const] : []));
+  const asset = backgroundOf(source);
+  let changed = target.revision !== source.revision;
+  const elements = target.elements.map(el => {
+    if (el.kind === "image" && el.id === "poster-background" && asset && asset !== el.assetId) {
+      changed = true;
+      return { ...el, assetId: asset };
+    }
+    const text = copy.get(el.id);
+    if (el.kind !== "text" || text === undefined || el.text === text) return el;
+    changed = true;
+    return { ...el, text };
+  });
+  return changed ? { ...target, revision: source.revision, elements } : target;
+}

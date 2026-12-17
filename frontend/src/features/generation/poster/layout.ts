@@ -59,7 +59,7 @@ function box(x: number, y: number, width: number, height: number): Frame {
 }
 
 // One set of zones drives both the provider's art direction and the two renderers.
-function zones({ sections, structure }: PosterInput) {
+export function zones({ sections, structure }: PosterInput) {
   const count = sections.length;
   if (count < 2 || count > 4 || (structure === "comparison" && count !== 2)) {
     throw new Error("invalid_poster_sections");

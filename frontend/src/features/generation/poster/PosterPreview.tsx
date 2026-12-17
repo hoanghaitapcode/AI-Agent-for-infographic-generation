@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Download, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Frame, DocumentSpec, TextElement } from "@/features/editor/types";
@@ -8,10 +8,10 @@ import styles from "./poster.module.css";
 type Props = {
   vi: boolean; spec: DocumentSpec; disabled: boolean; preview: ReturnType<typeof usePosterPreview>;
   renderer: Renderer; setRenderer: (mode: Renderer) => void; onChange: (spec: DocumentSpec) => void;
-  onSave: () => void; saved: boolean; canSave: boolean;
+  compositionControls?: ReactNode; onSave: () => void; saved: boolean; canSave: boolean;
 };
 
-export function PosterPreview({ vi, spec, disabled, preview, renderer, setRenderer, onChange, onSave, saved, canSave }: Props) {
+export function PosterPreview({ vi, spec, disabled, preview, renderer, setRenderer, onChange, onSave, saved, canSave, compositionControls }: Props) {
   const [selection, select] = useState("poster-title");
   const fields = spec.elements.filter((el): el is TextElement => el.kind === "text");
   const selected = fields.find(el => el.id === selection) ?? fields[0];
@@ -32,11 +32,12 @@ export function PosterPreview({ vi, spec, disabled, preview, renderer, setRender
   return <>
     <div className={styles.toolbar}>
       <div className={styles.switcher} role="group" aria-label={vi ? "Cách dựng" : "Renderer"}>
-        {(["Canvas", "HTML/CSS"] as const).map(mode => <button key={mode} type="button" aria-pressed={mode === renderer}
+        {(["Canvas", "HTML/CSS"] as const).map(mode => <button key={mode} type="button" disabled={disabled} aria-pressed={mode === renderer}
           onClick={() => setRenderer(mode)}>{mode}</button>)}
       </div>
       <span>1080 × 1350</span>
     </div>
+    {compositionControls}
     <div className={styles.page} style={{ aspectRatio: width / height, background: spec.canvas.backgroundColor }}>
       {/* The same immutable PNG is displayed and downloaded. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
