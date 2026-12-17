@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
@@ -22,20 +22,20 @@ func (h *Handler) SuggestDesigns(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &request) {
 		return
 	}
-	result, err := h.service.SuggestDesign(r.Context(), ownerIDFromContext(r), projectID.String(), infographic.Input{
+	result, err := h.service.SuggestDesign(r.Context(), ownerIDFromContext(r), projectID.String(), promptpipeline.Input{
 		Prompt: request.Prompt, Locale: request.Locale, OutputLanguage: request.OutputLanguage,
 	})
 	switch {
 	case errors.Is(err, ErrProjectNotFound):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
-	case errors.Is(err, infographic.ErrInvalidInput):
+	case errors.Is(err, promptpipeline.ErrInvalidInput):
 		httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
 	case err != nil:
 		httpapi.Error(w, http.StatusServiceUnavailable, "design_analysis_unavailable", "Design analysis is temporarily unavailable.")
 	default:
 		httpapi.JSON(w, http.StatusOK, struct {
 			AnalysisID      string                       `json:"analysisId,omitempty"`
-			Recommendations []infographic.Recommendation `json:"recommendations"`
+			Recommendations []promptpipeline.Recommendation `json:"recommendations"`
 			Fallback        bool                         `json:"fallback,omitempty"`
 		}{result.ID, result.Design.Recommendations, result.Design.RecommendationsFallback})
 	}

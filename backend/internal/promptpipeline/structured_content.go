@@ -1,6 +1,6 @@
 // Package infographic separates what a design must say from the visual
 // treatment used to render it. It does not hold credentials or own image jobs.
-package infographic
+package promptpipeline
 
 import (
 	"context"

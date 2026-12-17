@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
@@ -366,7 +366,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		OutputLanguage: req.OutputLanguage,
 	})
 	if err != nil {
-		if errors.Is(err, infographic.ErrInvalidInput) {
+		if errors.Is(err, promptpipeline.ErrInvalidInput) {
 			httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
 		} else if errors.Is(err, imagebilling.ErrInvalidSelection) {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")

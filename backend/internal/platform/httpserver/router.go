@@ -19,7 +19,7 @@ import (
 	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
@@ -158,7 +158,7 @@ type Adapters struct {
 	TextProvider    textprovider.Provider
 	AssetStore      images.AssetStore
 	ImageEnhancer   images.PromptEnhancer
-	DesignAnalyzer  infographic.Analyzer
+	DesignAnalyzer  promptpipeline.Analyzer
 	ImageRepo       images.Repository
 	StagingStore    images.StagingStore
 	ImageExecutor   images.Executor
@@ -329,12 +329,12 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	if analyzer == nil {
 		switch {
 		case cfg.ImageProviderMode == config.ProviderModeMock:
-			analyzer = infographic.MockAnalyzer{}
+			analyzer = promptpipeline.MockAnalyzer{}
 		case gemini != nil:
-			analyzer = infographic.NewAnalyzer(gemini)
+			analyzer = promptpipeline.NewAnalyzer(gemini)
 		}
 	}
-	imageService.SetDesignCache(infographic.NewDesignCache(pool, analyzer))
+	imageService.SetDesignCache(promptpipeline.NewDesignCache(pool, analyzer))
 	billingVault := configureImageBilling(pool, cfg, imageService)
 	var worker *images.JobWorker = adapters.JobWorker
 	if worker == nil && (imgAdapter != nil || billingVault != nil) && enableWorker {

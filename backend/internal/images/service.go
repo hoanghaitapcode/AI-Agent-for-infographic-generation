@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
@@ -169,7 +169,7 @@ type GenerateImageParams struct {
 	ImageBilling   *imagebilling.Selection
 	DesignLocale   string
 	OutputLanguage string
-	ApprovedDesign *infographic.PromptDesign
+	ApprovedDesign *promptpipeline.PromptDesign
 }
 
 type ProviderInfo struct {
@@ -1811,7 +1811,7 @@ type Service struct {
 	adapter               ImageAdapter
 	repo                  Repository
 	enhancer              PromptEnhancer
-	designCache           *infographic.DesignCache
+	designCache           *promptpipeline.DesignCache
 	validator             *ImageValidator
 	providerMode          string
 	worker                *JobWorker
@@ -2164,8 +2164,8 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		input.billingOwnerID = params.OwnerID
 	}
 	if params.DesignLocale != "" || params.OutputLanguage != "" || params.ApprovedDesign != nil {
-		normalized := infographic.NormalizeInput(infographic.Input{Locale: params.DesignLocale, OutputLanguage: params.OutputLanguage})
-		input.design = &generationDesign{Version: infographic.CompilerVersion, OwnerID: params.OwnerID, Locale: normalized.Locale, Language: normalized.OutputLanguage, Approved: params.ApprovedDesign}
+		normalized := promptpipeline.NormalizeInput(promptpipeline.Input{Locale: params.DesignLocale, OutputLanguage: params.OutputLanguage})
+		input.design = &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: params.OwnerID, Locale: normalized.Locale, Language: normalized.OutputLanguage, Approved: params.ApprovedDesign}
 	}
 	input.Fingerprint = computeGenerationFingerprint(params.ProjectID, input)
 
@@ -2201,7 +2201,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 			return nil, ErrProjectNotFound
 		}
 		if input.design.Approved == nil {
-			if err := infographic.ValidateInput(infographic.NormalizeInput(infographic.Input{Prompt: params.Prompt, Locale: input.design.Locale, OutputLanguage: input.design.Language})); err != nil {
+			if err := promptpipeline.ValidateInput(promptpipeline.NormalizeInput(promptpipeline.Input{Prompt: params.Prompt, Locale: input.design.Locale, OutputLanguage: input.design.Language})); err != nil {
 				return nil, err
 			}
 		}

@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
@@ -201,12 +201,12 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 // submitPage reserves the image job outside any transaction. The image module
 // replays the stored job for a repeated key, so a lost response is harmless.
 func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection, styleID string) error {
-	var snapshot *infographic.PromptDesign
+	var snapshot *promptpipeline.PromptDesign
 	var submitErr error
 	if len(page.DesignSnapshot) > 0 {
-		snapshot = &infographic.PromptDesign{}
+		snapshot = &promptpipeline.PromptDesign{}
 		if err := json.Unmarshal(page.DesignSnapshot, snapshot); err != nil {
-			submitErr = infographic.ErrInvalidPromptDesign
+			submitErr = promptpipeline.ErrInvalidPromptDesign
 		}
 	}
 	var job *images.Job
@@ -221,7 +221,7 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page
 	var failure []byte
 	switch {
 	case submitErr == nil:
-	case errors.Is(submitErr, infographic.ErrInvalidPromptDesign):
+	case errors.Is(submitErr, promptpipeline.ErrInvalidPromptDesign):
 		failure = pageError("design_content_invalid", "The approved page snapshot could not be loaded.", false)
 	case errors.Is(submitErr, images.ErrImageCredentialNotFound):
 		failure = pageError("image_credential_not_found", "The selected image credential is unavailable.", false)

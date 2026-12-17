@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 func TestGeminiDesignSingleStructuredRequest(t *testing.T) {
@@ -53,7 +53,7 @@ func TestGeminiDesignSingleStructuredRequest(t *testing.T) {
 }
 
 func TestAnalyzeDesignThroughFakeGeminiTransport(t *testing.T) {
-	in := infographic.Input{Prompt: "Tái chế: 120 hộ tham gia.", Locale: "vi"}
+	in := promptpipeline.Input{Prompt: "Tái chế: 120 hộ tham gia.", Locale: "vi"}
 	const response = `{
         "analysis":{"topic":"Tái chế","contentType":"statistics","complexity":"low","audience":"Cư dân","sourceLanguage":"vi","outputLanguage":"vi","learningObjectives":["Biết số hộ tham gia."],"preservedFacts":["120 hộ tham gia"]},
         "structuredContent":{"title":"Tái chế","language":"vi","textMode":"standard","sections":[{"id":"homes","heading":"Tham gia","content":"120 hộ tham gia.","visualDescription":"Cụm nhà","textLabels":["120 hộ"],"dialogues":[],"preservedFacts":["120 hộ tham gia"]}]},
@@ -69,7 +69,7 @@ func TestAnalyzeDesignThroughFakeGeminiTransport(t *testing.T) {
 		calls++
 		payload, err := io.ReadAll(r.Body)
 		var req geminiRequest
-		var source infographic.Input
+		var source promptpipeline.Input
 		if err != nil || strings.Contains(string(payload), key) || r.Header.Get("x-goog-api-key") != key ||
 			json.Unmarshal(payload, &req) != nil || req.System == nil || strings.Contains(req.System.Parts[0].Text, in.Prompt) ||
 			json.Unmarshal([]byte(req.Contents[0].Parts[0].Text), &source) != nil || source != in {
@@ -82,7 +82,7 @@ func TestAnalyzeDesignThroughFakeGeminiTransport(t *testing.T) {
 		body := `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":` + string(text) + `}]}}]}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})}
-	a := infographic.NewAnalyzer(NewGeminiEnhancer(GeminiConfig{APIKey: key, HTTPClient: client}))
+	a := promptpipeline.NewAnalyzer(NewGeminiEnhancer(GeminiConfig{APIKey: key, HTTPClient: client}))
 	d, err := a.Analyze(context.Background(), in)
 	if calls != 1 || err != nil || d.Recommendations[0].Reason != "Nhấn mạnh số hộ." ||
 		d.StructuredContent.Sections[0].TextLabels[0] != "120 hộ" {

@@ -1,4 +1,4 @@
-package infographic
+package promptpipeline
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"infocraft.local/api/internal/infographic/references"
+	"infocraft.local/api/internal/promptpipeline/references"
 	"infocraft.local/api/internal/layouts"
 )
 

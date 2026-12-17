@@ -1,4 +1,4 @@
-package infographic
+package promptpipeline
 
 import (
 	"regexp"

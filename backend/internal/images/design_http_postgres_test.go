@@ -15,16 +15,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/testutil"
 )
 
 type studioCountingAnalyzer struct{ calls int }
 
-func (a *studioCountingAnalyzer) Analyze(ctx context.Context, in infographic.Input) (infographic.Design, error) {
+func (a *studioCountingAnalyzer) Analyze(ctx context.Context, in promptpipeline.Input) (promptpipeline.Design, error) {
 	a.calls++
-	return (infographic.MockAnalyzer{}).Analyze(ctx, in)
+	return (promptpipeline.MockAnalyzer{}).Analyze(ctx, in)
 }
 
 func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
@@ -52,7 +52,7 @@ func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
 	}
 	newService := func() (*JobWorker, *chi.Mux) {
 		svc := NewService(store, nil, repo)
-		svc.SetDesignCache(infographic.NewDesignCache(pool, analyzer))
+		svc.SetDesignCache(promptpipeline.NewDesignCache(pool, analyzer))
 		worker := NewJobWorker(svc, repo, platform, store, NewFileStagingStore(t.TempDir()), WorkerConfig{})
 		svc.SetImageBilling(vault, map[imagebilling.Provider]BYOKExecutor{
 			imagebilling.OpenAI: func(_ context.Context, key string, request GenerateRequest, _ string) (ImageResult, error) {
@@ -97,7 +97,7 @@ func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
 	do(firstRouter, other, http.MethodPost, suggestionPath, payload, http.StatusNotFound, nil)
 	var suggestion struct {
 		AnalysisID      string
-		Recommendations []infographic.Recommendation
+		Recommendations []promptpipeline.Recommendation
 	}
 	do(firstRouter, owner, http.MethodPost, suggestionPath, payload, http.StatusOK, &suggestion)
 	if len(suggestion.Recommendations) != 3 || suggestion.AnalysisID == "" || analyzer.calls != 1 || len(sent) != 0 {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"infocraft.local/api/internal/infographic/references"
+	"infocraft.local/api/internal/promptpipeline/references"
 )
 
 func TestAnalysisGuidanceForTheJSONContract(t *testing.T) {

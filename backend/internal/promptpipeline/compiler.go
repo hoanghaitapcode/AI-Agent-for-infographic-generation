@@ -1,4 +1,4 @@
-package infographic
+package promptpipeline
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"sync"
 	"text/template"
 
-	"infocraft.local/api/internal/infographic/references"
+	"infocraft.local/api/internal/promptpipeline/references"
 	"infocraft.local/api/internal/layouts"
 )
 

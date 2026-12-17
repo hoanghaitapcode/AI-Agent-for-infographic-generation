@@ -9,7 +9,7 @@ import (
 
 	"infocraft.local/api/internal/images/byokprovider"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 type generationDesign struct {
@@ -17,21 +17,21 @@ type generationDesign struct {
 	OwnerID  string                    `json:"ownerId"`
 	Locale   string                    `json:"locale,omitempty"`
 	Language string                    `json:"language,omitempty"`
-	Approved *infographic.PromptDesign `json:"approved,omitempty"`
+	Approved *promptpipeline.PromptDesign `json:"approved,omitempty"`
 }
 
-func (s *Service) SetDesignCache(cache *infographic.DesignCache) {
+func (s *Service) SetDesignCache(cache *promptpipeline.DesignCache) {
 	s.designCache = cache
 }
 
-func (s *Service) SuggestDesign(ctx context.Context, ownerID, projectID string, input infographic.Input) (infographic.DesignSnapshot, error) {
+func (s *Service) SuggestDesign(ctx context.Context, ownerID, projectID string, input promptpipeline.Input) (promptpipeline.DesignSnapshot, error) {
 	if ownerID == "" || !s.repo.VerifyProjectOwner(ctx, projectID, ownerID) {
-		return infographic.DesignSnapshot{}, ErrProjectNotFound
+		return promptpipeline.DesignSnapshot{}, ErrProjectNotFound
 	}
-	input = infographic.NormalizeInput(input)
-	result, err := s.designCache.Resolve(ctx, infographic.DesignScope{OwnerID: ownerID, ProjectID: projectID}, input)
-	if errors.Is(err, infographic.ErrAnalysisUnavailable) || errors.Is(err, infographic.ErrInvalidDesign) {
-		return infographic.DesignSnapshot{Design: infographic.Design{Recommendations: infographic.FallbackRecommendations(input), RecommendationsFallback: true}}, nil
+	input = promptpipeline.NormalizeInput(input)
+	result, err := s.designCache.Resolve(ctx, promptpipeline.DesignScope{OwnerID: ownerID, ProjectID: projectID}, input)
+	if errors.Is(err, promptpipeline.ErrAnalysisUnavailable) || errors.Is(err, promptpipeline.ErrInvalidDesign) {
+		return promptpipeline.DesignSnapshot{Design: promptpipeline.Design{Recommendations: promptpipeline.FallbackRecommendations(input), RecommendationsFallback: true}}, nil
 	}
 	return result, err
 }
@@ -45,11 +45,11 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		req.Prompt = job.ProviderPrompt(job.Prompt)
 		return req, nil
 	}
-	if design.Version != infographic.CompilerVersion || design.OwnerID == "" {
+	if design.Version != promptpipeline.CompilerVersion || design.OwnerID == "" {
 		return GenerateRequest{}, designFailure("design_analysis_unavailable")
 	}
 	aspect := imageAspectRatio(job.Size)
-	var prepared infographic.PromptDesign
+	var prepared promptpipeline.PromptDesign
 	if design.Approved != nil {
 		aspect = "2:3"
 		prepared = *design.Approved
@@ -57,22 +57,22 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		if s == nil {
 			return GenerateRequest{}, designFailure("design_analysis_unavailable")
 		}
-		result, err := s.designCache.Resolve(ctx, infographic.DesignScope{
+		result, err := s.designCache.Resolve(ctx, promptpipeline.DesignScope{
 			OwnerID: design.OwnerID, ProjectID: job.ProjectID,
-		}, infographic.Input{Prompt: job.Prompt, Locale: design.Locale, OutputLanguage: design.Language})
+		}, promptpipeline.Input{Prompt: job.Prompt, Locale: design.Locale, OutputLanguage: design.Language})
 		if err != nil {
-			if errors.Is(err, infographic.ErrInvalidInput) {
+			if errors.Is(err, promptpipeline.ErrInvalidInput) {
 				return GenerateRequest{}, designFailure("design_content_invalid")
 			}
 			return GenerateRequest{}, designFailure("design_analysis_unavailable")
 		}
-		prepared = infographic.PromptDesign{
+		prepared = promptpipeline.PromptDesign{
 			StructuredContent: result.Design.StructuredContent,
 			PreservedFacts:    result.Design.Analysis.PreservedFacts,
 			SourceLanguage:    result.Design.Analysis.SourceLanguage,
 		}
 	}
-	prompt, err := infographic.CompilePrompt(job.Selection, aspect, prepared)
+	prompt, err := promptpipeline.CompilePrompt(job.Selection, aspect, prepared)
 	if err != nil {
 		return GenerateRequest{}, designFailure("design_content_invalid")
 	}

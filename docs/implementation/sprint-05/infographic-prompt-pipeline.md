@@ -5,9 +5,9 @@
 | File / thư mục | Vai trò |
 | --- | --- |
 | `backend/internal/layouts/` | Catalog 21 layout, 12 variant và 22 style. Chỉ nạp hướng dẫn cho lựa chọn hiện tại; giữ ID đã lưu. Catalog layout hiện có tham chiếu Baoyu Infographic. |
-| `backend/internal/infographic/analysis.go`, `structured_content.go`, `validation.go`, `recommendation.go` | Một lượt AI text tạo phân tích, nội dung và ba gợi ý. Tách dữ kiện, nhãn chữ, mô tả hình và yêu cầu thiết kế; không dùng ID ngoài catalog. |
-| `backend/internal/infographic/references/` và `compiler.go` | Hướng dẫn về nội dung và khung prompt dùng chung. Ghép dữ kiện với layout, variant, style, tỷ lệ và ngôn ngữ; không tự cắt nhãn. |
-| `backend/internal/infographic/design_cache.go`, migration `00022` | Tái dùng phân tích trong 24 giờ theo tài khoản, project và nội dung/ngôn ngữ; không phụ thuộc layout, style hoặc nguồn phí. |
+| `backend/internal/promptpipeline/analysis.go`, `structured_content.go`, `validation.go`, `recommendation.go` | Một lượt AI text tạo phân tích, nội dung và ba gợi ý. Tách dữ kiện, nhãn chữ, mô tả hình và yêu cầu thiết kế; không dùng ID ngoài catalog. |
+| `backend/internal/promptpipeline/references/` và `compiler.go` | Hướng dẫn về nội dung và khung prompt dùng chung. Ghép dữ kiện với layout, variant, style, tỷ lệ và ngôn ngữ; không tự cắt nhãn. |
+| `backend/internal/promptpipeline/design_cache.go`, migration `00022` | Tái dùng phân tích trong 24 giờ theo tài khoản, project và nội dung/ngôn ngữ; không phụ thuộc layout, style hoặc nguồn phí. |
 | `backend/internal/images/design*.go`, `worker.go` và các adapter | Suggest chỉ trả đề xuất. Image worker dựng prompt trước khi gọi provider; giữ nguyên nguồn phí đã chốt và không gửi yêu cầu ảnh nếu chuẩn bị thất bại. |
 | `backend/internal/planning/batch_*.go`, migration `00023` | Lưu snapshot từng trang từ outline đã duyệt và đưa vào cùng compiler, không phân tích hoặc viết lại bằng AI text. |
 | `frontend/src/features/generation/` | Ba gợi ý có ảnh mẫu cục bộ, cho phép chọn và chỉnh thủ công. Retry giữ tham số đã gửi cùng lựa chọn billing, không mất bản nháp khi phân tích lỗi. |

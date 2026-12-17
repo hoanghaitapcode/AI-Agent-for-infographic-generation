@@ -19,7 +19,7 @@ const dbCases = [
   ["images", "TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS"],
   ["images", "TestR04_PostgreSQL_Integration"],
   ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
-  ["infographic", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
+  ["promptpipeline", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
   ["images", "TestIntegrationStudioDesignSuggestAndPrivateGenerate"],
   ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["images", "TestImageVersionsBackfillIntegration"], ["images", "TestImageVersionsDatabaseIntegration"],

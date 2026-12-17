@@ -7,20 +7,20 @@ import (
 	"testing"
 
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/infographic"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 type unavailableDesignAnalyzer struct{ calls int }
 
-func (a *unavailableDesignAnalyzer) Analyze(context.Context, infographic.Input) (infographic.Design, error) {
+func (a *unavailableDesignAnalyzer) Analyze(context.Context, promptpipeline.Input) (promptpipeline.Design, error) {
 	a.calls++
-	return infographic.Design{}, infographic.ErrAnalysisUnavailable
+	return promptpipeline.Design{}, promptpipeline.ErrAnalysisUnavailable
 }
 
 func TestDesignAnalysisFailsBeforePrivateImageDispatch(t *testing.T) {
 	svc, repo, worker, vault, platform, params := byokSetup(t)
 	analyzer := &unavailableDesignAnalyzer{}
-	svc.SetDesignCache(infographic.NewDesignCache(nil, analyzer))
+	svc.SetDesignCache(promptpipeline.NewDesignCache(nil, analyzer))
 	personal := 0
 	svc.SetImageBilling(vault, map[imagebilling.Provider]BYOKExecutor{
 		imagebilling.OpenAI: func(context.Context, string, GenerateRequest, string) (ImageResult, error) {
@@ -51,13 +51,13 @@ func TestDesignAnalysisFailsBeforePrivateImageDispatch(t *testing.T) {
 func TestCompiledApprovedPageSkipsTextAnalysisAndPreservesLabels(t *testing.T) {
 	svc := NewService(nil, nil, nil)
 	unavailable := &unavailableDesignAnalyzer{}
-	svc.SetDesignCache(infographic.NewDesignCache(nil, unavailable))
+	svc.SetDesignCache(promptpipeline.NewDesignCache(nil, unavailable))
 	job := &Job{
 		Kind: JobKindGenerate,
-		design: &generationDesign{Version: infographic.CompilerVersion, OwnerID: "owner", Approved: &infographic.PromptDesign{
-			StructuredContent: infographic.StructuredContent{
+		design: &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: "owner", Approved: &promptpipeline.PromptDesign{
+			StructuredContent: promptpipeline.StructuredContent{
 				Language: "vi", TextMode: "standard", Title: "Nội dung đã duyệt",
-				Sections: []infographic.Section{{ID: "s1", Heading: "Kết quả", Content: "Đã thu gom 125 kg."}},
+				Sections: []promptpipeline.Section{{ID: "s1", Heading: "Kết quả", Content: "Đã thu gom 125 kg."}},
 			},
 		}},
 	}

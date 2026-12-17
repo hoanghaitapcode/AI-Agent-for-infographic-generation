@@ -5,7 +5,7 @@ import (
 	"testing"
 	"text/template"
 
-	"infocraft.local/api/internal/infographic/references"
+	"infocraft.local/api/internal/promptpipeline/references"
 )
 
 func TestImagePromptEmbedsDataOnceWithoutInterpretingIt(t *testing.T) {
