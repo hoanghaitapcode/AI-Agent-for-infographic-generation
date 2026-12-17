@@ -1,7 +1,7 @@
 import { textStyle, wrapText } from "@/features/editor/canvas/textLayout";
 import type { DocumentElement, DocumentSpec, Frame, TextElement } from "@/features/editor/types";
 import { readableInk, type Panel } from "./panels";
-import { inputFromSpec } from "./model";
+import { customLayers, inputFromSpec } from "./model";
 
 type Block = {
   x: number; y: number; width: number; padding: number; gap: number;
@@ -178,6 +178,7 @@ export function composeHTML(spec: DocumentSpec, composition: Composition, panels
         style: { fill: block.paper, stroke: block.paper, strokeWidth: 0, cornerRadius: block.radius },
       }, ...texts);
     });
+    elements.push(...customLayers(spec));
     check(elements.filter(el => el.kind === "text").length === copy.length);
     return { ...spec, theme: { fontFamily: font, primaryColor: accent }, elements };
   } finally {

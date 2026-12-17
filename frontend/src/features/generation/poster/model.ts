@@ -72,8 +72,7 @@ export function recoverPlan(prompt?: string) {
 
 export function isPoster(spec?: DocumentSpec | null) {
   const first = spec?.elements[0];
-  return Boolean(first?.kind === "image" && first.id === "poster-background" && first.assetId &&
-    spec?.elements.some(element => element.kind === "text" && element.id === "poster-title"));
+  return Boolean(first?.kind === "image" && first.id === "poster-background" && first.assetId);
 }
 
 export function backgroundOf(spec: DocumentSpec) {
@@ -90,15 +89,36 @@ export function withBackground(spec: DocumentSpec, assetId: string): DocumentSpe
 export function inputFromSpec(spec: DocumentSpec, style: string): PosterInput {
   const text = spec.elements.filter((el): el is TextElement => el.kind === "text");
   const get = (id: string) => text.find(el => el.id === "poster-" + id);
-  const sections = text.filter(el => /^poster-heading-\d+$/.test(el.id)).map(el =>
+  // Layer order is a paint order. Source fields always use their numbered slots.
+  const sections = text.filter(el => /^poster-heading-\d+$/.test(el.id))
+    .sort((a, b) => a.id.localeCompare(b.id)).map(el =>
     ({ heading: el.text, body: get(el.id.replace("poster-heading-", "body-"))?.text ?? "" }));
   return {
     title: get("title")?.text ?? "", sections, style,
     palette: directionPalettes.find(id => directionColors[id] === spec.theme.primaryColor.toLowerCase()),
-    structure: get("step-1") ? "sequence" : spec.elements.some(el => el.id === "poster-card-1") ? "grid" :
+    structure: text.some(el => el.id.startsWith("poster-step-")) ? "sequence" : spec.elements.some(el => el.id === "poster-card-1") ? "grid" :
       spec.elements.some(el => el.id === "poster-paper-1") ? "comparison" : "editorial",
     tone: spec.canvas.backgroundColor.toLowerCase() === "#102734" ? "dark" : "light",
   };
+}
+
+// Once template slots have been deleted, keep the remaining layers as a
+// freeform document. A partial outline must never be sent back as a full plan.
+export function hasTemplate(spec: DocumentSpec, input: PosterInput) {
+  const ids = new Set(spec.elements.map(el => el.id));
+  return ids.has("poster-title") && input.sections.length >= 2 &&
+    (input.structure !== "comparison" || input.sections.length === 2) &&
+    input.sections.every((_, i) => ids.has("poster-heading-" + (i + 1)) && ids.has("poster-body-" + (i + 1)) &&
+      (input.structure !== "sequence" || ids.has("poster-step-" + (i + 1)))) &&
+    !spec.elements.some(el => /^poster-(heading|step|body)-\d+$/.test(el.id) && Number(el.id.split("-")[2]) > input.sections.length);
+}
+
+export function customLayers(spec: DocumentSpec) {
+  return spec.elements.filter(el => el.kind === "text" && el.id.startsWith("poster-custom-"));
+}
+
+export function hasLocks(spec: DocumentSpec) {
+  return spec.elements.some(el => el.locks.content || el.locks.size || el.locks.position);
 }
 
 // Only content and the background travel between two independently edited
@@ -113,7 +133,7 @@ export function syncPosterCopy(target: DocumentSpec, source: DocumentSpec): Docu
       return { ...el, assetId: asset };
     }
     const text = copy.get(el.id);
-    if (el.kind !== "text" || text === undefined || el.text === text) return el;
+    if (el.kind !== "text" || el.locks.content || text === undefined || el.text === text) return el;
     changed = true;
     return { ...el, text };
   });
