@@ -167,12 +167,12 @@ export function useImageGeneration(
     if (!targetEl || targetEl.kind !== "image" || targetEl.locks.content) {
       return { success: false as const, reason: "element_missing" as const, status: 409 };
     }
-    if (targetEl.assetId === assetId) return { success: true as const, assetId };
+    if (targetEl.assetId === assetId && !targetEl.imageVersionId) return { success: true as const, assetId };
     if (context && latest.revision !== context.baseRevision) {
       return { success: false as const, reason: "revision_changed" as const, status: 409 };
     }
     const saved = await clients.document.save(projectId, { ...latest, elements: latest.elements.map(element =>
-      element.id === targetEl.id && element.kind === "image" ? { ...element, assetId } : element) }, signal);
+      element.id === targetEl.id && element.kind === "image" ? { ...element, assetId, imageVersionId: undefined } : element) }, signal);
     if (!saved.elements.some(element => element.id === targetEl.id && element.kind === "image" && element.assetId === assetId)) {
       return { success: false as const, reason: "update_failed" as const };
     }
@@ -579,9 +579,10 @@ export function useImageGeneration(
   }
 
   async function apply(selectedVersion?: ImageVersion) {
-    if (selectedVersion && artifactId && document && targetId) {
+    const versionId = selectedVersion?.versionId ?? (job?.status === "succeeded" && job.targetId === targetId ? job.versionId : undefined);
+    if (versionId && artifactId && document && targetId) {
       return run("apply", async (signal, isCurrent, onCommitted) => {
-        const saved = await applyImageVersion(projectId, artifactId, selectedVersion.versionId, targetId, document.revision, signal);
+        const saved = await applyImageVersion(projectId, artifactId, versionId, targetId, document.revision, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
         onCommitted(document, saved);
@@ -628,6 +629,7 @@ export function useImageGeneration(
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
     attempt, job, busy, polling, pollError, retryPolling, actionError, billingError, clearBillingError: () => setBillingError(null),
     applied: Boolean(job && (appliedJob === job.jobId || document?.elements.some(element =>
-      element.id === job.targetId && element.kind === "image" && element.assetId === job.resultAssetId))),
+      element.id === job.targetId && element.kind === "image" && !!job.resultAssetId && element.assetId === job.resultAssetId &&
+      (!job.versionId || element.imageVersionId === job.versionId)))),
     generate, enhance, apply, reloadDocument };
 }

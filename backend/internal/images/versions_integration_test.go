@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -257,8 +258,23 @@ func TestImageVersionsDatabaseIntegration(t *testing.T) {
 		t.Fatalf("stale revision accepted: %d %s", out.Code, out.Body)
 	}
 	out := request(owner, http.MethodPost, applyPath, `{"targetId":"frame","baseRevision":2}`)
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &document) != nil || document.Revision != 3 || document.Elements[0]["assetId"] != asset1.ID {
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &document) != nil || document.Revision != 3 || document.Elements[0]["assetId"] != asset1.ID ||
+		document.Elements[0]["imageVersionId"] != first.VersionID {
 		t.Fatalf("failed to apply older image: %d %s", out.Code, out.Body)
+	}
+	for index, jobID := range []string{v2Job, v3Job} {
+		job, _, err := service.GetJobStatus(ctx, owner.String(), jobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := listPath + "/" + job.VersionID + "/apply"
+		body := fmt.Sprintf(`{"targetId":"frame","baseRevision":%d}`, 3+index)
+		out := request(owner, http.MethodPost, path, body)
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &document) != nil ||
+			document.Revision != int32(4+index) || document.Elements[0]["assetId"] != asset2.String() ||
+			document.Elements[0]["imageVersionId"] != job.VersionID {
+			t.Fatalf("failed to persist selected version with shared asset: %d %s", out.Code, out.Body)
+		}
 	}
 }
 

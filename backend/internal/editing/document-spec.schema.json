@@ -129,6 +129,7 @@
           ]
         },
         "frame": { "$ref": "#/$defs/frame" },
+        "imageVersionId": { "type": "string", "format": "uuid" },
         "fit": { "enum": ["contain", "cover", "fill"] },
         "altText": { "type": "string", "maxLength": 500 },
         "locks": { "$ref": "#/$defs/locks" }

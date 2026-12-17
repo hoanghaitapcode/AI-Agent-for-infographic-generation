@@ -466,7 +466,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {resultAsset ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
                   assetId={resultAsset}
-                  applied={visibleVersion ? target?.assetId === visibleVersion.assetId : generation.applied || !job}
+                  applied={visibleVersion ? target?.imageVersionId === visibleVersion.versionId && target.assetId === visibleVersion.assetId : generation.applied || !job}
                   canApply={visibleVersion ? Boolean(target && !target.locks.content) : Boolean(!isEditedResult && job && generation.targetId === job.targetId)}
                   showApply={!isEditedResult || Boolean(visibleVersion && target && !target.locks.content)}
                   busy={busy !== null || pending}

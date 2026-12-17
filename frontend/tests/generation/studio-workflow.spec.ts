@@ -18,7 +18,7 @@ async function studioAPI(page: Page, privateEdit = false) {
     submissions: [] as Record<string, unknown>[], writeAttempts: 0, commits: 0, statusReads: 0,
     job: null as Record<string, unknown> | null, editJob: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
     projectCreated: true, designCreated: true, editRequests: [] as Record<string, unknown>[],
-    versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, releaseResult: Promise.resolve() };
+    versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, sharedAsset: false, releaseResult: Promise.resolve() };
   const base = `/api/v1/projects/${projectId}`;
   const artifact = `${base}/artifacts/${artifactId}`;
   await page.route("**/api/v1/**", async route => {
@@ -74,7 +74,7 @@ async function studioAPI(page: Page, privateEdit = false) {
       state.versionApplies.push(version.versionId);
       if (baseRevision !== state.document.revision) return route.fulfill({ status: 409, json: { error: { code: "revision_conflict" } } });
       state.document = { ...state.document, revision: baseRevision + 1, elements: state.document.elements.map(element =>
-        element.kind === "image" && element.id === targetId ? { ...element, assetId: version.assetId } : element) };
+        element.kind === "image" && element.id === targetId ? { ...element, assetId: version.assetId, imageVersionId: version.versionId } : element) };
       item.revision = state.document.revision;
       return route.fulfill({ json: state.document });
     }
@@ -90,7 +90,7 @@ async function studioAPI(page: Page, privateEdit = false) {
       if (state.versioned) {
         const versionNumber = state.versions.length + 1;
         job.versionId = crypto.randomUUID();
-        job.resultAssetId = `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
+        job.resultAssetId = state.sharedAsset ? assetId : `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
       }
       state.job = job;
       return route.fulfill({ status: 202, json: { ...job, status: "queued" } });
@@ -325,6 +325,54 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   expect(state.submissions).toHaveLength(1);
   expect(state.commits).toBe(2);
   await expect(page.getByTestId("canvas-host-svg")).toHaveCount(0);
+});
+
+test("S2: only the explicitly applied image version is marked when jobs share an asset", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  state.versioned = true;
+  state.sharedAsset = true;
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  const prompt = page.getByLabel("What would you like to create?");
+  const generate = page.getByRole("button", { name: "Generate illustration", exact: true });
+  const apply = page.getByRole("button", { name: "Apply to document", exact: true });
+  const applied = page.getByText("Applied", { exact: true });
+  const version = (n: number) => page.getByRole("button", { name: `Version ${n}`, exact: true });
+
+  await prompt.fill("2025: 120 households and 3 collection points");
+  await generate.click();
+  await expect(version(1)).toBeVisible();
+  const firstJobId = state.job?.jobId;
+  await page.reload();
+  await expect(apply).toBeEnabled();
+  expect(state.submissions).toHaveLength(1);
+  expect(state.job?.jobId).toBe(firstJobId);
+  expect(state.document.elements.some(el => el.kind === "image" && el.assetId === assetId)).toBe(false);
+  await apply.click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(applied).toBeVisible();
+
+  await prompt.fill("2025: 150 households and 3 collection points");
+  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+  expect(state.job?.jobId).not.toBe(firstJobId);
+  expect(state.versions[0].assetId).toBe(state.versions[1].assetId);
+  await expect(apply).toBeEnabled();
+  await expect(applied).toHaveCount(0);
+  await version(1).click();
+  await expect(applied).toBeVisible();
+  await version(2).click();
+  await apply.click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(applied).toBeVisible();
+
+  await page.reload();
+  await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(applied).toBeVisible();
+  await version(1).click();
+  await expect(apply).toBeEnabled();
+  expect(state.versionApplies).toEqual(state.versions.map(item => item.versionId));
+  expect(state.submissions).toHaveLength(2);
 });
 
 test("studio: choosing a new frame after generation keeps the result and allows another request", async ({ page, context, baseURL }) => {

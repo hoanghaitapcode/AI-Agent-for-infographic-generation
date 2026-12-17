@@ -543,6 +543,7 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 			for _, element := range spec.Elements {
 				if element["id"] == page.TargetID {
 					element["assetId"] = page.AssetID.String()
+					delete(element, "imageVersionId")
 				}
 			}
 			return spec, nil
