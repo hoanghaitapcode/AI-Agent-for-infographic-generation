@@ -6,6 +6,7 @@ import { composeHTML, readComposition } from "./composition";
 import { renderPosterHTML } from "./htmlRenderer";
 import type { PosterInput } from "./layout";
 import { backgroundOf } from "./model";
+import { findPanels } from "./panels";
 import { avoidArtwork } from "./placement";
 
 // Send only the visible, flattened background crop. Never forward an asset
@@ -28,7 +29,16 @@ export async function requestComposition(project: string, spec: DocumentSpec, in
   const composition = await requestJson(`/api/v1/projects/${encodeURIComponent(project)}/images/compose-poster`,
     { method: "POST", body: { ...input, preview }, signal, timeoutMs: 58000 }, readComposition);
   signal.throwIfAborted();
-  const next = avoidArtwork(composeHTML(spec, composition), input, context.getImageData(0, 0, canvas.width, canvas.height));
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  const panels = findPanels(input, pixels);
+  let composed: DocumentSpec;
+  try {
+    composed = composeHTML(spec, composition, panels);
+  } catch (error) {
+    if (!panels.length) throw error;
+    composed = composeHTML(spec, composition);
+  }
+  const next = avoidArtwork(composed, input, pixels);
   // Check the final browser wrapping and SVG decoding before replacing the draft.
   await renderPosterHTML(next, loadAsset);
   return next;

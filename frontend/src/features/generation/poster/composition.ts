@@ -1,5 +1,6 @@
 import { textStyle, wrapText } from "@/features/editor/canvas/textLayout";
 import type { DocumentElement, DocumentSpec, Frame, TextElement } from "@/features/editor/types";
+import { readableInk, type Panel } from "./panels";
 import { inputFromSpec } from "./model";
 
 type Block = {
@@ -61,7 +62,7 @@ function fitCard(host: ShadowRoot, block: Block, maxHeight: number, layers: Text
     gap: block.gap + "px", alignItems: "start",
     gridTemplateColumns: inline ? "minmax(0, 2fr) minmax(0, 3fr)" : "minmax(0, 1fr)",
   });
-  head.style.cssText = "display:flex;align-items:flex-start;min-width:0";
+  head.style.cssText = "display:flex;align-items:flex-start;min-width:0;column-gap:14px";
   card.append(head);
   const fields = layers.map(layer => {
     const node = document.createElement("div");
@@ -120,7 +121,7 @@ function fitCard(host: ShadowRoot, block: Block, maxHeight: number, layers: Text
   throw new Error("text_overflow");
 }
 
-export function composeHTML(spec: DocumentSpec, composition: Composition): DocumentSpec {
+export function composeHTML(spec: DocumentSpec, composition: Composition, panels: (Panel | undefined)[] = []): DocumentSpec {
   const { font, accent, title, sections } = composition;
   const input = inputFromSpec(spec, "");
   const background = spec.elements[0];
@@ -133,7 +134,14 @@ export function composeHTML(spec: DocumentSpec, composition: Composition): Docum
     return layer;
   }
 
-  const blocks = [title, ...sections];
+  const blocks = [title, ...sections].map((block, index) => {
+    const panel = panels[index];
+    if (!panel) return block;
+    return { ...block, x: panel.x, y: panel.y, width: panel.width, opacity: 0,
+      padding: Math.min(index ? 30 : 22, Math.floor(panel.height * 0.11)),
+      headingSize: Math.max(block.headingSize, index ? 46 : 76),
+      bodySize: Math.max(block.bodySize, 34), ink: readableInk(block.ink, panel) };
+  });
   const elements: DocumentElement[] = [background];
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none";
@@ -152,7 +160,17 @@ export function composeHTML(spec: DocumentSpec, composition: Composition): Docum
       }
       const layers = index ? [field("heading-" + index), field("body-" + index)] : [field("title")];
       if (index && input.structure === "sequence") layers.unshift(field("step-" + index));
-      const { frame, texts } = fitCard(shadow, block, bottom - block.y, layers, composition, context);
+      const panel = panels[index];
+      const available = Math.min(bottom - block.y, panel?.height ?? Infinity);
+      const { frame, texts } = fitCard(shadow, block, available, layers, composition, context);
+      if (panel) {
+        const offset = Math.floor((available - frame.height) / 2);
+        frame.y += offset;
+        for (const text of texts) {
+          text.frame.y += offset;
+          text.style.color = readableInk(text.style.color, panel);
+        }
+      }
       const prefix = input.structure === "grid" ? "card" : input.structure === "editorial" ? "panel" : "paper";
       elements.push({
         kind: "shape", shapeType: "rectangle", id: "poster-" + prefix + "-" + index, frame,
