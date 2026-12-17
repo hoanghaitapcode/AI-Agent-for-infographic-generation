@@ -3,6 +3,7 @@ package editing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 
@@ -140,7 +141,25 @@ func (s *Service) CommitTx(ctx context.Context, tx pgx.Tx, owner, project pgtype
 	assets := make([]pgtype.UUID, 0)
 	seenAssets := make(map[pgtype.UUID]bool)
 	for _, element := range next.Elements {
-		if element["kind"] != "image" || element["assetId"] == nil {
+		if element["kind"] != "image" {
+			continue
+		}
+		if rawVersion, ok := element["imageVersionId"].(string); ok {
+			var versionID pgtype.UUID
+			if err := versionID.Scan(rawVersion); err != nil {
+				return nil, &InvalidDocument{"Invalid image version ID."}
+			}
+			version, err := q.GetImageVersion(ctx, dbgen.GetImageVersionParams{
+				OwnerID: owner, ProjectID: project, DocumentID: doc.ID, VersionID: versionID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && element["assetId"] != version.AssetID.String()) {
+				return nil, &InvalidDocument{"Image version must belong to this document and match the image asset."}
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if element["assetId"] == nil {
 			continue
 		}
 		var asset pgtype.UUID

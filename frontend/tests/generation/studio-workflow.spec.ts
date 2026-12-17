@@ -18,7 +18,7 @@ async function studioAPI(page: Page, privateEdit = false) {
     submissions: [] as Record<string, unknown>[], writeAttempts: 0, commits: 0, statusReads: 0,
     job: null as Record<string, unknown> | null, editJob: null as Record<string, unknown> | null, applyStatus: 200, statusCode: 200,
     projectCreated: true, designCreated: true, editRequests: [] as Record<string, unknown>[],
-    versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, releaseResult: Promise.resolve() };
+    versions: [] as ImageVersion[], versionApplies: [] as string[], versioned: false, sharedAsset: false, releaseResult: Promise.resolve() };
   const base = `/api/v1/projects/${projectId}`;
   const artifact = `${base}/artifacts/${artifactId}`;
   await page.route("**/api/v1/**", async route => {
@@ -74,7 +74,7 @@ async function studioAPI(page: Page, privateEdit = false) {
       state.versionApplies.push(version.versionId);
       if (baseRevision !== state.document.revision) return route.fulfill({ status: 409, json: { error: { code: "revision_conflict" } } });
       state.document = { ...state.document, revision: baseRevision + 1, elements: state.document.elements.map(element =>
-        element.kind === "image" && element.id === targetId ? { ...element, assetId: version.assetId } : element) };
+        element.kind === "image" && element.id === targetId ? { ...element, assetId: version.assetId, imageVersionId: version.versionId } : element) };
       item.revision = state.document.revision;
       return route.fulfill({ json: state.document });
     }
@@ -90,7 +90,7 @@ async function studioAPI(page: Page, privateEdit = false) {
       if (state.versioned) {
         const versionNumber = state.versions.length + 1;
         job.versionId = crypto.randomUUID();
-        job.resultAssetId = `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
+        job.resultAssetId = state.sharedAsset ? assetId : `33333333-3333-4333-8333-${String(versionNumber).padStart(12, "0")}`;
       }
       state.job = job;
       return route.fulfill({ status: 202, json: { ...job, status: "queued" } });
@@ -134,6 +134,32 @@ async function studioAPI(page: Page, privateEdit = false) {
   });
   return state;
 }
+
+test("Style gallery preserves the draft and only submits on Generate", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: {
+    providerMode: "mock", imageGeneration: { available: true, providerMode: "mock", styles: [{ id: "chalkboard", vi: "Bảng phấn", en: "Chalkboard", group: 2, recommendedLayout: "linear-progression" }] },
+  } }));
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.locator("#generation-prompt").fill("Three views of the coast");
+  const open = page.getByRole("button", { name: "View all (1)" });
+  await open.click();
+  const gallery = page.getByRole("dialog", { name: "Style gallery" });
+  await gallery.getByRole("searchbox").fill("bang phan");
+  await gallery.getByRole("button", { name: "Chalkboard" }).click();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await expect(page.getByRole("button", { name: "Chalkboard" })).toHaveAttribute("aria-pressed", "false");
+  const saved = page.waitForResponse(r => r.request().method() === "PATCH" && r.request().postDataJSON().styleId === "chalkboard");
+  await page.getByRole("button", { name: "Chalkboard" }).click();
+  await saved;
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Chalkboard" })).toHaveAttribute("aria-pressed", "true");
+  expect(state.submissions).toHaveLength(0);
+  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await expect.poll(() => state.submissions[0]?.styleId).toBe("chalkboard");
+});
 
 for (const [width, theme] of [[390, "dark"], [390, "light"], [1440, "dark"]] as const) {
   test(`create a project, edit an image, browse history and export at ${width}px in ${theme} mode`, async ({ page, context, baseURL }, info) => {
@@ -301,6 +327,54 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   await expect(page.getByTestId("canvas-host-svg")).toHaveCount(0);
 });
 
+test("S2: only the explicitly applied image version is marked when jobs share an asset", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  state.versioned = true;
+  state.sharedAsset = true;
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  const prompt = page.getByLabel("What would you like to create?");
+  const generate = page.getByRole("button", { name: "Generate illustration", exact: true });
+  const apply = page.getByRole("button", { name: "Apply to document", exact: true });
+  const applied = page.getByText("Applied", { exact: true });
+  const version = (n: number) => page.getByRole("button", { name: `Version ${n}`, exact: true });
+
+  await prompt.fill("2025: 120 households and 3 collection points");
+  await generate.click();
+  await expect(version(1)).toBeVisible();
+  const firstJobId = state.job?.jobId;
+  await page.reload();
+  await expect(apply).toBeEnabled();
+  expect(state.submissions).toHaveLength(1);
+  expect(state.job?.jobId).toBe(firstJobId);
+  expect(state.document.elements.some(el => el.kind === "image" && el.assetId === assetId)).toBe(false);
+  await apply.click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(applied).toBeVisible();
+
+  await prompt.fill("2025: 150 households and 3 collection points");
+  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+  expect(state.job?.jobId).not.toBe(firstJobId);
+  expect(state.versions[0].assetId).toBe(state.versions[1].assetId);
+  await expect(apply).toBeEnabled();
+  await expect(applied).toHaveCount(0);
+  await version(1).click();
+  await expect(applied).toBeVisible();
+  await version(2).click();
+  await apply.click();
+  await page.getByRole("button", { name: "Apply and save", exact: true }).click();
+  await expect(applied).toBeVisible();
+
+  await page.reload();
+  await expect(version(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(applied).toBeVisible();
+  await version(1).click();
+  await expect(apply).toBeEnabled();
+  expect(state.versionApplies).toEqual(state.versions.map(item => item.versionId));
+  expect(state.submissions).toHaveLength(2);
+});
+
 test("studio: choosing a new frame after generation keeps the result and allows another request", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const state = await studioAPI(page);
@@ -424,3 +498,85 @@ test("studio: personal OpenAI edit works with the platform off and saves a separ
   expect(state.versionApplies).toHaveLength(0);
   expect(state.commits).toBe(0);
 });
+
+for (const [width, theme, locale] of [[390, "dark", "vi"], [1440, "light", "en"]] as const) {
+  test(`design suggestions stay editable and never generate an image until requested (${locale}, ${width}px)`, async ({ page, context, baseURL }, info) => {
+    await context.addCookies([
+      { name: "infocraft_locale", value: locale, url: baseURL! },
+      { name: "infocraft_theme", value: theme, url: baseURL! },
+    ]);
+    const vi = locale === "vi";
+    const prompt = vi ? "Tái chế giấy qua ba bước: thu gom, nghiền thành bột, ép thành tờ mới."
+      : "Three steps to recycle paper: collect it, turn it into pulp, and press new sheets.";
+    const analysisId = "66666666-6666-4666-8666-666666666666";
+    const requests: unknown[] = [];
+    const state = await studioAPI(page);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/api/v1/capabilities", route => route.fulfill({ json: {
+      providerMode: "mock", imageGeneration: {
+        available: true, providerMode: "mock",
+        layouts: [
+          { id: "linear-progression", vi: "Quy trình tuần tự", en: "Linear progression", instruction: "Line", variants: [
+            { id: "process", vi: "Các bước thực hiện", en: "Process", instruction: "Steps" },
+            { id: "timeline", vi: "Dòng thời gian", en: "Timeline", instruction: "Dates" },
+          ] },
+          { id: "bento-grid", vi: "Lưới thẻ", en: "Bento grid", instruction: "Cards" },
+        ],
+        styles: [
+          { id: "chalkboard", vi: "Bảng phấn", en: "Chalkboard", group: 2, recommendedLayout: "linear-progression" },
+          { id: "origami", vi: "Gấp giấy", en: "Origami", group: 1, recommendedLayout: "linear-progression" },
+          { id: "bold-graphic", vi: "Pop art", en: "Bold graphic", group: 5, recommendedLayout: "bento-grid" },
+        ],
+      },
+    } }));
+    await page.route(`**/api/v1/projects/${projectId}/images/suggest-designs`, route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { analysisId, recommendations: [
+        { layoutId: "linear-progression", variantId: "process", styleId: "chalkboard",
+          reason: vi ? "Đánh số từng bước như một bài học trên bảng." : "Number each step like a lesson on a blackboard." },
+        { layoutId: "bento-grid", styleId: "bold-graphic",
+          reason: vi ? "Đặt mỗi công đoạn vào một thẻ màu riêng." : "Give each stage a distinct color and card." },
+        { layoutId: "linear-progression", variantId: "process", styleId: "origami",
+          reason: vi ? "Nếp gấp gợi chất liệu giấy qua từng bước." : "Paper folds echo the material at every step." },
+      ] } });
+    });
+
+    await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+    const input = page.locator("#generation-prompt");
+    const suggest = page.getByRole("button", { name: vi ? "Gợi ý thiết kế" : "Suggest designs" });
+    await expect(suggest).toBeDisabled();
+    await input.fill(prompt);
+    await suggest.click();
+    const panel = page.getByRole("region", { name: vi ? "Thiết kế đề xuất" : "Suggested designs" });
+    const cards = panel.getByRole("button");
+    await expect(cards).toHaveCount(3);
+    expect(requests).toEqual([{ prompt, locale }]);
+    const layout = page.getByLabel(vi ? "Bố cục infographic" : "Infographic layout", { exact: true });
+    const variant = page.getByLabel(vi ? "Biến thể bố cục" : "Layout variant", { exact: true });
+    await expect(layout).toHaveValue("");
+    await cards.first().click();
+    await expect(cards.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(layout).toHaveValue("linear-progression");
+    await expect(variant).toHaveValue("process");
+    await expect(page.getByRole("button", { name: vi ? "Bảng phấn" : "Chalkboard", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(input).toHaveValue(prompt);
+    await panel.evaluate(element => element.scrollIntoView({ block: "center" }));
+    await expect.poll(() => panel.locator("img").evaluateAll(images => images.filter(image =>
+      image instanceof HTMLImageElement && image.naturalWidth > 0 && image.getAttribute("src")?.startsWith("/styles/")).length)).toBe(3);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath(`designs-${locale}-${width}.png`), style: "nextjs-portal { display: none; }" });
+
+    await variant.selectOption("timeline");
+    await page.getByRole("button", { name: vi ? "Gấp giấy" : "Origami", exact: true }).click();
+    await expect(cards.first()).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: vi ? "Ẩn gợi ý" : "Hide suggestions" }).click();
+    expect(state.submissions).toHaveLength(0);
+    expect(state.writeAttempts).toBe(0);
+    await page.getByRole("button", { name: vi ? "Tạo hình minh họa" : "Generate illustration", exact: true }).click();
+    await expect.poll(() => state.submissions.length).toBe(1);
+    expect(state.submissions[0]).toMatchObject({ prompt, locale, analysisId, layoutId: "linear-progression", variantId: "timeline", styleId: "origami" });
+    expect(requests).toHaveLength(1);
+  });
+}

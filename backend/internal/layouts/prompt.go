@@ -7,6 +7,46 @@ import (
 
 const guidanceBudget = 4000
 
+var layoutSections = []string{"Structure", "Visual Elements", "Text Placement", "Information Density Rules", "Module Archetypes"}
+
+// LayoutGuidance renders the selected sections for the structured compiler,
+// without legacy markers, recommendation hints or a second variant's rules.
+func (s Selection) LayoutGuidance() string {
+	guide := current.sections[s.LayoutID]
+	if guide == nil {
+		return ""
+	}
+	var variant Variant
+	var out strings.Builder
+	if s.VariantID != "" {
+		var ok bool
+		variant, ok = FindVariant(s.LayoutID, s.VariantID)
+		if !ok {
+			return ""
+		}
+		out.WriteString("Variant Rules:\n" + variant.Focus + "\n" + variant.Instruction + "\n")
+	}
+	for _, key := range layoutSections {
+		if body := guide[key]; body != "" {
+			out.WriteString(key + ":\n" + variant.specialize(body) + "\n")
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// StyleGuidance leaves typography and optional style constraints intact, but
+// omits the picker-only Best For and alternative style variant tables.
+func (s Selection) StyleGuidance() string {
+	guide := styles.recipes[s.StyleID].sections
+	var out strings.Builder
+	for _, key := range []string{"Design Aesthetic", "Background", "Color Palette", "Visual Elements", "Typography", "Style Rules", "Style Enforcement", "Avoid"} {
+		if body := guide[key]; body != "" {
+			out.WriteString("## " + key + "\n" + body + "\n\n")
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
 // Expand only the stored layout suffix. Keep the user's draft and retry payload compact.
 func Expand(prompt string) string {
 	const marker = "\n\n[Layout: "
@@ -35,7 +75,7 @@ func Expand(prompt string) string {
 	// before spending any remaining space on supplementary guidance.
 	remaining := guidanceBudget - utf8.RuneCountInString(marker+last+intro+emphasis)
 	var details strings.Builder
-	for _, key := range []string{"Structure", "Visual Elements", "Text Placement", "Information Density Rules", "Module Archetypes"} {
+	for _, key := range layoutSections {
 		if guide[key] == "" {
 			continue
 		}

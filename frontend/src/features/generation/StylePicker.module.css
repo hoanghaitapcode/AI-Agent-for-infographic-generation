@@ -1,0 +1,16 @@
+.picker { border-top: 1px solid var(--border); padding-block: 14px; display: grid; gap: 10px; font-size: 14px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; width: 100%; }
+.row small { color: var(--muted-foreground); flex: 1; line-height: 1.5; }
+.row > button[aria-haspopup], .row > button[aria-pressed] { color: var(--primary); font-weight: 600; padding: 6px; }
+.row > button[aria-pressed] { border: 1px solid var(--border); border-radius: 99px; padding-inline: 12px; }
+.grid, .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tile { position: relative; display: grid; align-content: start; gap: 6px; text-align: left; padding: 5px; background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.tile img { width: 100%; height: auto; border-radius: 8px; }
+.tile span { padding: 2px; }
+.tile:hover, .tile[aria-pressed=true], .row > button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--primary); border-color: var(--primary); }
+.tile[aria-pressed=true]::after { content: "✓"; position: absolute; top: 8px; right: 8px; background: var(--primary); color: var(--primary-foreground); border-radius: 50%; width: 21px; text-align: center; }
+.tools { display: flex; gap: 8px; margin-bottom: 12px; }
+.tools > * { min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--card-foreground); }
+.tools input { flex: 1; }
+.picker button:disabled { opacity: .65; cursor: default; }

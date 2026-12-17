@@ -2,8 +2,8 @@
 INSERT INTO generation_batches (
     id, owner_id, project_id, artifact_id, approved_outline_id, content_hash,
     base_workspace_version, compiler_version, provider_mode, idempotency_key, request_hash,
-    billing_source, billing_provider, billing_credential_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+    billing_source, billing_provider, billing_credential_id, style_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING *;
 
 -- name: LockActiveBatchCredential :one
@@ -43,8 +43,8 @@ RETURNING *;
 
 -- name: InsertGenerationBatchPage :exec
 INSERT INTO generation_batch_pages (
-    batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, layout_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+    batch_id, page_index, page_id, title, output_artifact_id, target_id, base_revision, prompt, prompt_hash, layout_id, design_snapshot
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: ListGenerationBatchPages :many
 SELECT * FROM generation_batch_pages WHERE batch_id = $1 ORDER BY page_index;

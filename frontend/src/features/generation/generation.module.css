@@ -43,6 +43,21 @@
 .inspiration button svg { color: var(--muted-foreground); }
 .inspiration button:hover:not(:disabled) { border-color: var(--primary); background: var(--secondary); }
 .inspiration button:disabled { opacity: .5; cursor: not-allowed; }
+.designAccent { color: color-mix(in srgb, var(--primary) 58%, var(--foreground)); }
+.designCard {
+  display: grid;
+  grid-template-columns: 28% minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.designCard:hover:not(:disabled), .designCard[aria-pressed="true"] { border-color: var(--primary); }
+.designCard[aria-pressed="true"] { background: color-mix(in srgb, var(--primary) 5%, var(--card)); box-shadow: 0 0 0 1px var(--primary); }
+.designCard:disabled { opacity: .6; }
 .destination { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .destination label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; margin-bottom: 7px; }
 .destination label svg { color: var(--muted-foreground); }

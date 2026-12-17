@@ -57,6 +57,8 @@ type RuntimeConfig struct {
 	GeminiAPIKey              string
 	GeminiModel               string
 	ImageBYOKBatchEnabled     bool // turn on only after old batch coordinators have drained
+	StudioStylesEnabled       bool
+	BatchStylesEnabled        bool
 	ImageBYOKEnabled          bool // admit new personal jobs only; existing jobs still drain
 	ImageCredentialKeyVersion string
 	ImageCredentialKeys       map[string]string
@@ -344,6 +346,14 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	cfg.OpenAIImageModel = strings.TrimSpace(env("OPENAI_IMAGE_MODEL"))
 	cfg.GeminiImageModel = strings.TrimSpace(env("GEMINI_IMAGE_MODEL"))
 	cfg.ImageBYOKEnabled, err = ParseBool("IMAGE_BYOK_ENABLED", env("IMAGE_BYOK_ENABLED"), false)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.StudioStylesEnabled, err = ParseBool("IMAGE_STYLES_ENABLED", env("IMAGE_STYLES_ENABLED"), true)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.BatchStylesEnabled, err = ParseBool("BATCH_STYLES_ENABLED", env("BATCH_STYLES_ENABLED"), true)
 	if err != nil {
 		return cfg, err
 	}

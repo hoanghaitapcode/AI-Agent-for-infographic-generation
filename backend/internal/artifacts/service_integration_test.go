@@ -65,7 +65,7 @@ func TestArtifactAPIIntegration(t *testing.T) {
 		t.Fatalf("initial documents/versions: %d %v", count, err)
 	}
 	path := base + "/" + testutil.ID(first.Artifact.ID)
-	request(owner, "PATCH", path, `{"name":"Renamed","prompt":"saved draft"}`, 200)
+	request(owner, "PATCH", path, `{"name":"Renamed","prompt":"saved draft","styleId":"chalkboard"}`, 200)
 	var loaded Result
 	if err := json.Unmarshal(request(owner, "GET", path, "", 200).Body.Bytes(), &loaded); err != nil {
 		t.Fatal(err)
@@ -79,8 +79,14 @@ func TestArtifactAPIIntegration(t *testing.T) {
 	long := strings.Repeat("ạ", 10000)
 	request(owner, "PATCH", path, `{"prompt":"`+long+`","layoutId":"linear-progression","variantId":"process"}`, 200)
 	request(owner, "PATCH", path, `{"name":"Renamed"}`, 200)
-	if err := json.Unmarshal(request(owner, "GET", path, "", 200).Body.Bytes(), &loaded); err != nil || loaded.Artifact.Prompt != long || loaded.Artifact.VariantID != "process" || loaded.Artifact.LayoutID != "linear-progression" {
+	if err := json.Unmarshal(request(owner, "GET", path, "", 200).Body.Bytes(), &loaded); err != nil || loaded.Artifact.StyleID != "chalkboard" || loaded.Artifact.Prompt != long || loaded.Artifact.VariantID != "process" || loaded.Artifact.LayoutID != "linear-progression" {
 		t.Fatal("draft lost", err)
+	}
+	request(owner, "PATCH", path, `{"prompt":"hi","styleId":"unknown"}`, 400)
+	request(owner, "PATCH", path, `{"prompt":"hi","styleId":""}`, 200)
+	var cleared Result
+	if err := json.Unmarshal(request(owner, "GET", path, "", 200).Body.Bytes(), &cleared); err != nil || cleared.Artifact.StyleID != "" {
+		t.Fatal("style not cleared", err)
 	}
 	request(owner, "PATCH", path, `{"prompt":"hi","layoutId":"hub-spoke","variantId":"process"}`, 400)
 	request(owner, "PATCH", path, `{"prompt":""}`, 200)

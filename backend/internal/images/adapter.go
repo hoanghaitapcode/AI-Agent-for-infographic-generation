@@ -4,6 +4,8 @@ import "context"
 
 // GenerateRequest đại diện cho yêu cầu tạo ảnh từ prompt hoặc ảnh tham chiếu.
 type GenerateRequest struct {
+	Styled         bool
+	Compiled       bool
 	Prompt         string
 	IdempotencyKey string
 	Reference      []byte // nil nếu không có ảnh tham chiếu

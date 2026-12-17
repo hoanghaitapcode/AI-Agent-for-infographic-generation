@@ -3,7 +3,7 @@ import type { LayoutSelection } from "@/features/images/api";
 export type ImageDraft = LayoutSelection & { prompt: string };
 
 export function selectionOf(value: LayoutSelection): LayoutSelection {
-  return { layoutId: value.layoutId, variantId: value.variantId };
+  return { ...(value.styleId && { styleId: value.styleId }), layoutId: value.layoutId, variantId: value.variantId };
 }
 
 // Frozen output of layoutSuffix at 56bd658, before drafts stored selection
@@ -46,9 +46,10 @@ const legacySelections = new Map<string, LayoutSelection>([
 
 export function readImageDraft(value: ImageDraft): ImageDraft {
   const { prompt, layoutId, variantId } = value;
-  if (layoutId || variantId) return { prompt, layoutId, variantId };
+  const style = value.styleId ? { styleId: value.styleId } : {};
+  if (layoutId || variantId) return { ...style, prompt, layoutId, variantId };
   const start = prompt.lastIndexOf("\n\n[Layout: ");
-  if (start < 0) return { prompt };
+  if (start < 0) return { ...style, prompt };
   const selection = legacySelections.get(prompt.slice(start + 2));
-  return selection ? { prompt: prompt.slice(0, start), ...selection } : { prompt };
+  return selection ? { ...style, prompt: prompt.slice(0, start), ...selection } : { ...style, prompt };
 }

@@ -16,7 +16,7 @@ export type ShapeElement = BaseElement & {
   style: { fill: string; stroke: string; strokeWidth: number; cornerRadius?: number };
 };
 export type ImageElement = BaseElement & {
-  kind: "image"; assetId: string | null; fit: "contain" | "cover" | "fill"; altText: string;
+  kind: "image"; assetId: string | null; imageVersionId?: string; fit: "contain" | "cover" | "fill"; altText: string;
 };
 export type DocumentElement = TextElement | ShapeElement | ImageElement;
 export type DocumentSpec = {
