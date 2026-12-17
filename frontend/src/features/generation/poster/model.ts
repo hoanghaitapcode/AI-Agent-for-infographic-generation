@@ -1,6 +1,6 @@
 import type { DocumentSpec, TextElement } from "@/features/editor/types";
 import { directionColors, directionPalettes, directionStyles } from "../planning/presets";
-import { POSTER_LIMITS, POSTER_PROMPT_HEADER, type PosterInput, type PosterSettings } from "./layout";
+import { fitLayout, POSTER_LIMITS, POSTER_PROMPT_HEADER, type PosterInput, type PosterSettings } from "./layout";
 
 export const SAMPLE = "sample-garden";
 export const SAMPLE_URL = "/poster/garden.jpg";
@@ -47,6 +47,17 @@ export function readPlan(value: unknown): PosterInput {
     !input.sections.every(section => section && fits(section.heading, POSTER_LIMITS.heading) &&
       section.heading.trim() && fits(section.body, POSTER_LIMITS.body))) throw new Error("invalid_poster");
   return input;
+}
+
+// Some layout references explicitly ask the planner to number steps. The
+// renderer adds those labels itself. Never strip individual dates or quantities.
+export function plannedPoster(plan: PosterInput, settings: PosterSettings): PosterInput {
+  const input = fitLayout({ ...plan, ...settings });
+  if (input.structure !== "sequence") return input;
+  const prefixes = input.sections.map(s => /^(?:Bước\s+|Step\s+)?0?(\d)[.):]\s+(?=\S)/iu.exec(s.heading));
+  if (!prefixes.every((m, i) => m && Number(m[1]) === i + 1)) return input;
+  return { ...input, sections: input.sections.map((s, i) =>
+    ({ ...s, heading: s.heading.slice(prefixes[i]![0].length) })) };
 }
 
 export function settingsOf({ layoutId, variantId, palette, visualStyle }: PosterSettings): PosterSettings {

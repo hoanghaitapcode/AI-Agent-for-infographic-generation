@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { standardDocumentFixture as base } from "@/features/editor/fixtures/standardFixture";
 import { buildBackgroundPrompt, buildPosterSpec, fitLayout, POSTER_PROMPT_HEADER } from "./layout";
-import { examples, inputFromSpec, isPoster, recoverPlan, withBackground } from "./model";
+import { examples, inputFromSpec, isPoster, plannedPoster, recoverPlan, withBackground } from "./model";
 
 it.each(Object.values(examples))("restores $structure copy, structure and tone independently of asset and renderer", plan => {
   const spec = buildPosterSpec(base, plan, "first");
@@ -46,4 +46,13 @@ it("does not truncate copy when switching to a two-sided layout", () => {
   expect(draft.sections).toEqual(examples.sequence.sections);
   expect(fitLayout({ ...draft, sections: draft.sections.slice(0, 2) }).structure).toBe("comparison");
   expect(fitLayout({ ...draft, layoutId: "dense-modules", variantId: "free-flowing" }).structure).toBe("editorial");
+});
+
+it("removes consecutive planner labels only for numbered step frames", () => {
+  const plan = { ...examples.sequence, sections: examples.sequence.sections.map((section, i) =>
+    ({ ...section, heading: (i + 1) + ". " + section.heading })) };
+  expect(plannedPoster(plan, { layoutId: "linear-progression" }).sections).toEqual(examples.sequence.sections);
+  expect(plannedPoster(plan, { layoutId: "bento-grid" }).sections).toEqual(plan.sections);
+  plan.sections[1].heading = "2.5 kg giấy";
+  expect(plannedPoster(plan, {}).sections).toEqual(plan.sections);
 });

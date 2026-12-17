@@ -156,10 +156,17 @@ export function buildPosterSpec(base: DocumentSpec, input: PosterInput, assetId:
     return Math.ceil(lines.length * size * 1.25);
   }
   const align = editorial ? "left" : "center";
-  rectangle("paper-0", editorial ? box(406, 0, 674, height) : box(0, 0, width, 276), paper, 0.86);
   let titleSize = 84;
   while (titleSize > 24 && blockHeight(input.title, titleSize, title.width, true) > title.height) titleSize--;
   const titleInset = Math.max(0, Math.floor((title.height - blockHeight(input.title, titleSize, title.width, true)) / 2));
+  if (sequence) {
+    // Keep the title backing close to its lines so it doesn't mask the first illustration.
+    const inset = Math.max(0, titleInset - 14);
+    rectangle("paper-0", box(title.x - 24, title.y + inset, title.width + 48, title.height - 2 * inset),
+      paper, input.tone === "light" ? 0.72 : 0.86, 32);
+  } else {
+    rectangle("paper-0", editorial ? box(406, 0, 674, height) : box(0, 0, width, 276), paper, 0.86);
+  }
   text("title", "heading", input.title, {
     ...title, y: title.y + titleInset, height: title.height - titleInset,
   }, titleSize, ink, align);

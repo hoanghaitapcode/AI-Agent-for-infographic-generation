@@ -16,7 +16,7 @@ import { useSavedDirection } from "./useSavedDirection";
 import type { useImageGeneration } from "../useImageGeneration";
 import type { useImageVersions } from "../useImageVersions";
 import { POSTER_LIMITS, buildBackgroundPrompt, buildPosterSpec, fitLayout, type PosterInput, type PosterSettings } from "./layout";
-import { backgroundOf, examples, inputFromSpec, isPoster, readPlan, recoverPlan, settingsOf, SAMPLE, SAMPLE_URL, withBackground } from "./model";
+import { backgroundOf, examples, inputFromSpec, isPoster, plannedPoster, readPlan, recoverPlan, settingsOf, SAMPLE, SAMPLE_URL, withBackground } from "./model";
 import { PosterPreview } from "./PosterPreview";
 import { usePosterPreview, type Renderer } from "./usePosterPreview";
 import studio from "../generation.module.css";
@@ -126,7 +126,7 @@ export function PosterStudio({ projectId, layouts, generation, base, history, bi
     try {
       const next = await requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/images/plan-poster`,
         { method: "POST", body: { source, ...settings }, signal: controller.signal, timeoutMs: 30000 }, readPlan);
-      if (!controller.signal.aborted) layout({ ...next, ...settings });
+      if (!controller.signal.aborted) layout(plannedPoster(next, settings));
     } catch (error) {
       if (!controller.signal.aborted) setProblem(error instanceof APIError && error.code === "gemini_not_configured"
         ? vi ? "Chưa cấu hình Gemini. Bạn có thể nhập từng mục bên dưới." : "Gemini is unavailable. Enter the sections below."
