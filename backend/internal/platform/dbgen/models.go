@@ -138,6 +138,12 @@ type Job struct {
 	ErrorCode          pgtype.Text        `json:"error_code"`
 }
 
+type McpPngFingerprint struct {
+	VersionID     pgtype.UUID `json:"version_id"`
+	SourceAssetID pgtype.UUID `json:"source_asset_id"`
+	ContentHash   string      `json:"content_hash"`
+}
+
 type McpRequest struct {
 	ID             pgtype.UUID `json:"id"`
 	OwnerID        pgtype.UUID `json:"owner_id"`

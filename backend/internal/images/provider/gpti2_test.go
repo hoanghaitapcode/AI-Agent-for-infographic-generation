@@ -38,15 +38,26 @@ func TestGPTi2Adapter_SuccessB64JSON(t *testing.T) {
 	fakeB64 := base64.StdEncoding.EncodeToString(fakeImageBytes)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/images/generations" {
-			if r.Header.Get("Authorization") != "Bearer sk-gpti2-test" {
-				http.Error(w, `{"error":{"message":"Unauthorized","code":"invalid_api_key"}}`, http.StatusUnauthorized)
-				return
-			}
+		if r.Header.Get("Authorization") != "Bearer sk-gpti2-test" {
+			http.Error(w, `{"error":{"message":"Unauthorized","code":"invalid_api_key"}}`, http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/images/jobs" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{
+				"id": "job_test_1",
+				"status": "queued",
+				"price_vnd": 50
+			}`))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/images/jobs/job_test_1" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{
-				"model": "gpt-image-2",
+				"id": "job_test_1",
+				"status": "succeeded",
 				"data": [{"b64_json": "` + fakeB64 + `"}],
 				"price_vnd": 50
 			}`))
@@ -308,11 +319,20 @@ func TestGPTi2Adapter_PromptLanguageSynchronization(t *testing.T) {
 func TestGPTi2Adapter_CustomSizeAndQuality(t *testing.T) {
 	var capturedBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(body, &capturedBody)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"model":"gpt-image-2","data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}`))
+		if r.Method == http.MethodPost && r.URL.Path == "/images/jobs" {
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &capturedBody)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"id":"job_custom_1","status":"queued"}`))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/images/jobs/job_custom_1" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":"job_custom_1","status":"succeeded","data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}`))
+			return
+		}
+		http.NotFound(w, r)
 	}))
 	defer server.Close()
 

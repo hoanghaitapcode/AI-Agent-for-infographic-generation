@@ -16,6 +16,12 @@ import (
 
 const illustrationID = "mcp-illustration"
 
+func designImageLayer(title string, x, y, width, height int) map[string]any {
+	return map[string]any{"id": illustrationID, "kind": "image", "assetId": nil, "fit": "contain", "altText": title,
+		"frame": map[string]any{"x": x, "y": y, "width": width, "height": height},
+		"locks": map[string]any{"position": false, "size": false, "content": false}}
+}
+
 // Geometry is in the editor's 1080 × 1440 canvas coordinates.
 func designLayers(in createInput) []map[string]any {
 	frame := func(x, y, w, h int) map[string]any {
@@ -42,8 +48,7 @@ func designLayers(in createInput) []map[string]any {
 	heading := text("title", "heading", in.Title, frame(64, top, 952, 280-top), titleSize, "700", "#10574D")
 	heading["style"].(map[string]any)["textAlign"] = "center"
 	layers := []map[string]any{
-		{"id": illustrationID, "kind": "image", "assetId": nil, "fit": "contain", "altText": in.Title,
-			"frame": frame(100, 300, 880, 374), "locks": unlocked()},
+		designImageLayer(in.Title, 100, 300, 880, 374),
 		heading,
 	}
 	columns := 1

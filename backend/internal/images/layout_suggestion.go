@@ -3,27 +3,30 @@ package images
 import (
 	"context"
 	"encoding/json"
-	"github.com/go-chi/chi/v5"
-	"infocraft.local/api/internal/platform/httpapi"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-chi/chi/v5"
+
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/platform/httpapi"
 )
 
+type LayoutRecommendation struct {
+	VariantID string `json:"variantId,omitempty"`
+	LayoutID  string `json:"layoutId"`
+	Reason    string `json:"reason"`
+}
+
 type layoutReview struct {
-	Topic           string   `json:"topic"`
-	Summary         string   `json:"summary"`
-	Kind            string   `json:"kind"`
-	Language        string   `json:"language"`
-	Sections        []string `json:"sections"`
-	Recommendations []struct {
-		VariantID string `json:"variantId,omitempty"`
-		LayoutID  string `json:"layoutId"`
-		Reason    string `json:"reason"`
-	} `json:"recommendations"`
+	Topic           string                 `json:"topic"`
+	Summary         string                 `json:"summary"`
+	Kind            string                 `json:"kind"`
+	Language        string                 `json:"language"`
+	Sections        []string               `json:"sections"`
+	Recommendations []LayoutRecommendation `json:"recommendations"`
 }
 
 func layoutInstruction() string {
@@ -84,15 +87,25 @@ func (review layoutReview) valid() bool {
 	return true
 }
 
-func (g *GeminiEnhancer) reviewLayout(ctx context.Context, prompt, locale string) (layoutReview, bool) {
+func reviewInfographicLayouts(ctx context.Context, generateJSON func(context.Context, string, string) (string, error), prompt, locale string) (layoutReview, bool) {
 	data, _ := json.Marshal(map[string]string{"source": prompt, "locale": locale})
-	result, err := g.GenerateJSON(ctx, layoutInstruction(), string(data))
+	result, err := generateJSON(ctx, layoutInstruction(), string(data))
 	var review layoutReview
 	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &review) != nil || !review.valid() {
 		return layoutReview{}, false
 	}
 	review.Kind, _ = localizedKind(review.Kind, locale)
 	return review, true
+}
+
+// RecommendInfographicLayouts uses the same catalog and model instructions as Studio.
+func RecommendInfographicLayouts(ctx context.Context, generateJSON func(context.Context, string, string) (string, error), prompt, locale string) []LayoutRecommendation {
+	review, _ := reviewInfographicLayouts(ctx, generateJSON, prompt, locale)
+	return review.Recommendations
+}
+
+func (g *GeminiEnhancer) reviewLayout(ctx context.Context, prompt, locale string) (layoutReview, bool) {
+	return reviewInfographicLayouts(ctx, g.GenerateJSON, prompt, locale)
 }
 
 func (h *Handler) SuggestLayouts(w http.ResponseWriter, r *http.Request) {

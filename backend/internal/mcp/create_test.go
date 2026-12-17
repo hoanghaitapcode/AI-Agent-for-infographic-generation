@@ -47,6 +47,22 @@ func TestCreateInput(t *testing.T) {
 	}
 }
 
+func TestCatalogLayoutValidation(t *testing.T) {
+	in := createInput{Title: "Các bước học", Content: []string{"Đọc đề", "Ôn lại"}, Output: "png", Layout: "linear-progression", VariantID: "process", IdempotencyKey: "catalog"}
+	if err := in.normalize(); err != nil {
+		t.Fatalf("PNG must accept Studio variants: %v", err)
+	}
+	badVariant := in
+	badVariant.VariantID = "a-vs-b"
+	if err := badVariant.normalize(); err == nil {
+		t.Fatal("variant from another layout must be rejected")
+	}
+	in.Output, in.VariantID = "editor", ""
+	if err := in.normalize(); err == nil {
+		t.Fatal("Editor must reject catalog layouts that it cannot construct")
+	}
+}
+
 func TestDesignLayers(t *testing.T) {
 	for _, layout := range []string{"stacked", "columns"} {
 		for count := 1; count <= 4; count++ {

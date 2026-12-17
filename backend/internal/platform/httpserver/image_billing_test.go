@@ -17,7 +17,7 @@ func TestPersonalGPTi2AmbiguousOutcomeDoesNotFallback(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.URL.Path != "/v1/images/generations" || r.Header.Get("Authorization") != "Bearer fake-personal-key" {
+		if r.URL.Path != "/v1/images/jobs" || r.Header.Get("Authorization") != "Bearer fake-personal-key" {
 			t.Error("wrong operation or credential")
 		}
 		w.WriteHeader(http.StatusGatewayTimeout)

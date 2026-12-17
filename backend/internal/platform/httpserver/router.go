@@ -359,6 +359,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			r.Use(httpapi.RequireUser)
 			r.Handle(infomcp.Path, infomcp.Handler(pool, imageService, adapters.MCPIntegrations, webOrigin))
 			r.Get(infomcp.AssetPrefix+"{id}", imageHandler.GetAssetHandler)
+			r.Get(infomcp.PNGPrefix+"{jobId}.png", infomcp.PNGHandler(pool, imageService))
 		})
 	}
 

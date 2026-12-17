@@ -20,13 +20,37 @@ Người dùng gửi tiêu đề và các ý chính trong chat. Agent gọi `cre
 | MCP-03 | TV3 · GPTi2 và worker | P0 · đã thử GPTi2 thật | Sinh minh họa từ brief của Gemini, đồng bộ tỷ lệ với canvas | Ảnh đọc sách vừa khung, không có chữ vẽ sẵn. Test lỗi 504 kiểm tra bản chữ và số lần gọi provider |
 | MCP-04 | TV4 · Editor | P0 · đã kiểm tra cục bộ | Mở link khi chưa login, quay lại đúng artifact, hiển thị trạng thái và đồng bộ khi ảnh đến | Tab sạch nhận ảnh mới. Tab đang sửa giữ bản nháp, có hành động chọn ảnh từ lịch sử. Xuất PNG đúng bản vừa lưu |
 | MCP-05 | TV1 + TV4 | P1 · đã kiểm tra cục bộ | Kiểm thử hai tài khoản, mất kết nối, mở link sớm, kéo khung trên mobile và dark mode | Chat trả đúng link, chủ sở hữu giữ bản nháp và xuất PNG, tài khoản thứ hai nhận 404 |
-| MCP-06 | TV2 + TV3 | P1 · 0,5 ngày | Chạy bộ 10 đầu vào Việt/Anh đã chốt, ghi thời gian và chi phí thật | Báo số mẫu giữ đủ dữ kiện, tràn chữ, ảnh chứa chữ, thời gian tạo link và thời gian ảnh sẵn sàng |
+| MCP-06 | TV2 + TV3 | P1 · đã chạy 10 mẫu cục bộ | Chạy bộ 10 đầu vào Việt/Anh đã chốt, ghi thời gian và chi phí thật | [Kết quả benchmark và phần chi phí chưa đối soát](HANDOFF.md#3-kết-quả-nghiệm-thu-đã-có) |
 
-**Thứ tự tích hợp.** Sau MCP-00, bốn người chạy MCP-01 đến MCP-04 song song. TV2 và TV3 thống nhất mô tả ảnh trước khi dùng provider thật. TV4 dùng fixture ngay. TV1 tích hợp lần lượt planner, ảnh thật và editor rồi chạy MCP-05. Chỉ chốt số liệu sau MCP-06.
+**Bước tiếp theo.** Dùng [lệnh kiểm tra staging](HANDOFF.md#kiểm-tra-staging-bằng-cli) để nghiệm thu endpoint HTTPS, quyền giữa hai tài khoản và khả năng tải ảnh của worker. Phần đăng nhập web, kéo khung và xuất PNG được kiểm tra riêng trên thiết bị mục tiêu.
 
 ## Hợp đồng công khai
 
-Endpoint Streamable HTTP tại `/api/mcp`. Tool mới dùng phí nền tảng. Hai tool cũ vẫn phục vụ tạo ảnh trong dự án có sẵn và tra cứu job. Agent chỉ cần công cụ mới để trả link.
+Endpoint Streamable HTTP tại `/api/mcp`. Job ảnh của thiết kế mới dùng nguồn tính phí của app. Các tool hiện có để tạo ảnh trong dự án và tra cứu job vẫn hoạt động.
+
+### Chọn bố cục và đầu ra trong chat
+
+1. Với yêu cầu như “Tạo ảnh về chuyện Cô bé quàng khăn đỏ”, agent hỏi “Bạn muốn nhận (1) ảnh PNG hoàn chỉnh hay (2) mở Canvas Editor để kéo thả và sửa chữ?” rồi chờ trả lời. Câu hỏi nằm trong trường `question` của `suggest_infographic_layouts`. Khi prompt đã chỉ rõ đầu ra cho thiết kế này, agent dùng lựa chọn đó ngay.
+2. Agent gửi `output` cùng `userOutputChoice` trích từ câu trả lời của người dùng, ví dụ `output: "editor"` và `userOutputChoice: "2"`. Chỉ gửi `output` sẽ nhận lại câu hỏi chọn cách xuất. Để đề xuất bố cục, gửi thêm `title`, `content` và yêu cầu gốc trong `prompt`. Chỉ gửi `preferredLayout` khi người dùng đã chỉ định bố cục. Chế độ PNG dùng danh mục Studio. Editor có bố cục dọc và hai cột.
+3. Người dùng chọn bố cục, ví dụ “Dùng Khung truyện”. Agent gọi `create_infographic` với `layout: "comic-strip"`, `output: "png"`, lựa chọn xuất ảnh đã xác nhận trong `userOutputChoice` và một `idempotencyKey` ổn định. Nếu chỉ chọn bố cục, tool trả `output_choice_required` trước khi tạo project hoặc job. Gửi `variantId` nếu có biến thể đã chọn. Nếu người dùng có yêu cầu về phong cách, màu hoặc minh họa, gửi chúng trong trường tùy chọn `prompt` (tối đa 600 ký tự).
+4. Với `output: "png"`, backend gửi bố cục, tiêu đề, các ý và chỉ dẫn hình ảnh qua luồng sinh ảnh thông thường. Provider tạo cả chữ lẫn minh họa trong một ảnh. Agent dùng `get_infographic_png` với `jobId` để nhận ảnh. Khi dùng HTTP, tải tại `downloadPath` với token MCP của chủ sở hữu. Backend giữ nguyên file khi provider trả PNG và chuyển sang PNG khi provider trả JPEG.
+5. Với `output: "editor"`, backend dựng các lớp chữ theo bố cục đã chọn, chỉ gửi yêu cầu sinh minh họa rồi trả `editorUrl`. Khi người dùng đổi chế độ tạo, dùng khóa mới và xác nhận lượt tạo mới. Gửi lại cùng nội dung, bố cục, chế độ và khóa trả job cũ.
+
+Các job đã tạo với lớp chữ vẫn có thể xuất bản lưu bằng `get_infographic_png` hoặc xuất từ Editor.
+
+### Chỉnh ảnh và xem lại phiên bản trong chat
+
+Trong chat mới, người dùng có thể gửi file và nói “sửa ảnh này”. Agent gọi `match_infographic_version` với SHA-256 tính từ file gốc hoặc nội dung file dạng base64. Backend xác định tài khoản từ token MCP và tìm trong các project của tài khoản đó. Nếu biết project hoặc artifact, agent gửi thêm ID tương ứng để thu hẹp phạm vi.
+
+Khi một phiên bản khớp chính xác, tool trả `projectId`, `artifactId` và `sourceVersionId` để agent sửa tiếp trong đúng artifact. Khi nhiều phiên bản khớp, agent đưa tên project, tên artifact và số phiên bản để người dùng chọn. Nếu không khớp hoặc client chỉ cung cấp ảnh xem trước, agent hỏi lại trước khi chỉnh. Tool cũng nhận diện các PNG do MCP xuất sau migration `00023`. Với PNG xuất từ Editor, phiên bản nguồn là ảnh minh họa dùng để dựng PNG đó.
+
+1. Sau khi trả ảnh, agent giữ `projectId`, `artifactId` và `versionId` từ `get_infographic_png` hoặc `get_infographic_job`. Khi người dùng nói “Đổi nền ảnh này sang xanh”, agent gọi `edit_infographic` với hai ID của thiết kế, `sourceVersionId` của ảnh nguồn, `prompt` chỉnh sửa và `idempotencyKey` mới cho lượt sửa. Gửi lại cùng lượt sửa thì dùng lại khóa.
+2. `edit_infographic` dùng phí nền tảng và tạo job trong cùng artifact. Khi job thành công, `get_infographic_png` trả ảnh và `versionId` mới. Với ảnh PNG hoàn chỉnh, provider sửa trực tiếp ảnh chứa cả chữ và minh họa. Với Canvas Editor, ảnh nguồn là phần minh họa và các lớp chữ vẫn chỉnh trong Editor.
+3. Khi người dùng muốn xem hoặc chỉnh từ bản cũ, agent gọi `list_infographic_versions` với `projectId` và `artifactId`. Danh sách trả số phiên bản, `versionId`, `parentVersionId` và đường dẫn ảnh yêu cầu token. Ví dụ chọn v1 để sửa tiếp sẽ tạo v3 từ v1 và vẫn giữ v2 trong lịch sử. Để đổi ảnh đang hiển thị trong tài liệu, chọn phiên bản cũ và dùng **Áp dụng vào tài liệu** trong Studio.
+
+### Tạo trực tiếp từ client cũ
+
+Client hiện có vẫn có thể gọi `create_infographic` mà bỏ qua `output`.
 
 ```json
 {
@@ -40,7 +64,7 @@ Endpoint Streamable HTTP tại `/api/mcp`. Tool mới dùng phí nền tảng. H
 - `title` từ 1 đến 80 ký tự. `content` gồm 1–4 dòng độc lập, mỗi ý 1–90 ký tự. Agent cần hỏi lại khi nội dung vượt giới hạn hoặc cần bỏ dữ kiện.
 - Bỏ qua `layout` hoặc dùng `auto` để hệ thống chọn bố cục. Chỉ định `stacked` cho danh sách dọc hoặc `columns` cho hai cột. Một ý luôn chiếm một cột rộng.
 - `idempotencyKey` do client hoặc agent tạo, 1–200 byte, dùng lại khi gửi lại cùng yêu cầu. Đổi key khi người dùng muốn tạo bản mới. Chủ sở hữu lấy từ Bearer.
-- Phản hồi mẫu bên dưới dùng ID minh họa. Agent gửi nguyên `editorUrl` và nói rõ ảnh đang xử lý nếu job còn chờ. Link yêu cầu phiên đăng nhập web đúng tài khoản. `assetPath` của job là ảnh minh họa riêng lẻ.
+- Phản hồi mẫu bên dưới dùng ID minh họa. Khi dùng Editor, agent gửi nguyên `editorUrl` và báo nếu ảnh đang xử lý. Link yêu cầu đăng nhập web đúng tài khoản. `assetPath` của job tải riêng ảnh minh họa. Tool `get_infographic_png` xuất cả chữ và ảnh.
 
 ```json
 {
@@ -157,7 +181,7 @@ Mặc định tính năng Gemini tắt. Bật tùy chọn này cho phép gửi t
 |---|---|
 | `auto` và Gemini trả kế hoạch hợp lệ | `planner=gemini`, `layout` là bố cục đã chọn |
 | Đã yêu cầu bố cục cụ thể | Giữ bố cục người dùng chọn. Gemini vẫn có thể sắp thứ tự và mô tả ảnh |
-| Tắt tính năng, thiếu khóa, lỗi provider, quá 12 giây hoặc JSON sai | `planner=rules`, giữ thứ tự gốc, mặc định xếp dọc khi chọn tự động |
+| Tắt tính năng, thiếu khóa, lỗi provider, quá 12 giây hoặc JSON sai | `planner=rules`, giữ thứ tự gốc và gợi ý bố cục dựa vào nội dung |
 | Gửi lại sau khi đã lưu | Dùng lại kế hoạch và job. Thay đổi cấu hình không làm đổi kết quả cũ |
 
 [Planner](../../../backend/internal/mcp/planner.go) chỉ nhận đủ các chỉ số từ 0 đến số ý trừ 1, mỗi chỉ số đúng một lần. Backend chọn nguyên văn từng ý và tính tọa độ. `illustrationBrief` dài tối đa 300 ký tự, chỉ dùng cho prompt ảnh. PostgreSQL lưu `layout`, `order`, `illustrationBrief` nếu có và `source` trong `mcp_requests.design_plan` cùng giao dịch với tài liệu. Worker nhận prompt qua job hiện có.

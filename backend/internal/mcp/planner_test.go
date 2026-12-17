@@ -63,3 +63,37 @@ func TestLayoutPlannerFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestLayoutPlannerUsesContentWhenGeminiIsOff(t *testing.T) {
+	s := &service{}
+	shortPoints := []string{"Giảm chi phí", "Dễ theo dõi", "Linh hoạt thời gian"}
+	for _, test := range []struct {
+		name, title, prompt, chosen, want string
+		points                            []string
+	}{
+		{"comparison", "So sánh học trực tuyến và học tại lớp", "", "auto", "columns", shortPoints[:2]},
+		{"context from the prompt", "Học ngoại ngữ", "So sánh lớp học với tự học", "auto", "columns", shortPoints[:2]},
+		{"short parallel points", "Lợi ích của lớp học", "", "auto", "columns", shortPoints},
+		{"process", "Quy trình đăng ký lớp học", "", "auto", "stacked", shortPoints},
+		{"chronology in the points", "Kế hoạch học", "", "auto", "stacked", []string{"Ngày 1 đọc", "Ngày 2 luyện tập", "Ngày 3 ôn lại"}},
+		{"single point", "So sánh nhanh", "", "auto", "stacked", shortPoints[:1]},
+		{"explicit selection", "So sánh hai lớp", "", "stacked", "stacked", shortPoints},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := createInput{Title: test.title, Prompt: test.prompt, Content: test.points, Layout: test.chosen}
+			plan := s.planDesign(t.Context(), input)
+			if plan.Layout != test.want || plan.Source != "rules" || !slices.Equal(plan.ordered(input).Content, test.points) {
+				t.Fatalf("expected layout %s with unchanged content, got %+v", test.want, plan)
+			}
+		})
+	}
+}
+
+func TestPNGSuggestionUsesCatalogWithoutGemini(t *testing.T) {
+	s := &service{}
+	in := createInput{Title: "Kể lại truyện cổ tích", Content: []string{"Mở đầu", "Kết thúc"}, Layout: "auto"}
+	choices, planner := s.suggestPNG(t.Context(), in, suggestInput{Locale: "vi"}, catalogChoices("vi"))
+	if planner != "rules" || len(choices) != 2 || choices[0].ID != "comic-strip" || choices[1].ID != "story-mountain" {
+		t.Fatalf("expected catalog recommendations suitable for a story: %v (%s)", choices, planner)
+	}
+}

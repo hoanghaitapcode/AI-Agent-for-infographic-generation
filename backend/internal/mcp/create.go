@@ -16,6 +16,7 @@ import (
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -24,31 +25,29 @@ import (
 const designKeyPrefix = " create:"
 
 type createInput struct {
-	Title          string   `json:"title" jsonschema:"Heading in the original language, up to 80 characters"`
-	Content        []string `json:"content" jsonschema:"One to four editable points, up to 90 characters per point. Preserve numbers and units."`
-	Layout         string   `json:"layout,omitempty" jsonschema:"Omit or use auto unless the user explicitly requests stacked or columns."`
-	IdempotencyKey string   `json:"idempotencyKey" jsonschema:"Stable unique key for this request, up to 200 bytes"`
+	Title            string   `json:"title" jsonschema:"Heading in the original language, up to 80 characters"`
+	Content          []string `json:"content" jsonschema:"One to four points to display, up to 90 characters per point. Preserve numbers and units."`
+	Layout           string   `json:"layout,omitempty" jsonschema:"Confirmed layout ID from suggest_infographic_layouts. For PNG use a catalog ID such as comic-strip; for Editor use stacked or columns."`
+	IdempotencyKey   string   `json:"idempotencyKey" jsonschema:"Stable unique key for this request, up to 200 bytes"`
+	Output           string   `json:"output,omitempty" jsonschema:"User-selected mode: png for a whole image drawn by the provider, including all text, or editor for an editable canvas with text layers. Supply a selected layout with either option."`
+	UserOutputChoice string   `json:"userOutputChoice,omitempty" jsonschema:"For a new interactive design, quote the output option the user selected when asked PNG (1) or Canvas Editor (2). A layout selection alone does not confirm output."`
+	Prompt           string   `json:"prompt,omitempty" jsonschema:"Optional visual instructions for png mode, up to 600 characters. Preserve the user's preferences for style, images and colors."`
+	VariantID        string   `json:"variantId,omitempty" jsonschema:"Confirmed catalog variant ID, when applicable to the selected PNG layout."`
 }
 
 type createResult struct {
 	jobResult
-	ProjectID string `json:"projectId"`
-	EditorURL string `json:"editorUrl"`
+	EditorURL string `json:"editorUrl,omitempty"`
 	Layout    string `json:"layout"`
+	VariantID string `json:"variantId,omitempty"`
 	Planner   string `json:"planner"`
+	Output    string `json:"output,omitempty"`
 }
 
-func (in *createInput) normalize() error {
+func (in *createInput) normalizeDesign() error {
 	in.Title = strings.TrimSpace(in.Title)
-	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
 	if in.Layout == "" {
 		in.Layout = "auto"
-	}
-	if in.Layout != "auto" && in.Layout != "stacked" && in.Layout != "columns" {
-		return errors.New("invalid_request: layout must be auto, stacked or columns.")
-	}
-	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > 200 || strings.ContainsRune(in.IdempotencyKey, 0) {
-		return errors.New("invalid_request: Supply a stable idempotencyKey of 1–200 bytes.")
 	}
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 80 || strings.ContainsAny(in.Title, "\x00\r\n\t") {
 		return errors.New("invalid_request: Supply a single-line title of 1–80 characters.")
@@ -64,6 +63,47 @@ func (in *createInput) normalize() error {
 		in.Content[i] = line
 	}
 	return nil
+}
+
+func (in *createInput) normalize() error {
+	if err := in.normalizeDesign(); err != nil {
+		return err
+	}
+	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
+	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > 200 || strings.ContainsRune(in.IdempotencyKey, 0) {
+		return errors.New("invalid_request: Supply a stable idempotencyKey of 1–200 bytes.")
+	}
+	in.Prompt = strings.TrimSpace(in.Prompt)
+	if in.Prompt != "" && (in.Output != "png" || utf8.RuneCountInString(in.Prompt) > 600 || strings.ContainsRune(in.Prompt, 0)) {
+		return errors.New("invalid_request: Optional visual instructions are supported for PNG only, up to 600 characters.")
+	}
+	switch in.Output {
+	case "", "editor":
+		if in.VariantID != "" || (in.Layout != "auto" && in.Layout != "stacked" && in.Layout != "columns") {
+			return errors.New("invalid_request: Canvas Editor layouts are stacked or columns.")
+		}
+	case "png":
+		if !validPNGLayout(in.Layout, in.VariantID) {
+			return errors.New("invalid_request: Select a PNG layout and optional matching variant from suggest_infographic_layouts.")
+		}
+	default:
+		return errors.New("invalid_request: output must be png or editor.")
+	}
+	if in.Output != "" && (in.Layout == "auto" || (in.Layout == "columns" && len(in.Content) == 1)) {
+		return errors.New("invalid_request: Choose an available layout from suggest_infographic_layouts before creating the infographic.")
+	}
+	return nil
+}
+
+func validPNGLayout(id, variantID string) bool {
+	switch id {
+	case "", "auto":
+		return false
+	case "stacked", "columns":
+		return variantID == ""
+	default:
+		return (layouts.Selection{LayoutID: id, VariantID: variantID}).Valid()
+	}
 }
 
 func (s *service) create(ctx context.Context, _ *sdk.CallToolRequest, in createInput) (*sdk.CallToolResult, createResult, error) {
@@ -84,15 +124,29 @@ func (s *service) create(ctx context.Context, _ *sdk.CallToolRequest, in createI
 			return nil, createResult{}, toolError(err)
 		}
 	}
-	job, err := s.dispatch(ctx, request, plan.prompt(in), BillingSelection{Source: "platform"})
+	params := images.GenerateImageParams{Prompt: plan.prompt(in), Selection: plan.catalogSelection()}
+	if plan.Output != "png" {
+		params.Size = "1280x544"
+		params.IllustrationOnly = true
+	}
+	job, err := s.dispatch(ctx, request, params, BillingSelection{Source: "platform"})
 	if err != nil {
 		return nil, createResult{}, toolError(err)
 	}
-	link := s.webOrigin + "/projects/" + request.ProjectID.String() + "/artifacts/" + request.ArtifactID.String() + "?mode=layers"
-	return nil, createResult{jobResult: result(job), ProjectID: request.ProjectID.String(), EditorURL: link, Layout: plan.Layout, Planner: plan.Source}, nil
+	link := ""
+	if plan.Output != "png" {
+		link = s.webOrigin + "/projects/" + request.ProjectID.String() + "/artifacts/" + request.ArtifactID.String() + "?mode=layers"
+	}
+	return nil, createResult{jobResult: result(job), EditorURL: link, Layout: plan.Layout, VariantID: plan.VariantID, Planner: plan.Source, Output: in.Output}, nil
 }
 
 func designFingerprint(in createInput) []byte {
+	// Confirmation is conversational metadata; retries may phrase it differently.
+	in.UserOutputChoice = ""
+	// Older clients omitted output for the layered Editor flow.
+	if in.Output == "editor" {
+		in.Output = ""
+	}
 	payload, _ := json.Marshal(in)
 	sum := sha256.Sum256(payload)
 	return sum[:]
@@ -110,19 +164,31 @@ func matchesDesign(request dbgen.McpRequest, in createInput, fingerprint []byte)
 func (s *service) reserveDesign(ctx context.Context, owner pgtype.UUID, in createInput) (dbgen.McpRequest, error) {
 	fingerprint := designFingerprint(in)
 	lookup := dbgen.GetMCPDesignRequestParams{OwnerID: owner, IdempotencyKey: designKeyPrefix + in.IdempotencyKey, TargetID: illustrationID}
+	existing, err := s.queries.GetMCPDesignRequest(ctx, lookup)
+	if err == nil {
+		if !matchesDesign(existing, in, fingerprint) {
+			return dbgen.McpRequest{}, images.ErrIdempotencyConflict
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return dbgen.McpRequest{}, err
+	}
+	if in.Output != "" && !confirmsOutput(in.Output, in.UserOutputChoice) {
+		return dbgen.McpRequest{}, errOutputChoice
+	}
 	// Concurrent identical calls share one provider call on this server.
 	value, err, _ := s.designs.Do(owner.String()+string(fingerprint), func() (any, error) {
-		existing, err := s.queries.GetMCPDesignRequest(ctx, lookup)
-		if err == nil {
-			return existing, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
-		}
 		if s.images.ProviderMode() == "unavailable" {
 			return nil, images.ErrProviderUnavailable
 		}
-		plan := s.planDesign(ctx, in)
+		plan := rulesPlan(in)
+		if in.Output == "" {
+			plan = s.planDesign(ctx, in)
+		} else if in.Output == "png" {
+			plan.Output = in.Output
+			plan.VariantID = in.VariantID
+		}
 		return s.saveDesign(ctx, lookup, fingerprint, plan.ordered(in), plan)
 	})
 	if err != nil {
@@ -165,13 +231,21 @@ func (s *service) saveDesign(ctx context.Context, lookup dbgen.GetMCPDesignReque
 		return empty, err
 	}
 	prompt := strings.Join(in.Content, "\n")
-	doc, err := artifacts.CreateTx(ctx, tx, created.ID, artifacts.Input{Name: &in.Title, Prompt: &prompt})
+	if plan.Output == "png" {
+		prompt = plan.prompt(in)
+	}
+	doc, err := artifacts.CreateTx(ctx, tx, created.ID, artifacts.Input{Name: &in.Title, Prompt: &prompt, Selection: plan.catalogSelection()})
 	if err != nil {
 		return empty, err
 	}
 	saved, err := editing.NewService(tx).ForDocument(doc.Artifact.ID).CommitTx(ctx, tx, owner, created.ID, doc.Artifact.Revision,
 		func(spec editing.Spec) (editing.Spec, error) {
-			spec.Elements = designLayers(in)
+			if plan.Output == "png" {
+				width, height := int(spec.Canvas["width"].(float64)), int(spec.Canvas["height"].(float64))
+				spec.Elements = []map[string]any{designImageLayer(in.Title, 0, 0, width, height)}
+			} else {
+				spec.Elements = designLayers(in)
+			}
 			return spec, nil
 		})
 	if err != nil {
