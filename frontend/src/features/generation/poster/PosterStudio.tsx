@@ -8,33 +8,45 @@ import { Modal } from "@/components/common/Modal";
 import { APIError, requestJson } from "@/lib/api/client";
 import type { DocumentSpec } from "@/features/editor/types";
 import type { NavigationState } from "@/types/navigation";
+import type { ImageLayout } from "@/features/images/api";
+import { selectionOf, type ImageDraft } from "../layoutPrompt";
+import { LayoutPicker } from "../LayoutPicker";
+import { directionPalettes, directionStyles } from "../planning/presets";
+import { useSavedDirection } from "./useSavedDirection";
 import type { useImageGeneration } from "../useImageGeneration";
 import type { useImageVersions } from "../useImageVersions";
-import { POSTER_LIMITS, buildBackgroundPrompt, buildPosterSpec, type PosterInput } from "./layout";
-import { backgroundOf, examples, inputFromSpec, isPoster, readPlan, recoverPlan, SAMPLE, SAMPLE_URL, withBackground } from "./model";
+import { POSTER_LIMITS, buildBackgroundPrompt, buildPosterSpec, fitLayout, type PosterInput, type PosterSettings } from "./layout";
+import { backgroundOf, examples, inputFromSpec, isPoster, readPlan, recoverPlan, settingsOf, SAMPLE, SAMPLE_URL, withBackground } from "./model";
 import { PosterPreview } from "./PosterPreview";
 import { usePosterPreview, type Renderer } from "./usePosterPreview";
 import studio from "../generation.module.css";
 import styles from "./poster.module.css";
 
 type Props = {
-  projectId: string; generation: ReturnType<typeof useImageGeneration>; base: DocumentSpec;
+  projectId: string; layouts?: ImageLayout[]; generation: ReturnType<typeof useImageGeneration>; base: DocumentSpec;
   history: ReturnType<typeof useImageVersions>; billing: ReactNode; status: ReactNode;
-  canGenerate: boolean; pending: boolean; onGenerate: (prompt: string) => void;
+  canGenerate: boolean; pending: boolean; onGenerate: (draft: ImageDraft) => void;
   onState: (state: NavigationState) => void;
 };
 
-export function PosterStudio({ projectId, generation, base, history, billing, status, canGenerate, pending, onGenerate, onState }: Props) {
+export function PosterStudio({ projectId, layouts, generation, base, history, billing, status, canGenerate, pending, onGenerate, onState }: Props) {
   const vi = useLocale() === "vi";
   const t = useTranslations("generation");
+  const d = useTranslations("directions");
+  const savedDirection = useSavedDirection(projectId, base.documentId, generation.sessionScope);
   const { attempt, job, busy, pollError } = generation;
   const recovered = recoverPlan(attempt?.prompt);
   const resume = recovered && attempt?.baseRevision === base.revision;
   const [source, setSource] = useState(generation.prompt);
-  const [style, setStyle] = useState(recovered?.style ?? (isPoster(base) ? "" : examples.editorial.style));
+  const [settings, setSettings] = useState<PosterSettings>(() => {
+    if (resume) return settingsOf(recovered);
+    if (!isPoster(base)) return selectionOf(generation.imageDraft);
+    return settingsOf(inputFromSpec(base, ""));
+  });
+  const [style, setStyle] = useState(resume ? recovered.style : isPoster(base) ? "" : examples.editorial.style);
   const [spec, setSpec] = useState(() => {
     if (isPoster(base)) return base;
-    return buildPosterSpec(base, resume ? recovered : examples.editorial, SAMPLE);
+    return buildPosterSpec(base, resume ? recovered : fitLayout({ ...examples.editorial, ...settings }), SAMPLE);
   });
   const [dirty, setDirty] = useState(false);
   const [renderer, setRenderer] = useState<Renderer>("Canvas");
@@ -44,7 +56,9 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
   const [seenJob, setSeenJob] = useState<string>();
   const [lastBase, setLastBase] = useState(base);
   const request = useRef<AbortController | null>(null);
-  const input = inputFromSpec(spec, style);
+  const input = { ...inputFromSpec(spec, style), ...settings };
+  const needsPair = input.layoutId === "binary-comparison" && input.sections.length !== 2;
+  const suggestionSource = source.trim() || [input.title, ...input.sections.flatMap(s => [s.heading, s.body])].join("\n");
   const preview = usePosterPreview(spec, renderer);
   const retrying = Boolean(attempt && !attempt.jobId);
   const locked = Boolean(!generation.sessionReady || planning || busy || pending || retrying || pollError);
@@ -66,12 +80,19 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
       setSpec({ ...spec, revision: base.revision });
     }
   }
-  if (result && job && job.jobId !== seenJob) {
+  if (result && job && recovered && job.jobId !== seenJob) {
     setSeenJob(job.jobId);
+    // The job poll may finish after we have mounted the saved revision.
+    // Recover its choices only for the same asset and unmodified layout.
+    if (!resume && saved && asset === result && input.structure === recovered.structure) {
+      setSettings({ ...settingsOf(recovered), palette: input.palette });
+      setStyle(recovered.style);
+    }
     if (resume) {
       // On reload, recover a new plan only once its job succeeds. Preserve
       // any manually adjusted frames if the job used the saved copy.
       const usePlan = !dirty && JSON.stringify(input) !== JSON.stringify(recovered);
+      if (usePlan) { setSettings(settingsOf(recovered)); setStyle(recovered.style); }
       if (usePlan || asset !== result) {
         setSpec(usePlan ? buildPosterSpec(base, recovered, result) : withBackground(spec, result));
         setDirty(true);
@@ -89,7 +110,8 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
 
   function change(next: DocumentSpec) { setSpec(next); setDirty(true); }
   function layout(next: PosterInput, nextAsset = asset) {
-    change(buildPosterSpec(base, next, nextAsset));
+    change(buildPosterSpec(base, fitLayout(next), nextAsset));
+    setSettings(settingsOf(next));
     setStyle(next.style);
     setProblem("");
   }
@@ -103,8 +125,8 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
     setPlanning(true); setProblem("");
     try {
       const next = await requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/images/plan-poster`,
-        { method: "POST", body: { source }, signal: controller.signal, timeoutMs: 30000 }, readPlan);
-      if (!controller.signal.aborted) layout(next);
+        { method: "POST", body: { source, ...settings }, signal: controller.signal, timeoutMs: 30000 }, readPlan);
+      if (!controller.signal.aborted) layout({ ...next, ...settings });
     } catch (error) {
       if (!controller.signal.aborted) setProblem(error instanceof APIError && error.code === "gemini_not_configured"
         ? vi ? "Chưa cấu hình Gemini. Bạn có thể nhập từng mục bên dưới." : "Gemini is unavailable. Enter the sections below."
@@ -130,7 +152,7 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
     finally { request.current = null; setPlanning(false); }
   }
 
-  const structures = { sequence: vi ? "Trình tự" : "Sequence", comparison: vi ? "So sánh" : "Comparison", editorial: vi ? "Tạp chí" : "Editorial" };
+  const savedLayout = layouts?.find(item => item.id === savedDirection?.layoutId);
   const valid = input.sections.length >= 2 && input.sections.length <= 4 && input.title.trim() && input.sections.every(s => s.heading.trim()) &&
     input.title.length <= POSTER_LIMITS.title && input.sections.every(s => s.heading.length <= POSTER_LIMITS.heading && s.body.length <= POSTER_LIMITS.body);
   return <div className={studio.body}>
@@ -146,22 +168,38 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
           {Object.entries(examples).map(([key, sample]) => <Button key={key} size="sm" variant="outline" aria-label={(vi ? "Mẫu " : "Sample ") + sample.title} onClick={() => layout(sample, SAMPLE)}>{sample.title}</Button>)}
         </div>
         <label>{vi ? "Tiêu đề poster" : "Poster title"}<input maxLength={POSTER_LIMITS.title} value={input.title} onChange={e => write("title", e.target.value)} /></label>
+        <LayoutPicker projectId={projectId} layouts={layouts} draft={{ prompt: suggestionSource, ...selectionOf(input) }}
+          disabled={locked} onChange={draft => layout({ ...input, ...selectionOf(draft), structure: "editorial" })} />
+        {savedDirection && (!savedDirection.layoutId || savedLayout) &&
+          <Button variant="outline" onClick={() => layout({ ...input, layoutId: savedLayout?.id,
+            variantId: savedLayout?.variants?.find(v => v.id === savedDirection.format)?.id,
+            visualStyle: savedDirection.style, palette: savedDirection.palette })}>
+            {vi ? "Dùng hướng đã lưu" : "Use saved direction"} · {d(`style.${savedDirection.style}`)} · {d(`palette.${savedDirection.palette}`)}
+          </Button>}
         <div className={styles.row}>
-          <label>{vi ? "Bố cục" : "Layout"}<select value={input.structure} onChange={e => layout({ ...input, structure: e.target.value as PosterInput["structure"] })}>
-            {Object.entries(structures).map(([id, name]) => <option key={id} value={id} disabled={id === "comparison" && input.sections.length !== 2}>{name}</option>)}
+          <label>{vi ? "Phong cách" : "Style"}<select value={input.visualStyle ?? ""}
+            onChange={e => layout({ ...input, visualStyle: directionStyles.find(id => id === e.target.value) })}>
+            <option value="">{vi ? "Tự động" : "Auto"}</option>
+            {directionStyles.map(id => <option key={id} value={id}>{d(`style.${id}`)}</option>)}
+          </select></label>
+          <label>{vi ? "Bảng màu" : "Palette"}<select value={input.palette ?? ""}
+            onChange={e => layout({ ...input, palette: directionPalettes.find(id => id === e.target.value) })}>
+            <option value="">{vi ? "Tự động" : "Auto"}</option>
+            {directionPalettes.map(id => <option key={id} value={id}>{d(`palette.${id}`)}</option>)}
           </select></label>
           <label>{vi ? "Tông nền" : "Tone"}<select value={input.tone} onChange={e => layout({ ...input, tone: e.target.value as PosterInput["tone"] })}>
             <option value="light">{vi ? "Sáng" : "Light"}</option><option value="dark">{vi ? "Tối" : "Dark"}</option>
           </select></label>
         </div>
-        <p>{vi ? "So sánh dùng đúng 2 mục. Đổi bố cục, tông hoặc số mục sẽ đặt lại khung và kiểu chữ." : "Comparison needs two sections. Changing layout, tone or section count resets frames and typography."}</p>
+        <p>{vi ? "Bố cục định hướng AI vẽ nền. Khung chữ được căn theo trang 4:5. Đổi bố cục, phong cách, màu hoặc số mục sẽ dàn lại chữ." : "The layout guides background art. Text fits a 4:5 page. Changing layout, style, colors or section count resets text frames and typography."}</p>
+        {needsPair && <p role="alert">{vi ? "So sánh cần đúng 2 mục. Xóa bớt mục hoặc chia lại bằng Gemini." : "Comparison requires two sections. Remove extras or replan with Gemini."}</p>}
         {input.sections.map((section, i) => <div key={i} className={styles.section}>
           <label>{vi ? "Đề mục" : "Heading"} {i + 1}<input value={section.heading} maxLength={POSTER_LIMITS.heading} onChange={e => write("heading-" + (i + 1), e.target.value)} /></label>
           <label>{vi ? "Chú thích" : "Caption"} {i + 1}<textarea rows={2} value={section.body} maxLength={POSTER_LIMITS.body} onChange={e => write("body-" + (i + 1), e.target.value)} /></label>
           {input.sections.length > 2 && <button type="button" onClick={() => layout({ ...input, sections: input.sections.filter((_, n) => i !== n) })}>{vi ? "Xóa mục" : "Remove section"} {i + 1}</button>}
         </div>)}
         <div className={styles.row}>
-          {input.structure !== "comparison" && input.sections.length < 4 && <Button variant="outline" onClick={() => layout({ ...input, sections: [...input.sections, { heading: "", body: "" }] })}><Plus />{vi ? "Thêm mục" : "Add section"}</Button>}
+          {!needsPair && input.structure !== "comparison" && input.sections.length < 4 && <Button variant="outline" onClick={() => layout({ ...input, sections: [...input.sections, { heading: "", body: "" }] })}><Plus />{vi ? "Thêm mục" : "Add section"}</Button>}
           <Button variant="outline" onClick={() => layout(input)}>{vi ? "Dàn lại khung" : "Refit text"}</Button>
         </div>
         <label>{vi ? "Phong cách minh họa" : "Illustration style"}<textarea rows={2} value={style} maxLength={POSTER_LIMITS.style} onChange={e => { setStyle(e.target.value); setDirty(true); }} /></label>
@@ -170,8 +208,8 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
       {billing}
       <p className={studio.fieldHelp}>{vi ? "Khi tạo nền, nhà cung cấp ảnh nhận tiêu đề, các mục, phong cách và vùng chừa chữ." : "Background generation sends the title, sections, style and text zones to the image provider."}</p>
       {!valid && <p role="alert" className={studio.error}>{vi ? "Cần tiêu đề và tên từng mục. Giới hạn 80 ký tự cho tiêu đề, 45 cho đề mục, 150 cho chú thích." : "Enter a title and headings. Limits are 80 characters for the title, 45 for headings and 150 for captions."}</p>}
-      <Button className={studio.generateButton + " mt-3"} disabled={!canGenerate || planning || (!retrying && (!valid || !preview.ready))}
-        onClick={() => onGenerate(retrying ? "" : buildBackgroundPrompt(input))}><Sparkles />{retrying ? t("retryRequest") : pending ? t("studio.creating") : vi ? "Tạo nền không chữ" : "Generate text-free background"}</Button>
+      <Button className={studio.generateButton + " mt-3"} disabled={!canGenerate || planning || (!retrying && (needsPair || !valid || !preview.ready))}
+        onClick={() => onGenerate({ prompt: retrying ? "" : buildBackgroundPrompt(input), ...selectionOf(input) })}><Sparkles />{retrying ? t("retryRequest") : pending ? t("studio.creating") : vi ? "Tạo nền không chữ" : "Generate text-free background"}</Button>
       {actionError && <p role="alert" className={studio.error}>{actionError}</p>}
     </section>
     <section className={studio.resultPanel + " " + styles.preview}>
@@ -185,7 +223,7 @@ export function PosterStudio({ projectId, generation, base, history, billing, st
         {history.hasOlder && <Button variant="ghost" size="sm" disabled={history.loading} onClick={history.loadOlder}>{t("imageHistory.older")}</Button>}
         {history.error && <Button variant="outline" size="sm" onClick={history.retry}>{t("imageHistory.retry")}</Button>}
         <PosterPreview vi={vi} spec={spec} disabled={locked} preview={preview} renderer={renderer} setRenderer={setRenderer}
-          onChange={change} onSave={() => setConfirm(true)} saved={saved} />
+          onChange={change} onSave={() => setConfirm(true)} saved={saved} canSave={!needsPair} />
       </div>
       <Modal open={confirm && generation.sessionReady} onOpenChange={setConfirm} busy={planning || Boolean(busy)}
         title={vi ? "Lưu poster vào thiết kế?" : "Save this poster?"}

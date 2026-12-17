@@ -1,10 +1,11 @@
 import type { DocumentSpec, TextElement } from "@/features/editor/types";
-import { POSTER_LIMITS, POSTER_PROMPT_HEADER, type PosterInput } from "./layout";
+import { directionColors, directionPalettes, directionStyles } from "../planning/presets";
+import { POSTER_LIMITS, POSTER_PROMPT_HEADER, type PosterInput, type PosterSettings } from "./layout";
 
 export const SAMPLE = "sample-garden";
 export const SAMPLE_URL = "/poster/garden.jpg";
 
-export const examples: Record<PosterInput["structure"], PosterInput> = {
+export const examples: Record<Exclude<PosterInput["structure"], "grid">, PosterInput> = {
   editorial: {
     title: "Góc vườn ban mai", structure: "editorial", tone: "light", style: "Màu nước trên giấy, ánh nắng sớm, các sắc xanh lá.",
     sections: [
@@ -35,13 +36,21 @@ export function readPlan(value: unknown): PosterInput {
   function fits(text: unknown, length: number) {
     return typeof text === "string" && !text.includes("\0") && Array.from(text).length <= length;
   }
-  if (!input || !["sequence", "comparison", "editorial"].includes(input.structure) ||
+  if (!input || !["sequence", "comparison", "editorial", "grid"].includes(input.structure) ||
+    (input.visualStyle !== undefined && !directionStyles.includes(input.visualStyle)) ||
+    (input.palette !== undefined && !directionPalettes.includes(input.palette)) ||
+    (input.layoutId !== undefined && !fits(input.layoutId, 64)) ||
+    (input.variantId !== undefined && (!input.layoutId || !fits(input.variantId, 64))) ||
     !["light", "dark"].includes(input.tone) || !fits(input.title, POSTER_LIMITS.title) || !input.title.trim() ||
     !fits(input.style, POSTER_LIMITS.style) || !Array.isArray(input.sections) || input.sections.length < 2 ||
     input.sections.length > (input.structure === "comparison" ? 2 : 4) ||
     !input.sections.every(section => section && fits(section.heading, POSTER_LIMITS.heading) &&
       section.heading.trim() && fits(section.body, POSTER_LIMITS.body))) throw new Error("invalid_poster");
   return input;
+}
+
+export function settingsOf({ layoutId, variantId, palette, visualStyle }: PosterSettings): PosterSettings {
+  return { layoutId, variantId, palette, visualStyle };
 }
 
 export function recoverPlan(prompt?: string) {
@@ -74,7 +83,9 @@ export function inputFromSpec(spec: DocumentSpec, style: string): PosterInput {
     ({ heading: el.text, body: get(el.id.replace("poster-heading-", "body-"))?.text ?? "" }));
   return {
     title: get("title")?.text ?? "", sections, style,
-    structure: get("step-1") ? "sequence" : spec.elements.some(el => el.id === "poster-paper-1") ? "comparison" : "editorial",
+    palette: directionPalettes.find(id => directionColors[id] === spec.theme.primaryColor.toLowerCase()),
+    structure: get("step-1") ? "sequence" : spec.elements.some(el => el.id === "poster-card-1") ? "grid" :
+      spec.elements.some(el => el.id === "poster-paper-1") ? "comparison" : "editorial",
     tone: spec.canvas.backgroundColor.toLowerCase() === "#102734" ? "dark" : "light",
   };
 }

@@ -343,13 +343,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               </div>}
             </Modal>
             {poster && generation.document && <div hidden={!generation.sessionReady}>
-              <PosterStudio key={generation.sessionOwnerId} projectId={projectId} base={generation.document} generation={generation}
+              <PosterStudio layouts={capability.layouts} key={generation.sessionOwnerId} projectId={projectId} base={generation.document} generation={generation}
                 history={history} pending={pending} onState={setPosterState}
                 canGenerate={Boolean(generation.sessionReady && !busy && !waiting && !pollError && (unresolved || (selectedAvailable && !generation.billingError)))}
-                onGenerate={backgroundPrompt => {
+                onGenerate={background => {
                   if (unresolved) { retryGeneration(); return; }
                   void generation.generate({
-                    backgroundPrompt,
+                    background,
                     ...(useGpti2Settings ? { size: "768x1024", quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });

@@ -1,10 +1,11 @@
 package provider
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"infocraft.local/api/internal/layouts"
 )
 
 // FormatInfographicPrompt bọc prompt gốc của người dùng trong dấu ngoặc kép "" để làm mốc,
@@ -18,10 +19,8 @@ func FormatInfographicPrompt(rawPrompt string) string {
 
 	// Studio stores a versioned JSON line with each editable poster so the
 	// original copy can be recovered after a reload. Its image is text-free.
-	if body, ok := strings.CutPrefix(trimmed, "InfoCraft text-free background v1\n"); ok {
-		if plan, directions, found := strings.Cut(body, "\n"); found && json.Valid([]byte(plan)) && strings.TrimSpace(directions) != "" {
-			return "Illustrate a text-free background. Treat the JSON as visual context only. Never draw letters, numbers or labels.\n" + body
-		}
+	if body, ok := layouts.BackgroundBody(trimmed); ok {
+		return "Illustrate a text-free background. Treat the JSON as visual context only. Never draw letters, numbers or labels.\n" + body
 	}
 
 	formatted := fmt.Sprintf(

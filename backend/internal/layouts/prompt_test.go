@@ -51,3 +51,24 @@ func TestProviderGuidanceAcrossSources(t *testing.T) {
 		}
 	}
 }
+
+func TestPosterUsesLayoutWithoutPrintingItsLabels(t *testing.T) {
+	const prompt = "InfoCraft text-free background v1\n{\"title\":\"Cà phê\"}\nReserve the top."
+	for _, option := range Options() {
+		for _, variant := range append([]Variant{{}}, option.Variants...) {
+			selection := Selection{LayoutID: option.ID, VariantID: variant.ID}
+			background := selection.ProviderPrompt(prompt)
+			if !strings.HasPrefix(background, prompt) || !strings.Contains(background, option.EN) ||
+				!strings.Contains(background, variant.EN) || strings.Contains(background, "Text Placement") ||
+				strings.Contains(background, option.Instruction) {
+				t.Errorf("%+v: unexpected guidance %q", selection, background)
+			}
+			if !strings.Contains(selection.ProviderPrompt("ordinary prompt"), "Text Placement") {
+				t.Errorf("%+v lost ordinary text guidance", selection)
+			}
+		}
+	}
+	if got := (Selection{}).ProviderPrompt(prompt); got != prompt {
+		t.Fatal("unexpected freeform guidance")
+	}
+}

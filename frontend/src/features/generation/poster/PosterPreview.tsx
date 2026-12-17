@@ -8,10 +8,10 @@ import styles from "./poster.module.css";
 type Props = {
   vi: boolean; spec: DocumentSpec; disabled: boolean; preview: ReturnType<typeof usePosterPreview>;
   renderer: Renderer; setRenderer: (mode: Renderer) => void; onChange: (spec: DocumentSpec) => void;
-  onSave: () => void; saved: boolean;
+  onSave: () => void; saved: boolean; canSave: boolean;
 };
 
-export function PosterPreview({ vi, spec, disabled, preview, renderer, setRenderer, onChange, onSave, saved }: Props) {
+export function PosterPreview({ vi, spec, disabled, preview, renderer, setRenderer, onChange, onSave, saved, canSave }: Props) {
   const [selection, select] = useState("poster-title");
   const fields = spec.elements.filter((el): el is TextElement => el.kind === "text");
   const selected = fields.find(el => el.id === selection) ?? fields[0];
@@ -70,7 +70,7 @@ export function PosterPreview({ vi, spec, disabled, preview, renderer, setRender
     {preview.error === "overflow" && <p role="alert">{vi ? "Chữ tràn khung. Rút ngắn, giảm cỡ chữ hoặc dàn lại khung." : "Text overflows. Shorten it, reduce the size or refit the layout."}</p>}
     {preview.error === "render" && <p role="alert">{vi ? "Không dựng được ảnh." : "Rendering failed."} <Button size="sm" variant="outline" onClick={preview.retry}>{vi ? "Thử lại" : "Retry"}</Button></p>}
     <div className={styles.toolbar}>
-      <Button type="button" disabled={disabled || !preview.ready || saved} onClick={onSave}><Save />{vi ? saved ? "Đã lưu" : "Lưu vào thiết kế" : saved ? "Saved" : "Save design"}</Button>
+      <Button type="button" disabled={disabled || !preview.ready || saved || !canSave} onClick={onSave}><Save />{vi ? saved ? "Đã lưu" : "Lưu vào thiết kế" : saved ? "Saved" : "Save design"}</Button>
       {preview.ready && <Button asChild variant="outline"><a href={preview.url} download={`infocraft-${renderer === "Canvas" ? "canvas" : "html"}.png`}><Download />{vi ? "Xuất PNG" : "Export PNG"}</a></Button>}
     </div>
     <p>{vi ? "Chọn chữ để sửa. Kéo góc để đổi kích thước. Dùng phím mũi tên để di chuyển, giữ Shift để đổi kích thước." : "Select text to edit. Drag the corner to resize. Arrow keys move the frame, Shift + arrows resize."}</p>

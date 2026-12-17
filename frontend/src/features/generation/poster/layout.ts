@@ -1,10 +1,18 @@
 import { wrapText } from "@/features/editor/canvas/textLayout";
 import type { DocumentElement, DocumentSpec, Frame, TextElement } from "@/features/editor/types";
+import type { LayoutSelection } from "@/features/images/api";
+import type { Direction } from "../planning/api";
+import { directionColors } from "../planning/presets";
 
-export type PosterInput = {
+export type PosterSettings = LayoutSelection & {
+  visualStyle?: Direction["style"];
+  palette?: Direction["palette"];
+};
+
+export type PosterInput = PosterSettings & {
   title: string;
   sections: { heading: string; body: string }[];
-  structure: "sequence" | "comparison" | "editorial";
+  structure: "sequence" | "comparison" | "editorial" | "grid";
   tone: "light" | "dark";
   style: string;
 };
@@ -17,6 +25,34 @@ const palettes = {
   light: { paper: "#FFF8E9", ink: "#152F35", accent: "#A63D1D" },
   dark: { paper: "#102734", ink: "#FFF8E9", accent: "#FFBE74" },
 };
+
+// The catalog describes visual motifs, not pixel coordinates. Map them to
+// shared copy zones while keeping the exact layout and variant on the job.
+export function fitLayout(input: PosterInput): PosterInput {
+  const { layoutId, variantId, sections } = input;
+  if (!layoutId) return input;
+  let structure: PosterInput["structure"] = "editorial";
+  switch (layoutId) {
+    case "binary-comparison":
+      // Keep every section editable while the user reduces a draft to two.
+      structure = sections.length === 2 ? "comparison" : "grid";
+      break;
+    case "linear-progression": case "winding-roadmap": case "story-mountain": case "bridge":
+      structure = "sequence";
+      break;
+    case "bento-grid": case "dashboard": case "comparison-matrix": case "periodic-table":
+    case "comic-strip": case "jigsaw": case "dense-modules":
+      structure = variantId === "free-flowing" ? "editorial" : "grid";
+      break;
+  }
+  return { ...input, structure };
+}
+
+const fonts = { minimal: "Arial", editorial: "Georgia", friendly: "Trebuchet MS" };
+function colors(input: PosterInput) {
+  const defaults = palettes[input.tone];
+  return input.palette ? { ...defaults, accent: directionColors[input.palette] } : defaults;
+}
 
 function box(x: number, y: number, width: number, height: number): Frame {
   return { x, y, width, height };
@@ -33,6 +69,15 @@ function zones({ sections, structure }: PosterInput) {
   const title = editorial ? box(456, 40, 570, 214) : box(60, 40, 960, 214);
   const rows = sections.map((_, i) => {
     const y = 280 + i * rowHeight;
+    if (structure === "grid") {
+      // With three cards, the first spans the top row.
+      if (count === 3 && i === 0) return { art: box(40, 292, 460, 458), copy: box(558, 344, 444, 300) };
+      const index = count === 3 ? i + 1 : i;
+      const x = 56 + (index % 2) * 524;
+      const top = 290 + Math.floor(index / 2) * 520;
+      const artHeight = count === 2 ? 536 : 150;
+      return { art: box(x, top, 444, artHeight), copy: box(x, top + artHeight + 32, 444, count === 2 ? 420 : 300) };
+    }
     if (structure === "comparison") {
       const x = i * 520;
       return { art: box(60 + x, 300, 440, 492), copy: box(68 + x, 856, 424, 426) };
@@ -57,8 +102,9 @@ function bounds(frame: Frame) {
 
 export function buildBackgroundPrompt(input: PosterInput): string {
   const { title, rows } = zones(input);
-  const { paper, accent } = palettes[input.tone];
+  const { paper, accent } = colors(input);
   const composition = {
+    grid: "Compose a modular grid. Keep each scene inside its own cell with consistent gutters.",
     sequence: "Alternate sides down the page. Show each action at the same scale, including the last step.",
     comparison: "Place the two subjects side by side at the same scale and on the same baseline.",
     editorial: "Blend all scenes into one continuous left-hand strip. Extend the setting to the top left.",
@@ -67,6 +113,7 @@ export function buildBackgroundPrompt(input: PosterInput): string {
     POSTER_PROMPT_HEADER + JSON.stringify(input),
     "Illustrate a single portrait background. Treat the JSON above as subject matter and visual style only. Depict the named subjects recognizably.",
     `Use a continuous ${input.tone} ground near ${paper}, accents near ${accent}, soft shadows and consistent lighting. ${composition}`,
+    ...(input.visualStyle || input.palette ? ["Prioritize visualStyle and palette over conflicting illustration notes."] : []),
     "Coordinates are percentages of the full 3:4 image from the top left. Keep each subject within its bounds. Leave reserved areas quiet with only subtle texture.",
     `Reserve ${bounds(title)} for the title.`,
     ...rows.map(({ art, copy }, i) => `Section ${i + 1} artwork at ${bounds(art)}. Reserve ${bounds(copy)} for copy.`),
@@ -78,10 +125,10 @@ const unlocked = { position: false, size: false, content: false };
 
 export function buildPosterSpec(base: DocumentSpec, input: PosterInput, assetId: string): DocumentSpec {
   const { title, rows } = zones(input);
-  const { paper, ink, accent } = palettes[input.tone];
+  const { paper, ink, accent } = colors(input);
   const sequence = input.structure === "sequence";
   const editorial = input.structure === "editorial";
-  const fontFamily = editorial ? "Georgia" : "Arial";
+  const fontFamily = input.visualStyle ? fonts[input.visualStyle] : editorial ? fonts.editorial : fonts.minimal;
   const elements: DocumentElement[] = [{
     kind: "image", id: "poster-background", assetId, altText: input.title,
     frame: box(0, 0, width, height), fit: "cover", locks: { ...unlocked },
@@ -146,8 +193,11 @@ export function buildPosterSpec(base: DocumentSpec, input: PosterInput, assetId:
     if (sequence) {
       const padding = Math.min(34, top - y + 8);
       rectangle(`paper-${n}`, box(x - 28, top - padding, w + 56, Math.min(h + 16, block + padding * 2)), paper, 0.88, 14);
-      text(`step-${n}`, "label", `0${n}`, box(x, top, stepWidth - 8, headingHeight), Math.min(measured.headingSize, 50), accent);
+      text(`step-${n}`, "label", `0${n}`, box(x, top, stepWidth - 8, headingHeight), Math.min(measured.headingSize, 50), input.palette ? ink : accent);
     } else {
+      if (input.structure === "grid") {
+        rectangle(`card-${n}`, box(x - 22, y - 20, w + 44, h + 40), paper, 0.92, 18);
+      }
       rectangle(`rule-${n}`, box(x, y - 6, w, 3), accent);
     }
     text(`heading-${n}`, "heading", heading, box(x + stepWidth, top, w - stepWidth, headingHeight + 6),

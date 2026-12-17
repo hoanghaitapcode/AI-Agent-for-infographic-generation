@@ -468,9 +468,9 @@ export function useImageGeneration(
     }
   }
 
-  async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling; backgroundPrompt?: string }) {
+  async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling; background?: ImageDraft }) {
     // Keep the ordinary Studio prompt and layout independent from the background job.
-    const draft: ImageDraft = options?.backgroundPrompt ? { prompt: options.backgroundPrompt } : imageDraft;
+    const draft: ImageDraft = options?.background ?? imageDraft;
     const { prompt } = draft;
     const replaying = currentAttempt.current !== null && !currentAttempt.current.jobId;
     if ((!replaying && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || loading || polling || pollError) return;
@@ -483,14 +483,14 @@ export function useImageGeneration(
     await run("generate", async (signal, isCurrent, onCommitted) => {
       let request = currentAttempt.current;
       if (!request || request.jobId) {
-        if (artifactId && !options?.backgroundPrompt) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
+        if (artifactId && !options?.background) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
         let spec = await clients.document.load(projectId, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
-        if (options?.backgroundPrompt && spec.revision !== document?.revision) {
+        if (options?.background && spec.revision !== document?.revision) {
           throw new DocumentAPIError(409, "revision_conflict", "The document changed.");
         }
-        let selected = options?.backgroundPrompt
+        let selected = options?.background
           ? spec.elements.find(element => element.kind === "image" && !element.locks.content)?.id ?? ""
           : targetId;
         if (!selected) {
@@ -499,7 +499,7 @@ export function useImageGeneration(
           const existing = spec.elements.find(element => element.id === id);
           if (!existing) {
             const size = Math.min(512, spec.canvas.width, spec.canvas.height);
-            const frame: ImageElement = { id, kind: "image", assetId: null, fit: "contain", altText: options?.backgroundPrompt ? "Poster" : Array.from(prompt.trim()).slice(0, 100).join(""),
+            const frame: ImageElement = { id, kind: "image", assetId: null, fit: "contain", altText: options?.background ? "Poster" : Array.from(prompt.trim()).slice(0, 100).join(""),
               frame: { x: Math.floor((spec.canvas.width - size) / 2), y: Math.floor((spec.canvas.height - size) / 2), width: size, height: size },
               locks: { position: false, size: false, content: false } };
             const next = await clients.document.save(projectId, { ...spec, elements: [...spec.elements, frame] }, signal);

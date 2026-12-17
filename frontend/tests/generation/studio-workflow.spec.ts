@@ -514,3 +514,63 @@ test("poster: validate AI plans before generating and retain edits on revision c
   expect(state.commits).toBe(1);
   expect(state.submissions).toHaveLength(1);
 });
+
+test("poster: reuse Studio layouts, suggestions and the saved planning direction in both renderers", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await studioAPI(page);
+  const label = (id: string) => ({ id, en: id, vi: id, instruction: "fixture" });
+  const layouts = [label("bento-grid"), { ...label("binary-comparison"), variants: [label("before-after")] },
+    { ...label("linear-progression"), variants: [label("process")] }];
+  await page.route("**/capabilities", route => route.fulfill({ json: {
+    providerMode: "mock", imageGeneration: { available: true, providerMode: "mock", layouts },
+  } }));
+  const refs = { projectId, artifactId, analysisId: "analysis", briefId: "brief" };
+  await page.route("**/planning/workspace", route => route.fulfill({ json: {
+    workspace: { ...refs, version: 1, directionSetId: "set", directionId: "chosen" },
+  } }));
+  await page.route("**/planning/direction-sets/set", route => route.fulfill({ json: {
+    directionSet: { ...refs, id: "set", options: [
+      { id: "chosen", format: "process", layoutId: "linear-progression", style: "friendly", palette: "blue" },
+    ] },
+  } }));
+  await page.route("**/images/suggest-layouts", route => route.fulfill({ json: {
+    topic: "garden", summary: "plants", kind: "comparison", recommendations: [
+      { layoutId: "binary-comparison", variantId: "before-after", reason: "Show the contrast" },
+    ],
+  } }));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = (name: string) => page.getByRole("combobox", { name, exact: true });
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await field("Infographic layout").selectOption("bento-grid");
+  await button("Background with editable text").click();
+  await expect(field("Infographic layout")).toHaveValue("bento-grid");
+  await expect(page.getByRole("link", { name: "Export PNG" })).toBeVisible();
+  await button("Suggest layouts").click();
+  await page.getByRole("button", { name: /Show the contrast/ }).click();
+  await expect(field("Layout variant")).toHaveValue("before-after");
+  await expect(page.getByLabel("Heading 3")).toHaveValue("Hương vườn");
+  await expect(button("Generate text-free background")).toBeDisabled();
+  await page.getByRole("button", { name: /Use saved direction/ }).click();
+  await expect(field("Layout variant")).toHaveValue("process");
+  await expect(field("Style")).toHaveValue("friendly");
+  await expect(field("Palette")).toHaveValue("blue");
+  await button("HTML/CSS").click();
+  await expect(field("Page font")).toHaveValue("Trebuchet MS");
+  await button("Generate text-free background").click();
+  await expect(field("Background")).toHaveValue(assetId);
+  expect(state.submissions).toHaveLength(1);
+  expect(state.submissions[0]).toMatchObject({ layoutId: "linear-progression", variantId: "process" });
+  const prompt = String(state.submissions[0].prompt);
+  expect(JSON.parse(prompt.split("\n")[1])).toMatchObject({ visualStyle: "friendly", palette: "blue", structure: "sequence" });
+  expect(prompt).toContain("#5086b6");
+  await button("Canvas").click();
+  await button("Save design").click();
+  await button("Save revision").click();
+  await expect(button("Saved")).toBeVisible();
+  expect(state.document.theme).toEqual({ fontFamily: "Trebuchet MS", primaryColor: "#5086b6" });
+  await page.reload();
+  await expect(field("Layout variant")).toHaveValue("process");
+  await expect(field("Palette")).toHaveValue("blue");
+  await button("Full image").click();
+  await expect(field("Infographic layout")).toHaveValue("bento-grid");
+});

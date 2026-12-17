@@ -29,10 +29,6 @@
 .presets { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-top: .65rem; font-size: .75rem; color: var(--foreground); }
 .palette { display: inline-flex; align-items: center; gap: .4rem; }
 .palette i { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; border: 1px solid var(--muted-foreground); }
-.palette i[data-palette="green"] { background: #4d8f68; }
-.palette i[data-palette="blue"] { background: #5086b6; }
-.palette i[data-palette="warm"] { background: #c78950; }
-.palette i[data-palette="grayscale"] { background: #7c8189; }
 .support { margin: 0 1.05rem 1rem; border-top: 1px solid var(--border); font-size: .8rem; }
 .support summary { padding-top: .75rem; cursor: pointer; text-underline-offset: .2rem; }
 .support ul { display: grid; gap: 1rem; padding-top: .75rem; }
