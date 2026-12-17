@@ -69,7 +69,7 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Provide exactly one image source.")
 		return
 	}
-	if !req.Accepts(req.Prompt) {
+	if req.StyleID != "" || !req.Accepts(req.Prompt) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
 		return
 	}

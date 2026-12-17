@@ -39,6 +39,7 @@ export function readPlan(value: unknown): PosterInput {
   if (!input || !["sequence", "comparison", "editorial", "grid"].includes(input.structure) ||
     (input.visualStyle !== undefined && !directionStyles.includes(input.visualStyle)) ||
     (input.palette !== undefined && !directionPalettes.includes(input.palette)) ||
+    (input.styleId !== undefined && !fits(input.styleId, 64)) ||
     (input.layoutId !== undefined && !fits(input.layoutId, 64)) ||
     (input.variantId !== undefined && (!input.layoutId || !fits(input.variantId, 64))) ||
     !["light", "dark"].includes(input.tone) || !fits(input.title, POSTER_LIMITS.title) || !input.title.trim() ||
@@ -60,8 +61,8 @@ export function plannedPoster(plan: PosterInput, settings: PosterSettings): Post
     ({ ...s, heading: s.heading.slice(prefixes[i]![0].length) })) };
 }
 
-export function settingsOf({ layoutId, variantId, palette, visualStyle }: PosterSettings): PosterSettings {
-  return { layoutId, variantId, palette, visualStyle };
+export function settingsOf({ layoutId, variantId, styleId, palette, visualStyle }: PosterSettings): PosterSettings {
+  return { layoutId, variantId, styleId, palette, visualStyle };
 }
 
 export function recoverPlan(prompt?: string) {
@@ -80,9 +81,9 @@ export function backgroundOf(spec: DocumentSpec) {
   return first?.kind === "image" ? first.assetId : null;
 }
 
-export function withBackground(spec: DocumentSpec, assetId: string): DocumentSpec {
+export function withBackground(spec: DocumentSpec, assetId: string, imageVersionId?: string): DocumentSpec {
   return { ...spec, elements: spec.elements.map(element => element.kind === "image" && element.id === "poster-background"
-    ? { ...element, assetId } : element) };
+    ? { ...element, assetId, imageVersionId } : element) };
 }
 
 // Copy is always read from the live document, including edits made in the Layers tab.
@@ -126,11 +127,12 @@ export function hasLocks(spec: DocumentSpec) {
 export function syncPosterCopy(target: DocumentSpec, source: DocumentSpec): DocumentSpec {
   const copy = new Map(source.elements.flatMap(el => el.kind === "text" ? [[el.id, el.text] as const] : []));
   const asset = backgroundOf(source);
+  const version = source.elements[0]?.kind === "image" ? source.elements[0].imageVersionId : undefined;
   let changed = target.revision !== source.revision;
   const elements = target.elements.map(el => {
-    if (el.kind === "image" && el.id === "poster-background" && asset && asset !== el.assetId) {
+    if (el.kind === "image" && el.id === "poster-background" && asset && (asset !== el.assetId || version !== el.imageVersionId)) {
       changed = true;
-      return { ...el, assetId: asset };
+      return { ...el, assetId: asset, imageVersionId: version };
     }
     const text = copy.get(el.id);
     if (el.kind !== "text" || el.locks.content || text === undefined || el.text === text) return el;

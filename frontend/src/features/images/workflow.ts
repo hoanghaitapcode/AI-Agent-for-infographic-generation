@@ -1,8 +1,7 @@
 "use client";
 
 import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
-import type { LayoutSelection, GenerateJobRequest, JobResponse, JobStatusResponse } from "@/features/images/api";
-import type { ImageBilling } from "@/features/image-billing/model";
+import type { LayoutSelection, GenerateOptions, GenerateJobRequest, JobResponse, JobStatusResponse } from "@/features/images/api";
 import { immutableImageBilling } from "@/features/image-billing/payload";
 
 export type ImageWorkflowClock = {
@@ -246,8 +245,8 @@ export class ImageGenerationWorkflow {
     this.epoch += 1;
   }
 
-  private rememberAttempt(attempt: FrozenAttempt) {
-    this.emit({ attempt: Object.freeze({ ...attempt, imageBilling: immutableImageBilling(attempt.imageBilling) }) });
+  private rememberAttempt(attempt: FrozenAttempt, changes: Partial<ImageWorkflowState> = {}) {
+    this.emit({ ...changes, attempt: Object.freeze({ ...attempt, imageBilling: immutableImageBilling(attempt.imageBilling) }) });
   }
 
   clearAttempt() {
@@ -260,8 +259,8 @@ export class ImageGenerationWorkflow {
    */
   seed(attempt: FrozenAttempt): void {
     if (this.disposed) return;
-    this.rememberAttempt(attempt);
-    this.emit({ error: null, job: null, phase: attempt.jobId ? "polling" : "idle" });
+    // Never publish the new attempt alongside the previous job's terminal state.
+    this.rememberAttempt(attempt, { error: null, job: null, phase: attempt.jobId ? "polling" : "idle" });
   }
 
   private validateJobResponse(
@@ -282,7 +281,7 @@ export class ImageGenerationWorkflow {
    * Submit a generation job (or retry an uncertain frozen attempt).
    * Definitive HTTP rejections clear the attempt; uncertain failures keep it.
    */
-  async start(input: LayoutSelection & { prompt: string; targetId?: string; size?: string; quality?: string; imageBilling?: ImageBilling }): Promise<void> {
+  async start(input: LayoutSelection & GenerateOptions & { prompt: string; targetId?: string }): Promise<void> {
     if (this.disposed || !this.scope || this.operation) return;
     // A tracked job that has not settled owns the request slot: a fresh submit
     // must never shadow it, or one click sequence could mint a second key and
@@ -312,12 +311,14 @@ export class ImageGenerationWorkflow {
           targetId: input.targetId ?? scope.targetId,
           baseRevision: scope.baseRevision,
           prompt,
-          layoutId: input.layoutId,
+          styleId: input.styleId, layoutId: input.layoutId,
           variantId: input.variantId,
           idempotencyKey: crypto.randomUUID(),
           artifactId: scope.artifactId ?? null,
           size: input.size,
           quality: input.quality,
+          locale: input.locale,
+          analysisId: input.analysisId,
           imageBilling: immutableImageBilling(input.imageBilling),
         };
 
@@ -336,10 +337,12 @@ export class ImageGenerationWorkflow {
             targetId: request.targetId,
             baseRevision: request.baseRevision,
             prompt: request.prompt,
-            layoutId: request.layoutId, variantId: request.variantId,
+            styleId: request.styleId, layoutId: request.layoutId, variantId: request.variantId,
             idempotencyKey: request.idempotencyKey,
             size: request.size,
             quality: request.quality,
+            locale: request.locale,
+            analysisId: request.analysisId,
             ...(request.imageBilling ? { imageBilling: request.imageBilling } : {}),
           }, AbortSignal.any([controller.signal, signal])), controller.signal);
       } catch (error) {

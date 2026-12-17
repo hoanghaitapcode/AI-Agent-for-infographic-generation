@@ -47,7 +47,7 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
   };
   const evidence = { sourceId, start: 0, end: text.length, quote: text };
   const json: Record<string, unknown> = {
-    "/workspace": { workspace, articlePlanning: { enabled: true, schemaVersion: 1 }, generationBatch: { enabled: true, providerMode, byokProviders, maxPages: 5, compilerVersion: "s4-r1" } },
+    "/workspace": { workspace, articlePlanning: { enabled: true, schemaVersion: 1 }, generationBatch: { enabled: true, providerMode, byokProviders, styles: byokProviders ? [{ id: "chalkboard", vi: "Bảng phấn", en: "Chalkboard", group: 2, recommendedLayout: "linear-progression" }] : undefined, maxPages: 5, compilerVersion: "s4-r1" } },
     [`/sources/${sourceId}`]: { source: { ...scope, id: sourceId, title: "Recycling", text } },
     [`/briefs/${briefId}`]: { brief: { ...scope, id: briefId, goal: "guide", audience: "General readers", detail: "standard", contentLanguage: "vi", desiredPageCount: "auto", mustKeepNotes: [] } },
     [`/analyses/${analysisId}`]: { analysis: {
@@ -94,7 +94,7 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
         expect(body).toMatchObject({ approvedOutlineId: outlineId, contentHash: "hash-1", baseWorkspaceVersion: 6 });
         state.batch = {
           ...batchOf("running", [batchPage(0, { state: "generating", attempt: 1 }), batchPage(1)], body.imageBilling ? "real" : providerMode),
-          idempotencyKey: body.idempotencyKey, imageBilling: body.imageBilling,
+          idempotencyKey: body.idempotencyKey, styleId: body.styleId, imageBilling: body.imageBilling,
         };
         return route.fulfill({ status: 202, json: { batch: state.batch } });
       }
@@ -269,6 +269,11 @@ test("Batch BYOK: personal-only confirmation and same-request recovery after a l
   const dialog = page.getByRole("dialog", { name: "Generate 2 images from the approved outline?" });
   const confirm = dialog.getByRole("button", { name: "Generate 2 images" });
   await expect(confirm).toBeDisabled();
+  await dialog.getByRole("button", { name: "View all (1)" }).click();
+  const gallery = page.getByRole("dialog", { name: "Style gallery" });
+  await gallery.getByRole("button", { name: "Chalkboard" }).click();
+  await gallery.getByRole("button", { name: "Apply" }).click();
+  await expect(confirm).toBeDisabled();
   await expect(dialog.getByText(/Live provider: each image may be charged/)).toBeVisible();
   await expect(dialog.getByRole("combobox", { name: "Billing source" }).locator("option")).toHaveText(["OpenAI API"]);
   await dialog.getByRole("combobox", { name: "Personal API key" }).selectOption({ label: "Research" });
@@ -278,6 +283,7 @@ test("Batch BYOK: personal-only confirmation and same-request recovery after a l
   await page.screenshot({ path: info.outputPath("batch-byok-confirm-390.png") });
   await confirm.click();
   await expect(dialog.getByRole("alert")).toContainText("not confirmed");
+  expect(first?.styleId).toBe("chalkboard");
   expect(first?.imageBilling).toEqual({ source: "user", provider: "openai", credentialId: "project-key" });
   await page.reload();
   await expect(panel.getByText("Billing source: Personal key · OpenAI API")).toBeVisible();

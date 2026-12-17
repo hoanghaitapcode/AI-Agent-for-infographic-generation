@@ -31,6 +31,7 @@ type Document struct {
 	LastPrompt    string             `json:"last_prompt"`
 	LastLayoutID  string             `json:"last_layout_id"`
 	LastVariantID string             `json:"last_variant_id"`
+	LastStyleID   string             `json:"last_style_id"`
 }
 
 type DocumentVersion struct {
@@ -58,6 +59,7 @@ type GenerationBatch struct {
 	BillingSource        string             `json:"billing_source"`
 	BillingProvider      string             `json:"billing_provider"`
 	BillingCredentialID  pgtype.UUID        `json:"billing_credential_id"`
+	StyleID              string             `json:"style_id"`
 }
 
 type GenerationBatchPage struct {
@@ -81,6 +83,7 @@ type GenerationBatchPage struct {
 	ApplyIdempotencyKey pgtype.UUID        `json:"apply_idempotency_key"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	LayoutID            string             `json:"layout_id"`
+	DesignSnapshot      []byte             `json:"design_snapshot"`
 }
 
 type GoogleRecoveryChallenge struct {
@@ -99,6 +102,17 @@ type ImageCredential struct {
 	KeyVersion string             `json:"key_version"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type ImageDesignAnalysis struct {
+	ID            pgtype.UUID        `json:"id"`
+	OwnerID       pgtype.UUID        `json:"owner_id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	InputHash     string             `json:"input_hash"`
+	SchemaVersion int32              `json:"schema_version"`
+	Design        []byte             `json:"design"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 }
 
 type ImageVersion struct {

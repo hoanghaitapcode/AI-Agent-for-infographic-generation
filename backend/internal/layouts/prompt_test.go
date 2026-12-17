@@ -72,3 +72,24 @@ func TestPosterUsesLayoutWithoutPrintingItsLabels(t *testing.T) {
 		t.Fatal("unexpected freeform guidance")
 	}
 }
+
+func TestPosterStyleIsArtOnlyWhilePlannerReceivesTypography(t *testing.T) {
+	const source = "InfoCraft text-free background v1\n{\"title\":\"Món ngon Hà Nội\"}\nReserve the top 20%."
+	for _, style := range Styles() {
+		s := Selection{StyleID: style.ID, LayoutID: "binary-comparison", VariantID: "before-after"}
+		prompt, ok := s.BackgroundPrompt(source)
+		recipe := styles.recipes[style.ID].sections
+		if !ok || !strings.Contains(prompt, "Before-After") || !strings.Contains(prompt, "Reserve the top 20%.") ||
+			!strings.Contains(prompt, recipe["Visual Elements"]) || !strings.Contains(prompt, recipe["Color Palette"]) ||
+			strings.Contains(prompt, recipe["Typography"]) || strings.Contains(prompt, "Text Placement:") {
+			t.Errorf("wrong poster guidance for %s: %s", style.ID, prompt)
+		}
+		if guidance := s.PlanningGuidance(); !strings.Contains(guidance, recipe["Typography"]) ||
+			strings.Contains(guidance, "Suggested visual styles") {
+			t.Errorf("planner lost explicit style %s", style.ID)
+		}
+	}
+	if _, ok := (Selection{}).BackgroundPrompt("InfoCraft text-free background v1\nnull\nordinary source"); ok {
+		t.Error("unrecognized input skipped the ordinary compiler")
+	}
+}

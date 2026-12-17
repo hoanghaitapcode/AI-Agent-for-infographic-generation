@@ -20,6 +20,8 @@
   ["images", "TestImageVersionsBackfillIntegration"],
   ["images", "TestImageVersionsDatabaseIntegration"],
   ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
+  ["promptpipeline", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
+  ["images", "TestIntegrationStudioDesignSuggestAndPrivateGenerate"],
   ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["versions", "TestVersionAPIIntegration"],
   ["platform/httpserver", "TestMCPPostgreSQLIntegration"],
@@ -30,6 +32,8 @@
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchBYOK"],
+  ["planning", "TestStylePersonalBatch"],
+  ["planning", "TestStyleBatch82"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
   ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]

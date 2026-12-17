@@ -212,13 +212,20 @@ export function CanvasTools({ vi, spec, disabled, selectedId, select, onChange, 
     })}
     {guides?.x !== undefined && <span className={styles.vertical} style={{ left: percent(guides.x, width) }} />}
     {guides?.y !== undefined && <span className={styles.horizontal} style={{ top: percent(guides.y, height) }} />}
-    {active && !guides && <div className={styles.tools} role="group" aria-label={vi ? "Thao tác trên lớp chữ" : "Text layer actions"}
+    {active && !guides && <div className={styles.tools} role="group" tabIndex={-1} aria-label={vi ? "Thao tác trên lớp chữ" : "Text layer actions"}
       style={{ left: `clamp(min(96px, 50%), ${percent(box.x, width)}, max(50%, 100% - 96px))`,
         top: above ? `max(3px, ${percent(box.y - box.height / 2, height)} - 52px)`
           : `min(100% - 43px, ${percent(box.y + box.height / 2, height)} + 12px)` }}>
       {commands.map(([command, Icon, label, unavailable]) =>
         <button type="button" key={command} title={label} aria-label={label} data-command={command}
-          disabled={unavailable} onClick={() => onCommand(command)}><Icon size={16} aria-hidden="true" /></button>)}
+          disabled={unavailable} onClick={event => {
+            // Moving to the first or last position disables the focused button.
+            // Keep focus in the toolbar so the next action stays available.
+            if (command === "forward" || command === "backward") {
+              event.currentTarget.parentElement?.focus({ preventScroll: true });
+            }
+            onCommand(command);
+          }}><Icon size={16} aria-hidden="true" /></button>)}
     </div>}
   </div>;
 }

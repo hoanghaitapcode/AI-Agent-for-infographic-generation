@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { StylePicker } from "../../StylePicker";
 import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,9 +26,10 @@ export function BatchStartForm({
   credentialRejected: boolean;
   clearError: () => void;
   onCancel: () => void;
-  onConfirm: (billing: ImageBilling) => void;
+  onConfirm: (billing: ImageBilling, styleId?: string) => void;
 }) {
   const t = useTranslations("batch");
+  const [styleId, setStyleId] = useState<string>();
   const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
   const providers = Array.isArray(capability.byokProviders) ? capability.byokProviders.filter(isImageProvider) : [];
   const platform = capability.providerMode === "real" || capability.providerMode === "mock";
@@ -43,6 +45,7 @@ export function BatchStartForm({
   const displayed = pending ? billing : choice;
   const live = displayed?.source === "user" || capability.providerMode === "real";
   return <>
+    <StylePicker batch options={capability.styles} disabled={busy || !!pending} value={pending ? pending.styleId : styleId} onChange={setStyleId} />
     <div className={styles.billing}>
       {pending && billing?.source === "user"
         ? <p>{t("lockedSource", { source: t("personalSource", { provider: labels.providers[billing.provider] }) })}</p>
@@ -66,7 +69,7 @@ export function BatchStartForm({
     {message && !credentialRejected && <p className={styles.dialogError} role="alert">{message}</p>}
     <div className={styles.dialogActions}>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t("cancel")}</Button>
-      <Button type="button" disabled={busy || !canStart || !billing} onClick={() => { if (billing) onConfirm(billing); }}>
+      <Button type="button" disabled={busy || !canStart || !billing} onClick={() => { if (billing) onConfirm(billing, pending ? pending.styleId : styleId); }}>
         {t(busy ? "starting" : "startConfirm", { count })}
       </Button>
     </div>

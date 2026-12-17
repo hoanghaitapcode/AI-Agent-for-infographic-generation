@@ -312,14 +312,18 @@ func assertProcessPagePrompt(t *testing.T, page BatchPage, sent string) {
 	if page.PromptHash != fmt.Sprintf("%x", sha256.Sum256([]byte(page.Prompt))) {
 		t.Fatalf("page %s: hash does not match the stored prompt", page.PageID)
 	}
-	guidance, ok := strings.CutPrefix(sent, page.Prompt)
-	if !ok || !strings.HasPrefix(guidance, marker+layouts.ForFormat("process").Instruction+intro) || strings.Count(guidance, intro) != 1 || strings.Count(guidance, marker) != 1 {
-		t.Fatalf("page %s: provider must receive the stored prompt followed by one layout expansion", page.PageID)
-	}
-	for _, section := range []string{"Structure:\n- Linear arrangement", "Visual Elements:\n- Numbered steps", "Text Placement:\n- Title at top"} {
-		if !strings.Contains(guidance, section) {
-			t.Fatalf("page %s: missing process guidance %q", page.PageID, section)
+	for _, part := range []string{"linear-progression", "Structure:", "Visual Elements:", "Text Placement:", page.Title} {
+		if !strings.Contains(sent, part) {
+			t.Fatalf("page %s: provider prompt lacks %q", page.PageID, part)
 		}
+	}
+	for _, heading := range []string{"LAYOUT GUIDELINES", "STRUCTURED CONTENT", "TEXT LABELS"} {
+		if strings.Count(sent, heading) != 1 {
+			t.Fatalf("page %s: missing or repeated prompt block %q", page.PageID, heading)
+		}
+	}
+	if strings.Contains(sent, intro) || strings.Contains(sent, marker) {
+		t.Fatalf("page %s: duplicate legacy guidance", page.PageID)
 	}
 }
 
@@ -549,7 +553,7 @@ func TestIntegrationBatchStartIsAtomicAndIdempotent(t *testing.T) {
 	if _, err := h.pool.Exec(h.ctx, `UPDATE generation_batches SET compiler_version='s4-r2' WHERE id=$1`, legacy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.pool.Exec(h.ctx, `UPDATE generation_batch_pages SET layout_id='', prompt=$2, prompt_hash=$3 WHERE batch_id=$1`,
+	if _, err := h.pool.Exec(h.ctx, `UPDATE generation_batch_pages SET layout_id='', prompt=$2, prompt_hash=$3, design_snapshot=NULL WHERE batch_id=$1`,
 		legacy.ID, inline, fmt.Sprintf("%x", sha256.Sum256([]byte(inline)))); err != nil {
 		t.Fatal(err)
 	}

@@ -29,9 +29,12 @@ func batchID(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 }
 
 func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc scope) {
-	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling")
+	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling", "styleId")
 	input := batchInput{OutlineID: f.uuid("approvedOutlineId", false), Version: f.version()}
 	f.read("contentHash", &input.ContentHash, false)
+	if _, ok := f.values["styleId"]; ok {
+		f.read("styleId", &input.StyleID, false)
+	}
 	if _, present := f.values["imageBilling"]; present {
 		var selection imagebilling.Selection
 		f.read("imageBilling", &selection, false)

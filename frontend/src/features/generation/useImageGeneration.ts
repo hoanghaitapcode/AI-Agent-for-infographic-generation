@@ -9,27 +9,29 @@ import { sessionIdentity } from "@/features/auth/session-identity";
 import { versionCache } from "@/features/data-versions/cache";
 import { getProject } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
-import type { Artifact } from "@/features/artifacts/types";
+import { UUID_PATTERN, type Artifact } from "@/features/artifacts/types";
 import { getArtifact, updateArtifact } from "@/features/artifacts/api";
 import { createDocumentAPI, documentAPI, DocumentAPIError } from "@/features/editor/api/documents";
 import type { DocumentSpec, ImageElement } from "@/features/editor/types";
-import { applyImageVersion, createImageAPI, getLatestImageGeneration, imageAPI, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
+import { applyImageVersion, createImageAPI, getLatestImageGeneration, imageAPI, type GenerateOptions, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
 import { useToast } from "@/components/ui/toast";
 import { generationDraftKey, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
 import { createTimedRequest } from "@/lib/api/request";
 import type { GenerationAttempt as Attempt } from "@/types/generation";
-import type { ImageBilling } from "@/features/image-billing/model";
 import { imageBillingSessionScope, immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { boundedImageRequest } from "@/features/images/request-lifetime";
 import { createImageGenerationWorkflow, isDefinitiveImageSubmitError, type FrozenAttempt } from "@/features/images/workflow";
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const designPreparationErrors = [
+  "design_analysis_unavailable", "design_content_invalid", "design_prompt_too_long",
+] as const;
 
 function errorKey(error: unknown, fallback: string) {
   const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  if (status === 400 && code === "design_content_invalid") return "designPreparation.design_content_invalid.help";
   if (status === 401) return "sessionExpired";
   if (status === 403 || status === 404) return "notFound";
   if (status === 409) return "documentChanged";
@@ -50,14 +52,17 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
     if (!item || item.projectId !== projectId || typeof item.targetId !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.targetId) ||
         typeof item.prompt !== "string" || !item.prompt.trim() || promptLength(item.prompt) > PROMPT_MAX_LENGTH ||
+        (item.locale !== undefined && item.locale !== "vi" && item.locale !== "en") ||
+        (item.analysisId !== undefined && (typeof item.analysisId !== "string" || !UUID_PATTERN.test(item.analysisId))) ||
         !Number.isInteger(item.baseRevision) || item.baseRevision < 1 ||
-        typeof item.idempotencyKey !== "string" || !uuid.test(item.idempotencyKey) ||
-        (item.jobId !== undefined && (typeof item.jobId !== "string" || !uuid.test(item.jobId)))) return null;
+        typeof item.idempotencyKey !== "string" || !UUID_PATTERN.test(item.idempotencyKey) ||
+        (item.jobId !== undefined && (typeof item.jobId !== "string" || !UUID_PATTERN.test(item.jobId)))) return null;
     const imageBilling = item.imageBilling === undefined ? undefined : parseImageBilling(item.imageBilling);
     // Invalid billing must never turn an uncertain personal job into a platform retry.
     if (imageBilling === null) return null;
     return { projectId, targetId: item.targetId, prompt: item.prompt, ...selectionOf(item), baseRevision: item.baseRevision,
       idempotencyKey: item.idempotencyKey, jobId: item.jobId,
+      locale: item.locale, analysisId: item.analysisId,
       providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined,
       size: typeof item.size === "string" ? item.size : undefined,
       quality: typeof item.quality === "string" ? item.quality : undefined,
@@ -76,6 +81,8 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
     providerJobId: frozen.providerJobId,
     size: frozen.size,
     quality: frozen.quality,
+    locale: frozen.locale,
+    analysisId: frozen.analysisId,
     ...(frozen.imageBilling ? { imageBilling: frozen.imageBilling } : {}),
   };
 }
@@ -112,7 +119,7 @@ export function useImageGeneration(
   const [savedDraft, setSavedDraft] = useState(imageDraft);
   const { prompt } = imageDraft;
   const setPrompt = (value: string) => setImageDraft(current => ({ ...current, prompt: value }));
-  const dirty = prompt !== savedDraft.prompt || imageDraft.layoutId !== savedDraft.layoutId || imageDraft.variantId !== savedDraft.variantId;
+  const dirty = imageDraft.styleId !== savedDraft.styleId || prompt !== savedDraft.prompt || imageDraft.layoutId !== savedDraft.layoutId || imageDraft.variantId !== savedDraft.variantId;
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [draftError, setDraftError] = useState(false);
   const [saveRetry, setSaveRetry] = useState(0);
@@ -165,12 +172,12 @@ export function useImageGeneration(
     if (!targetEl || targetEl.kind !== "image" || targetEl.locks.content) {
       return { success: false as const, reason: "element_missing" as const, status: 409 };
     }
-    if (targetEl.assetId === assetId) return { success: true as const, assetId };
+    if (targetEl.assetId === assetId && !targetEl.imageVersionId) return { success: true as const, assetId };
     if (context && latest.revision !== context.baseRevision) {
       return { success: false as const, reason: "revision_changed" as const, status: 409 };
     }
     const saved = await clients.document.save(projectId, { ...latest, elements: latest.elements.map(element =>
-      element.id === targetEl.id && element.kind === "image" ? { ...element, assetId } : element) }, signal);
+      element.id === targetEl.id && element.kind === "image" ? { ...element, assetId, imageVersionId: undefined } : element) }, signal);
     if (!saved.elements.some(element => element.id === targetEl.id && element.kind === "image" && element.assetId === assetId)) {
       return { success: false as const, reason: "update_failed" as const };
     }
@@ -241,7 +248,13 @@ export function useImageGeneration(
       });
     } else if (state.phase === "failed" && state.job && (state.job.status === "failed" || state.job.status === "cancelled")) {
       setPolling(false);
-      notify({ id: `generation:${projectId}`, kind: "error", message: "generation.generationFailed" });
+      const preparation = designPreparationErrors.find(code => code === state.job?.errorCode);
+      notify({
+        id: `generation:${projectId}`,
+        kind: "error",
+        title: preparation ? `generation.designPreparation.${preparation}.title` : undefined,
+        message: preparation ? `generation.designPreparation.${preparation}.help` : "generation.generationFailed",
+      });
     }
     if (state.appliedJobId) setAppliedJob(state.appliedJobId);
   }), [workflow, notify, projectId, remember, attempt]);
@@ -468,9 +481,9 @@ export function useImageGeneration(
     }
   }
 
-  async function generate(options?: { size?: string; quality?: string; imageBilling?: ImageBilling; background?: ImageDraft }) {
+  async function generate(options?: GenerateOptions & { background?: ImageDraft }) {
     // Keep the ordinary Studio prompt and layout independent from the background job.
-    const draft: ImageDraft = options?.background ?? imageDraft;
+    const draft = options?.background ?? imageDraft;
     const { prompt } = draft;
     const replaying = currentAttempt.current !== null && !currentAttempt.current.jobId;
     if ((!replaying && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || loading || polling || pollError) return;
@@ -481,6 +494,7 @@ export function useImageGeneration(
     const settled = Boolean(live.job && (live.job.status === "succeeded" || live.job.status === "failed" || live.job.status === "cancelled"));
     if (live.phase === "submitting" || live.phase === "polling" || (live.attempt?.jobId && !settled)) return;
     await run("generate", async (signal, isCurrent, onCommitted) => {
+      notify({ id: `generation:${projectId}`, kind: "dismiss" });
       let request = currentAttempt.current;
       if (!request || request.jobId) {
         if (artifactId && !options?.background) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
@@ -526,6 +540,10 @@ export function useImageGeneration(
           idempotencyKey: crypto.randomUUID(),
           size: options?.size,
           quality: options?.quality,
+          // These opt in to full-image prompt compilation. Poster prompts already
+          // describe the artwork and intentionally reserve blank space for text.
+          locale: options?.background ? undefined : options?.locale,
+          analysisId: options?.background ? undefined : options?.analysisId,
           imageBilling: immutableImageBilling(options?.imageBilling),
         };
         setJob(null);
@@ -540,29 +558,13 @@ export function useImageGeneration(
       // seeded key must come after it or start() would mint a second one and a
       // retry of the remembered key could create a duplicate job on the server.
       workflow.setScope({ projectId, artifactId, targetId: request.targetId, baseRevision: request.baseRevision, sessionEpoch: sessionIdentity.getSnapshot().epoch });
-      workflow.seed({
-        projectId, targetId: request.targetId, baseRevision: request.baseRevision,
-        prompt: request.prompt, ...selectionOf(request), idempotencyKey: request.idempotencyKey,
-        jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
-        size: request.size, quality: request.quality, imageBilling: request.imageBilling,
-      });
-      const frozen: FrozenAttempt = {
-        projectId, targetId: request.targetId, baseRevision: request.baseRevision,
-        prompt: request.prompt, ...selectionOf(request), idempotencyKey: request.idempotencyKey,
-        jobId: request.jobId, providerJobId: request.providerJobId, artifactId: artifactId ?? null,
-        size: request.size, quality: request.quality, imageBilling: request.imageBilling,
-      };
+      const frozen = { ...request, artifactId: artifactId ?? null };
+      workflow.seed(frozen);
       if (frozen.jobId) {
         workflow.recover(frozen);
         return;
       }
-      await workflow.start({
-        prompt: request.prompt, ...selectionOf(request),
-        targetId: request.targetId,
-        size: request.size,
-        quality: request.quality,
-        imageBilling: request.imageBilling,
-      });
+      await workflow.start(request);
       if (!isCurrent()) return;
       const next = workflow.getState();
       if (next.error) {
@@ -600,9 +602,10 @@ export function useImageGeneration(
   }
 
   async function apply(selectedVersion?: ImageVersion) {
-    if (selectedVersion && artifactId && document && targetId) {
+    const versionId = selectedVersion?.versionId ?? (job?.status === "succeeded" && job.targetId === targetId ? job.versionId : undefined);
+    if (versionId && artifactId && document && targetId) {
       return run("apply", async (signal, isCurrent, onCommitted) => {
-        const saved = await applyImageVersion(projectId, artifactId, selectedVersion.versionId, targetId, document.revision, signal);
+        const saved = await applyImageVersion(projectId, artifactId, versionId, targetId, document.revision, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
         onCommitted(document, saved);
@@ -636,7 +639,7 @@ export function useImageGeneration(
       if (!isCurrent()) return;
       signal.throwIfAborted();
       const next = asset ? { ...spec, elements: spec.elements.map(element =>
-        element.kind === "image" && element.id === "poster-background" ? { ...element, assetId: asset.assetId } : element) } : spec;
+        element.kind === "image" && element.id === "poster-background" ? { ...element, assetId: asset.assetId, imageVersionId: undefined } : element) } : spec;
       const saved = await clients.document.save(projectId, next, signal);
       if (!isCurrent()) return;
       signal.throwIfAborted();
@@ -658,13 +661,8 @@ export function useImageGeneration(
     const frozen = currentAttempt.current;
     if (!frozen?.jobId) return;
     setPollError(null);
-    workflow.recover({
-      projectId, targetId: frozen.targetId, baseRevision: frozen.baseRevision,
-      prompt: frozen.prompt, ...selectionOf(frozen), idempotencyKey: frozen.idempotencyKey, jobId: frozen.jobId,
-      providerJobId: frozen.providerJobId, artifactId: artifactId ?? null,
-      size: frozen.size, quality: frozen.quality, imageBilling: frozen.imageBilling,
-    });
-  }, [workflow, projectId, artifactId]);
+    workflow.recover({ ...frozen, artifactId: artifactId ?? null });
+  }, [workflow, artifactId]);
 
   return { project, document, sessionReady, sessionOwnerId: verifiedSession.userId, sessionScope: sessionReady ? identity.epoch : null, accountScopeKey, loading, loadError, refresh: () => setReload(value => value + 1),
     promptDirty: Boolean(artifactId && dirty), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
@@ -672,6 +670,7 @@ export function useImageGeneration(
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
     attempt, job, busy, polling, pollError, retryPolling, actionError, billingError, clearBillingError: () => setBillingError(null),
     applied: Boolean(job && (appliedJob === job.jobId || document?.elements.some(element =>
-      element.id === job.targetId && element.kind === "image" && element.assetId === job.resultAssetId))),
+      element.id === job.targetId && element.kind === "image" && !!job.resultAssetId && element.assetId === job.resultAssetId &&
+      (!job.versionId || element.imageVersionId === job.versionId)))),
     generate, enhance, apply, savePoster, reloadDocument };
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -59,6 +60,7 @@ func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
 
 type geminiPart struct {
 	Text       string            `json:"text,omitempty"`
+	Thought    bool              `json:"thought,omitempty"`
 	InlineData *geminiInlineData `json:"inlineData,omitempty"`
 }
 
@@ -78,8 +80,12 @@ type geminiRequest struct {
 }
 
 type geminiResponse struct {
+	PromptFeedback struct {
+		BlockReason string `json:"blockReason"`
+	} `json:"promptFeedback"`
 	Candidates []struct {
-		Content struct {
+		FinishReason string `json:"finishReason"`
+		Content      struct {
 			Parts []geminiPart `json:"parts"`
 		} `json:"content"`
 	} `json:"candidates"`
@@ -106,7 +112,7 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 			"2. PRESERVE proper nouns, place names, brand names, and personal names exactly as originally written without translating or changing them.\n"+
 			"3. For all other content, ensure that any text, titles, headings, and labels specified for the infographic are in the same language as the user's input.\n"+
 			"4. Keep the core idea and visual intent of the original request.\n"+
-			"5. Explicitly steer the prompt to create an infographic: describe structured visual sections, modern vector graphic style, clear diagrams or charts, and an informative visual hierarchy.\n"+
+			"5. Explicitly steer the prompt to create an infographic: describe structured visual sections, the user's requested visual style, clear diagrams or charts, and an informative visual hierarchy.\n"+
 			"6. Make it visually descriptive and specific (colors, composition, clean infographic elements).\n"+
 			"7. Stay within 10000 characters. Output ONLY the improved prompt. No greetings, no explanation, no markdown, no quotes.\n\n"+
 			"User input:\n%s", trimmed,
@@ -125,10 +131,55 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 	return g.generate(ctx, reqPayload)
 }
 
+// GenerateDesignJSON uses one call to the configured text model. Unlike
+// Enhance, a partial reply or model fallback must never become a design.
+func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input string) (string, error) {
+	if g == nil || strings.TrimSpace(g.cfg.APIKey) == "" {
+		return "", ErrGeminiKeyMissing
+	}
+	result, err := g.request(ctx, geminiRequest{
+		System:   &geminiContent{Parts: []geminiPart{{Text: system}}},
+		Contents: []geminiContent{{Parts: []geminiPart{{Text: input}}}},
+		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 8192},
+	})
+	if err != nil {
+		return "", err
+	}
+	if result.PromptFeedback.BlockReason != "" || len(result.Candidates) != 1 || result.Candidates[0].FinishReason != "STOP" {
+		return "", errors.New("incomplete Gemini design response")
+	}
+	return result.visibleText()
+}
+
+func (result *geminiResponse) visibleText() (string, error) {
+	var out strings.Builder
+	for _, part := range result.Candidates[0].Content.Parts {
+		if !part.Thought {
+			out.WriteString(part.Text)
+		}
+	}
+	if strings.TrimSpace(out.String()) == "" {
+		return "", errors.New("empty Gemini response")
+	}
+	return out.String(), nil
+}
+
 func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest) (string, error) {
+	result, err := g.request(ctx, reqPayload)
+	if err != nil {
+		return "", err
+	}
+	enhanced, err := result.visibleText()
+	if err != nil {
+		return "", err
+	}
+	return strings.Trim(strings.TrimSpace(enhanced), "\"'`"), nil
+}
+
+func (g *GeminiEnhancer) request(ctx context.Context, reqPayload geminiRequest) (*geminiResponse, error) {
 	bodyBytes, err := json.Marshal(reqPayload)
 	if err != nil {
-		return "", fmt.Errorf("marshal gemini request: %w", err)
+		return nil, fmt.Errorf("marshal gemini request: %w", err)
 	}
 
 	modelsToTry := []string{g.cfg.Model}
@@ -141,7 +192,7 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", model)
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
-			return "", fmt.Errorf("create gemini request: %w", err)
+			return nil, fmt.Errorf("create gemini request: %w", err)
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
 		httpReq.Header.Set("x-goog-api-key", g.cfg.APIKey)
@@ -152,7 +203,8 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 			continue
 		}
 
-		respBytes, err := io.ReadAll(resp.Body)
+		const responseLimit = 1 << 20
+		respBytes, err := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("read gemini response: %w", err)
@@ -166,24 +218,22 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 			if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusServiceUnavailable {
 				continue
 			}
-			return "", lastErr
+			return nil, lastErr
 		}
 
 		var gResp geminiResponse
-		if err := json.Unmarshal(respBytes, &gResp); err != nil {
-			return "", fmt.Errorf("unmarshal gemini response: %w", err)
+		if len(respBytes) > responseLimit || jsonv2.Unmarshal(respBytes, &gResp) != nil {
+			return nil, errors.New("invalid Gemini response")
 		}
 
 		if len(gResp.Candidates) == 0 || len(gResp.Candidates[0].Content.Parts) == 0 {
-			return "", errors.New("Gemini không trả về kết quả")
+			return nil, errors.New("Gemini không trả về kết quả")
 		}
 
-		enhanced := strings.TrimSpace(gResp.Candidates[0].Content.Parts[0].Text)
-		enhanced = strings.Trim(enhanced, `"'`+"`")
-		return enhanced, nil
+		return &gResp, nil
 	}
 
-	return "", lastErr
+	return nil, lastErr
 }
 
 // Đảm bảo GeminiEnhancer thỏa mãn PromptEnhancer interface

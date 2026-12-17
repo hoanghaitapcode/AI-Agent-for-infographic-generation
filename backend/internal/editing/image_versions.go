@@ -49,6 +49,7 @@ func (s *Service) ApplyImageVersion(ctx context.Context, owner, project, version
 		for _, element := range spec.Elements {
 			if element["id"] == target && element["kind"] == "image" {
 				element["assetId"] = image.AssetID.String()
+				element["imageVersionId"] = image.ID.String()
 				return spec, nil
 			}
 		}

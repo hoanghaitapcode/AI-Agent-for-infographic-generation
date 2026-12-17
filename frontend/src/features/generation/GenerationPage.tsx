@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { useImageGeneration } from "./useImageGeneration";
+import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
+import { useDesignSuggestions } from "./useDesignSuggestions";
 import { LayoutPicker } from "./LayoutPicker";
+import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { useImageVersions } from "./useImageVersions";
@@ -116,6 +118,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
   const accountScope = generation.accountScopeKey;
+  const suggestions = useDesignSuggestions({
+    projectId, accountScope, locale, prompt: generation.prompt, layouts: capability.layouts, styles: capability.styles,
+  });
   const [choice, setChoice] = useState<{ scope: string; value: ImageBillingSelection } | null>(null);
   const [manager, setManager] = useState<{ scope: string; provider: ImageProvider } | null>(null);
   const privateProviders = capability.byokProviders ?? NO_PERSONAL_PROVIDERS;
@@ -205,15 +210,22 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const isEditedResult = Boolean(openedEditAsset || visibleVersion?.operation === "edit" || (!visibleVersion && editFallback));
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
-  const canGenerate = generation.sessionReady && !busy && !waiting && !pollError &&
+  const styleAvailable = !generation.imageDraft.styleId ||
+    capability.styles?.some(item => item.id === generation.imageDraft.styleId);
+  const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
   const failedCode = failed && knownGenerationErrorCodes.find(code => code === job.errorCode) || undefined;
-  const failureTitle = failedCode
-    ? getPromptErrorTitle(failedCode, generation.prompt, t(`errorCodes.${failedCode}`))
-    : t(`statuses.${job?.status ?? "failed"}`);
-  const failureDetail = getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
+  const preparation = failed && designPreparationErrors.find(code => code === job.errorCode);
+  const failureTitle = preparation
+    ? t(`designPreparation.${preparation}.title`)
+    : failedCode
+      ? getPromptErrorTitle(failedCode, generation.prompt, t(`errorCodes.${failedCode}`))
+      : t(`statuses.${job?.status ?? "failed"}`);
+  const failureDetail = preparation
+    ? t(`designPreparation.${preparation}.help`)
+    : getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
   const unknownOutcome = job?.errorCode === "provider_outcome_unknown";
   const statusTitle = pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : unknownOutcome ? t("providerOutcomeUnknownTitle") : failed ? failureTitle : s("emptyTitle");
   const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : failed ? failureDetail : s("emptyHelp");
@@ -234,7 +246,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const revision = generation.document?.revision;
   useEffect(() => {
     if (!loading && artifactId && revision && !generation.promptDirty) {
-      onArtifactChanged?.(artifactId, { revision, layoutId: undefined, variantId: undefined, ...generation.imageDraft });
+      onArtifactChanged?.(artifactId, { revision, styleId: undefined, layoutId: undefined, variantId: undefined, ...generation.imageDraft });
     }
   }, [onArtifactChanged, artifactId, revision, generation.imageDraft, generation.promptDirty, loading]);
   useEffect(() => {
@@ -343,7 +355,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               </div>}
             </Modal>
             {poster && generation.document && <div hidden={!generation.sessionReady}>
-              <PosterStudio layouts={capability.layouts} key={generation.sessionOwnerId} projectId={projectId} base={generation.document} generation={generation}
+              <PosterStudio layouts={capability.layouts} styles={capability.styles} key={generation.sessionOwnerId}
+                projectId={projectId} base={generation.document} generation={generation}
                 history={history} pending={pending} onState={setPosterState}
                 canGenerate={Boolean(generation.sessionReady && !busy && !waiting && !pollError && (unresolved || (selectedAvailable && !generation.billingError)))}
                 onGenerate={background => {
@@ -384,6 +397,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     return;
                   }
                   void generation.generate({
+                    locale, analysisId: suggestions.review?.analysisId,
                     ...(useGpti2Settings ? { size: currentSize, quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });
@@ -396,7 +410,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
-                  <LayoutPicker projectId={projectId} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
+                  <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
+                  <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
+                    disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
 
                   <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 
@@ -512,7 +528,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {resultAsset && !poster ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
                   assetId={resultAsset}
-                  applied={visibleVersion ? target?.assetId === visibleVersion.assetId : generation.applied || !job}
+                  applied={visibleVersion ? target?.imageVersionId === visibleVersion.versionId && target.assetId === visibleVersion.assetId : generation.applied || !job}
                   canApply={visibleVersion ? Boolean(target && !target.locks.content) : Boolean(!isEditedResult && job && generation.targetId === job.targetId)}
                   showApply={!isEditedResult || Boolean(visibleVersion && target && !target.locks.content)}
                   busy={busy !== null || pending}

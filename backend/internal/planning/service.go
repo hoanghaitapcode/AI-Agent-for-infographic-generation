@@ -25,13 +25,14 @@ type Service struct {
 	outlineProvider OutlineProvider
 
 	// Generation batches (S4-07); see EnableGenerationBatches.
-	imageJobs        ImageJobs
-	outlines         ApprovedOutlineSource
-	documents        *editing.Service
-	batchWake        chan struct{}
-	batchBYOKEnabled bool
-	batchMu          sync.Mutex
-	batchFault       func(stage string) error // test seam for allocation faults
+	imageJobs           ImageJobs
+	outlines            ApprovedOutlineSource
+	documents           *editing.Service
+	batchWake           chan struct{}
+	batchBYOKEnabled    bool
+	batchStylesDisabled bool
+	batchMu             sync.Mutex
+	batchFault          func(stage string) error // test seam for allocation faults
 }
 
 func NewService(pool *pgxpool.Pool, enabled bool, provider AnalysisProvider) *Service {

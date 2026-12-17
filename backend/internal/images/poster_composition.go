@@ -160,7 +160,7 @@ func (h *Handler) ComposePoster(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	if !req.Valid() || (req.LayoutID == "binary-comparison" && len(req.Sections) != 2) ||
+	if !req.Valid() || (h.DisableStyles && req.StyleID != "") || (req.LayoutID == "binary-comparison" && len(req.Sections) != 2) ||
 		!slices.Contains([]string{"", "minimal", "friendly", "editorial"}, req.VisualStyle) ||
 		!slices.Contains([]string{"", "green", "blue", "warm", "grayscale"}, req.Palette) ||
 		!req.validCopy(true) || !validPosterPreview(req.Preview) {

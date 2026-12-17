@@ -116,7 +116,7 @@ func (h *Handler) PlanPoster(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	if !req.Valid() || len(req.VisualStyle) > 32 || len(req.Palette) > 32 || !validLabel(req.Source, layouts.MaxPromptChars) || strings.ContainsRune(req.Source, 0) {
+	if !req.Valid() || (h.DisableStyles && req.StyleID != "") || len(req.VisualStyle) > 32 || len(req.Palette) > 32 || !validLabel(req.Source, layouts.MaxPromptChars) || strings.ContainsRune(req.Source, 0) {
 		httpapi.Error(w, 400, "invalid_request", "Invalid source.")
 		return
 	}

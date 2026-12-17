@@ -57,3 +57,33 @@ func TestPlanningFormats(t *testing.T) {
 		}
 	}
 }
+
+// The frontend resolves recommendedLayout against the layout picker, not
+// against variant IDs or article formats.
+func TestStyleCapabilities(t *testing.T) {
+	styles := Styles()
+	if len(styles) != 22 || styles[0].ID != "craft-handmade" || styles[len(styles)-1].ID != "retro-popup-pop" {
+		t.Fatal("style catalog order or size changed")
+	}
+	raw, err := json.Marshal(styles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		t.Fatal(err)
+	}
+	for i, item := range items {
+		s := styles[i]
+		if len(item) != 5 || item["id"] == nil || item["vi"] == nil || item["en"] == nil || item["group"] == nil || item["recommendedLayout"] == nil {
+			t.Fatalf("unexpected capabilities for %s: %v", s.ID, item)
+		}
+		if s.Recommended == "" || !(Selection{LayoutID: s.Recommended, StyleID: s.ID}).Valid() {
+			t.Errorf("%s recommends unknown layout %q", s.ID, s.Recommended)
+		}
+	}
+	styles[0].ID = "changed"
+	if Styles()[0].ID != "craft-handmade" {
+		t.Fatal("caller mutated shared style catalog")
+	}
+}

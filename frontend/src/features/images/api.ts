@@ -14,16 +14,22 @@ export type AssetResponse = {
   createdAt: string;
 };
 
-export type LayoutSelection = { layoutId?: string; variantId?: string };
+export type VisualStyle = { id: string; vi: string; en: string; group: number; recommendedLayout: string };
+export type LayoutSelection = { styleId?: string; layoutId?: string; variantId?: string };
 
-export type GenerateJobRequest = LayoutSelection & {
+export type GenerateOptions = {
+  size?: string;
+  quality?: string;
+  imageBilling?: ImageBilling;
+  locale?: "vi" | "en";
+  analysisId?: string;
+};
+
+export type GenerateJobRequest = LayoutSelection & GenerateOptions & {
   targetId: string;
   baseRevision: number;
   prompt: string;
   idempotencyKey?: string;
-  size?: string;
-  quality?: string;
-  imageBilling?: ImageBilling;
 };
 
 export type ImageEditSource =
@@ -171,6 +177,7 @@ export type CapabilitiesResponse = {
     available: boolean;
     byokProviders?: ImageProvider[];
     layouts?: ImageLayout[];
+    styles?: VisualStyle[];
     providerMode: "mock" | "real" | "unavailable";
   };
   imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };
