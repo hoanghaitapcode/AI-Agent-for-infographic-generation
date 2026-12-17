@@ -13,10 +13,10 @@ import (
 )
 
 type generationDesign struct {
-	Version  int                       `json:"version"`
-	OwnerID  string                    `json:"ownerId"`
-	Locale   string                    `json:"locale,omitempty"`
-	Language string                    `json:"language,omitempty"`
+	Version  int                          `json:"version"`
+	OwnerID  string                       `json:"ownerId"`
+	Locale   string                       `json:"locale,omitempty"`
+	Language string                       `json:"language,omitempty"`
 	Approved *promptpipeline.PromptDesign `json:"approved,omitempty"`
 }
 
@@ -41,12 +41,23 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		Styled: job.StyleID != "", IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality,
 	}
 	design := job.design
+	if design != nil && job.Kind != JobKindEdit && (design.Version != promptpipeline.CompilerVersion || design.OwnerID == "") {
+		return GenerateRequest{}, designFailure("design_analysis_unavailable")
+	}
+	if job.Kind != JobKindEdit && (design == nil || design.Approved == nil) {
+		// Both BYOK and platform adapters get the same text-free prompt. Keep
+		// the recoverable Studio plan unchanged on the persisted job.
+		if prompt, ok := job.BackgroundPrompt(job.Prompt); ok {
+			if code := compiledPromptError(job, prompt); code != "" {
+				return GenerateRequest{}, designFailure(code)
+			}
+			req.Prompt, req.Compiled = prompt, true
+			return req, nil
+		}
+	}
 	if design == nil || job.Kind == JobKindEdit {
 		req.Prompt = job.ProviderPrompt(job.Prompt)
 		return req, nil
-	}
-	if design.Version != promptpipeline.CompilerVersion || design.OwnerID == "" {
-		return GenerateRequest{}, designFailure("design_analysis_unavailable")
 	}
 	aspect := imageAspectRatio(job.Size)
 	var prepared promptpipeline.PromptDesign

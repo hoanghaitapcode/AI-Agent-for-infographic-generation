@@ -59,8 +59,14 @@ func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
 }
 
 type geminiPart struct {
-	Text    string `json:"text"`
-	Thought bool   `json:"thought,omitempty"`
+	Text       string            `json:"text,omitempty"`
+	Thought    bool              `json:"thought,omitempty"`
+	InlineData *geminiInlineData `json:"inlineData,omitempty"`
+}
+
+type geminiInlineData struct {
+	MIMEType string `json:"mimeType"`
+	Data     string `json:"data"`
 }
 
 type geminiContent struct {
@@ -142,6 +148,10 @@ func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input s
 	if result.PromptFeedback.BlockReason != "" || len(result.Candidates) != 1 || result.Candidates[0].FinishReason != "STOP" {
 		return "", errors.New("incomplete Gemini design response")
 	}
+	return result.visibleText()
+}
+
+func (result *geminiResponse) visibleText() (string, error) {
 	var out strings.Builder
 	for _, part := range result.Candidates[0].Content.Parts {
 		if !part.Thought {
@@ -149,7 +159,7 @@ func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input s
 		}
 	}
 	if strings.TrimSpace(out.String()) == "" {
-		return "", errors.New("empty Gemini design response")
+		return "", errors.New("empty Gemini response")
 	}
 	return out.String(), nil
 }
@@ -159,8 +169,11 @@ func (g *GeminiEnhancer) generate(ctx context.Context, reqPayload geminiRequest)
 	if err != nil {
 		return "", err
 	}
-	enhanced := strings.TrimSpace(result.Candidates[0].Content.Parts[0].Text)
-	return strings.Trim(enhanced, "\"'`"), nil
+	enhanced, err := result.visibleText()
+	if err != nil {
+		return "", err
+	}
+	return strings.Trim(strings.TrimSpace(enhanced), "\"'`"), nil
 }
 
 func (g *GeminiEnhancer) request(ctx context.Context, reqPayload geminiRequest) (*geminiResponse, error) {

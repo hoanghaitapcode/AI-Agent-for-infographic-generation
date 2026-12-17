@@ -1,8 +1,11 @@
 package images
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -11,6 +14,56 @@ import (
 )
 
 type unavailableDesignAnalyzer struct{ calls int }
+
+func TestPosterJobsPreserveCopyAndSkipDesignReanalysis(t *testing.T) {
+	for _, tc := range []struct{ name, locale, style string }{
+		{"legacy", "", ""}, {"legacy styled", "", "storybook-watercolor"},
+		{"studio", "vi", ""}, {"studio styled", "vi", "storybook-watercolor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, repo, worker, vault, platform, params := byokSetup(t)
+			analyzer := &unavailableDesignAnalyzer{}
+			svc.SetDesignCache(promptpipeline.NewDesignCache(nil, analyzer))
+			var fixture bytes.Buffer
+			if err := png.Encode(&fixture, image.NewRGBA(image.Rect(0, 0, 50, 50))); err != nil {
+				t.Fatal(err)
+			}
+			params.Prompt = "InfoCraft text-free background v1\n{\"title\":\"Góc vườn ban mai\"}\nReserve x 8–40%, y 10–28%."
+			params.DesignLocale, params.StyleID = tc.locale, tc.style
+			params.LayoutID, params.VariantID = "linear-progression", "process"
+			var sent []GenerateRequest
+			svc.SetImageBilling(vault, map[imagebilling.Provider]BYOKExecutor{
+				imagebilling.OpenAI: func(_ context.Context, _ string, req GenerateRequest, _ string) (ImageResult, error) {
+					sent = append(sent, req)
+					return ImageResult{ImageBytes: fixture.Bytes(), MIMEType: "image/png"}, nil
+				},
+			}, true)
+			ctx := context.Background()
+			job, err := svc.GenerateImageAdvanced(ctx, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if worked, err := worker.ProcessOne(ctx); err != nil || !worked {
+				t.Fatalf("worker: worked=%v, err=%v", worked, err)
+			}
+			saved, err := repo.GetJobByIDAndOwner(ctx, job.ID, params.OwnerID)
+			if err != nil || saved.Status != "succeeded" || saved.Prompt != params.Prompt || saved.Selection != params.Selection {
+				t.Fatalf("job did not preserve the original poster and selection: %+v, %v", saved, err)
+			}
+			replay, err := svc.GenerateImageAdvanced(ctx, params)
+			if err != nil || replay.ID != job.ID || len(sent) != 1 || analyzer.calls != 0 || platform.calls != 0 {
+				t.Fatalf("replay %v, images %d, analyses %d, platform calls %d", err, len(sent), analyzer.calls, platform.calls)
+			}
+			request := sent[0]
+			if !request.Compiled || request.Styled != (tc.style != "") ||
+				!strings.Contains(request.Prompt, "Never draw letters") || !strings.Contains(request.Prompt, "Góc vườn ban mai") ||
+				!strings.Contains(request.Prompt, "Reserve x 8–40%") || strings.Contains(request.Prompt, "Text Placement:") ||
+				strings.Contains(request.Prompt, "## Typography") || strings.Contains(request.Prompt, "transparent washes") != (tc.style != "") {
+				t.Errorf("incorrect dispatched prompt: %s", request.Prompt)
+			}
+		})
+	}
+}
 
 func (a *unavailableDesignAnalyzer) Analyze(context.Context, promptpipeline.Input) (promptpipeline.Design, error) {
 	a.calls++

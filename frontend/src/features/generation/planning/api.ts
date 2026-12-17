@@ -1,5 +1,6 @@
 import { readJsonObject, requestJson } from "@/lib/api/client";
 import type { HttpMethod } from "@/lib/api/transport";
+import type { directionColors, directionStyles } from "./presets";
 import type { BatchCapability } from "./batch/api";
 
 type Scope = { projectId: string; artifactId: string };
@@ -44,8 +45,8 @@ export type Direction = {
   layoutId?: string;
   id: string;
   format: "list" | "process" | "timeline" | "comparison" | "statistics";
-  style: "minimal" | "friendly" | "editorial";
-  palette: "green" | "blue" | "warm" | "grayscale";
+  style: typeof directionStyles[number];
+  palette: keyof typeof directionColors;
   reason: string;
   supportingUnitIds: string[];
 };

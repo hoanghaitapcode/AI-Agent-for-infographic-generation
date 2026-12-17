@@ -3,6 +3,8 @@ package provider
 import (
 	"fmt"
 	"strings"
+
+	"infocraft.local/api/internal/layouts"
 )
 
 // FormatInfographicPrompt bọc prompt gốc của người dùng trong dấu ngoặc kép "" để làm mốc,
@@ -16,6 +18,11 @@ func formatGenerationPrompt(rawPrompt string, styled bool) string {
 	trimmed := strings.TrimSpace(rawPrompt)
 	if trimmed == "" {
 		return ""
+	}
+
+	// Older adapter callers may still supply a marked poster directly.
+	if prompt, ok := (layouts.Selection{}).BackgroundPrompt(trimmed); ok {
+		return prompt
 	}
 
 	// Quote once so long layouts and style references leave the language
