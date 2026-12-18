@@ -143,6 +143,12 @@ go test -p=1 ./... -v
 Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qua với `t.Skip`.
 Đây **không** được tính là đã kiểm tra DB — cần evidence thật khi nghiệm thu.
 
+## Chạy MCP khi phát triển local
+
+Nếu Antigravity đã có token MCP, chạy `powershell -File .\scripts\configure-mcp-local.ps1` một lần từ thư mục gốc. Nhập UUID của tài khoản InfoCraft và token đang dùng trong Antigravity. Script chỉ lưu mã băm vào `backend/.env` với hạn dùng 24 giờ. Nếu backend trỏ đến Supabase và chưa có cấu hình TLS, script đặt `PGSSLMODE=require`.
+
+Từ thư mục `backend`, chạy `go run ./cmd/api`. API tự đọc `.env` và mở `/api/mcp`. Dùng nguyên token đó trong Antigravity. Khi hết hạn, xóa dòng `INFOCRAFT_MCP_TOKENS` cũ và chạy lại script. Dùng terminal mới nếu terminal cũ vẫn còn biến môi trường từ lần cấu hình bằng lệnh PowerShell.
+
 ## Thử MCP trên staging
 
 1. Áp dụng các migration hiện tại bằng Goose và dùng tài khoản InfoCraft đang hoạt động. Đặt `INFOCRAFT_MCP_WEB_ORIGIN` bằng origin web có trong `CORS_ALLOWED_ORIGINS`. Khi bỏ trống, link Layers dùng origin đầu tiên trong danh sách. Xem [kế hoạch chung, hợp đồng tool và ca demo](../docs/implementation/mcp-infographic/README.md).
