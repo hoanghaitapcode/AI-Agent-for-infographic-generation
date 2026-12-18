@@ -66,3 +66,15 @@ func TestFormatInfographicPrompt_English(t *testing.T) {
 		t.Errorf("expected proper nouns directive, got: %s", formatted)
 	}
 }
+
+func TestPosterBackgroundPreservesZonesWithoutTypographyDirectives(t *testing.T) {
+	const header = "InfoCraft text-free background v1\n"
+	input := header + "{\"title\":\"Hà Nội\"}\nKeep top 20% empty"
+	out := provider.FormatInfographicPrompt(input)
+	if strings.Contains(out, "In-Image Language") || !strings.Contains(out, "Never draw letters") || !strings.Contains(out, "Hà Nội") || !strings.HasSuffix(out, "Keep top 20% empty") {
+		t.Fatal(out)
+	}
+	if !strings.Contains(provider.FormatInfographicPrompt(header+"ordinary text"), "In-Image Language") {
+		t.Fatal("ordinary prompts must still get language instructions")
+	}
+}

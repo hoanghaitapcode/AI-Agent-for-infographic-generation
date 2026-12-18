@@ -23,7 +23,7 @@ const (
 	maxImageBytes    = 12 << 20
 	maxImagePixels   = 64_000_000
 	maxResponseBytes = 20 << 20
-	maxPromptBytes   = 64 << 10
+	MaxPromptBytes   = 64 << 10
 	maxErrorBytes    = 64 << 10
 	defaultTimeout   = 3 * time.Minute
 )
@@ -132,7 +132,7 @@ func validateCall(ctx context.Context, key string, o Options) error {
 			return failure(InvalidAPIKey)
 		}
 	}
-	if strings.TrimSpace(o.Prompt) == "" || len(o.Prompt) > maxPromptBytes || !utf8.ValidString(o.Prompt) {
+	if strings.TrimSpace(o.Prompt) == "" || len(o.Prompt) > MaxPromptBytes || !utf8.ValidString(o.Prompt) {
 		return failure(InvalidRequest)
 	}
 	return nil

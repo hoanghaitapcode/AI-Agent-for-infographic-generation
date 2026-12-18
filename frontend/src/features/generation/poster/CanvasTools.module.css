@@ -1,0 +1,91 @@
+.overlay {
+  --selection: #087956;
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  user-select: none;
+}
+
+.region {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--selection);
+  touch-action: none;
+  container-type: size;
+}
+.overlay .region:enabled { cursor: move; }
+.overlay .region[data-fixed] { cursor: pointer; }
+.region:enabled:is(:hover, :focus-visible, [data-editing]) {
+  outline: 2px solid var(--selection);
+  box-shadow: 0 0 0 3px #fff9;
+}
+.region[data-editing] { z-index: 1; }
+.region[data-fixed] { outline-style: dashed; }
+.region:focus-visible { outline-offset: 2px; }
+
+.corner, .rotate {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  touch-action: none;
+}
+.corner::after, .rotate {
+  background: white;
+  border: 2px solid var(--selection);
+  box-shadow: 0 1px 3px #0003;
+}
+.corner::after { content: ""; width: 11px; height: 11px; border-radius: 50%; }
+.corner[data-handle=nw] { left: -11px; top: -11px; cursor: nwse-resize; }
+.corner[data-handle=ne] { right: -11px; top: -11px; cursor: nesw-resize; }
+.corner[data-handle=sw] { left: -11px; bottom: -11px; cursor: nesw-resize; }
+.corner[data-handle=se] { right: -11px; bottom: -11px; cursor: nwse-resize; }
+.rotate { left: calc(50% - 11px); bottom: calc(100% + 7px); cursor: grab; }
+.rotate[data-above=true] { top: calc(100% + 7px); bottom: auto; }
+.rotate:active { cursor: grabbing; }
+@container (width < 38px) or (height < 24px) {
+  .corner:not([data-handle=se]) { display: none; }
+}
+
+.vertical, .horizontal {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: #ca1687;
+  box-shadow: 0 0 0 1px #fff8;
+}
+.vertical { inset-block: 0; width: 1px; }
+.horizontal { inset-inline: 0; height: 1px; }
+
+.tools {
+  position: absolute;
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  padding: 4px;
+  width: min(180px, 100% - 6px);
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: 0 3px 14px #091c2033;
+}
+.tools button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border-radius: 7px;
+}
+.tools button[data-command=delete] { color: var(--destructive); }
+.tools button:disabled { opacity: .36; cursor: default; }
+.tools button:enabled:hover { background: var(--accent); }
+.tools button:focus-visible { outline: 2px solid var(--ring); }
+@media (pointer: coarse) {
+  .corner::after { width: 14px; height: 14px; }
+}

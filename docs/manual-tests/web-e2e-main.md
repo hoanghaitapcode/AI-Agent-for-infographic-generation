@@ -93,3 +93,21 @@ Kết quả thực tế và kỳ vọng:
 
 Không đưa mật khẩu, connection string hoặc API key vào phần ghi nhận.
 
+
+## So sánh Canvas với HTML/CSS trong Studio
+
+Trong một thiết kế thử, chọn **Tạo nội dung → Sinh nền và chèn chữ**. Kiểm tra trên Chrome trước. Bản xem trước và ảnh tải xuống dùng chung một PNG 1080 × 1350. Cả hai cách dựng dùng cùng ảnh nền, nội dung, khung chữ và thứ tự lớp. Canvas đo chữ theo quy tắc của trình chỉnh sửa. HTML/CSS dùng cách ngắt dòng của trình duyệt và cân bằng dòng tiêu đề. HTML được dựng từ các lớp dữ liệu, không nhận mã HTML hay CSS do AI viết.
+
+1. Mở **Góc vườn ban mai**. Xuất PNG, chuyển từ **Canvas** sang **HTML/CSS** và xuất lần nữa. So vùng cắt ảnh, khoảng cách chữ và chỗ ngắt dòng ở tiêu đề. Hai lần xuất phải giữ đúng dấu, kể cả khi chọn một khung chữ. Phần chọn khung chỉ hiện khi chỉnh sửa.
+2. Thử **Giấy cũ thành giấy mới** (trình tự) và **Hai cách pha cà phê** (so sánh). Ba mẫu chữ dùng chung nền vườn để kiểm tra bố cục miễn phí. Chọn nền từ lịch sử ảnh hoặc tạo nền mới nếu muốn đánh giá độ phù hợp của minh họa.
+3. Thử nhập từng mục, hoặc dán nguồn công khai rồi nhấn **Chia nội dung bằng Gemini**. Bước này dùng `GEMINI_API_KEY` của backend. Kiểm tra 2–4 mục, số liệu và phong cách trước khi tạo ảnh. Nếu phản hồi lỗi, các mục đang chỉnh sửa phải còn nguyên.
+4. **Tạo nền không chữ** gửi tiêu đề, các mục, phong cách và vùng dành cho hình/chữ qua job tạo ảnh hiện có. GPTi2 dùng khổ 768 × 1024, các nhà cung cấp khác dùng mặc định. Nguồn phí theo lựa chọn của Studio. Khi dùng mock chỉ có ảnh giữ chỗ. Khi dùng dịch vụ thật chỉ tạo một lần rồi đổi bộ dựng để so sánh trên cùng ảnh. Kiểm tra riêng việc ảnh có chữ thừa hoặc lấn vào chú thích cuối trang.
+5. Chọn một tiêu đề, sửa nội dung, cỡ, màu, căn lề và phông toàn trang. Kéo khung hoặc dùng mũi tên, giữ Shift để đổi kích thước. Chữ tràn phải chặn lưu và xuất. **Dàn lại khung** tính lại kích thước theo nội dung và đặt lại định dạng.
+6. **Lưu vào thiết kế → Lưu phiên bản** thay bố cục hiện tại bằng nền và các lớp chữ trong một revision mới. Khi lưu nền mẫu, Studio tải ảnh mẫu vào kho tài sản của dự án. Tải lại, kiểm tra cả **Lớp chữ** lẫn hai bộ dựng. Nội dung nguồn và lựa chọn bộ dựng không thuộc tài liệu đã lưu. Thử lưu từ tab cũ và kiểm tra bản nháp không bị mất khi gặp lỗi xung đột.
+
+Chạy kiểm thử tự động từ `frontend` khi Next đang chạy. Các yêu cầu API trong Playwright dùng fixture.
+
+```sh
+npm test -- src/features/generation/poster
+npx playwright test --config tests/generation/playwright.config.mts -g 'poster:'
+```

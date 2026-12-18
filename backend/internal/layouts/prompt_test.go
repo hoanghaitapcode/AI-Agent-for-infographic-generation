@@ -51,3 +51,45 @@ func TestProviderGuidanceAcrossSources(t *testing.T) {
 		}
 	}
 }
+
+func TestPosterUsesLayoutWithoutPrintingItsLabels(t *testing.T) {
+	const prompt = "InfoCraft text-free background v1\n{\"title\":\"Cà phê\"}\nReserve the top."
+	for _, option := range Options() {
+		for _, variant := range append([]Variant{{}}, option.Variants...) {
+			selection := Selection{LayoutID: option.ID, VariantID: variant.ID}
+			background := selection.ProviderPrompt(prompt)
+			if !strings.HasPrefix(background, prompt) || !strings.Contains(background, option.EN) ||
+				!strings.Contains(background, variant.EN) || strings.Contains(background, "Text Placement") ||
+				strings.Contains(background, option.Instruction) {
+				t.Errorf("%+v: unexpected guidance %q", selection, background)
+			}
+			if !strings.Contains(selection.ProviderPrompt("ordinary prompt"), "Text Placement") {
+				t.Errorf("%+v lost ordinary text guidance", selection)
+			}
+		}
+	}
+	if got := (Selection{}).ProviderPrompt(prompt); got != prompt {
+		t.Fatal("unexpected freeform guidance")
+	}
+}
+
+func TestPosterStyleIsArtOnlyWhilePlannerReceivesTypography(t *testing.T) {
+	const source = "InfoCraft text-free background v1\n{\"title\":\"Món ngon Hà Nội\"}\nReserve the top 20%."
+	for _, style := range Styles() {
+		s := Selection{StyleID: style.ID, LayoutID: "binary-comparison", VariantID: "before-after"}
+		prompt, ok := s.BackgroundPrompt(source)
+		recipe := styles.recipes[style.ID].sections
+		if !ok || !strings.Contains(prompt, "Before-After") || !strings.Contains(prompt, "Reserve the top 20%.") ||
+			!strings.Contains(prompt, recipe["Visual Elements"]) || !strings.Contains(prompt, recipe["Color Palette"]) ||
+			strings.Contains(prompt, recipe["Typography"]) || strings.Contains(prompt, "Text Placement:") {
+			t.Errorf("wrong poster guidance for %s: %s", style.ID, prompt)
+		}
+		if guidance := s.PlanningGuidance(); !strings.Contains(guidance, recipe["Typography"]) ||
+			strings.Contains(guidance, "Suggested visual styles") {
+			t.Errorf("planner lost explicit style %s", style.ID)
+		}
+	}
+	if _, ok := (Selection{}).BackgroundPrompt("InfoCraft text-free background v1\nnull\nordinary source"); ok {
+		t.Error("unrecognized input skipped the ordinary compiler")
+	}
+}

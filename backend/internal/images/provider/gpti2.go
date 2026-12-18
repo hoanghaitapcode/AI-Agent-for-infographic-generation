@@ -198,8 +198,8 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	}
 
 	formattedPrompt := req.Prompt
-	if !req.IllustrationOnly {
-		formattedPrompt = FormatInfographicPrompt(req.Prompt)
+	if !req.Compiled && !req.IllustrationOnly {
+		formattedPrompt = formatGenerationPrompt(req.Prompt, req.Styled)
 	}
 	payload := gpti2Request{
 		Model:      a.cfg.Model,

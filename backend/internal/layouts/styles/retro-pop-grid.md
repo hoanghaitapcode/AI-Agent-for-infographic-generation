@@ -1,0 +1,31 @@
+# retro-pop-grid
+
+A vintage print treatment with thick dividers and rhythmic geometric patterns.
+
+## Color Palette
+
+Print in rust, mustard, pool blue and dense black on lightly tinted paper. Alternate
+bold and quiet panels for contrast.
+
+## Visual Elements
+
+Frame the assigned content areas with consistent dark rules. Add a small patch of
+dots or offset color at an illustration edge. Keep the selected reading order even
+when panel sizes vary.
+
+## Typography
+
+Use strong display lettering for the main message and a smaller, simple face for
+labels. Keep registration effects off the text.
+
+## Style Enforcement
+
+Use flat ink shapes and let patterns stop at panel boundaries.
+
+## Avoid
+
+Do not add decorative slogans or labels in a different language.
+
+## Best For
+
+Consumer comparisons, illustrated reference cards and poster-like summaries.

@@ -45,7 +45,8 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   onBusyChange?: (busy: boolean) => void;
 }) {
   const t = useTranslations("batch");
-  const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const locale = useLocale();
+  const labels = imageBillingCopy[locale === "vi" ? "vi" : "en"];
   const billingLabel = (billing?: ImageBilling) => billing?.source === "user"
     ? t("personalSource", { provider: labels.providers[billing.provider] })
     : labels.platform;
@@ -132,6 +133,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
         <div>
           <p role="status" aria-live="polite" className={styles.progress}>{t("progress", { done, total: batch.pages.length })}</p>
           <p className={styles.state} data-status={batch.status}>{t(`status.${batch.status}`)}</p>
+          {batch.styleId && <p className={styles.note}>{capability.styles?.find(style => style.id === batch.styleId)?.[locale === "vi" ? "vi" : "en"] ?? batch.styleId}</p>}
           {batch.providerMode === "real" && <p className={styles.note}>{t("lockedSource", { source: billingLabel(batch.imageBilling) })}</p>}
           {stale && <p className={styles.note}>{t("staleOutline")}</p>}
           {unknown && active && <p className={styles.note}>{t("unknownHelp")}</p>}
@@ -209,7 +211,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
         capability={capability} accountScope={b.accountScope} pending={pendingStart}
         count={pageCount} busy={busy} canStart={canStart} message={message} credentialRejected={error === "image_credential_not_found"}
         clearError={b.clearError} onCancel={() => setDialog(null)}
-        onConfirm={billing => void confirm(() => b.start(billing))} />}
+        onConfirm={(billing, styleId) => void confirm(() => b.start(billing, styleId))} />}
     </Modal>
 
     <Modal open={dialog?.kind === "abandon"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}

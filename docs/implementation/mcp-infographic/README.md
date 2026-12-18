@@ -42,7 +42,7 @@ Các job đã tạo với lớp chữ vẫn có thể xuất bản lưu bằng `
 
 Trong chat mới, người dùng có thể gửi file và nói “sửa ảnh này”. Agent gọi `match_infographic_version` với SHA-256 tính từ file gốc hoặc nội dung file dạng base64. Backend xác định tài khoản từ token MCP và tìm trong các project của tài khoản đó. Nếu biết project hoặc artifact, agent gửi thêm ID tương ứng để thu hẹp phạm vi.
 
-Khi một phiên bản khớp chính xác, tool trả `projectId`, `artifactId` và `sourceVersionId` để agent sửa tiếp trong đúng artifact. Khi nhiều phiên bản khớp, agent đưa tên project, tên artifact và số phiên bản để người dùng chọn. Nếu không khớp hoặc client chỉ cung cấp ảnh xem trước, agent hỏi lại trước khi chỉnh. Tool cũng nhận diện các PNG do MCP xuất sau migration `00023`. Với PNG xuất từ Editor, phiên bản nguồn là ảnh minh họa dùng để dựng PNG đó.
+Khi một phiên bản khớp chính xác, tool trả `projectId`, `artifactId` và `sourceVersionId` để agent sửa tiếp trong đúng artifact. Khi nhiều phiên bản khớp, agent đưa tên project, tên artifact và số phiên bản để người dùng chọn. Nếu không khớp hoặc client chỉ cung cấp ảnh xem trước, agent hỏi lại trước khi chỉnh. Tool cũng nhận diện các PNG do MCP xuất sau migration `00025`. Với PNG xuất từ Editor, phiên bản nguồn là ảnh minh họa dùng để dựng PNG đó.
 
 1. Sau khi trả ảnh, agent giữ `projectId`, `artifactId` và `versionId` từ `get_infographic_png` hoặc `get_infographic_job`. Khi người dùng nói “Đổi nền ảnh này sang xanh”, agent gọi `edit_infographic` với hai ID của thiết kế, `sourceVersionId` của ảnh nguồn, `prompt` chỉnh sửa và `idempotencyKey` mới cho lượt sửa. Gửi lại cùng lượt sửa thì dùng lại khóa.
 2. `edit_infographic` dùng phí nền tảng và tạo job trong cùng artifact. Khi job thành công, `get_infographic_png` trả ảnh và `versionId` mới. Với ảnh PNG hoàn chỉnh, provider sửa trực tiếp ảnh chứa cả chữ và minh họa. Với Canvas Editor, ảnh nguồn là phần minh họa và các lớp chữ vẫn chỉnh trong Editor.
@@ -167,7 +167,7 @@ Khi có staging HTTPS, chạy lại câu chat trên với địa chỉ API và w
 
 ### MCP-02 · Cấu hình và bàn giao kế hoạch cho worker
 
-Áp dụng migration [00021](../../../backend/db/migrations/00021_mcp_design_plan.sql) bằng Goose trước khi chạy backend mới. Cấu hình trong `backend/.env`, dùng `GEMINI_API_KEY` của backend và khởi động lại API. Kết nối lại client để cập nhật mô tả công cụ.
+Áp dụng migration [00024](../../../backend/db/migrations/00024_mcp_design_plan.sql) bằng Goose trước khi chạy backend mới. Cấu hình trong `backend/.env`, dùng `GEMINI_API_KEY` của backend và khởi động lại API. Kết nối lại client để cập nhật mô tả công cụ.
 
 ```dotenv
 INFOCRAFT_MCP_GEMINI_PLANNING=true
@@ -228,7 +228,7 @@ Test Playwright bao phủ các kích thước 320, 390 và 1440 px. Thao tác k�
 
 ### MCP-06 · Kiểm tra tích hợp trước khi merge
 
-Migration MCP dùng `00021_mcp_design_plan.sql`. Phiên bản `00020` trên `main` thuộc BYOK Batch. Nếu từng chạy bản MCP cũ có migration MCP số `00020` trên PostgreSQL thử dùng một lần, tạo lại DB thử từ bộ migration mới. Với DB cần giữ dữ liệu đã chạy bản MCP cũ, xác minh schema và lịch sử Goose trước khi nâng cấp vì Goose chỉ phân biệt theo số phiên bản.
+Migration MCP dùng `00024_mcp_design_plan.sql`. Phiên bản `00020` trên `main` thuộc BYOK Batch. Nếu từng chạy bản MCP cũ có migration MCP số `00020` trên PostgreSQL thử dùng một lần, tạo lại DB thử từ bộ migration mới. Với DB cần giữ dữ liệu đã chạy bản MCP cũ, xác minh schema và lịch sử Goose trước khi nâng cấp vì Goose chỉ phân biệt theo số phiên bản.
 
 ### Tiêu chí hoàn thành demo
 

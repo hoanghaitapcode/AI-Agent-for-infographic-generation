@@ -36,6 +36,7 @@ const (
 
 // GenerationBatch is the public view of a batch and its page mapping.
 type GenerationBatch struct {
+	StyleID              string                  `json:"styleId,omitempty"`
 	ImageBilling         *imagebilling.Selection `json:"imageBilling,omitempty"`
 	ID                   string                  `json:"id"`
 	ProjectID            string                  `json:"projectId"`
@@ -104,8 +105,8 @@ func batchFromRows(row dbgen.GenerationBatch, pages []dbgen.GenerationBatchPage)
 		return GenerationBatch{}, err
 	}
 	batch := GenerationBatch{
-		ImageBilling: billing,
-		ID:           row.ID.String(), ProjectID: row.ProjectID.String(), ArtifactID: row.ArtifactID.String(),
+		StyleID: row.StyleID, ImageBilling: billing,
+		ID: row.ID.String(), ProjectID: row.ProjectID.String(), ArtifactID: row.ArtifactID.String(),
 		ApprovedOutlineID: row.ApprovedOutlineID.String(), ContentHash: row.ContentHash,
 		BaseWorkspaceVersion: row.BaseWorkspaceVersion, CompilerVersion: row.CompilerVersion,
 		ProviderMode: row.ProviderMode, Status: row.Status, IdempotencyKey: row.IdempotencyKey.String(),

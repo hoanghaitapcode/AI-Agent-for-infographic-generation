@@ -698,6 +698,20 @@
       "failed": "Tạo ảnh chưa thành công. Bạn có thể thử lại.",
       "cancelled": "Yêu cầu tạo ảnh đã bị hủy. Bạn có thể thử lại."
     },
+    "designPreparation": {
+      "design_analysis_unavailable": {
+        "title": "Chưa phân tích được nội dung",
+        "help": "Chưa gửi yêu cầu tạo ảnh. Mô tả và lựa chọn của bạn vẫn còn. Hãy thử lại sau."
+      },
+      "design_content_invalid": {
+        "title": "Không thể xác minh nội dung đã phân tích",
+        "help": "Chưa gửi yêu cầu tạo ảnh. Hãy mô tả rõ chủ đề và kiểm tra lại các dữ kiện trước khi thử lại."
+      },
+      "design_prompt_too_long": {
+        "title": "Nội dung thiết kế vượt giới hạn của nhà cung cấp",
+        "help": "Chưa gửi yêu cầu tạo ảnh. Hãy rút gọn mô tả hoặc chia nội dung thành nhiều ảnh."
+      }
+    },
     "errorCodes": {
       "insufficient_balance": "Số dư tài khoản AI không đủ",
       "invalid_api_key": "Khóa API không hợp lệ hoặc đã hết hạn",

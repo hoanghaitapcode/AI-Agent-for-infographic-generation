@@ -45,6 +45,7 @@ type Result struct {
 // Input fields are optional on create; PATCH requires at least one field.
 // Prompt is a draft and never changes the document revision or version history.
 type Input struct {
+	DraftStyle *string `json:"styleId,omitempty"`
 	layouts.Selection
 	Name   *string `json:"name,omitempty"`
 	Prompt *string `json:"prompt,omitempty"`
@@ -57,6 +58,9 @@ var (
 )
 
 func validate(input Input) (Input, error) {
+	if input.DraftStyle != nil {
+		input.StyleID = *input.DraftStyle
+	}
 	if input.Prompt == nil && input.Selection != (layouts.Selection{}) {
 		return input, ErrInvalidPrompt
 	}
@@ -74,12 +78,12 @@ func validate(input Input) (Input, error) {
 }
 
 // Explicit projections keep this package independent of generated document models.
-const columns = `d.id, d.project_id, d.name, d.last_prompt, d.last_layout_id, d.last_variant_id, d.revision, d.created_at, d.updated_at, d.spec`
+const columns = `d.id, d.project_id, d.name, d.last_prompt, d.last_layout_id, d.last_variant_id, d.last_style_id, d.revision, d.created_at, d.updated_at, d.spec`
 
 func scan(row interface{ Scan(...any) error }) (Result, error) {
 	var result Result
 	m := &result.Artifact
-	err := row.Scan(&m.ID, &m.ProjectID, &m.Name, &m.Prompt, &m.LayoutID, &m.VariantID, &m.Revision, &m.CreatedAt, &m.UpdatedAt, &result.Document)
+	err := row.Scan(&m.ID, &m.ProjectID, &m.Name, &m.Prompt, &m.LayoutID, &m.VariantID, &m.StyleID, &m.Revision, &m.CreatedAt, &m.UpdatedAt, &result.Document)
 	if err != nil {
 		return Result{}, err
 	}
@@ -192,7 +196,7 @@ func CreateTx(ctx context.Context, tx pgx.Tx, project pgtype.UUID, input Input) 
 	if err != nil {
 		return Result{}, err
 	}
-	result, err := scan(tx.QueryRow(ctx, `INSERT INTO public.documents AS d (id,project_id,name,last_prompt,spec,last_layout_id,last_variant_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+columns, id, project, name, prompt, spec, input.LayoutID, input.VariantID))
+	result, err := scan(tx.QueryRow(ctx, `INSERT INTO public.documents AS d (id,project_id,name,last_prompt,spec,last_layout_id,last_variant_id,last_style_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+columns, id, project, name, prompt, spec, input.LayoutID, input.VariantID, input.StyleID))
 	if err != nil {
 		return Result{}, err
 	}
@@ -215,7 +219,7 @@ func (s *Service) Update(ctx context.Context, owner, project, artifact pgtype.UU
 		return Metadata{}, err
 	}
 	defer tx.Rollback(context.Background())
-	result, err := scan(tx.QueryRow(ctx, `UPDATE public.documents AS d SET name=COALESCE($3,name), last_prompt=COALESCE($4,last_prompt), last_layout_id=CASE WHEN $4::text IS NULL THEN last_layout_id ELSE $5 END, last_variant_id=CASE WHEN $4::text IS NULL THEN last_variant_id ELSE $6 END, updated_at=clock_timestamp() WHERE project_id=$1 AND id=$2 RETURNING `+columns, project, artifact, input.Name, input.Prompt, input.LayoutID, input.VariantID))
+	result, err := scan(tx.QueryRow(ctx, `UPDATE public.documents AS d SET name=COALESCE($3,name), last_prompt=COALESCE($4,last_prompt), last_layout_id=CASE WHEN $4::text IS NULL THEN last_layout_id ELSE $5 END, last_variant_id=CASE WHEN $4::text IS NULL THEN last_variant_id ELSE $6 END, last_style_id=COALESCE($7,last_style_id), updated_at=clock_timestamp() WHERE project_id=$1 AND id=$2 RETURNING `+columns, project, artifact, input.Name, input.Prompt, input.LayoutID, input.VariantID, input.DraftStyle))
 	if err != nil {
 		return Metadata{}, err
 	}

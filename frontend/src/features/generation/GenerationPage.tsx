@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { useImageGeneration } from "./useImageGeneration";
+import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
+import { useDesignSuggestions } from "./useDesignSuggestions";
 import { LayoutPicker } from "./LayoutPicker";
+import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { useImageVersions } from "./useImageVersions";
@@ -46,6 +48,9 @@ import type { NavigationState } from "@/types/navigation";
 import type { Project } from "@/features/projects/types";
 import type { Artifact } from "@/features/artifacts/types";
 import type { DocumentSpec } from "@/features/editor/types";
+import { PosterStudio } from "./poster/PosterStudio";
+import { isPoster, recoverPlan } from "./poster/model";
+import posterStyles from "./poster/poster.module.css";
 import { SavedDocumentExport } from "./SavedDocumentExport";
 
 const EXAMPLES = ["nature", "education", "technology"] as const;
@@ -113,6 +118,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const waiting = Boolean(attempt?.jobId && (!job || job.status === "queued" || job.status === "running"));
   const unresolved = Boolean(attempt && !attempt.jobId);
   const accountScope = generation.accountScopeKey;
+  const suggestions = useDesignSuggestions({
+    projectId, accountScope, locale, prompt: generation.prompt, layouts: capability.layouts, styles: capability.styles,
+  });
   const [choice, setChoice] = useState<{ scope: string; value: ImageBillingSelection } | null>(null);
   const [manager, setManager] = useState<{ scope: string; provider: ImageProvider } | null>(null);
   const privateProviders = capability.byokProviders ?? NO_PERSONAL_PROVIDERS;
@@ -174,8 +182,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const images = generation.document?.elements.filter(element => element.kind === "image") ?? [];
   const edit = useImageEdit(projectId, artifactId, generation.sessionScope);
   const [editDraftDirty, setEditDraftDirty] = useState(false);
-  const navigationDirty = generation.promptDirty || editDraftDirty;
-  const navigationBusy = Boolean(busy || generation.savingPrompt || edit.busy === "uploading" || edit.busy === "submitting");
+  const [posterState, setPosterState] = useState<NavigationState>({ dirty: false, busy: false });
+  const [posterChoice, setPosterChoice] = useState<boolean>();
+  const [discardPoster, setDiscardPoster] = useState(false);
+  const posterAttempt = Boolean(recoverPlan(attempt?.prompt));
+  const resumePoster = posterAttempt || (isPoster(generation.document) &&
+    (!attempt || attempt.baseRevision < (generation.document?.revision ?? 0)) && !unresolved && !pollError);
+  const poster = Boolean(artifactId && generation.sessionOwnerId && generation.document && (posterChoice ?? resumePoster));
+  const navigationDirty = generation.promptDirty || editDraftDirty || posterState.dirty;
+  const navigationBusy = Boolean(posterState.busy || busy || generation.savingPrompt || edit.busy === "uploading" || edit.busy === "submitting");
   const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
   const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId, editedJob?.versionId);
   const selectedVersion = history.selected;
@@ -195,15 +210,22 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const isEditedResult = Boolean(openedEditAsset || visibleVersion?.operation === "edit" || (!visibleVersion && editFallback));
   const hasResult = Boolean(resultAsset);
   const pending = waiting || busy === "generate";
-  const canGenerate = generation.sessionReady && !busy && !waiting && !pollError &&
+  const styleAvailable = !generation.imageDraft.styleId ||
+    capability.styles?.some(item => item.id === generation.imageDraft.styleId);
+  const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
   const failedCode = failed && knownGenerationErrorCodes.find(code => code === job.errorCode) || undefined;
-  const failureTitle = failedCode
-    ? getPromptErrorTitle(failedCode, generation.prompt, t(`errorCodes.${failedCode}`))
-    : t(`statuses.${job?.status ?? "failed"}`);
-  const failureDetail = getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
+  const preparation = failed && designPreparationErrors.find(code => code === job.errorCode);
+  const failureTitle = preparation
+    ? t(`designPreparation.${preparation}.title`)
+    : failedCode
+      ? getPromptErrorTitle(failedCode, generation.prompt, t(`errorCodes.${failedCode}`))
+      : t(`statuses.${job?.status ?? "failed"}`);
+  const failureDetail = preparation
+    ? t(`designPreparation.${preparation}.help`)
+    : getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
   const unknownOutcome = job?.errorCode === "provider_outcome_unknown";
   const personalResultFailure = failed && attempt?.imageBilling?.source === "user" && [
     "invalid_image_data", "invalid_image", "provider_no_image", "provider_response_too_large",
@@ -228,7 +250,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const revision = generation.document?.revision;
   useEffect(() => {
     if (!loading && artifactId && revision && !generation.promptDirty) {
-      onArtifactChanged?.(artifactId, { revision, layoutId: undefined, variantId: undefined, ...generation.imageDraft });
+      onArtifactChanged?.(artifactId, { revision, styleId: undefined, layoutId: undefined, variantId: undefined, ...generation.imageDraft });
     }
   }, [onArtifactChanged, artifactId, revision, generation.imageDraft, generation.promptDirty, loading]);
   useEffect(() => {
@@ -237,6 +259,51 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [navigationDirty]);
+
+  function retryGeneration() {
+    // Keep the selected payment source when a definitive retry clears the frozen request.
+    if (attempt?.imageBilling && accountScope) setChoice({ scope: accountScope, value: attempt.imageBilling });
+    void generation.generate();
+  }
+
+  const billingControls = <>
+    {showBilling && <div ref={billingBlock} tabIndex={-1} className={styles.optionsSection}>
+      <ImageBillingSelect
+        value={displayedBilling}
+        onChange={value => {
+          if (!accountScope) return;
+          generation.clearBillingError();
+          setChoice({ scope: accountScope, value });
+        }}
+        credentials={credentials.state}
+        platformAvailable={platformAvailable}
+        availableProviders={privateProviders}
+        providerUnavailable={billingText.providerUnavailable}
+        retryLabel={generation.billingError === "provider" ? t("retry") : undefined}
+        disabled={Boolean(busy || waiting || pollError || unresolved || !accountScope)}
+        onManageCredentials={canSelectPrivate ? manageKeys : undefined}
+        onRetryCredentials={canSelectPrivate || generation.billingError === "provider" ? refreshBilling : undefined}
+        error={billingInlineError}
+        labels={labels}
+      />
+      {displayedBilling.source === "platform" && canSelectPrivate && <div>
+        <Button type="button" variant="outline" size="sm" aria-haspopup="dialog"
+          onClick={event => manageKeys(privateProviders[0]!, event.currentTarget)}>{labels.manageCredentials}</Button>
+      </div>}
+    </div>}
+    {!showBilling && hasPrivateProviders && credentials.probe !== "unsupported" && <>
+      {credentials.probe === "loading" && <p className={styles.fieldHelp} role="status">{labels.issues.credentialsLoading}</p>}
+      {credentials.probe === "error" && <div className={styles.notice}>
+        <p role="alert">{labels.issues.credentialsUnavailable}</p>
+        <Button type="button" variant="ghost" size="sm" onClick={credentials.retry}>{labels.retry}</Button>
+      </div>}
+    </>}
+    {!showBilling && billingInlineError && <div className={styles.notice}>
+      <p className={styles.error} role="alert">{billingInlineError}</p>
+      <Button type="button" variant="ghost" size="sm" onClick={refreshBilling}>{t("retry")}</Button>
+    </div>}
+
+  </>;
 
   return <div className={`app-theme ${styles.shell} ${embedded ? styles.embedded : ""}`}>
     {!embedded && <aside className={styles.sidebar}>
@@ -258,21 +325,83 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       {loading ? <Content className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</Content>
         : loadError ? <Content className={styles.loading}><p role="alert" className="text-destructive">{t(loadError)}</p><Button onClick={generation.refresh}>{t("retry")}</Button><Link href="/projects">{t("backProjects")}</Link></Content>
           : <Content id="generation-main" className={styles.main}>
-            <div className={styles.pageHeading}><StudioTitle>{s("title")}</StudioTitle><p>{s("description")}</p></div>
-            <div className={styles.body}>
+            <div className={styles.pageHeading}><StudioTitle>{poster ? locale === "vi" ? "Poster có chữ chỉnh sửa được" : "Editable poster" : s("title")}</StudioTitle>
+              <p>{poster ? locale === "vi" ? "Dùng chung một nền và các lớp chữ để so sánh Canvas với HTML/CSS." : "Compare Canvas and HTML/CSS with the same background and text layers." : s("description")}</p>
+              {artifactId && generation.sessionReady && <div className={posterStyles.switcher + " mt-4"} role="group" aria-label={locale === "vi" ? "Chế độ tạo" : "Creation mode"}>
+                <button type="button" aria-pressed={!poster} disabled={navigationBusy || pending || unresolved || Boolean(pollError)}
+                  onClick={() => posterState.dirty ? setDiscardPoster(true) : setPosterChoice(false)}>{locale === "vi" ? "Sinh nguyên tấm" : "Full image"}</button>
+                <button type="button" aria-pressed={poster} disabled={navigationBusy || pending || unresolved || Boolean(pollError)}
+                  onClick={() => setPosterChoice(true)}>{locale === "vi" ? "Sinh nền và chèn chữ" : "Background with editable text"}</button>
+              </div>}
+            </div>
+            <Modal open={discardPoster} onOpenChange={setDiscardPoster} title={locale === "vi" ? "Bỏ thay đổi chưa lưu?" : "Discard unsaved edits?"}
+              description={locale === "vi" ? "Khi đổi chế độ, các chỉnh sửa chưa lưu trên poster sẽ mất." : "Switching modes removes unsaved poster edits."}>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setDiscardPoster(false)}>{t("cancel")}</Button>
+                <Button onClick={() => { setDiscardPoster(false); setPosterChoice(false); }}>{locale === "vi" ? "Đổi chế độ" : "Switch modes"}</Button>
+              </div>
+            </Modal>
+            <Modal open={Boolean(managerProvider && accountScope)} title={labels.manageCredentials} description={billingText.keyManagerHelp}
+              returnFocusRef={keyManagerOpener} onOpenChange={open => { if (!open) closeKeyManager(); }} footer={<div className="flex justify-end">
+                <Button type="button" variant="outline" onClick={closeKeyManager}>{billingText.closeKeys}</Button>
+              </div>}>
+              {accountScope && managerProvider && <div className="py-3">
+                <ImageCredentialsPanel
+                  key={managerProvider}
+                  accountScopeKey={accountScope}
+                  state={credentials.state}
+                  initialProvider={managerProvider}
+                  onAdd={credentials.add}
+                  onRevoke={credentials.revoke}
+                  onRetry={credentials.retry}
+                  labels={labels}
+                />
+              </div>}
+            </Modal>
+            {poster && generation.document && <div hidden={!generation.sessionReady}>
+              <PosterStudio layouts={capability.layouts} styles={capability.styles} key={generation.sessionOwnerId}
+                projectId={projectId} base={generation.document} generation={generation}
+                history={history} pending={pending} onState={setPosterState}
+                canGenerate={Boolean(generation.sessionReady && !busy && !waiting && !pollError && (unresolved || (selectedAvailable && !generation.billingError)))}
+                onGenerate={background => {
+                  if (unresolved) { retryGeneration(); return; }
+                  void generation.generate({
+                    background,
+                    ...(useGpti2Settings ? { size: "768x1024", quality } : {}),
+                    ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
+                  });
+                }}
+                billing={<>{billingControls}
+                  {useGpti2Settings ? <div className={styles.optionsSection}>
+                    <label className={styles.optionLabel}>{t("quality")} · 768 × 1024
+                      <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => setQuality(e.target.value as ImageQuality)}>
+                        {QUALITY_OPTIONS.map(q => <option key={q.id} value={q.id}>
+                          {(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}
+                          {showEstimate && " · " + formatPriceVnd(getImagePriceVnd("768x1024", q.id))}
+                        </option>)}
+                      </select>
+                    </label>
+                  </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
+                  {generationLocked && <p className={styles.notice}>{tc("unavailableLock")}</p>}
+                </>}
+                status={<>
+                  {(failed || pollError || pending || unknownOutcome) && <div role="status" className={styles.notice}><strong>{statusTitle}</strong><p>{statusHelp}</p>{retryStatus}</div>}
+                  {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
+                  {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}
+                </>} />
+            </div>}
+            <div className={styles.body} hidden={poster}>
               <section ref={promptPanel} tabIndex={-1} className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <h2 id="prompt-heading" className={styles.panelHeading}>{s("promptHeading")}</h2>
                 <form onSubmit={event => {
                   event.preventDefault();
                   if (!canGenerate) return;
                   if (unresolved) {
-                    // A reloaded attempt can be the only record of the selected source.
-                    // Retain it when a definitive retry failure clears the attempt.
-                    if (attempt?.imageBilling && accountScope) setChoice({ scope: accountScope, value: attempt.imageBilling });
-                    void generation.generate();
+                    retryGeneration();
                     return;
                   }
                   void generation.generate({
+                    locale, analysisId: suggestions.review?.analysisId,
                     ...(useGpti2Settings ? { size: currentSize, quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });
@@ -285,7 +414,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
-                  <LayoutPicker projectId={projectId} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
+                  <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
+                  <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
+                    disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
 
                   <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 
@@ -298,41 +429,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     <p id="destination-help" className={styles.fieldHelp}>{s("destinationHelp")}</p>
                   </div>
 
-                  {showBilling && <div ref={billingBlock} tabIndex={-1} className={styles.optionsSection}>
-                    <ImageBillingSelect
-                      value={displayedBilling}
-                      onChange={value => {
-                        if (!accountScope) return;
-                        generation.clearBillingError();
-                        setChoice({ scope: accountScope, value });
-                      }}
-                      credentials={credentials.state}
-                      platformAvailable={platformAvailable}
-                      availableProviders={privateProviders}
-                      providerUnavailable={billingText.providerUnavailable}
-                      retryLabel={generation.billingError === "provider" ? t("retry") : undefined}
-                      disabled={Boolean(busy || waiting || pollError || unresolved || !accountScope)}
-                      onManageCredentials={canSelectPrivate ? manageKeys : undefined}
-                      onRetryCredentials={canSelectPrivate || generation.billingError === "provider" ? refreshBilling : undefined}
-                      error={billingInlineError}
-                      labels={labels}
-                    />
-                    {displayedBilling.source === "platform" && canSelectPrivate && <div>
-                      <Button type="button" variant="outline" size="sm" aria-haspopup="dialog"
-                        onClick={event => manageKeys(privateProviders[0]!, event.currentTarget)}>{labels.manageCredentials}</Button>
-                    </div>}
-                  </div>}
-                  {!showBilling && hasPrivateProviders && credentials.probe !== "unsupported" && <>
-                    {credentials.probe === "loading" && <p className={styles.fieldHelp} role="status">{labels.issues.credentialsLoading}</p>}
-                    {credentials.probe === "error" && <div className={styles.notice}>
-                      <p role="alert">{labels.issues.credentialsUnavailable}</p>
-                      <Button type="button" variant="ghost" size="sm" onClick={credentials.retry}>{labels.retry}</Button>
-                    </div>}
-                  </>}
-                  {!showBilling && billingInlineError && <div className={styles.notice}>
-                    <p className={styles.error} role="alert">{billingInlineError}</p>
-                    <Button type="button" variant="ghost" size="sm" onClick={refreshBilling}>{t("retry")}</Button>
-                  </div>}
+                  {!poster && billingControls}
 
                   {useGpti2Settings ? <div className={styles.optionsSection}>
                     <div className={styles.optionGroup}>
@@ -425,33 +522,17 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
                 </form>
-                <Modal open={Boolean(managerProvider && accountScope)} title={labels.manageCredentials} description={billingText.keyManagerHelp}
-                  returnFocusRef={keyManagerOpener} onOpenChange={open => { if (!open) closeKeyManager(); }} footer={<div className="flex justify-end">
-                    <Button type="button" variant="outline" onClick={closeKeyManager}>{billingText.closeKeys}</Button>
-                  </div>}>
-                  {accountScope && managerProvider && <div className="py-3">
-                    <ImageCredentialsPanel
-                      key={managerProvider}
-                      accountScopeKey={accountScope}
-                      state={credentials.state}
-                      initialProvider={managerProvider}
-                      onAdd={credentials.add}
-                      onRevoke={credentials.revoke}
-                      onRetry={credentials.retry}
-                      labels={labels}
-                    />
-                  </div>}
-                </Modal>
+
               </section>
 
               <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {artifactId && generation.sessionReady && <ImageVersionStrip history={history}
                   pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}
-                {resultAsset ? <GeneratedResult
+                {resultAsset && !poster ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
                   assetId={resultAsset}
-                  applied={visibleVersion ? target?.assetId === visibleVersion.assetId : generation.applied || !job}
+                  applied={visibleVersion ? target?.imageVersionId === visibleVersion.versionId && target.assetId === visibleVersion.assetId : generation.applied || !job}
                   canApply={visibleVersion ? Boolean(target && !target.locks.content) : Boolean(!isEditedResult && job && generation.targetId === job.targetId)}
                   showApply={!isEditedResult || Boolean(visibleVersion && target && !target.locks.content)}
                   busy={busy !== null || pending}

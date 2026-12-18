@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -99,7 +100,7 @@ func TestBatchCompilerBuildsOnePromptPerApprovedPage(t *testing.T) {
 		}
 	}
 	again, err := CompileBatchPrompts(input)
-	if err != nil || again[0] != pages[0] || again[1] != pages[1] {
+	if err != nil || !reflect.DeepEqual(again, pages) {
 		t.Fatal("compiling the same input twice produced different output")
 	}
 }

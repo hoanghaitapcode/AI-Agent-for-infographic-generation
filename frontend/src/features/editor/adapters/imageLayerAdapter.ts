@@ -78,6 +78,7 @@ export async function applyImageResult(
       return {
         ...el,
         assetId: newAssetId,
+        imageVersionId: undefined,
       };
     }
     return el;

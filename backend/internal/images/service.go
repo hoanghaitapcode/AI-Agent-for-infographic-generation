@@ -18,6 +18,7 @@ import (
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 var (
@@ -100,9 +101,13 @@ type Job struct {
 	billing        imagebilling.Selection // intentionally not serialized to API clients
 	billingOwnerID string
 	billingInvalid bool
+	design         *generationDesign
 }
 
 func (j *Job) addSelection(data map[string]any) {
+	if j.StyleID != "" {
+		data["styleId"] = j.StyleID
+	}
 	if j.LayoutID != "" {
 		data["layoutId"] = j.LayoutID
 	}
@@ -148,9 +153,11 @@ type NormalizedGenerationInput struct {
 	billing           imagebilling.Selection
 	billingOwnerID    string
 	legacyFingerprint string
+	design            *generationDesign
 }
 
 type GenerateImageParams struct {
+	stylesDisabled bool
 	layouts.Selection
 	OwnerID          string
 	ProjectID        string
@@ -163,6 +170,9 @@ type GenerateImageParams struct {
 	Quality          string
 	IllustrationOnly bool
 	ImageBilling     *imagebilling.Selection
+	DesignLocale     string
+	OutputLanguage   string
+	ApprovedDesign   *promptpipeline.PromptDesign
 }
 
 type ProviderInfo struct {
@@ -475,6 +485,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		ProviderRequestKey: provReqKey,
 		billing:            input.billing,
 		billingOwnerID:     input.billingOwnerID,
+		design:             input.design,
 	}
 
 	r.jobs[job.ID] = job
@@ -668,6 +679,7 @@ func (r *MemoryRepository) FinalizeJobFailure(ctx context.Context, jobID string,
 	code := errorCode
 	job.ErrorCode = &code
 	job.ErrorMessage = errorMessage
+	job.Retryable = errorCode == "design_analysis_unavailable"
 	job.UpdatedAt = now
 	return true, nil
 }
@@ -743,6 +755,9 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 		return existing.RequestFingerprint == input.Fingerprint
 	}
 
+	if input.design != nil {
+		return false
+	}
 	if strings.HasPrefix(input.Fingerprint, generationFingerprintPrefix) {
 		// Old platform rows did not hash image options. Compare stored values
 		// as well, and use their original hash rather than treating them as v2.
@@ -1359,6 +1374,12 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		kind = JobKindGenerate
 	}
 	payloadMap := map[string]any{"prompt": input.Prompt, "providerMode": provider.ProviderMode}
+	if input.design != nil {
+		payloadMap["generationDesign"] = input.design
+	}
+	if input.StyleID != "" {
+		payloadMap["styleId"] = input.StyleID
+	}
 	if input.LayoutID != "" {
 		payloadMap["layoutId"] = input.LayoutID
 		payloadMap["variantId"] = input.VariantID
@@ -1674,6 +1695,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	var illustrationOnly bool
 	var promptStr, sizeStr, qualityStr, billingOwnerID string
 	var sourceAssetID, sourceVersionID string
+	var design *generationDesign
 	var billing imagebilling.Selection
 	privateProvider := strings.HasPrefix(row.Provider, privateProviderPrefix)
 	billingInvalid := privateProvider
@@ -1693,10 +1715,17 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 			BillingOwner     string          `json:"imageBillingOwnerId"`
 			SourceAsset      string          `json:"sourceAssetId"`
 			ParentVersion    string          `json:"parentVersionId"`
+			Design           json.RawMessage `json:"generationDesign"`
 		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			selection = payload.Selection
 			illustrationOnly = payload.IllustrationOnly
+			if len(payload.Design) > 0 {
+				design = &generationDesign{}
+				if json.Unmarshal(payload.Design, design) != nil {
+					design = &generationDesign{}
+				}
+			}
 			promptStr, sizeStr, qualityStr = payload.Prompt, payload.Size, payload.Quality
 			if payload.ProviderMode != "" && !privateProvider {
 				providerMode = payload.ProviderMode
@@ -1753,7 +1782,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	retryable := false
 	if errorCode != nil {
 		switch *errorCode {
-		case "provider_unavailable", "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs":
+		case "provider_unavailable", "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs", "design_analysis_unavailable":
 			retryable = true
 		}
 	}
@@ -1792,6 +1821,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		billing:            billing,
 		billingOwnerID:     billingOwnerID,
 		billingInvalid:     billingInvalid,
+		design:             design,
 	}
 }
 
@@ -1810,6 +1840,7 @@ type Service struct {
 	adapter               ImageAdapter
 	repo                  Repository
 	enhancer              PromptEnhancer
+	designCache           *promptpipeline.DesignCache
 	validator             *ImageValidator
 	providerMode          string
 	worker                *JobWorker
@@ -2162,6 +2193,10 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	if billing.Source == imagebilling.User {
 		input.billingOwnerID = params.OwnerID
 	}
+	if params.DesignLocale != "" || params.OutputLanguage != "" || params.ApprovedDesign != nil {
+		normalized := promptpipeline.NormalizeInput(promptpipeline.Input{Locale: params.DesignLocale, OutputLanguage: params.OutputLanguage})
+		input.design = &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: params.OwnerID, Locale: normalized.Locale, Language: normalized.OutputLanguage, Approved: params.ApprovedDesign}
+	}
 	input.Fingerprint = computeGenerationFingerprint(params.ProjectID, input)
 
 	// 3. Replay precedes live availability, current revision and revocation
@@ -2179,6 +2214,9 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 4. Validate current document and selected billing only for new jobs.
+	if params.StyleID != "" && (params.stylesDisabled || !layouts.ValidStyle(params.StyleID)) {
+		return nil, ErrProviderUnavailable
+	}
 	if len(docSpec) > 0 {
 		if err := validateTargetElementInSpec(docSpec, params.TargetID, params.BaseRevision); err != nil {
 			return nil, err
@@ -2186,6 +2224,17 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 	if err := s.validateNewBilling(ctx, params.OwnerID, billing); err != nil {
 		return nil, err
+	}
+
+	if input.design != nil {
+		if params.OwnerID == "" {
+			return nil, ErrProjectNotFound
+		}
+		if input.design.Approved == nil {
+			if err := promptpipeline.ValidateInput(promptpipeline.NormalizeInput(promptpipeline.Input{Prompt: params.Prompt, Locale: input.design.Locale, OutputLanguage: input.design.Language})); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	// 5. Reserve generation in an atomic short transaction.
@@ -2224,6 +2273,19 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return job, nil
 	}
 
+	request, prepareErr := prepareImageRequest(ctx, s, job)
+	if prepareErr != nil {
+		var failure *ClassifiedError
+		if !errors.As(prepareErr, &failure) {
+			return job, prepareErr
+		}
+		if err := s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", failure.Message); err != nil {
+			return job, err
+		}
+		job.Status, job.ExecutionPhase, job.ErrorMessage = "failed", "failed", failure.Message
+		return job, nil
+	}
+
 	// Legacy synchronous execution path (kept for backwards-compatibility when worker is not started)
 	// 6. Claim dispatch CAS: reserved -> dispatching
 	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, "reserved")
@@ -2235,13 +2297,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 7. Submit to external adapter using derived provider request key
-	submitRes, submitErr := s.adapter.Submit(ctx, GenerateRequest{
-		Prompt:           job.ProviderPrompt(job.Prompt),
-		IdempotencyKey:   job.ProviderRequestKey,
-		Size:             job.Size,
-		Quality:          job.Quality,
-		IllustrationOnly: job.IllustrationOnly,
-	})
+	submitRes, submitErr := s.adapter.Submit(ctx, request)
 	if submitErr != nil {
 		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())
 		job.Status = "failed"

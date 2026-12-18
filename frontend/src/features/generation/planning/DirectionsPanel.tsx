@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import type { Analysis, Direction, DirectionSet, Source } from "./api";
 import { EvidenceExcerpt } from "./EvidenceExcerpt";
+import { directionColors } from "./presets";
 import styles from "./directions.module.css";
 
 const formatIcons = { list: List, process: ListOrdered, timeline: Milestone, comparison: GitCompareArrows, statistics: BarChart3 };
@@ -79,7 +80,7 @@ export function DirectionsPanel({ analysis, source, directionSet, selectedId, sa
                 <span className={styles.reason} id={`direction-reason-${option.id}`}>{option.reason}</span>
                 <span className={styles.presets}>
                   <span>{t(`style.${option.style}`)}</span>
-                  <span className={styles.palette}><i data-palette={option.palette} aria-hidden="true" />{t(`palette.${option.palette}`)}</span>
+                  <span className={styles.palette}><i data-palette={option.palette} style={{ background: directionColors[option.palette] }} aria-hidden="true" />{t(`palette.${option.palette}`)}</span>
                 </span>
               </label>
               <details className={styles.support}>

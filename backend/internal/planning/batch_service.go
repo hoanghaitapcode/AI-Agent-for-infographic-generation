@@ -15,6 +15,7 @@ import (
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -47,7 +48,10 @@ func (s *Service) EnableGenerationBatches(imageJobs ImageJobs, outlines Approved
 // Configure before starting the coordinator or accepting requests.
 func (s *Service) SetBatchBYOKEnabled(enabled bool) { s.batchBYOKEnabled = enabled }
 
+func (s *Service) SetBatchStylesEnabled(enabled bool) { s.batchStylesDisabled = !enabled }
+
 type batchCapability struct {
+	Styles          []layouts.Style         `json:"styles,omitempty"`
 	BYOKProviders   []imagebilling.Provider `json:"byokProviders,omitempty"`
 	Enabled         bool                    `json:"enabled"`
 	ProviderMode    string                  `json:"providerMode"`
@@ -64,8 +68,13 @@ func (s *Service) batchCapability() batchCapability {
 	if s.batchBYOKEnabled && s.imageJobs != nil {
 		providers = s.imageJobs.ImageBillingProviders()
 	}
+	var styles []layouts.Style
+	if !s.batchStylesDisabled {
+		styles = layouts.Styles()
+	}
 	return batchCapability{
 		BYOKProviders: providers,
+		Styles:        styles,
 		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != "unavailable" || len(providers) > 0),
 		ProviderMode:  mode, MaxPages: batchMaxPages, CompilerVersion: BatchCompilerVersion,
 	}
@@ -81,14 +90,15 @@ var (
 )
 
 type batchInput struct {
+	StyleID      string `json:"styleId,omitempty"`
 	OutlineID    pgtype.UUID
 	ContentHash  string
 	Version      int64
 	ImageBilling *imagebilling.Selection `json:"imageBilling,omitempty"`
 }
 
-// Existing platform request hashes must remain byte-for-byte identical. Only a
-// personal selection adds a field to the hash; the owner is part of the key scope.
+// Empty style and implicit platform billing preserve legacy hashes.
+
 func (input batchInput) fingerprint() ([]byte, error) {
 	selection, err := imagebilling.Normalize(input.ImageBilling)
 	if err != nil {
@@ -274,6 +284,9 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return GenerationBatch{}, err
 	}
+	if (s.batchStylesDisabled && input.StyleID != "") || !layouts.ValidStyle(input.StyleID) {
+		return GenerationBatch{}, invalidRequest("Invalid styleId.")
+	}
 	params, err := s.batchCapability().admit(ctx, q, sc.owner, input.ImageBilling)
 	if err != nil {
 		return GenerationBatch{}, err
@@ -293,6 +306,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	}
 	params.ID, params.OwnerID, params.ProjectID, params.ArtifactID = newID(), sc.owner, sc.project, sc.artifact
 	params.ApprovedOutlineID, params.ContentHash, params.BaseWorkspaceVersion = input.OutlineID, input.ContentHash, input.Version
+	params.StyleID = input.StyleID
 	params.CompilerVersion, params.IdempotencyKey, params.RequestHash = BatchCompilerVersion, key, hash
 	row, err := q.InsertGenerationBatch(ctx, params)
 	if err != nil {
@@ -321,10 +335,14 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if err := json.Unmarshal(saved, &prepared); err != nil {
 			return GenerationBatch{}, err
 		}
+		snapshot, err := json.Marshal(page.DesignSnapshot)
+		if err != nil {
+			return GenerationBatch{}, err
+		}
 		if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
 			BatchID: row.ID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
 			OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
-			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID,
+			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID, DesignSnapshot: snapshot,
 		}); err != nil {
 			return GenerationBatch{}, err
 		}
@@ -525,6 +543,7 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 			for _, element := range spec.Elements {
 				if element["id"] == page.TargetID {
 					element["assetId"] = page.AssetID.String()
+					delete(element, "imageVersionId")
 				}
 			}
 			return spec, nil

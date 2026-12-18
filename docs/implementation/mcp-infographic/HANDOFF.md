@@ -1,6 +1,6 @@
 # Bàn giao InfoCraft MCP
 
-**Hiện trạng ngày 17/12/2026.** MCP-00 đến MCP-06 đã triển khai và kiểm tra, đồng thời đã bổ sung luồng chọn đầu ra (PNG hoàn chỉnh / Canvas Editor), gợi ý bố cục (`suggest_infographic_layouts`), xuất PNG qua MCP (`get_infographic_png`), chỉnh ảnh theo phiên bản (`edit_infographic`, `list_infographic_versions`), nhận diện file ảnh gốc (`match_infographic_version` + migration `00023`) và công cụ CLI `cmd/mcp-smoke`. Luồng từ chat đến Editor và PNG chạy được trên môi trường cục bộ riêng. Benchmark đã dùng Gemini và GPTi2 thật. Commit nền `f99c219` trên `feat/mcp` đã qua cả bốn job CI; các thay đổi mới đang ở `feat/mcp` sẵn sàng để đồng đội kiểm thử trước khi nghiệm thu staging HTTPS và production. [Commit nền](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/commit/f99c219b396232d9551b7522674f4000c36821bc) · [GitHub Actions](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/actions/runs/49755971458)
+**Hiện trạng ngày 17/12/2026.** MCP-00 đến MCP-06 đã triển khai và kiểm tra, đồng thời đã bổ sung luồng chọn đầu ra (PNG hoàn chỉnh / Canvas Editor), gợi ý bố cục (`suggest_infographic_layouts`), xuất PNG qua MCP (`get_infographic_png`), chỉnh ảnh theo phiên bản (`edit_infographic`, `list_infographic_versions`), nhận diện file ảnh gốc (`match_infographic_version` + migration `00025`) và công cụ CLI `cmd/mcp-smoke`. Luồng từ chat đến Editor và PNG chạy được trên môi trường cục bộ riêng. Benchmark đã dùng Gemini và GPTi2 thật. Commit nền `f99c219` trên `feat/mcp` đã qua cả bốn job CI; các thay đổi mới đang ở `feat/mcp` sẵn sàng để đồng đội kiểm thử trước khi nghiệm thu staging HTTPS và production. [Commit nền](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/commit/f99c219b396232d9551b7522674f4000c36821bc) · [GitHub Actions](https://github.com/hoanghaitapcode/AI-Agent-for-infographic-generation/actions/runs/49755971458)
 
 ## 1. Chức năng đã bàn giao
 
@@ -62,7 +62,7 @@ MCP xác thực tài khoản từ Bearer. Editor xác thực lại bằng cookie
 
 ### Dựng môi trường
 
-1. Dùng PostgreSQL thử riêng hoặc một nhánh database Supabase dành cho kiểm thử. Cấu hình `backend/.env` từ mẫu và chạy Goose đến phiên bản mới nhất (`00023`). Trên nhánh ghép, `00020` thuộc BYOK Batch. Một số database ghi `00021` đã áp dụng nhưng vẫn thiếu `mcp_requests.design_plan`; migration `00022` tự bổ sung cột này nếu thiếu. Migration `00023` bổ sung bảng fingerprint để `match_infographic_version` nhận diện PNG xuất từ MCP. Worker ảnh đọc chung bảng `jobs`, nên chỉ chạy worker mock trên database dành riêng cho kiểm thử. [Cài đặt và migration backend](../../../backend/README.md)
+1. Dùng PostgreSQL thử riêng hoặc một nhánh database Supabase dành cho kiểm thử. Cấu hình `backend/.env` từ mẫu và chạy Goose đến phiên bản mới nhất (`00026`). Trên nhánh ghép, `00020` thuộc BYOK Batch. Các version `00021`–`00023` thuộc main; migration `00024` bổ sung cột `mcp_requests.design_plan` nếu thiếu. Migration `00025` bổ sung bảng fingerprint để `match_infographic_version` nhận diện PNG xuất từ MCP. Migration `00026` bổ sung schema main còn thiếu trên DB đã dùng số version cũ của MCP. Worker ảnh đọc chung bảng `jobs`, nên chỉ chạy worker mock trên database dành riêng cho kiểm thử. [Cài đặt và migration backend](../../../backend/README.md)
 2. Đặt `INFOCRAFT_MCP_WEB_ORIGIN=http://localhost:3000` và cho phép origin đó trong `CORS_ALLOWED_ORIGINS`. Frontend dùng `API_INTERNAL_URL=http://127.0.0.1:18080`. Chạy từ root ở hai terminal bằng `go -C backend run ./cmd/api` và `npm --prefix frontend run dev` sau khi đã cài dependencies.
 3. Tạo tài khoản A và B. Tạo token riêng, có hạn dùng cho A. Cấu hình `INFOCRAFT_MCP_TOKENS` với UUID tài khoản, SHA-256 của token và `expiresAt`. Nhập token gốc vào phần bí mật của client. [Cấu hình token](../../../backend/README.md#thử-mcp-trên-staging) · [Cấu hình VS Code mẫu](mcp.json)
 4. Kết nối MCP client tới `http://127.0.0.1:18080/api/mcp`, chạy `tools/list` và đối chiếu các tool ở trên. Bắt đầu bằng `USE_MOCK_IMAGE_ADAPTER=true` và `INFOCRAFT_MCP_GEMINI_PLANNING=false`. Để thử ảnh thật, chuyển mock sang `false` và cấu hình khóa GPTi2, model `gpt-image-2`, quality `low`. Để thử planner thật, bật Gemini và cấu hình khóa tương ứng. Hai dịch vụ tính phí riêng.
@@ -120,7 +120,7 @@ Browser gate dùng bản build production, fixture HTTP và Chromium của Playw
 
 ### Kiểm tra backend local bằng CLI
 
-Dùng PostgreSQL thử đã migrate đến `00023` (phiên bản mới nhất). Khởi động API với `USE_MOCK_IMAGE_ADAPTER=true` và `INFOCRAFT_MCP_GEMINI_PLANNING=false`. Cấu hình ba token thử như phần staging bên dưới, dùng hai tài khoản local. Dùng origin web đã cấu hình cho API để kiểm tra link Editor.
+Dùng PostgreSQL thử đã migrate đến `00026` (phiên bản mới nhất). Khởi động API với `USE_MOCK_IMAGE_ADAPTER=true` và `INFOCRAFT_MCP_GEMINI_PLANNING=false`. Cấu hình ba token thử như phần staging bên dưới, dùng hai tài khoản local. Dùng origin web đã cấu hình cho API để kiểm tra link Editor.
 
 ```powershell
 go -C backend run ./cmd/mcp-smoke -api http://127.0.0.1:18080

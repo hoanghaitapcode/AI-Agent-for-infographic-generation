@@ -11,13 +11,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
 
 type Handler struct {
-	service *Service
+	DisableStyles bool
+	service       *Service
 }
 
 func NewHandler(service *Service) *Handler {
@@ -266,6 +268,9 @@ type GenerateImageReq struct {
 	Size            string          `json:"size,omitempty"`
 	Quality         string          `json:"quality,omitempty"`
 	ImageBilling    json.RawMessage `json:"imageBilling,omitempty"`
+	Locale          string          `json:"locale,omitempty"`
+	OutputLanguage  string          `json:"outputLanguage,omitempty"`
+	AnalysisID      string          `json:"analysisId,omitempty"`
 }
 
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
@@ -281,8 +286,16 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Accepts(req.Prompt) {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid style or layout selection or prompt longer than 10000 characters.")
 		return
+	}
+	if req.AnalysisID != "" {
+		if _, ok := httpapi.UUID(w, req.AnalysisID); !ok {
+			return
+		}
+		if req.Locale == "" {
+			req.Locale = "en"
+		}
 	}
 	var billing *imagebilling.Selection
 	if len(req.ImageBilling) != 0 {
@@ -342,15 +355,20 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		TargetID:       targetID,
 		BaseRevision:   req.BaseRevision,
 		Selection:      req.Selection,
+		stylesDisabled: h.DisableStyles,
 		Prompt:         req.Prompt,
 		IdempotencyKey: req.IdempotencyKey,
 		ArtifactID:     artifactID,
 		Size:           req.Size,
 		Quality:        req.Quality,
 		ImageBilling:   billing,
+		DesignLocale:   req.Locale,
+		OutputLanguage: req.OutputLanguage,
 	})
 	if err != nil {
-		if errors.Is(err, imagebilling.ErrInvalidSelection) {
+		if errors.Is(err, promptpipeline.ErrInvalidInput) {
+			httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
+		} else if errors.Is(err, imagebilling.ErrInvalidSelection) {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
 		} else if errors.Is(err, ErrImageCredentialNotFound) {
 			httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
@@ -466,6 +484,7 @@ type CapabilitiesResponse struct {
 }
 
 type ImageCapability struct {
+	Styles        []layouts.Style         `json:"styles,omitempty"`
 	Layouts       []layouts.Option        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
 	ProviderMode  string                  `json:"providerMode"`
@@ -478,9 +497,14 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	available := mode != "unavailable"
 
 	w.Header().Set("Cache-Control", "no-store")
+	var styles []layouts.Style
+	if !h.DisableStyles {
+		styles = layouts.Styles()
+	}
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
+			Styles:        styles,
 			Layouts:       layouts.Options(),
 			Available:     available,
 			ProviderMode:  mode,
