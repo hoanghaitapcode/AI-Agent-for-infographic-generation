@@ -360,14 +360,21 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 
 func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2JobResponse, fallbackPrice int, providerJobID, jobID string) (images.ImageResult, error) {
 	var imgBytes []byte
+	var decodeErr error
 	if len(statusResp.Data) > 0 {
 		if statusResp.Data[0].B64JSON != "" {
-			imgBytes, _ = base64.StdEncoding.DecodeString(statusResp.Data[0].B64JSON)
-		} else if statusResp.Data[0].URL != "" && !a.personalBilling {
-			imgBytes, _ = a.downloadImage(ctx, statusResp.Data[0].URL)
+			imgBytes, decodeErr = base64.StdEncoding.DecodeString(statusResp.Data[0].B64JSON)
+		} else if statusResp.Data[0].URL != "" {
+			if a.personalBilling {
+				// Only download from the API origin or explicitly trusted HTTPS
+				// storage origins, without credentials or redirects.
+				imgBytes, decodeErr = downloadGPTi2ResultImage(ctx, a.cfg.HTTPClient, a.cfg.BaseURL, a.cfg.ResultOrigins, statusResp.Data[0].URL, images.DefaultLimits().MaxFileBytes)
+			} else {
+				imgBytes, _ = a.downloadImage(ctx, statusResp.Data[0].URL)
+			}
 		}
 	}
-	if len(imgBytes) == 0 {
+	if len(imgBytes) == 0 || decodeErr != nil || (a.personalBilling && int64(len(imgBytes)) > images.DefaultLimits().MaxFileBytes) {
 		return images.ImageResult{}, &images.ClassifiedError{
 			Code:      "invalid_image_data",
 			Message:   "Dữ liệu ảnh trả về từ GPTi2 rỗng",

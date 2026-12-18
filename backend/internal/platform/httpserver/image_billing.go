@@ -50,9 +50,10 @@ func configureImageBilling(pool *pgxpool.Pool, cfg config.RuntimeConfig, svc *im
 func privateGPTi2Executor(cfg config.RuntimeConfig) images.BYOKExecutor {
 	// Do not close over the entire runtime configuration or any system API key.
 	base, model, size, quality := cfg.GPTI2BaseURL, cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality
+	resultOrigins := append([]string(nil), cfg.GPTI2ResultOrigins...)
 	return func(ctx context.Context, key string, req images.GenerateRequest, dedupe string) (images.ImageResult, error) {
 		adapter := imgprovider.NewPersonalGPTi2Adapter(imgprovider.Config{
-			APIKey: key, BaseURL: base, Model: model, Size: size, Quality: quality,
+			APIKey: key, BaseURL: base, Model: model, Size: size, Quality: quality, ResultOrigins: resultOrigins,
 		})
 		res, err := adapter.Execute(ctx, req, dedupe)
 		if err == nil {
@@ -73,9 +74,10 @@ func privateGPTi2Executor(cfg config.RuntimeConfig) images.BYOKExecutor {
 
 func privateGPTi2EditExecutor(cfg config.RuntimeConfig) images.BYOKEditExecutor {
 	base, model, size, quality := cfg.GPTI2BaseURL, cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality
+	resultOrigins := append([]string(nil), cfg.GPTI2ResultOrigins...)
 	return func(ctx context.Context, key string, req images.GenerateRequest, dedupe string, source []byte, mime string, pollKey func(context.Context) (string, error)) (images.ImageResult, error) {
 		adapter := imgprovider.NewPersonalGPTi2Adapter(imgprovider.Config{
-			APIKey: key, BaseURL: base, Model: model, Size: size, Quality: quality,
+			APIKey: key, BaseURL: base, Model: model, Size: size, Quality: quality, ResultOrigins: resultOrigins,
 		})
 		return adapter.EditWithPollKey(ctx, req, dedupe, source, mime, pollKey)
 	}

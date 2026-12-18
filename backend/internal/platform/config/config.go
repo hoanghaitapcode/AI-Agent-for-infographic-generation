@@ -53,6 +53,7 @@ type RuntimeConfig struct {
 	AssetStorageDir           string
 	GPTI2APIKey               string
 	GPTI2BaseURL              string
+	GPTI2ResultOrigins        []string // Exact HTTPS origins trusted for signed result downloads.
 	GPTI2Model                string
 	GPTI2Quality              string
 	GPTI2Size                 string
@@ -329,6 +330,15 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 
 	cfg.GPTI2APIKey = strings.TrimSpace(env("GPTI2_API_KEY"))
 	cfg.GPTI2BaseURL = strings.TrimSpace(env("GPTI2_BASE_URL"))
+	if raw := strings.TrimSpace(env("GPTI2_RESULT_ORIGINS")); raw != "" {
+		for _, entry := range strings.Split(raw, ",") {
+			origin, originErr := ParseAndValidateOrigin(entry, true)
+			if originErr != nil {
+				return cfg, &ValidationError{Field: "GPTI2_RESULT_ORIGINS", Message: "must contain exact HTTPS origins without paths, credentials or wildcards"}
+			}
+			cfg.GPTI2ResultOrigins = append(cfg.GPTI2ResultOrigins, origin)
+		}
+	}
 	cfg.GPTI2Model = strings.TrimSpace(env("GPTI2_MODEL"))
 	cfg.GPTI2Quality = strings.TrimSpace(env("GPTI2_QUALITY"))
 	cfg.GPTI2Size = strings.TrimSpace(env("GPTI2_SIZE"))

@@ -216,6 +216,7 @@ func safeBYOKFailure(code string) *ClassifiedError {
 		"source_image_unavailable":    "The source image could not be loaded.",
 		"provider_no_image":           "The provider did not return an image.",
 		"invalid_image":               "The provider returned an invalid image.",
+		"invalid_image_data":          "The provider result could not be decoded or downloaded. The request may already have been charged.",
 		"provider_response_too_large": "The provider result exceeded the permitted size.",
 	}
 	if code == "cancelled" || code == "provider_config_invalid" {

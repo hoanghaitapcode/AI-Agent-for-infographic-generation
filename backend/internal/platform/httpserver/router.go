@@ -271,11 +271,12 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
 		case config.ProviderModeReal:
 			imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
-				APIKey:  cfg.GPTI2APIKey,
-				BaseURL: cfg.GPTI2BaseURL,
-				Model:   cfg.GPTI2Model,
-				Size:    cfg.GPTI2Size,
-				Quality: cfg.GPTI2Quality,
+				APIKey:        cfg.GPTI2APIKey,
+				BaseURL:       cfg.GPTI2BaseURL,
+				ResultOrigins: cfg.GPTI2ResultOrigins,
+				Model:         cfg.GPTI2Model,
+				Size:          cfg.GPTI2Size,
+				Quality:       cfg.GPTI2Quality,
 			})
 		case config.ProviderModeUnavailable:
 			imgAdapter = nil
