@@ -137,7 +137,7 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 	if response.ID == "" && providerKey != "" {
 		response.ID = "gpti2-edit-" + providerKey
 	}
-	return gpti2EditedImage(ctx, &client, baseURL, response)
+	return gpti2EditedImage(ctx, &client, baseURL, a.cfg.ResultOrigins, response)
 }
 
 func gpti2EditImageExtension(mime string) (string, bool) {
@@ -248,7 +248,7 @@ func gpti2EditError(status int, detail *gpti2ErrorDetail) *images.ClassifiedErro
 	}
 }
 
-func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, response gpti2EditResponse) (images.ImageResult, error) {
+func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, resultOrigins []string, response gpti2EditResponse) (images.ImageResult, error) {
 	if response.Error != nil {
 		return images.ImageResult{}, gpti2EditError(http.StatusBadRequest, response.Error)
 	}
@@ -269,7 +269,7 @@ func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, 
 		}
 		edited, err = base64.StdEncoding.DecodeString(item.B64JSON)
 	case item.URL != "":
-		edited, err = downloadGPTi2EditedImage(ctx, client, baseURL, item.URL, int64(maxResultBytes))
+		edited, err = downloadGPTi2ResultImage(ctx, client, baseURL, resultOrigins, item.URL, int64(maxResultBytes))
 	}
 	mime := http.DetectContentType(edited)
 	if err != nil || (mime != "image/png" && mime != "image/jpeg") || len(edited) > maxResultBytes {
@@ -278,21 +278,38 @@ func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, 
 	return images.ImageResult{ProviderJobID: response.ID, ImageBytes: edited, MIMEType: mime, PriceVND: response.PriceVND}, nil
 }
 
-func downloadGPTi2EditedImage(ctx context.Context, client *http.Client, baseURL, assetURL string, maxResultBytes int64) ([]byte, error) {
-	rejectedDownload := &images.ClassifiedError{Code: "invalid_image_data", Message: "GPTi2's edited image could not be downloaded."}
+func downloadGPTi2ResultImage(ctx context.Context, client *http.Client, baseURL string, resultOrigins []string, assetURL string, maxResultBytes int64) ([]byte, error) {
+	rejectedDownload := &images.ClassifiedError{Code: "invalid_image_data", Message: "GPTi2's image could not be downloaded."}
 	base, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, rejectedDownload
 	}
 	asset, err := base.Parse(assetURL)
-	if err != nil || asset.Scheme != base.Scheme || !strings.EqualFold(asset.Host, base.Host) || asset.User != nil {
+	if err != nil || asset.User != nil || asset.Opaque != "" || asset.Host == "" || (asset.Scheme != "http" && asset.Scheme != "https") {
+		return nil, rejectedDownload
+	}
+	allowed := asset.Scheme == base.Scheme && strings.EqualFold(asset.Host, base.Host)
+	if !allowed && asset.Scheme == "https" {
+		origin := asset.Scheme + "://" + asset.Host
+		for _, trusted := range resultOrigins {
+			if strings.EqualFold(origin, trusted) {
+				allowed = true
+				break
+			}
+		}
+	}
+	if !allowed {
 		return nil, rejectedDownload
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.String(), nil)
 	if err != nil {
 		return nil, rejectedDownload
 	}
-	response, err := client.Do(request)
+	// Do not follow redirects even if the caller's client allows them.
+	downloadClient := *client
+	downloadClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	downloadClient.Jar = nil
+	response, err := downloadClient.Do(request)
 	if err != nil {
 		return nil, rejectedDownload
 	}

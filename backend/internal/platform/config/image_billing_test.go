@@ -7,6 +7,29 @@ import (
 	"testing"
 )
 
+func TestGPTi2ResultOriginsRequireExactHTTPSOrigins(t *testing.T) {
+	cfg, err := LoadRuntimeConfig(func(key string) string {
+		if key == "GPTI2_RESULT_ORIGINS" {
+			return "https://storage.example, https://another.example/"
+		}
+		return ""
+	})
+	if err != nil || strings.Join(cfg.GPTI2ResultOrigins, ",") != "https://storage.example,https://another.example" {
+		t.Fatalf("valid origins rejected: %v", err)
+	}
+	for _, raw := range []string{"https://*.supabase.co", "http://storage.example", "https://storage.example/path", "https://user@storage.example", "https://storage.example?token=secret"} {
+		_, err := LoadRuntimeConfig(func(key string) string {
+			if key == "GPTI2_RESULT_ORIGINS" {
+				return raw
+			}
+			return ""
+		})
+		if err == nil {
+			t.Fatal("unsafe origin accepted")
+		}
+	}
+}
+
 func TestImageBillingConfigOptionalAndVersioned(t *testing.T) {
 	cfg, err := LoadRuntimeConfig(func(string) string { return "" })
 	if err != nil || cfg.ImageBYOKBatchEnabled || cfg.ImageBYOKEnabled || cfg.ImageCredentialKeys != nil || cfg.ImageProviderMode != ProviderModeUnavailable {

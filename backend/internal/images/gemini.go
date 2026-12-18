@@ -91,6 +91,26 @@ type geminiResponse struct {
 	} `json:"candidates"`
 }
 
+// GenerateJSON sends source data separately from instructions. The caller
+// validates the returned JSON against its own domain contract.
+func (g *GeminiEnhancer) GenerateJSON(ctx context.Context, instruction, data string) (string, error) {
+	if strings.TrimSpace(g.cfg.APIKey) == "" {
+		return "", ErrGeminiKeyMissing
+	}
+	result, err := g.request(ctx, geminiRequest{
+		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
+		Contents: []geminiContent{{Parts: []geminiPart{{Text: data}}}},
+		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 2048},
+	})
+	if err != nil {
+		return "", err
+	}
+	if result.PromptFeedback.BlockReason != "" || len(result.Candidates) != 1 || (result.Candidates[0].FinishReason != "" && result.Candidates[0].FinishReason != "STOP") {
+		return "", errors.New("incomplete Gemini JSON response")
+	}
+	return result.visibleText()
+}
+
 // Enhance gửi prompt thô sang Google Gemini để viết lại thành prompt infographic chuyên nghiệp.
 func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string, error) {
 	if strings.TrimSpace(g.cfg.APIKey) == "" {
@@ -221,6 +241,9 @@ func (g *GeminiEnhancer) request(ctx context.Context, reqPayload geminiRequest) 
 			return nil, lastErr
 		}
 
+		if len(respBytes) > responseLimit {
+			return nil, errors.New("Gemini response too large")
+		}
 		var gResp geminiResponse
 		if len(respBytes) > responseLimit || jsonv2.Unmarshal(respBytes, &gResp) != nil {
 			return nil, errors.New("invalid Gemini response")

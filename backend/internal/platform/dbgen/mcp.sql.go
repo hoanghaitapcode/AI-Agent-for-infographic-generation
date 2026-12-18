@@ -13,9 +13,9 @@ import (
 
 const createMCPRequest = `-- name: CreateMCPRequest :one
 INSERT INTO public.mcp_requests
-    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision
+    (owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan
 `
 
 type CreateMCPRequestParams struct {
@@ -26,6 +26,7 @@ type CreateMCPRequestParams struct {
 	ArtifactID     pgtype.UUID `json:"artifact_id"`
 	TargetID       string      `json:"target_id"`
 	BaseRevision   int32       `json:"base_revision"`
+	DesignPlan     []byte      `json:"design_plan"`
 }
 
 func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestParams) (McpRequest, error) {
@@ -37,6 +38,7 @@ func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestPara
 		arg.ArtifactID,
 		arg.TargetID,
 		arg.BaseRevision,
+		arg.DesignPlan,
 	)
 	var i McpRequest
 	err := row.Scan(
@@ -48,8 +50,103 @@ func (q *Queries) CreateMCPRequest(ctx context.Context, arg CreateMCPRequestPara
 		&i.ArtifactID,
 		&i.TargetID,
 		&i.BaseRevision,
+		&i.DesignPlan,
 	)
 	return i, err
+}
+
+const getMCPDesignRequest = `-- name: GetMCPDesignRequest :one
+SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan FROM public.mcp_requests
+WHERE owner_id = $1 AND idempotency_key = $2 AND target_id = $3
+`
+
+type GetMCPDesignRequestParams struct {
+	OwnerID        pgtype.UUID `json:"owner_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	TargetID       string      `json:"target_id"`
+}
+
+func (q *Queries) GetMCPDesignRequest(ctx context.Context, arg GetMCPDesignRequestParams) (McpRequest, error) {
+	row := q.db.QueryRow(ctx, getMCPDesignRequest, arg.OwnerID, arg.IdempotencyKey, arg.TargetID)
+	var i McpRequest
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.IdempotencyKey,
+		&i.Fingerprint,
+		&i.ArtifactID,
+		&i.TargetID,
+		&i.BaseRevision,
+		&i.DesignPlan,
+	)
+	return i, err
+}
+
+const getMCPDesignSnapshot = `-- name: GetMCPDesignSnapshot :one
+SELECT v.spec, COALESCE(r.design_plan->>'output', '')::text AS output
+FROM public.jobs j
+JOIN public.mcp_requests r ON j.idempotency_key = 'mcp:' || r.id::text
+  AND j.project_id = r.project_id AND j.document_id = r.artifact_id
+  AND j.target_id = r.target_id AND j.base_revision = r.base_revision
+JOIN public.document_versions v ON v.document_id = r.artifact_id AND v.revision = r.base_revision
+WHERE j.id = $1 AND r.owner_id = $2
+  AND r.target_id = $3
+  AND starts_with(r.idempotency_key, $4::text)
+`
+
+type GetMCPDesignSnapshotParams struct {
+	JobID     pgtype.UUID `json:"job_id"`
+	OwnerID   pgtype.UUID `json:"owner_id"`
+	TargetID  string      `json:"target_id"`
+	KeyPrefix string      `json:"key_prefix"`
+}
+
+type GetMCPDesignSnapshotRow struct {
+	Spec   []byte `json:"spec"`
+	Output string `json:"output"`
+}
+
+func (q *Queries) GetMCPDesignSnapshot(ctx context.Context, arg GetMCPDesignSnapshotParams) (GetMCPDesignSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, getMCPDesignSnapshot,
+		arg.JobID,
+		arg.OwnerID,
+		arg.TargetID,
+		arg.KeyPrefix,
+	)
+	var i GetMCPDesignSnapshotRow
+	err := row.Scan(&i.Spec, &i.Output)
+	return i, err
+}
+
+const getMCPIllustrationOwner = `-- name: GetMCPIllustrationOwner :one
+SELECT owner_id FROM public.mcp_requests
+WHERE id = $1 AND project_id = $2 AND artifact_id = $3
+  AND target_id = $4 AND base_revision = $5
+  AND starts_with(idempotency_key, $6::text)
+`
+
+type GetMCPIllustrationOwnerParams struct {
+	ID           pgtype.UUID `json:"id"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	ArtifactID   pgtype.UUID `json:"artifact_id"`
+	TargetID     string      `json:"target_id"`
+	BaseRevision int32       `json:"base_revision"`
+	KeyPrefix    string      `json:"key_prefix"`
+}
+
+func (q *Queries) GetMCPIllustrationOwner(ctx context.Context, arg GetMCPIllustrationOwnerParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getMCPIllustrationOwner,
+		arg.ID,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.TargetID,
+		arg.BaseRevision,
+		arg.KeyPrefix,
+	)
+	var owner_id pgtype.UUID
+	err := row.Scan(&owner_id)
+	return owner_id, err
 }
 
 const getMCPJobID = `-- name: GetMCPJobID :one
@@ -78,7 +175,7 @@ func (q *Queries) GetMCPJobID(ctx context.Context, arg GetMCPJobIDParams) (pgtyp
 }
 
 const getMCPRequest = `-- name: GetMCPRequest :one
-SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision FROM public.mcp_requests
+SELECT id, owner_id, project_id, idempotency_key, fingerprint, artifact_id, target_id, base_revision, design_plan FROM public.mcp_requests
 WHERE owner_id = $1 AND project_id = $2 AND idempotency_key = $3
 `
 
@@ -100,6 +197,7 @@ func (q *Queries) GetMCPRequest(ctx context.Context, arg GetMCPRequestParams) (M
 		&i.ArtifactID,
 		&i.TargetID,
 		&i.BaseRevision,
+		&i.DesignPlan,
 	)
 	return i, err
 }
@@ -113,4 +211,85 @@ func (q *Queries) MCPAccountActive(ctx context.Context, id pgtype.UUID) (bool, e
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const matchMCPImageVersions = `-- name: MatchMCPImageVersions :many
+SELECT v.id, v.version_number, p.id AS project_id, d.id AS artifact_id,
+       p.name AS project_name, COALESCE(to_jsonb(d)->>'name', '')::text AS artifact_name
+FROM public.image_versions v
+JOIN public.documents d ON d.id = v.document_id
+JOIN public.projects p ON p.id = d.project_id
+JOIN public.assets a ON a.id = v.asset_id AND a.project_id = p.id
+WHERE p.owner_id = $1
+  AND ($2::uuid IS NULL OR p.id = $2)
+  AND ($3::uuid IS NULL OR v.document_id = $3)
+  AND (a.content_hash = $4 OR EXISTS (
+    SELECT 1 FROM public.mcp_png_fingerprints f WHERE (f.version_id = v.id OR f.source_asset_id = v.asset_id)
+      AND f.content_hash = $4
+  ))
+ORDER BY v.created_at DESC, v.version_number DESC, v.id LIMIT 21
+`
+
+type MatchMCPImageVersionsParams struct {
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	ArtifactID  pgtype.UUID `json:"artifact_id"`
+	ContentHash string      `json:"content_hash"`
+}
+
+type MatchMCPImageVersionsRow struct {
+	ID            pgtype.UUID `json:"id"`
+	VersionNumber int32       `json:"version_number"`
+	ProjectID     pgtype.UUID `json:"project_id"`
+	ArtifactID    pgtype.UUID `json:"artifact_id"`
+	ProjectName   string      `json:"project_name"`
+	ArtifactName  string      `json:"artifact_name"`
+}
+
+func (q *Queries) MatchMCPImageVersions(ctx context.Context, arg MatchMCPImageVersionsParams) ([]MatchMCPImageVersionsRow, error) {
+	rows, err := q.db.Query(ctx, matchMCPImageVersions,
+		arg.OwnerID,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.ContentHash,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MatchMCPImageVersionsRow{}
+	for rows.Next() {
+		var i MatchMCPImageVersionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VersionNumber,
+			&i.ProjectID,
+			&i.ArtifactID,
+			&i.ProjectName,
+			&i.ArtifactName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordMCPExportHash = `-- name: RecordMCPExportHash :exec
+INSERT INTO public.mcp_png_fingerprints (version_id, content_hash, source_asset_id)
+VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type RecordMCPExportHashParams struct {
+	VersionID     pgtype.UUID `json:"version_id"`
+	ContentHash   string      `json:"content_hash"`
+	SourceAssetID pgtype.UUID `json:"source_asset_id"`
+}
+
+func (q *Queries) RecordMCPExportHash(ctx context.Context, arg RecordMCPExportHashParams) error {
+	_, err := q.db.Exec(ctx, recordMCPExportHash, arg.VersionID, arg.ContentHash, arg.SourceAssetID)
+	return err
 }

@@ -38,7 +38,11 @@ func (s *Service) SuggestDesign(ctx context.Context, ownerID, projectID string, 
 
 func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateRequest, error) {
 	req := GenerateRequest{
-		Styled: job.StyleID != "", IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality,
+		Styled: job.StyleID != "", IllustrationOnly: job.IllustrationOnly, IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality,
+	}
+	if job.IllustrationOnly && job.Kind != JobKindEdit {
+		req.Prompt, req.Compiled = job.ProviderPrompt(job.Prompt), true
+		return req, nil
 	}
 	design := job.design
 	if design != nil && job.Kind != JobKindEdit && (design.Version != promptpipeline.CompilerVersion || design.OwnerID == "") {

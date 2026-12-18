@@ -198,7 +198,7 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	}
 
 	formattedPrompt := req.Prompt
-	if !req.Compiled {
+	if !req.Compiled && !req.IllustrationOnly {
 		formattedPrompt = formatGenerationPrompt(req.Prompt, req.Styled)
 	}
 	payload := gpti2Request{
@@ -210,134 +210,9 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 		N:          1,
 	}
 
-	// Chất lượng "high" luôn đi qua endpoint bất đồng bộ /images/jobs để tránh 100s edge timeout
-	if strings.EqualFold(quality, "high") {
-		return a.executeAsyncJob(ctx, req, payload, key, jobID)
-	}
-
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
-			Message:   fmt.Sprintf("marshal request failed: %v", err),
-			Retryable: false,
-		}
-	}
-
-	url := strings.TrimRight(a.cfg.BaseURL, "/") + "/images/generations"
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
-			Message:   fmt.Sprintf("create request failed: %v", err),
-			Retryable: false,
-		}
-	}
-
-	if a.personalBilling {
-		httpReq.GetBody = nil
-	} // do not replay a paid request
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
-	if key != "" {
-		httpReq.Header.Set("Idempotency-Key", key)
-	}
-
-	a.diagnostic("[GPTi2Adapter] Generating image synchronously: model=%s quality=%s size=%s key=%s promptBytes=%d",
-		a.cfg.Model, quality, size, a.cfg.RedactKey(), len(formattedPrompt))
-
-	resp, err := a.cfg.HTTPClient.Do(httpReq)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)) {
-			return images.ImageResult{}, &images.ClassifiedError{
-				Code:      "provider_timeout",
-				Message:   "GPTi2 request timed out",
-				Retryable: false,
-				Err:       err,
-			}
-		}
-		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_unavailable",
-			Message:   fmt.Sprintf("GPTi2 network error: %v", err),
-			Retryable: false,
-			Err:       err,
-		}
-	}
-	defer resp.Body.Close()
-
-	respBytes, err := a.responseBody(resp.Body)
-	if err != nil {
-		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
-			Message:   fmt.Sprintf("read response failed: %v", err),
-			Retryable: false,
-		}
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		var gErr gpti2Response
-		_ = json.Unmarshal(respBytes, &gErr)
-		errMsg := ""
-		if gErr.Error != nil {
-			errMsg = strings.ToLower(gErr.Error.Message)
-		}
-		// Tự động chuyển sang endpoint bất đồng bộ /images/jobs nếu GPTi2 yêu cầu do timeout hoặc cỡ ảnh
-		if !a.personalBilling && (strings.Contains(errMsg, "longer than") || strings.Contains(errMsg, "synchronously") || strings.Contains(errMsg, "jobs") || strings.Contains(errMsg, "async_required")) {
-			a.diagnostic("[GPTi2Adapter] Auto-falling back to async jobs endpoint: %s", errMsg)
-			return a.executeAsyncJob(ctx, req, payload, key, jobID)
-		}
-
-		cErr := classifyGPTi2HTTPError(req.Prompt, resp, respBytes)
-		a.diagnostic("[GPTi2Adapter] Non-200 response (%d): code=%s message=%s", resp.StatusCode, cErr.Code, cErr.Message)
-		return images.ImageResult{}, cErr
-	}
-
-	var gResp gpti2Response
-	if err := json.Unmarshal(respBytes, &gResp); err != nil || len(gResp.Data) == 0 {
-		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "invalid_image_data",
-			Message:   "Invalid response envelope from GPTi2",
-			Retryable: false,
-		}
-	}
-
-	item := gResp.Data[0]
-	var imgBytes []byte
-	if item.B64JSON != "" {
-		decoded, err := base64.StdEncoding.DecodeString(item.B64JSON)
-		if err != nil {
-			return images.ImageResult{}, &images.ClassifiedError{
-				Code:      "invalid_image_data",
-				Message:   fmt.Sprintf("Failed to decode base64 image: %v", err),
-				Retryable: false,
-			}
-		}
-		imgBytes = decoded
-	} else if item.URL != "" && !a.personalBilling {
-		downloaded, err := a.downloadImage(ctx, item.URL)
-		if err != nil {
-			return images.ImageResult{}, &images.ClassifiedError{
-				Code:      "provider_unavailable",
-				Message:   fmt.Sprintf("Failed to download image from URL: %v", err),
-				Retryable: false,
-			}
-		}
-		imgBytes = downloaded
-	} else {
-		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "invalid_image_data",
-			Message:   "No image data returned in GPTi2 response",
-			Retryable: false,
-		}
-	}
-
-	a.diagnostic("[GPTi2Adapter] Generation SUCCESS: jobID=%s bytesLen=%d priceVND=%d", jobID, len(imgBytes), gResp.PriceVND)
-	return images.ImageResult{
-		ProviderJobID: jobID,
-		ImageBytes:    imgBytes,
-		MIMEType:      "image/png",
-		PriceVND:      gResp.PriceVND,
-	}, nil
+	// Luôn đi qua endpoint bất đồng bộ /images/jobs cho mọi mức quality (low/medium/high)
+	// để tránh lỗi edge timeout / HTTP/2 GOAWAY (~60s) trên endpoint đồng bộ /images/generations.
+	return a.executeAsyncJob(ctx, req, payload, key, jobID)
 }
 
 type gpti2JobResponse struct {
@@ -426,6 +301,14 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 		}
 	}
 
+	if jobResp.Status == "succeeded" {
+		return a.decodeAsyncJobImage(ctx, jobResp, jobResp.PriceVND, jobResp.ID, jobID)
+	}
+	if jobResp.Status == "failed" {
+		fakeResp := &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header)}
+		return images.ImageResult{}, classifyGPTi2HTTPError(req.Prompt, fakeResp, respBytes)
+	}
+
 	providerJobID := jobResp.ID
 	if a.personalBilling && strings.IndexFunc(providerJobID, func(r rune) bool {
 		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
@@ -439,6 +322,29 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	defer ticker.Stop()
 
 	for {
+		pollReq, err := http.NewRequestWithContext(ctx, "GET", pollURL, nil)
+		if err == nil {
+			pollReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+			pResp, err := a.cfg.HTTPClient.Do(pollReq)
+			if err == nil {
+				pBytes, _ := a.responseBody(pResp.Body)
+				pResp.Body.Close()
+
+				if pResp.StatusCode == http.StatusOK {
+					var statusResp gpti2JobResponse
+					if err := json.Unmarshal(pBytes, &statusResp); err == nil {
+						switch statusResp.Status {
+						case "succeeded":
+							return a.decodeAsyncJobImage(ctx, statusResp, jobResp.PriceVND, providerJobID, jobID)
+						case "failed":
+							fakeResp := &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header)}
+							return images.ImageResult{}, classifyGPTi2HTTPError(req.Prompt, fakeResp, pBytes)
+						}
+					}
+				}
+			}
+		}
+
 		select {
 		case <-ctx.Done():
 			return images.ImageResult{}, &images.ClassifiedError{
@@ -448,62 +354,44 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 				Err:       ctx.Err(),
 			}
 		case <-ticker.C:
-			pollReq, err := http.NewRequestWithContext(ctx, "GET", pollURL, nil)
-			if err != nil {
-				continue
-			}
-			pollReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
-			pResp, err := a.cfg.HTTPClient.Do(pollReq)
-			if err != nil {
-				continue
-			}
-			pBytes, _ := a.responseBody(pResp.Body)
-			pResp.Body.Close()
+		}
+	}
+}
 
-			if pResp.StatusCode != http.StatusOK {
-				continue
-			}
-
-			var statusResp gpti2JobResponse
-			if err := json.Unmarshal(pBytes, &statusResp); err != nil {
-				continue
-			}
-
-			switch statusResp.Status {
-			case "succeeded":
-				var imgBytes []byte
-				if len(statusResp.Data) > 0 {
-					if statusResp.Data[0].B64JSON != "" {
-						imgBytes, _ = base64.StdEncoding.DecodeString(statusResp.Data[0].B64JSON)
-					} else if statusResp.Data[0].URL != "" && !a.personalBilling {
-						imgBytes, _ = a.downloadImage(ctx, statusResp.Data[0].URL)
-					}
-				}
-				if len(imgBytes) == 0 {
-					return images.ImageResult{}, &images.ClassifiedError{
-						Code:      "invalid_image_data",
-						Message:   "Dữ liệu ảnh trả về từ GPTi2 rỗng",
-						Retryable: false,
-					}
-				}
-				price := statusResp.PriceVND
-				if price == 0 {
-					price = jobResp.PriceVND
-				}
-				a.diagnostic("[GPTi2Adapter] Async job SUCCESS: id=%s bytesLen=%d priceVND=%d", providerJobID, len(imgBytes), price)
-				return images.ImageResult{
-					ProviderJobID: jobID,
-					ImageBytes:    imgBytes,
-					MIMEType:      "image/png",
-					PriceVND:      price,
-				}, nil
-
-			case "failed":
-				fakeResp := &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header)}
-				return images.ImageResult{}, classifyGPTi2HTTPError(req.Prompt, fakeResp, pBytes)
+func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2JobResponse, fallbackPrice int, providerJobID, jobID string) (images.ImageResult, error) {
+	var imgBytes []byte
+	var decodeErr error
+	if len(statusResp.Data) > 0 {
+		if statusResp.Data[0].B64JSON != "" {
+			imgBytes, decodeErr = base64.StdEncoding.DecodeString(statusResp.Data[0].B64JSON)
+		} else if statusResp.Data[0].URL != "" {
+			if a.personalBilling {
+				// Only download from the API origin or explicitly trusted HTTPS
+				// storage origins, without credentials or redirects.
+				imgBytes, decodeErr = downloadGPTi2ResultImage(ctx, a.cfg.HTTPClient, a.cfg.BaseURL, a.cfg.ResultOrigins, statusResp.Data[0].URL, images.DefaultLimits().MaxFileBytes)
+			} else {
+				imgBytes, _ = a.downloadImage(ctx, statusResp.Data[0].URL)
 			}
 		}
 	}
+	if len(imgBytes) == 0 || decodeErr != nil || (a.personalBilling && int64(len(imgBytes)) > images.DefaultLimits().MaxFileBytes) {
+		return images.ImageResult{}, &images.ClassifiedError{
+			Code:      "invalid_image_data",
+			Message:   "Dữ liệu ảnh trả về từ GPTi2 rỗng",
+			Retryable: false,
+		}
+	}
+	price := statusResp.PriceVND
+	if price == 0 {
+		price = fallbackPrice
+	}
+	a.diagnostic("[GPTi2Adapter] Async job SUCCESS: id=%s bytesLen=%d priceVND=%d", providerJobID, len(imgBytes), price)
+	return images.ImageResult{
+		ProviderJobID: jobID,
+		ImageBytes:    imgBytes,
+		MIMEType:      "image/png",
+		PriceVND:      price,
+	}, nil
 }
 
 func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateRequest) {

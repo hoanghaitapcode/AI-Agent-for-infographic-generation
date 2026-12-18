@@ -216,6 +216,7 @@ func safeBYOKFailure(code string) *ClassifiedError {
 		"source_image_unavailable":    "The source image could not be loaded.",
 		"provider_no_image":           "The provider did not return an image.",
 		"invalid_image":               "The provider returned an invalid image.",
+		"invalid_image_data":          "The provider result could not be decoded or downloaded. The request may already have been charged.",
 		"provider_response_too_large": "The provider result exceeded the permitted size.",
 	}
 	if code == "cancelled" || code == "provider_config_invalid" {
@@ -277,13 +278,14 @@ func computeGenerationFingerprint(projectID string, input NormalizedGenerationIn
 		LayoutID                                           string `json:"layoutId,omitempty"`
 		VariantID                                          string `json:"variantId,omitempty"`
 		BaseRevision                                       int64
+		IllustrationOnly                                   bool `json:"illustrationOnly,omitempty"`
 		Size, Quality, BillingOwnerID                      string
 		Billing                                            imagebilling.Selection
 		Design                                             *generationDesign `json:"generationDesign,omitempty"`
 	}{
 		StyleID: input.StyleID, LayoutID: input.LayoutID, VariantID: input.VariantID, Operation: "generate_image", ProjectID: projectID, ArtifactID: input.ArtifactID,
 		TargetID: input.TargetID, Prompt: input.Prompt, BaseRevision: input.BaseRevision,
-		Size: input.Size, Quality: input.Quality, BillingOwnerID: input.billingOwnerID, Billing: input.billing, Design: input.design,
+		IllustrationOnly: input.IllustrationOnly, Size: input.Size, Quality: input.Quality, BillingOwnerID: input.billingOwnerID, Billing: input.billing, Design: input.design,
 	})
 	hash := sha256.Sum256(encoded)
 	return generationFingerprintPrefix + hex.EncodeToString(hash[:])

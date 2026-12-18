@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sync/singleflight"
 
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/editing"
@@ -28,12 +29,15 @@ const (
 )
 
 var (
+	errOutputChoice       = errors.New("output_choice_required: Ask whether the user wants (1) a finished PNG or (2) Canvas Editor, then wait for their answer.")
 	errInvalidInput       = errors.New("invalid input")
 	errBillingUnsupported = errors.New("personal image billing requires BYOK integration")
 	errTargetUnavailable  = errors.New("artifact must have exactly one unlocked image frame")
 )
 
 type service struct {
+	designs      singleflight.Group
+	webOrigin    string
 	pool         *pgxpool.Pool
 	queries      *dbgen.Queries
 	images       *images.Service
@@ -42,6 +46,7 @@ type service struct {
 
 // Integrations connects optional handoffs to the MCP service.
 type Integrations struct {
+	PlanJSON func(ctx context.Context, instruction, data string) (string, error)
 	// VerifyBearer returns a zero UUID and nil for an invalid token, or an error if verification is unavailable.
 	VerifyBearer     func(context.Context, string) (pgtype.UUID, error)
 	GeneratePersonal func(context.Context, *images.Service, images.GenerateImageParams, BillingSelection) (*images.Job, error)
@@ -67,6 +72,7 @@ type jobInput struct {
 
 type jobResult struct {
 	JobID          string  `json:"jobId"`
+	ProjectID      string  `json:"projectId"`
 	ArtifactID     string  `json:"artifactId"`
 	Status         string  `json:"status"`
 	ExecutionPhase string  `json:"executionPhase,omitempty"`
@@ -77,11 +83,54 @@ type jobResult struct {
 	VersionID      string  `json:"versionId,omitempty"`
 }
 
-func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Integrations) http.Handler {
-	s := &service{pool: pool, queries: dbgen.New(pool), images: imageService, integrations: integrations}
-	server := sdk.NewServer(&sdk.Implementation{Name: "InfoCraft", Version: "1.0.0"}, nil)
-	sdk.AddTool(server, &sdk.Tool{Name: "generate_infographic", Description: "Start an infographic job. Reuse idempotencyKey only for the same request."}, s.generate)
-	sdk.AddTool(server, &sdk.Tool{Name: "get_infographic_job", Description: "Read the status of an infographic job and obtain its authenticated image download path."}, s.status)
+func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Integrations, webOrigin string) http.Handler {
+	s := &service{pool: pool, queries: dbgen.New(pool), images: imageService, integrations: integrations, webOrigin: webOrigin}
+	const creationFlow = "For each NEW design, first establish the user's output choice for this design. A request such as 'tạo ảnh', 'tạo infographic', or 'create an image' leaves the output undecided. Never inherit the choice from another design. If undecided, call suggest_infographic_layouts without output, relay its question and wait for the user's reply before discussing layouts or creating. If the user explicitly selected an output, pass output and quote the selected option in userOutputChoice. This step does not apply to edits of existing images. "
+	server := sdk.NewServer(&sdk.Implementation{Name: "InfoCraft", Version: "1.0.0"}, &sdk.ServerOptions{Instructions: creationFlow})
+	imageGeneration := "Image generation uses platform billing and runs asynchronously."
+	switch imageService.ProviderMode() {
+	case "mock":
+		imageGeneration = "This server uses a free sample image asynchronously. No paid image provider is called."
+	case "unavailable":
+		imageGeneration = "Image generation is currently unavailable. Only existing requests can be replayed."
+	}
+	if integrations.PlanJSON != nil {
+		imageGeneration += " Layout planning uses Gemini and may incur a separate text generation charge."
+	}
+	suggestionDescription := creationFlow +
+		"If the result contains question, ask it and stop until the user answers. After receiving layouts, ask the user to choose a layout before creating. " +
+		"If output is omitted, this tool returns output choices only. PNG uses the Studio layout catalog. Canvas Editor supports stacked or columns. List all availableLayouts only when requested. " +
+		"Pass the original infographic request in prompt for context. Set preferredLayout only for an arrangement the user explicitly requested. " +
+		"Use the confirmed layout ID and its variantId, if present, in create_infographic. Preserve the title and content. This does not start an image job."
+	if integrations.PlanJSON != nil {
+		suggestionDescription += " Layout suggestions may call Gemini."
+	}
+	sdk.AddTool(server, &sdk.Tool{Name: "suggest_infographic_layouts", Description: suggestionDescription}, s.suggest)
+	sdk.AddTool(server, &sdk.Tool{
+		Name: "create_infographic",
+		Description: "Create a new infographic after suggest_infographic_layouts and the user's choices. Creates a new project. Use edit_infographic when the user asks to revise an existing image. " +
+			"Preserve the user's language, numbers and units. Generate a unique idempotencyKey per design and reuse it on retries. " +
+			"For interactive requests supply layout, output and userOutputChoice from the user's separate output choice. A timeline or other layout choice alone is insufficient. For editor, use stacked or columns and return editorUrl unchanged. " +
+			"If a job fails, report that job's status. Only start a new design or change output when the user requests it. " +
+			"For png, use the selected Studio layout ID and variantId when applicable. The provider draws the entire design including text. Pass visual instructions in prompt and deliver the result with get_infographic_png. " +
+			imageGeneration,
+	}, s.create)
+	editDescription := "Edit an existing image using its source version and the user's changes. Adds an image version in the same artifact. " +
+		"For an attached image, first call match_infographic_version. Omit unknown project and artifact IDs. Only proceed automatically on matched, using all three IDs it returns. If the file bytes or digest are inaccessible, ask which version to use. " +
+		"For a reference in chat without an attachment, reuse the current projectId and artifactId and the last delivered image's versionId, " +
+		"or use list_infographic_versions if the user chooses a different version. Ask which image to edit when the source is ambiguous. " +
+		"Use get_infographic_png with the edit jobId to deliver the edited image. For Canvas Editor, this edits the illustration layer's image."
+	if imageService.ProviderMode() == "mock" {
+		editDescription += " This server uses a free sample image, with no paid provider call."
+	} else {
+		editDescription += " Uses platform image billing."
+	}
+	sdk.AddTool(server, &sdk.Tool{Name: "edit_infographic", Description: editDescription}, s.edit)
+	sdk.AddTool(server, &sdk.Tool{Name: "match_infographic_version", Description: "Identify an attached image before editing. In a new chat with only a file, omit projectId and artifactId to search the signed-in user's projects. Include known IDs to narrow the search. Pass original file bytes in base64 or the SHA-256 computed on the file. On matched, call edit_infographic with the returned projectId, artifactId and sourceVersionId. On ambiguous, present matching projects, artifacts and version numbers and wait for the user's choice. If hasMore, offer to narrow the search. On no_match, ask for the original file or a design link and version. Never guess a version or create a replacement project."}, s.matchVersion)
+	sdk.AddTool(server, &sdk.Tool{Name: "list_infographic_versions", Description: "List an existing artifact's image versions from newest to oldest. Use versionId to edit that version, or return the existing image via its assetPath when the user wants to view an older version."}, s.listVersions)
+	sdk.AddTool(server, &sdk.Tool{Name: "generate_infographic", Description: "Generate an image inside an existing InfoCraft project. Requires projectId. For a new editable project use create_infographic. Reuse idempotencyKey only for the same request."}, s.generate)
+	sdk.AddTool(server, &sdk.Tool{Name: "get_infographic_job", Description: "Read job status and obtain the provider image and versionId. For Canvas Editor this is the illustration. Use get_infographic_png to download a created design or edited image as PNG."}, s.status)
+	sdk.AddTool(server, &sdk.Tool{Name: "get_infographic_png", Description: "Check status for a design created with create_infographic or an image edited with edit_infographic. On success return the PNG and versionId. Retain projectId, artifactId and versionId for future edits. While queued or running, report progress and check later."}, s.png)
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -90,7 +139,7 @@ func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Inte
 
 func result(job *images.Job) jobResult {
 	out := jobResult{
-		JobID: job.ID, ArtifactID: job.DocumentID, Status: job.Status,
+		JobID: job.ID, ProjectID: job.ProjectID, ArtifactID: job.DocumentID, Status: job.Status,
 		ExecutionPhase: job.ExecutionPhase, Retryable: job.Retryable, ErrorCode: job.ErrorCode,
 	}
 	if job.Status == "succeeded" && job.ResultAssetID != nil {
@@ -103,13 +152,15 @@ func result(job *images.Job) jobResult {
 
 func toolError(err error) error {
 	switch {
+	case errors.Is(err, errOutputChoice):
+		return errOutputChoice
 	case errors.Is(err, errInvalidInput):
 		return errors.New("invalid_request: Supply valid IDs, a prompt of at most 2000 characters, and an idempotency key.")
 	case errors.Is(err, errBillingUnsupported):
 		return errors.New("billing_unsupported: Use platform billing until personal billing is available.")
 	case errors.Is(err, errTargetUnavailable):
 		return errors.New("target_unavailable: The artifact needs exactly one unlocked image frame.")
-	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, images.ErrProjectNotFound), errors.Is(err, images.ErrJobNotFound):
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, images.ErrProjectNotFound), errors.Is(err, images.ErrJobNotFound), errors.Is(err, images.ErrAssetNotFound):
 		return errors.New("not_found: The requested project, artifact or job is unavailable.")
 	case errors.Is(err, images.ErrIdempotencyConflict):
 		return errors.New("idempotency_conflict: This key was used for a different request.")
@@ -203,6 +254,11 @@ func (s *service) start(ctx context.Context, owner pgtype.UUID, in generateInput
 		return nil, err
 	}
 
+	return s.dispatch(ctx, request, images.GenerateImageParams{Prompt: in.Prompt}, selection)
+}
+
+func (s *service) dispatch(ctx context.Context, request dbgen.McpRequest, params images.GenerateImageParams, selection BillingSelection) (*images.Job, error) {
+	owner, project := request.OwnerID, request.ProjectID
 	key := "mcp:" + request.ID.String()
 	jobID, err := s.queries.GetMCPJobID(ctx, dbgen.GetMCPJobIDParams{
 		ID: project, OwnerID: owner, IdempotencyKey: key, DocumentID: request.ArtifactID,
@@ -217,8 +273,8 @@ func (s *service) start(ctx context.Context, owner pgtype.UUID, in generateInput
 
 	// The allocation above is committed before reserving the image job. Both a
 	// concurrent request and a retry after a crash use the same image job key.
-	params := images.GenerateImageParams{OwnerID: owner.String(), ProjectID: project.String(), ArtifactID: request.ArtifactID.String(),
-		TargetID: request.TargetID, BaseRevision: int64(request.BaseRevision), Prompt: in.Prompt, IdempotencyKey: key}
+	params.OwnerID, params.ProjectID, params.ArtifactID = owner.String(), project.String(), request.ArtifactID.String()
+	params.TargetID, params.BaseRevision, params.IdempotencyKey = request.TargetID, int64(request.BaseRevision), key
 	if selection.Source == "user" {
 		return s.integrations.GeneratePersonal(ctx, s.images, params, selection)
 	}

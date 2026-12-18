@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -40,16 +41,19 @@ type RuntimeConfig struct {
 	APIAddr             string   // e.g. "127.0.0.1:18080"
 	DatabaseURL         string   // PostgreSQL connection string
 	CORSAllowedOrigins  []string // Normalized exact origins
-	RequireOrigin       bool     // Whether mutation requests require Origin/Referer
-	CookieSecure        bool     // Whether session cookies have Secure flag
-	UseMockImageAdapter bool     // Explicit mock flag
-	ImageProviderMode   string   // "mock" | "real" | "unavailable"
-	AllowDBFallback     bool     // Whether to allow startup if DB is down (rejected in production)
+	MCPWebOrigin        string   // Explicit editor origin, otherwise use the first allowed origin.
+	MCPGeminiPlanning   bool
+	RequireOrigin       bool   // Whether mutation requests require Origin/Referer
+	CookieSecure        bool   // Whether session cookies have Secure flag
+	UseMockImageAdapter bool   // Explicit mock flag
+	ImageProviderMode   string // "mock" | "real" | "unavailable"
+	AllowDBFallback     bool   // Whether to allow startup if DB is down (rejected in production)
 
 	// Asset and Provider settings
 	AssetStorageDir           string
 	GPTI2APIKey               string
 	GPTI2BaseURL              string
+	GPTI2ResultOrigins        []string // Exact HTTPS origins trusted for signed result downloads.
 	GPTI2Model                string
 	GPTI2Quality              string
 	GPTI2Size                 string
@@ -246,6 +250,17 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 		}
 	}
 
+	if raw := strings.TrimSpace(env("INFOCRAFT_MCP_WEB_ORIGIN")); raw != "" {
+		origin, err := ParseAndValidateOrigin(raw, isProd)
+		if err != nil || !slices.Contains(cfg.CORSAllowedOrigins, origin) {
+			return cfg, &ValidationError{
+				Field:   "INFOCRAFT_MCP_WEB_ORIGIN",
+				Message: "must be a valid web origin listed in CORS_ALLOWED_ORIGINS",
+			}
+		}
+		cfg.MCPWebOrigin = origin
+	}
+
 	// 5. REQUIRE_ORIGIN
 	defaultRequireOrigin := false
 	if isProd {
@@ -317,6 +332,15 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 
 	cfg.GPTI2APIKey = strings.TrimSpace(env("GPTI2_API_KEY"))
 	cfg.GPTI2BaseURL = strings.TrimSpace(env("GPTI2_BASE_URL"))
+	if raw := strings.TrimSpace(env("GPTI2_RESULT_ORIGINS")); raw != "" {
+		for _, entry := range strings.Split(raw, ",") {
+			origin, originErr := ParseAndValidateOrigin(entry, true)
+			if originErr != nil {
+				return cfg, &ValidationError{Field: "GPTI2_RESULT_ORIGINS", Message: "must contain exact HTTPS origins without paths, credentials or wildcards"}
+			}
+			cfg.GPTI2ResultOrigins = append(cfg.GPTI2ResultOrigins, origin)
+		}
+	}
 	cfg.GPTI2Model = strings.TrimSpace(env("GPTI2_MODEL"))
 	cfg.GPTI2Quality = strings.TrimSpace(env("GPTI2_QUALITY"))
 	cfg.GPTI2Size = strings.TrimSpace(env("GPTI2_SIZE"))
@@ -343,6 +367,10 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 
 	cfg.GeminiAPIKey = strings.TrimSpace(env("GEMINI_API_KEY"))
 	cfg.GeminiModel = strings.TrimSpace(env("GEMINI_MODEL"))
+	cfg.MCPGeminiPlanning, err = ParseBool("INFOCRAFT_MCP_GEMINI_PLANNING", env("INFOCRAFT_MCP_GEMINI_PLANNING"), false)
+	if err != nil {
+		return cfg, err
+	}
 	cfg.OpenAIImageModel = strings.TrimSpace(env("OPENAI_IMAGE_MODEL"))
 	cfg.GeminiImageModel = strings.TrimSpace(env("GEMINI_IMAGE_MODEL"))
 	cfg.ImageBYOKEnabled, err = ParseBool("IMAGE_BYOK_ENABLED", env("IMAGE_BYOK_ENABLED"), false)

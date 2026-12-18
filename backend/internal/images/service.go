@@ -16,9 +16,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 var (
@@ -96,6 +96,7 @@ type Job struct {
 	Retryable          bool       `json:"retryable,omitempty"`
 	Size               string     `json:"size,omitempty"`
 	Quality            string     `json:"quality,omitempty"`
+	IllustrationOnly   bool       `json:"-"`
 
 	billing        imagebilling.Selection // intentionally not serialized to API clients
 	billingOwnerID string
@@ -135,18 +136,19 @@ type GenerationScope struct {
 
 type NormalizedGenerationInput struct {
 	layouts.Selection
-	Kind            string
-	ArtifactID      string
-	TargetID        string
-	BaseRevision    int64
-	SourceAssetID   string
-	SourceVersionID string
-	Prompt          string
-	IdempotencyKey  string
-	Fingerprint     string
-	DocumentSpec    []byte
-	Size            string
-	Quality         string
+	Kind             string
+	ArtifactID       string
+	TargetID         string
+	BaseRevision     int64
+	SourceAssetID    string
+	SourceVersionID  string
+	Prompt           string
+	IdempotencyKey   string
+	Fingerprint      string
+	DocumentSpec     []byte
+	Size             string
+	Quality          string
+	IllustrationOnly bool
 
 	billing           imagebilling.Selection
 	billingOwnerID    string
@@ -157,19 +159,20 @@ type NormalizedGenerationInput struct {
 type GenerateImageParams struct {
 	stylesDisabled bool
 	layouts.Selection
-	OwnerID        string
-	ProjectID      string
-	TargetID       string
-	BaseRevision   int64
-	Prompt         string
-	IdempotencyKey string
-	ArtifactID     string
-	Size           string
-	Quality        string
-	ImageBilling   *imagebilling.Selection
-	DesignLocale   string
-	OutputLanguage string
-	ApprovedDesign *promptpipeline.PromptDesign
+	OwnerID          string
+	ProjectID        string
+	TargetID         string
+	BaseRevision     int64
+	Prompt           string
+	IdempotencyKey   string
+	ArtifactID       string
+	Size             string
+	Quality          string
+	IllustrationOnly bool
+	ImageBilling     *imagebilling.Selection
+	DesignLocale     string
+	OutputLanguage   string
+	ApprovedDesign   *promptpipeline.PromptDesign
 }
 
 type ProviderInfo struct {
@@ -474,6 +477,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		Prompt:             input.Prompt,
 		Size:               input.Size,
 		Quality:            input.Quality,
+		IllustrationOnly:   input.IllustrationOnly,
 		CreatedAt:          time.Now(),
 		UpdatedAt:          time.Now(),
 		RequestFingerprint: input.Fingerprint,
@@ -757,7 +761,7 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 	if strings.HasPrefix(input.Fingerprint, generationFingerprintPrefix) {
 		// Old platform rows did not hash image options. Compare stored values
 		// as well, and use their original hash rather than treating them as v2.
-		if existing.Size != input.Size || existing.Quality != input.Quality {
+		if existing.Size != input.Size || existing.Quality != input.Quality || existing.IllustrationOnly != input.IllustrationOnly {
 			return false
 		}
 		if existing.RequestFingerprint != "" {
@@ -820,8 +824,10 @@ type DB interface {
 
 // DBRepository quản lý metadata qua PostgreSQL.
 type DBRepository struct {
-	queries *dbgen.Queries
-	db      DB
+	// OnJobSuccess runs in the same transaction as the worker's terminal write.
+	OnJobSuccess func(context.Context, pgx.Tx, dbgen.Job) error
+	queries      *dbgen.Queries
+	db           DB
 }
 
 func NewDBRepository(db DB) *DBRepository {
@@ -1063,6 +1069,9 @@ func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
 	}
 	if job.Size != "" {
 		payloadMap["size"] = job.Size
+	}
+	if job.IllustrationOnly {
+		payloadMap["illustrationOnly"] = true
 	}
 	if job.Quality != "" {
 		payloadMap["quality"] = job.Quality
@@ -1387,6 +1396,9 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	if input.Size != "" {
 		payloadMap["size"] = input.Size
 	}
+	if input.IllustrationOnly {
+		payloadMap["illustrationOnly"] = true
+	}
 	if input.Quality != "" {
 		payloadMap["quality"] = input.Quality
 	}
@@ -1566,7 +1578,12 @@ func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, lea
 	if err := assetUUID.Scan(resultAssetID); err != nil {
 		return false, fmt.Errorf("invalid asset UUID: %w", err)
 	}
-	_, err := r.queries.FinalizeJobSuccess(ctx, dbgen.FinalizeJobSuccessParams{
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(context.Background())
+	job, err := r.queries.WithTx(tx).FinalizeJobSuccess(ctx, dbgen.FinalizeJobSuccessParams{
 		ID:            jobUUID,
 		LeaseToken:    pgtype.Text{String: leaseToken, Valid: true},
 		ResultAssetID: assetUUID,
@@ -1575,6 +1592,14 @@ func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, lea
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
+		return false, err
+	}
+	if r.OnJobSuccess != nil {
+		if err := r.OnJobSuccess(ctx, tx, job); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -1667,6 +1692,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	}
 
 	var selection layouts.Selection
+	var illustrationOnly bool
 	var promptStr, sizeStr, qualityStr, billingOwnerID string
 	var sourceAssetID, sourceVersionID string
 	var design *generationDesign
@@ -1680,18 +1706,20 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	if len(row.RequestPayload) > 0 {
 		var payload struct {
 			layouts.Selection
-			Prompt        string          `json:"prompt"`
-			Size          string          `json:"size"`
-			Quality       string          `json:"quality"`
-			ProviderMode  string          `json:"providerMode"`
-			Billing       json.RawMessage `json:"imageBilling"`
-			BillingOwner  string          `json:"imageBillingOwnerId"`
-			SourceAsset   string          `json:"sourceAssetId"`
-			ParentVersion string          `json:"parentVersionId"`
-			Design        json.RawMessage `json:"generationDesign"`
+			Prompt           string          `json:"prompt"`
+			Size             string          `json:"size"`
+			Quality          string          `json:"quality"`
+			IllustrationOnly bool            `json:"illustrationOnly"`
+			ProviderMode     string          `json:"providerMode"`
+			Billing          json.RawMessage `json:"imageBilling"`
+			BillingOwner     string          `json:"imageBillingOwnerId"`
+			SourceAsset      string          `json:"sourceAssetId"`
+			ParentVersion    string          `json:"parentVersionId"`
+			Design           json.RawMessage `json:"generationDesign"`
 		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			selection = payload.Selection
+			illustrationOnly = payload.IllustrationOnly
 			if len(payload.Design) > 0 {
 				design = &generationDesign{}
 				if json.Unmarshal(payload.Design, design) != nil {
@@ -1778,6 +1806,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		Prompt:             promptStr,
 		Size:               sizeStr,
 		Quality:            qualityStr,
+		IllustrationOnly:   illustrationOnly,
 		CreatedAt:          row.CreatedAt.Time,
 		UpdatedAt:          row.UpdatedAt.Time,
 		RequestFingerprint: reqFingerprint,
@@ -2157,6 +2186,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		DocumentSpec:      docSpec,
 		Size:              params.Size,
 		Quality:           params.Quality,
+		IllustrationOnly:  params.IllustrationOnly,
 		billing:           billing,
 		legacyFingerprint: computeRequestFingerprint(params.ProjectID, resolvedDocID, params.TargetID, params.BaseRevision, params.Prompt),
 	}

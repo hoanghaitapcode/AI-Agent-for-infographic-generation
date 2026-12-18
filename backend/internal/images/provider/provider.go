@@ -23,13 +23,14 @@ var (
 )
 
 type Config struct {
-	APIKey     string
-	BaseURL    string
-	Model      string
-	Size       string
-	Quality    string
-	Timeout    time.Duration
-	HTTPClient *http.Client
+	APIKey        string
+	BaseURL       string
+	ResultOrigins []string // Exact HTTPS origins for unauthenticated GPTi2 result downloads.
+	Model         string
+	Size          string
+	Quality       string
+	Timeout       time.Duration
+	HTTPClient    *http.Client
 }
 
 func (c *Config) RedactKey() string {

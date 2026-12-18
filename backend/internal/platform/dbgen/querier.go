@@ -54,6 +54,9 @@ type Querier interface {
 	GetJobByID(ctx context.Context, id pgtype.UUID) (Job, error)
 	GetJobByIDAndOwner(ctx context.Context, arg GetJobByIDAndOwnerParams) (Job, error)
 	GetJobByIdempotencyKey(ctx context.Context, arg GetJobByIdempotencyKeyParams) (Job, error)
+	GetMCPDesignRequest(ctx context.Context, arg GetMCPDesignRequestParams) (McpRequest, error)
+	GetMCPDesignSnapshot(ctx context.Context, arg GetMCPDesignSnapshotParams) (GetMCPDesignSnapshotRow, error)
+	GetMCPIllustrationOwner(ctx context.Context, arg GetMCPIllustrationOwnerParams) (pgtype.UUID, error)
 	GetMCPJobID(ctx context.Context, arg GetMCPJobIDParams) (pgtype.UUID, error)
 	GetMCPRequest(ctx context.Context, arg GetMCPRequestParams) (McpRequest, error)
 	GetNextQueuedJob(ctx context.Context) (Job, error)
@@ -107,8 +110,10 @@ type Querier interface {
 	LockUserForAuthentication(ctx context.Context, id pgtype.UUID) (User, error)
 	MCPAccountActive(ctx context.Context, id pgtype.UUID) (bool, error)
 	MarkPlanningProviderCall(ctx context.Context, arg MarkPlanningProviderCallParams) (int64, error)
+	MatchMCPImageVersions(ctx context.Context, arg MatchMCPImageVersionsParams) ([]MatchMCPImageVersionsRow, error)
 	ReconcileExpiredDispatchingJobs(ctx context.Context) ([]ReconcileExpiredDispatchingJobsRow, error)
 	ReconcileLegacyOrphanedJobs(ctx context.Context) ([]ReconcileLegacyOrphanedJobsRow, error)
+	RecordMCPExportHash(ctx context.Context, arg RecordMCPExportHashParams) error
 	RenewJobLease(ctx context.Context, arg RenewJobLeaseParams) (RenewJobLeaseRow, error)
 	RevokeGoogleRecoveryChallenge(ctx context.Context, tokenHash string) error
 	SaveGenerationBatchPage(ctx context.Context, arg SaveGenerationBatchPageParams) error

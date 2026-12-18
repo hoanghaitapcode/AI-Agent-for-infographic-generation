@@ -227,8 +227,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     ? t(`designPreparation.${preparation}.help`)
     : getPromptErrorDescription(failedCode, generation.prompt, attempt?.imageBilling?.source === "user" ? undefined : job?.error) || s("emptyHelp");
   const unknownOutcome = job?.errorCode === "provider_outcome_unknown";
-  const statusTitle = pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : unknownOutcome ? t("providerOutcomeUnknownTitle") : failed ? failureTitle : s("emptyTitle");
-  const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : failed ? failureDetail : s("emptyHelp");
+  const personalResultFailure = failed && attempt?.imageBilling?.source === "user" && [
+    "invalid_image_data", "invalid_image", "provider_no_image", "provider_response_too_large",
+    "staging_failed", "invalid_staging_receipt", "staged_data_lost", "result_persistence_failed",
+  ].includes(job?.errorCode ?? "");
+  const statusTitle = pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : unknownOutcome ? t("providerOutcomeUnknownTitle") : personalResultFailure ? t("personalResultUnavailableTitle") : failed ? failureTitle : s("emptyTitle");
+  const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : personalResultFailure ? t("personalResultUnavailableHelp") : failed ? failureDetail : s("emptyHelp");
   const retryStatus = (pollError || unknownOutcome) && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>;
   const versionConflict = visibleVersion && generation.actionError === "imageHistory.conflict";
   const Content = embedded ? "div" : "main";

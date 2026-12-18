@@ -10,10 +10,24 @@ import (
 	"testing"
 
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/promptpipeline"
 )
 
 type unavailableDesignAnalyzer struct{ calls int }
+
+func TestMCPIllustrationOnlyPreservesPreparedPrompt(t *testing.T) {
+	job := &Job{
+		Kind: JobKindGenerate, Prompt: "A separate panoramic illustration without labels.",
+		IllustrationOnly: true, ProviderRequestKey: "mcp-fixture", Size: "1280x544",
+		Selection: layouts.Selection{LayoutID: "linear-progression", VariantID: "process"},
+	}
+	got, err := prepareImageRequest(context.Background(), nil, job)
+	if err != nil || !got.IllustrationOnly || !got.Compiled || got.Prompt != job.ProviderPrompt(job.Prompt) ||
+		got.Size != job.Size || got.IdempotencyKey != job.ProviderRequestKey {
+		t.Fatalf("MCP illustration prompt changed during Studio preparation: %+v, %v", got, err)
+	}
+}
 
 func TestPosterJobsPreserveCopyAndSkipDesignReanalysis(t *testing.T) {
 	for _, tc := range []struct{ name, locale, style string }{

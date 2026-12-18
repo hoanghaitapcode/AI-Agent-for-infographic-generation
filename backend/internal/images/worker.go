@@ -185,6 +185,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 					code = e.Code
 				}
 				safe := safeBYOKFailure(code)
+				slog.Warn("Personal image job failed", "jobId", job.ID, "errorCode", safe.Code)
 				_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, safe.Code, safe.Message)
 				return finishErr
 			}
@@ -202,6 +203,9 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		// Validate bytes trước khi stage
 		valRes, valErr := w.validator.ValidateImage(ctx, execRes.ImageBytes)
 		if valErr != nil {
+			if private {
+				slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", "invalid_image_data", "validation", valErr.Error())
+			}
 			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", "Provider output validation failed: "+valErr.Error())
 			return nil
 		}
@@ -209,6 +213,9 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		// Ghi durable staging
 		receipt, stageErr := w.staging.Stage(ctx, job.ID, leaseToken, execRes.ImageBytes, valRes.MIME)
 		if stageErr != nil {
+			if private {
+				slog.Warn("Personal image staging failed", "jobId", job.ID, "errorCode", "staging_failed")
+			}
 			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staging_failed", "Failed to stage result: "+stageErr.Error())
 			return stageErr
 		}

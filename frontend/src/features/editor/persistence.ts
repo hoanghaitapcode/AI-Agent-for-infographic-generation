@@ -65,7 +65,7 @@ function freeze<T>(value: T): T {
 const isBusy = (state: PersistenceState) => state.phase === "loading" || state.phase === "saving";
 
 // One store owns the document state shared by the canvas and save controls.
-// No focus refetch, polling, autosave, or automatic conflict retries.
+// A remote illustration may advance the base revision without saving local edits.
 export class DocumentPersistence {
   private state: PersistenceState = {
     phase: "idle", draft: null, savedRevision: null, dirty: false, error: null, currentRevision: null, pendingKind: null,
@@ -108,14 +108,14 @@ export class DocumentPersistence {
     this.state = Object.freeze(next);
     this.listeners.forEach((listener) => listener());
   }
-  private accept(spec: DocumentSpec, kind: CommitKind = "save") {
+  private accept(spec: DocumentSpec, kind: CommitKind = "save", local?: DocumentSpec) {
     this.saved = freeze(structuredClone(spec));
     this.publish({
       phase: "ready",
       pendingKind: null,
-      draft: this.saved,
+      draft: local ? freeze(local) : this.saved,
       savedRevision: spec.revision,
-      dirty: false,
+      dirty: !!local && canonical(local) !== canonical(this.saved),
       error: null,
       currentRevision: null,
       errorStatus: undefined,
@@ -165,6 +165,25 @@ export class DocumentPersistence {
       return false;
     } finally { request.finish(); }
   };
+
+  async syncIllustration(assetId: string, baseRevision: number, signal: AbortSignal) {
+    const base = this.saved;
+    if (!base || isBusy(this.state)) return "busy";
+    const remote = await this.api.load(this.projectId, signal);
+    signal.throwIfAborted();
+    const { draft } = this.state;
+    if (!draft || this.saved !== base || isBusy(this.state)) return "busy";
+    // An earlier save prevented the worker from attaching the asset. Offer
+    // the history result explicitly, never replace a user-selected image.
+    if (base.revision > baseRevision && canonical(remote) === canonical(base)) return "history";
+    const expected = withIllustration(base, assetId);
+    if (base.revision !== baseRevision || !expected ||
+        canonical(remote) !== canonical({ ...expected, revision: baseRevision + 1 })) return "changed";
+    const merged = withIllustration(draft, assetId);
+    if (!merged) return "changed";
+    this.accept(remote, "apply", { ...merged, revision: remote.revision });
+    return "attached";
+  }
 
   updateDraft = (next: DocumentSpec): boolean => {
     if (isBusy(this.state) || !this.saved) return false;
@@ -282,4 +301,10 @@ export class DocumentPersistence {
     this.activeRequest?.cancel();
     if (isBusy(this.state)) this.publish(this.beforeRequest);
   };
+}
+
+export function withIllustration(spec: DocumentSpec, assetId: string): DocumentSpec | null {
+  const target = spec.elements.find(layer => layer.id === "mcp-illustration");
+  if (target?.kind !== "image" || target.assetId !== null || target.locks.content) return null;
+  return { ...spec, elements: spec.elements.map(layer => layer === target ? { ...target, assetId } : layer) };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { EditorHost } from "./EditorHost";
+import { IllustrationSync } from "./IllustrationSync";
 import { EditorSidebar } from "./EditorSidebar";
 import { useMemo } from "react";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
@@ -35,6 +36,11 @@ export function ConnectedEditor({ projectId, artifactId, embedded, onNavigationS
       sessionRequired={session.identity.known && !session.identity.userId}
       embedded={embedded}
       onNavigationStateChange={onNavigationStateChange}
+      renderStatus={({ draft, store, readOnly }) => artifactId && session.identity.userId && !readOnly &&
+        draft?.documentId === artifactId && draft.elements.some(layer =>
+          layer.id === "mcp-illustration" && layer.kind === "image" && !layer.assetId && !layer.locks.content
+        ) && <IllustrationSync key={session.identity.epoch} epoch={session.identity.epoch}
+          projectId={projectId} artifactId={artifactId} store={store} />}
       renderTools={(persistence, targetId) => (
         <EditorSidebar
           key={projectId}

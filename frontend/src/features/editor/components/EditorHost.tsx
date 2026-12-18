@@ -26,6 +26,7 @@ const liveAPI = createDocumentAPI(authenticatedFetch);
 export type EditorHostProps = {
   projectId: string;
   api?: DocumentAPI;
+  renderStatus?: (persistence: DocumentPersistenceControls) => ReactNode;
   restoreAdapter?: DocumentRestoreFn | DocumentRestoreAdapter;
   Canvas?: ComponentType<CanvasProps>;
   demo?: boolean;
@@ -40,7 +41,7 @@ export function EditorHost(props: EditorHostProps) {
   return <EditorSession key={props.projectId} {...props} />;
 }
 
-function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, sessionRequired = false, renderTools, onNavigationStateChange }: EditorHostProps) {
+function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = PlaceholderCanvas, demo = false, embedded = false, sessionRequired = false, renderStatus, renderTools, onNavigationStateChange }: EditorHostProps) {
   const t = useTranslations();
   const persistence = useDocumentPersistence(projectId, api, restoreAdapter, !embedded);
   const [selection, setSelection] = useState<string | null>(null);
@@ -91,6 +92,7 @@ function EditorSession({ projectId, api = liveAPI, restoreAdapter, Canvas = Plac
     </header>}
     {demo && <p className="rounded bg-warning/10 p-3 text-warning">{t("editor.demo")}</p>}
     <DocumentSaveToolbar persistence={persistence} />
+    {renderStatus?.(persistence)}
     {(sessionRequired || persistence.errorStatus === 401) && <section className="rounded border border-warning/30 p-4" aria-label={t("editor.restoreSession")}>
       <p>{t("editor.relogin")}</p>
       <button type="button" disabled={sessionPending} onClick={() => void checkSession()} className="mt-2 rounded border px-3 py-2 disabled:opacity-50">{t("editor.checkSession")}</button>

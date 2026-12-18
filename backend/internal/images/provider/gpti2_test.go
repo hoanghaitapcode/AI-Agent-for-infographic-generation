@@ -1,10 +1,13 @@
 package provider_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +19,61 @@ import (
 	"infocraft.local/api/internal/images/provider"
 	"infocraft.local/api/internal/layouts"
 )
+
+func TestPersonalGPTi2TrustedHTTPSStorageResult(t *testing.T) {
+	var pngBuffer bytes.Buffer
+	if err := png.Encode(&pngBuffer, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	for _, trusted := range []bool{true, false} {
+		name := "blocked"
+		if trusted {
+			name = "allowlisted"
+		}
+		t.Run(name, func(t *testing.T) {
+			var downloads int
+			storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				downloads++
+				if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.URL.Query().Get("token") != "signed-fixture" {
+					t.Error("unexpected storage authentication or lost signed query")
+				}
+				_, _ = w.Write(pngBuffer.Bytes())
+			}))
+			defer storage.Close()
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer personal-fixture" {
+					t.Error("missing personal key on API request")
+				}
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/images/jobs":
+					w.WriteHeader(http.StatusAccepted)
+					_, _ = io.WriteString(w, `{"id":"job_fixture","status":"queued"}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/images/jobs/job_fixture":
+					_, _ = io.WriteString(w, `{"status":"succeeded","data":[{"url":"`+storage.URL+`/storage/v1/object/sign/results/image.png?token=signed-fixture"}]}`)
+				default:
+					t.Error("unexpected API request")
+					http.NotFound(w, r)
+				}
+			}))
+			defer api.Close()
+			cfg := provider.Config{BaseURL: api.URL + "/v1", APIKey: "personal-fixture", HTTPClient: storage.Client()}
+			if trusted {
+				cfg.ResultOrigins = []string{storage.URL}
+			}
+			got, err := provider.NewPersonalGPTi2Adapter(cfg).Execute(context.Background(), images.GenerateRequest{Prompt: "fixture"}, "request-fixture")
+			if trusted {
+				if err != nil || !bytes.Equal(got.ImageBytes, pngBuffer.Bytes()) || downloads != 1 {
+					t.Fatalf("trusted signed result not downloaded: %v", err)
+				}
+			} else {
+				var classified *images.ClassifiedError
+				if !errors.As(err, &classified) || classified.Code != "invalid_image_data" || downloads != 0 {
+					t.Fatalf("unexpected result from untrusted origin: %v", err)
+				}
+			}
+		})
+	}
+}
 
 func TestStyledGenerationPayload(t *testing.T) {
 	selection := layouts.Selection{LayoutID: "comic-strip", StyleID: "hand-drawn-edu"}
@@ -78,15 +136,26 @@ func TestGPTi2Adapter_SuccessB64JSON(t *testing.T) {
 	fakeB64 := base64.StdEncoding.EncodeToString(fakeImageBytes)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/images/generations" {
-			if r.Header.Get("Authorization") != "Bearer sk-gpti2-test" {
-				http.Error(w, `{"error":{"message":"Unauthorized","code":"invalid_api_key"}}`, http.StatusUnauthorized)
-				return
-			}
+		if r.Header.Get("Authorization") != "Bearer sk-gpti2-test" {
+			http.Error(w, `{"error":{"message":"Unauthorized","code":"invalid_api_key"}}`, http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/images/jobs" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{
+				"id": "job_test_1",
+				"status": "queued",
+				"price_vnd": 50
+			}`))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/images/jobs/job_test_1" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{
-				"model": "gpt-image-2",
+				"id": "job_test_1",
+				"status": "succeeded",
 				"data": [{"b64_json": "` + fakeB64 + `"}],
 				"price_vnd": 50
 			}`))
@@ -348,11 +417,20 @@ func TestGPTi2Adapter_PromptLanguageSynchronization(t *testing.T) {
 func TestGPTi2Adapter_CustomSizeAndQuality(t *testing.T) {
 	var capturedBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(body, &capturedBody)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"model":"gpt-image-2","data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}`))
+		if r.Method == http.MethodPost && r.URL.Path == "/images/jobs" {
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &capturedBody)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"id":"job_custom_1","status":"queued"}`))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/images/jobs/job_custom_1" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":"job_custom_1","status":"succeeded","data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}`))
+			return
+		}
+		http.NotFound(w, r)
 	}))
 	defer server.Close()
 

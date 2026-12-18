@@ -4,13 +4,14 @@ import "context"
 
 // GenerateRequest đại diện cho yêu cầu tạo ảnh từ prompt hoặc ảnh tham chiếu.
 type GenerateRequest struct {
-	Styled         bool
-	Compiled       bool
-	Prompt         string
-	IdempotencyKey string
-	Reference      []byte // nil nếu không có ảnh tham chiếu
-	Size           string // e.g. "1024x1024", "2560x1440"
-	Quality        string // "low" | "medium" | "high"
+	Styled           bool
+	Compiled         bool
+	Prompt           string
+	IllustrationOnly bool // Complete illustration prompt for a separate image layer.
+	IdempotencyKey   string
+	Reference        []byte // nil nếu không có ảnh tham chiếu
+	Size             string // e.g. "1024x1024", "2560x1440"
+	Quality          string // "low" | "medium" | "high"
 }
 
 // GenerateResult kết quả nhận được từ provider sinh ảnh.

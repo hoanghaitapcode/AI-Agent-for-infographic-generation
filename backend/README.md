@@ -143,9 +143,15 @@ go test -p=1 ./... -v
 Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qua với `t.Skip`.
 Đây **không** được tính là đã kiểm tra DB — cần evidence thật khi nghiệm thu.
 
+## Chạy MCP khi phát triển local
+
+Nếu Antigravity đã có token MCP, chạy `powershell -File .\scripts\configure-mcp-local.ps1` một lần từ thư mục gốc. Nhập UUID của tài khoản InfoCraft và token đang dùng trong Antigravity. Script chỉ lưu mã băm vào `backend/.env` với hạn dùng 24 giờ. Nếu backend trỏ đến Supabase và chưa có cấu hình TLS, script đặt `PGSSLMODE=require`.
+
+Từ thư mục `backend`, chạy `go run ./cmd/api`. API tự đọc `.env` và mở `/api/mcp`. Dùng nguyên token đó trong Antigravity. Khi hết hạn, xóa dòng `INFOCRAFT_MCP_TOKENS` cũ và chạy lại script. Dùng terminal mới nếu terminal cũ vẫn còn biến môi trường từ lần cấu hình bằng lệnh PowerShell.
+
 ## Thử MCP trên staging
 
-1. Áp dụng migration `00011_mcp_requests.sql` bằng Goose. Dùng tài khoản InfoCraft đang hoạt động và chuẩn bị `projectId`. Có thể chọn thêm `artifactId` của một artifact có đúng một khung ảnh mở khóa.
+1. Áp dụng các migration hiện tại bằng Goose và dùng tài khoản InfoCraft đang hoạt động. Đặt `INFOCRAFT_MCP_WEB_ORIGIN` bằng origin web có trong `CORS_ALLOWED_ORIGINS`. Khi bỏ trống, link Layers dùng origin đầu tiên trong danh sách. Xem [kế hoạch chung, hợp đồng tool và ca demo](../docs/implementation/mcp-infographic/README.md).
 2. Tạo token ngẫu nhiên bằng `openssl rand -hex 32`, lấy SHA-256 của chuỗi token nguyên văn và đặt `INFOCRAFT_MCP_TOKENS` trong cấu hình bí mật của API trước khi khởi động. Mỗi token dành cho một tài khoản thử và có thời hạn. Ví dụ cấu trúc (thay cả ba giá trị):
 
    ```json
@@ -154,7 +160,7 @@ Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qu
 
    Token gốc chỉ dùng ở client. Để thu hồi token thử, xóa binding và khởi động lại API. Endpoint dùng bearer staging. OAuth từ xa cần phần tích hợp riêng.
 
-3. Cấu hình VS Code MCP với URL HTTPS của staging và dùng một input bí mật:
+3. Dùng [cấu hình VS Code local](../docs/implementation/mcp-infographic/mcp.json) hoặc cấu hình HTTPS của staging với một input bí mật.
 
    ```json
    {
@@ -163,12 +169,12 @@ Nếu `TEST_DATABASE_URL` không set, các test tích hợp tự động bỏ qu
    }
    ```
 
-4. Bật GPTi2 bằng khóa thử của hệ thống để demo ảnh thật. Với `USE_MOCK_IMAGE_ADAPTER=true`, luồng dùng ảnh fixture. Gọi `generate_infographic` với prompt tiếng Việt, `projectId` và một `idempotencyKey` mới. Hiện tool dùng phí `platform`. Khi thiếu `artifactId`, API tạo artifact và khung ảnh trong project.
+4. Bật GPTi2 bằng khóa thử của hệ thống để demo ảnh thật. Với `USE_MOCK_IMAGE_ADAPTER=true`, luồng dùng ảnh fixture. Gọi `create_infographic` với `title`, `content` (mảng các ý), `layout` và `idempotencyKey` để nhận `editorUrl` của dự án mới. Tool dùng phí `platform`. Khi cần sinh ảnh trong dự án đã có, dùng `generate_infographic` với `prompt`, `projectId`, `idempotencyKey` và tùy chọn `artifactId` có đúng một khung ảnh mở khóa.
 5. Dùng `get_infographic_job` với `jobId` đã nhận. Khi hoàn tất, ảnh nhỏ có thể hiển thị ngay trong MCP client. Để tải ảnh gốc, nối `assetPath` với origin của endpoint và gửi cùng bearer qua HTTP GET. Đường tải yêu cầu token của chủ ảnh.
 
 ### Chỉ dẫn mẫu cho agent MCP
 
-> Hỏi người dùng project và prompt. Giữ một `idempotencyKey` ổn định cho cùng yêu cầu, kể cả khi phản hồi bị gián đoạn. Sau khi tạo, giữ `jobId` và dùng tool tra trạng thái với khoảng nghỉ giữa các lần gọi. Khi thành công, hiển thị ảnh nếu có hoặc trả đường tải đã xác thực. Khi lỗi hoặc `provider_outcome_unknown`, báo trạng thái và mã lỗi của job đó.
+> Với thiết kế mới, giữ nguyên dữ kiện, chọn stacked hoặc columns, gọi create_infographic và gửi editorUrl cho người dùng kèm trạng thái ảnh. Dùng cùng idempotencyKey nếu phản hồi bị gián đoạn. Nếu người dùng muốn theo dõi ảnh, tra trạng thái bằng jobId với khoảng nghỉ giữa các lần gọi. Khi lỗi hoặc provider_outcome_unknown, báo trạng thái và mã lỗi của job đó.
 
 Kiểm thử tích hợp MCP nằm trong bộ PostgreSQL của repo. Ca này dùng client Go qua Streamable HTTP, dữ liệu thử và ảnh fixture.
 
