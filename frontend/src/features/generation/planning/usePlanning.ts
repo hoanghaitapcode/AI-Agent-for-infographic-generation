@@ -900,9 +900,22 @@ export function usePlanning(projectId: string, artifactId: string) {
     if (current()) setError("unconfirmed");
   }
 
-  function analyse(input: Omit<ContentInput, "sourceId">, text: string) {
+  function analyse(changes: Omit<ContentInput, "sourceId" | "overrides" | "outputLanguage"> & Partial<Pick<ContentInput, "overrides" | "outputLanguage">>, text: string) {
     return mutate(async (context, current) => {
       if (!context.canAnalyse || context !== loaded || outlineDirty || pendingSave || pendingAttempt || waiting) return;
+      const previous = context.active?.contentInput;
+      const briefSettings = context.brief;
+      // Legacy briefs were entered manually. For evaluated briefs only carry
+      // explicit overrides forward, leaving inferred fields free to change.
+      const overrides = previous?.overrides ?? (briefSettings ? {
+        audience: briefSettings.audience, goal: briefSettings.goal, detail: briefSettings.detail,
+        contentLanguage: briefSettings.contentLanguage, desiredPageCount: briefSettings.desiredPageCount,
+        mustKeepNotes: briefSettings.mustKeepNotes,
+      } : {});
+      const input = {
+        ...changes, overrides:{...overrides, ...changes.overrides},
+        outputLanguage: changes.outputLanguage ?? previous?.outputLanguage ?? briefSettings?.contentLanguage ?? changes.locale,
+      };
       setQuestion("");
       const baseWorkspaceVersion = context.workspace.version;
       const signature = JSON.stringify([context.userId, projectId, artifactId, baseWorkspaceVersion, input, text]);

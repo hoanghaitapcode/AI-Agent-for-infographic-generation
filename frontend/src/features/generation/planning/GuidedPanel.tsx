@@ -49,7 +49,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
     if ((p.outlineDraft || loaded?.workspace.approvedOutlineId) && !window.confirm(g("replace"))) return;
     setSubmitting(true);
     try {
-      if (await flush()) await p.analyse({prompt, locale, outputLanguage:locale, sourceOnly:strict, overrides:{}}, text);
+      if (await flush()) await p.analyse({prompt, locale, sourceOnly:strict}, text);
     } finally { setSubmitting(false); }
   }
 

@@ -139,3 +139,22 @@ it("keeps the saved draft and its binding when replacement fails", async () => {
   expect(result.current.loaded?.workspace.outlineId).toBe("saved");
   expect(result.current.outlineDraft?.pages[0].title).toBe("Sports");
 });
+
+it("reuses explicit brief options and output language on reanalysis", async () => {
+  fixture("proceed");
+  const overrides = {goal:"guide", audience:"Experts", mustKeepNotes:["football"], desiredPageCount:2};
+  const respond = fetch;
+  const submissions: unknown[] = [];
+  vi.stubGlobal("fetch", async (path: string, options: RequestInit) => {
+    if (path.endsWith("/content-analysis-jobs")) submissions.push(JSON.parse(String(options.body)));
+    const response = await respond(path, options);
+    if (!path.endsWith("/analyses/analysis")) return response;
+    const {analysis} = await response.json();
+    return Response.json({analysis:{...analysis,contentInput:{...analysis.contentInput,outputLanguage:"vi",overrides}}});
+  });
+  const { result } = renderHook(() => usePlanning("p", "a"));
+  await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
+  await act(() => result.current.analyse(input, ""));
+  await act(() => result.current.analyse({prompt:"New prompt", locale:"en", sourceOnly:false}, ""));
+  expect(submissions[1]).toMatchObject({outputLanguage:"vi",overrides});
+});
