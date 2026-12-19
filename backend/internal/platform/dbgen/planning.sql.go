@@ -217,6 +217,7 @@ SELECT source_id, brief_id, base_workspace_version, content_input,
         ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1), false)::boolean AS latest_content
 FROM planning_jobs j
 WHERE j.owner_id = $1 AND j.project_id = $2 AND j.artifact_id = $3 AND j.result_id = $4 AND result_type = 'analysis'
+ORDER BY j.created_at DESC, j.id DESC LIMIT 1
 `
 
 type GetPlanningAnalysisOriginParams struct {
@@ -903,6 +904,84 @@ func (q *Queries) MarkPlanningProviderCall(ctx context.Context, arg MarkPlanning
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reuseContentAnalysis = `-- name: ReuseContentAnalysis :one
+INSERT INTO planning_jobs (
+    id, owner_id, project_id, artifact_id, kind, status, idempotency_key,
+    request_hash, base_workspace_version, source_id, brief_id, provider_mode,
+    content_input, result_type, result_id
+)
+SELECT $1::uuid, j.owner_id, j.project_id, j.artifact_id, 'analysis',
+    'succeeded', $2::uuid, j.request_hash, j.base_workspace_version,
+    j.source_id, j.brief_id, j.provider_mode, j.content_input, 'analysis', j.result_id
+FROM planning_jobs j
+JOIN planning_analyses a ON a.id = j.result_id AND a.project_id = j.project_id
+    AND a.artifact_id = j.artifact_id AND a.source_id = j.source_id AND a.brief_id = j.brief_id
+WHERE j.owner_id = $3 AND j.project_id = $4
+    AND j.artifact_id = $5 AND j.kind = 'analysis'
+    AND j.status = 'succeeded' AND j.calls_started > 0 AND j.content_input IS NOT NULL
+    AND j.updated_at > clock_timestamp() - interval '15 minutes'
+    AND j.request_hash = $6 AND j.provider_mode = $7
+    AND a.snapshot #>> '{provider,configuredModel}' = $8::text
+ORDER BY j.updated_at DESC LIMIT 1
+RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input
+`
+
+type ReuseContentAnalysisParams struct {
+	JobID        pgtype.UUID `json:"job_id"`
+	NewKey       pgtype.UUID `json:"new_key"`
+	OwnerID      pgtype.UUID `json:"owner_id"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	ArtifactID   pgtype.UUID `json:"artifact_id"`
+	RequestHash  []byte      `json:"request_hash"`
+	ProviderMode string      `json:"provider_mode"`
+	Model        string      `json:"model"`
+}
+
+// Reuse immutable snapshots but register each new key separately. Only a
+// provider-backed job can start the TTL, so hits cannot extend it.
+func (q *Queries) ReuseContentAnalysis(ctx context.Context, arg ReuseContentAnalysisParams) (PlanningJob, error) {
+	row := q.db.QueryRow(ctx, reuseContentAnalysis,
+		arg.JobID,
+		arg.NewKey,
+		arg.OwnerID,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.RequestHash,
+		arg.ProviderMode,
+		arg.Model,
+	)
+	var i PlanningJob
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.ArtifactID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.BaseWorkspaceVersion,
+		&i.SourceID,
+		&i.BriefID,
+		&i.ResultType,
+		&i.ResultID,
+		&i.Error,
+		&i.ProviderMode,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.RunStartedAt,
+		&i.CallsStarted,
+		&i.Checkpoint,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AnalysisID,
+		&i.DirectionSetID,
+		&i.DirectionID,
+		&i.ContentInput,
+	)
+	return i, err
 }
 
 const savePlanningWorkspace = `-- name: SavePlanningWorkspace :one

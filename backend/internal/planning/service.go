@@ -367,6 +367,23 @@ func (s *Service) enqueueAnalysis(ctx context.Context, sc scope, key pgtype.UUID
 	}
 	var contentInput []byte
 	if input.Content != nil {
+		// The request hash covers the immutable source ID (or prompt), base
+		// workspace version, content logic version and all user options.
+		if model := analysisCacheModel(s.provider); model != "" {
+			cached, err := q.ReuseContentAnalysis(ctx, dbgen.ReuseContentAnalysisParams{
+				JobID: newID(), NewKey: key, OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact,
+				RequestHash: hash, ProviderMode: s.provider.Mode(), Model: model,
+			})
+			if err == nil {
+				if err := tx.Commit(ctx); err != nil {
+					return job{}, err
+				}
+				return jobFromRow(cached)
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return job{}, err
+			}
+		}
 		contentInput, err = json.Marshal(input.Content)
 		if err != nil {
 			return job{}, err
