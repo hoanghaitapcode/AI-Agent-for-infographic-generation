@@ -647,6 +647,7 @@
   },
   "generation": {
     "guided": {
+      "previewSave": "Lưu bản nháp để xem trước cách chia trang hoặc bổ sung nguồn.",
       "previewTitle": "Chia lại trang hoặc bổ sung nguồn",
       "pages": "Số trang",
       "additional": "Nguồn bổ sung (không bắt buộc)",

@@ -84,7 +84,7 @@ export function OutlineEditorPanel({
   // Analysis lookup
   const factsMap = useMemo(() => {
     const map = new Map<string, string>();
-    analysis.units.forEach(u => u.facts.forEach(f => map.set(f.id, f.literal)));
+    analysis.units.forEach(u => u.facts?.forEach(f => map.set(f.id, f.literal)));
     return map;
   }, [analysis]);
   const unitsMap = useMemo(() => new Map(analysis.units.map(unit => [unit.id, unit.text])), [analysis]);
@@ -104,8 +104,8 @@ export function OutlineEditorPanel({
     return pages.some(p => p.sections.some(s => s.origin === "user"));
   }, [pages]);
 
-  const hasAmbiguities = analysis.ambiguities.length > 0;
-  const hasUnmetNotes = analysis.unmetMustKeepNotes.length > 0;
+  const hasAmbiguities = analysis.ambiguities?.length > 0;
+  const hasUnmetNotes = analysis.unmetMustKeepNotes?.length > 0;
 
   const totalSections = useMemo(() => {
     return pages.reduce((acc, p) => acc + p.sections.length, 0);

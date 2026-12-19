@@ -213,7 +213,7 @@ export function planningApi({ projectId, artifactId }: Scope) {
   return {
     workspace: () => request<{
       workspace: Workspace;
-      articlePlanning?: { enabled: boolean; schemaVersion: number };
+      articlePlanning?: { enabled: boolean; schemaVersion: number; textProviderMode?: "none" | "mock" | "real" };
       generationBatch?: BatchCapability;
     }>("/workspace"),
     bind: (body: WorkspaceRequest) => request<{ workspace: Workspace }>("/workspace", "PUT", body),

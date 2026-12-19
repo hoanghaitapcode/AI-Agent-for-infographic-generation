@@ -14,6 +14,13 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
   const base = "/api/v1/projects/" + projectId;
   const job = {...scope,kind:"analysis", id:"job", baseWorkspaceVersion:0,
     status:"succeeded", result:{resourceType:"analysis",id:"clarify"}};
+  const refs = {analysisId:"analysis", sourceId:"source", briefId:"brief", directionId:null, directionSetId:null};
+  const bound = {...scope,...refs, version:1, outlineId:null, approvedOutlineId:null};
+  const analysisJob = {...job,id:"analysis-job",result:{resourceType:"analysis",id:"analysis"}};
+  const outlineJob = {...job,id:"outline-job",kind:"outline",inputRefs:refs,baseWorkspaceVersion:1,result:{resourceType:"outline",id:"outline"}};
+  const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFactIds:[]};
+  const content = {schemaVersion:"structured-v2",pagePlan:{budget:650,pageCount:1,reason:"One page"},
+    pages:[{id:"p1", title:"Sport", sections:[{...line,id:"s1",text:"",heading:"",textLabels:[line]}]}]};
   await page.route("**/api/v1/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -23,10 +30,24 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
     if (path.endsWith("/capabilities")) return send({providerMode:"mock",imageGeneration:{available:true,providerMode:"mock"}});
     if (path === base) return send({project});
     if (path.endsWith("/artifacts")) return send({items:[artifact]});
-    if (path.endsWith(artifactId)) return send({artifact});
+    if (path.endsWith(artifactId)) {
+      if (request.method() === "PATCH") Object.assign(artifact, request.postDataJSON());
+      return send({artifact});
+    }
     if (path.endsWith("/document")) return send({...sample, documentId:artifactId, elements:[]});
     if (path.endsWith("/jobs/latest")) return send({job:null});
     if (path.endsWith("/image-versions")) return send({items:[]});
+    if (path.endsWith("/workspace") && request.method() === "PUT") return send({workspace:bound});
+    if (path.endsWith("/jobs/analysis-job") || (path.endsWith("/content-analysis-jobs") && artifact.prompt === "Football clubs")) return send({job:analysisJob});
+    if (path.endsWith("/analyses/analysis")) return send({analysis:{...scope,...refs,id:"analysis",contentInput:{prompt:artifact.prompt, sourceId:null},
+      units:[], ambiguities:[], unmetMustKeepNotes:[], topic:"Football clubs", mainMessage:"Team sports",
+      evaluation:{decision:"enrich",reason:"Few details",origins:{topic:"prompt",mainMessage:"inferred",goal:"inferred",audience:"inferred",contentLanguage:"inferred"},
+        brief:{audience:"Fans",goal:"guide",contentLanguage:"en"}}}});
+    if (path.endsWith("/sources/source")) return send({source:{...scope,id:"source",text:artifact.prompt}});
+    if (path.endsWith("/briefs/brief")) return send({brief:{...scope,id:"brief",mustKeepNotes:[]}});
+    if (path.endsWith("/outline-jobs") || path.endsWith("/jobs/outline-job")) return send({job:outlineJob});
+    if (path.endsWith("/outlines/outline")) return send({outline:{...scope,...refs,...content,id:"outline",status:"draft"},issues:[]});
+    if (path.endsWith("/outline-drafts")) return send({outline:{...scope,...refs,...request.postDataJSON().content,id:"saved",status:"draft"},workspace:{...bound,version:2,outlineId:"saved"},issues:[]});
     if (path.endsWith("/workspace")) return send({workspace:{...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}});
     if (path.endsWith("/content-analysis-jobs") || path.endsWith("/jobs/job")) return send({job});
     if (path.endsWith("/analyses/clarify")) return send({analysis:{...scope,id:"clarify", contentInput:{prompt:"Football",sourceId:null},
@@ -53,5 +74,15 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
   await page.getByRole("button",{name:/analy[sz]e content/i}).click({timeout:5000});
   await expect(page.getByText("Which team?")).toBeVisible();
   expect(writes).toEqual(["content-analysis-jobs"]);
+  await prompt.fill("Football clubs");
+  await page.getByRole("button",{name:/analy[sz]e again/i}).click({timeout:5000});
+  const label = page.getByRole("textbox",{name:/Text label/});
+  await expect(label).toBeVisible();
+  await label.fill("Edited line");
+  await quick.click();
+  await review.click();
+  await expect(label).toHaveValue("Edited line");
+  await page.getByRole("button",{name:"Save draft"}).click();
+  await expect.poll(() => writes).toEqual(["content-analysis-jobs",artifactId,"content-analysis-jobs","workspace","outline-jobs","outline-drafts"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });

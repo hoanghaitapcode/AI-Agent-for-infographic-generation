@@ -36,7 +36,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   const stale = Boolean(input && (input.prompt !== prompt || changed));
   const blocked = Boolean(p.pendingAttempt || p.pendingSave || p.waiting || p.directionsPending || error === "workspace_conflict");
   const length = promptLength(text);
-  const canAnalyse = !locked && !busy && !blocked && loaded?.enabled && !p.outlineDirty &&
+  const canAnalyse = !locked && !busy && !blocked && loaded?.canAnalyse && !p.outlineDirty &&
     length <= 50000 && promptLength(prompt) <= PROMPT_MAX_LENGTH && Boolean(prompt.trim() || text.trim());
 
   useEffect(() => {
@@ -56,7 +56,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   if (loading) return <p role="status">{t("loading")}</p>;
   if (!loaded) return <div role="alert">{t("errors.generic")} <Button variant="outline" onClick={p.reload}>{t("reload")}</Button></div>;
   const evaluation = loaded.active?.evaluation;
-  const resume = loaded.enabled && !stale && !p.outlineDraft && p.contentFirst && input;
+  const resume = loaded.canAnalyse && !stale && !p.outlineDraft && p.contentFirst && input;
   return <div className="grid min-w-0 gap-4">
     {!loaded.enabled ? <p role="status">{t("disabled")}</p> : <>
       <label className={styles.inputLabel} htmlFor="studio-source">{g("source")}</label>
@@ -70,7 +70,8 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         <input type="checkbox" checked={strict} disabled={busy} onChange={e => setSourceOnly(e.target.checked)} />
         {g("strict")}
       </label>
-      <p className={styles.fieldHelp}>{t("providerNotice")}</p>
+      {loaded.canAnalyse ? <p className={styles.fieldHelp}>{t("providerNotice")}</p> :
+        <p role="status">{t("errors.text_provider_unavailable")}</p>}
       {stale && <p role="status" className={styles.notice}>{g("stale")}</p>}
       {p.outlineDirty && <p className={styles.notice}>{g("saveFirst")}</p>}
       <Button className={styles.generateButton} disabled={!canAnalyse} onClick={() => void analyse()}>
@@ -80,11 +81,12 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
       {p.question && <p role="status" className={styles.notice}>{p.question}</p>}
     </>}
     {(error || blocked || (!busy && p.outlineInterrupted)) && <div role="alert" className={styles.error}>
-      <p>{error === "workspace_conflict" ? t("errors.workspace_conflict") : t("errors.generic")}</p>
+      <p>{error && t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.generic")}</p>
       <Button variant="outline" disabled={busy} onClick={p.reload}>{t("reload")}</Button>
     </div>}
     {loaded.active && !busy && <div className="grid gap-1">
       {!evaluation?.brief && <><h3 className="font-semibold">{loaded.active.topic}</h3><p>{loaded.active.mainMessage}</p></>}
+      {loaded.active.provider && <span className="text-xs">{t(loaded.active.provider.mode)}</span>}
       {evaluation && <>
         <strong>{g(evaluation.decision)}</strong>
         <p className={styles.fieldHelp}>{evaluation.reason}</p>
@@ -99,34 +101,35 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         </dl>}
       </>}
     </div>}
-    {loaded.enabled && !blocked && p.outlineDraft?.pagePlan && !p.outlineDirty &&
-      <PreviewChanges key={loaded.activeOutline?.id ?? p.candidateOutline?.id}
-        count={p.outlineDraft.pages.length} preview={p.preview} apply={p.updateOutlineDraft} busy={busy} />}
+    {loaded.enabled && !blocked && p.outlineDraft?.pagePlan &&
+      (!loaded.activeOutline || p.outlineDirty ? <p className={styles.fieldHelp}>{g("previewSave")}</p> :
+      <PreviewChanges key={loaded.activeOutline.id}
+        count={p.outlineDraft.pages.length} preview={p.preview} apply={p.updateOutlineDraft} busy={busy} />)}
     {loaded.active && (p.outlineDraft || (resume && !busy)) && (
-          <OutlineEditorPanel
-            contentFirst={p.contentFirst}
-            outlineDraft={p.outlineDraft}
-            activeOutline={loaded.activeOutline}
-            candidateOutline={p.candidateOutline}
-            outlineIssues={loaded.outlineIssues}
-            analysis={loaded.active}
-            disabled={!loaded.enabled || blocked}
-            busy={busy}
-            outlineWaiting={p.outlineWaiting}
-            outlineInterrupted={p.outlineInterrupted}
-            outlineDirty={p.outlineDirty}
-            onGenerateOutline={() => void p.startOutlineJob()}
-            onSaveDraft={p.saveOutlineDraft}
-            onApprove={p.approveOutline}
-            onUpdateTitle={p.updatePageTitle}
-            onAddPage={p.addPage}
-            onRemovePage={p.removePage}
-            onMovePage={p.movePage}
-            onAddSection={p.addSection}
-            onRemoveSection={p.removeSection}
-            onMoveSection={p.moveSection}
-            onUpdateSection={p.updateSection}
-          />
+      <OutlineEditorPanel
+        contentFirst={p.contentFirst}
+        outlineDraft={p.outlineDraft}
+        activeOutline={loaded.activeOutline}
+        candidateOutline={p.candidateOutline}
+        outlineIssues={loaded.outlineIssues}
+        analysis={loaded.active}
+        disabled={!loaded.enabled || blocked}
+        busy={busy}
+        outlineWaiting={p.outlineWaiting}
+        outlineInterrupted={p.outlineInterrupted}
+        outlineDirty={p.outlineDirty}
+        onGenerateOutline={() => void p.startOutlineJob()}
+        onSaveDraft={p.saveOutlineDraft}
+        onApprove={p.approveOutline}
+        onUpdateTitle={p.updatePageTitle}
+        onAddPage={p.addPage}
+        onRemovePage={p.removePage}
+        onMovePage={p.movePage}
+        onAddSection={p.addSection}
+        onRemoveSection={p.removeSection}
+        onMoveSection={p.moveSection}
+        onUpdateSection={p.updateSection}
+      />
     )}
   </div>;
 }

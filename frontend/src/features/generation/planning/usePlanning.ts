@@ -15,7 +15,7 @@ type SourceDraft = { title: string; text: string };
 type BriefDraft = Omit<BriefContent, "mustKeepNotes"> & { notes: string };
 type Drafts = { source: SourceDraft; brief: BriefDraft };
 type Loaded = {
-  workspace: Workspace; enabled: boolean; source: Source | null;
+  workspace: Workspace; enabled: boolean; canAnalyse: boolean; source: Source | null;
   brief: Brief | null; active: Analysis | null; directions: DirectionSet | null;
   savedDirection: Direction | null; userId: string;
   // Absent when the backend has no generation batches (S4-07).
@@ -64,7 +64,7 @@ function briefDraft(brief: BriefContent): BriefDraft {
   return {
     goal: brief.goal, audience: brief.audience, detail: brief.detail,
     contentLanguage: brief.contentLanguage, desiredPageCount: brief.desiredPageCount,
-    notes: brief.mustKeepNotes.join("\n"),
+    notes: (brief.mustKeepNotes ?? []).join("\n"),
   };
 }
 
@@ -187,6 +187,8 @@ export function usePlanning(projectId: string, artifactId: string) {
         drafts: undefined, attempt: undefined, save: undefined, directions: undefined, outline: undefined,
       });
       ++scopeEpoch.current;
+      setQuestion("");
+      attemptRef.current = null;
       state.current = null;
       writing.current = false;
       setLoaded(null);
@@ -245,7 +247,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         const restore = parent && parent.id === backupOutline?.parentOutlineId && matchesOutline(parent, parent.id, workspace) &&
           (workspace.outlineId || (parent.status === "draft" && !parent.parentOutlineId));
         const value: Loaded = {
-          workspace, enabled, userId: owner, batch: response.generationBatch ?? null, source: sourceResponse?.source ?? null,
+          workspace, enabled, canAnalyse: enabled && response.articlePlanning?.textProviderMode !== "none", userId: owner, batch: response.generationBatch ?? null, source: sourceResponse?.source ?? null,
           brief: briefResponse?.brief ?? null, active: activeResponse?.analysis ?? null,
           directions: directionResponse?.directionSet ?? null,
           savedDirection: (savedDirectionResponse ?? directionResponse)?.directionSet.options.find(option =>
@@ -316,6 +318,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     void load();
     return () => {
       invalidate();
+      state.current = null;
       stopObserving();
     };
   }, [api, artifactId, projectId, reloadVersion]);
@@ -786,7 +789,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   async function preview(pageCount: number, text: string, selectedUnitIds: string[] = []) {
     let result: OutlinePreview | undefined;
     await mutate(async (context, current) => {
-      const parent = context.activeOutline ?? candidateOutline;
+      const parent = context.activeOutline;
       if (!context.enabled || context !== loaded || !parent?.pagePlan || outlineDirty) return;
       let sourceId: string | undefined;
       if (text.trim()) {
@@ -863,7 +866,7 @@ export function usePlanning(projectId: string, artifactId: string) {
 
   function analyse(input: Omit<ContentInput, "sourceId">, text: string) {
     return mutate(async (context, current) => {
-      if (!context.enabled || context !== loaded || outlineDirty || pendingSave || pendingAttempt || waiting) return;
+      if (!context.canAnalyse || context !== loaded || outlineDirty || pendingSave || pendingAttempt || waiting) return;
       setQuestion("");
       const baseWorkspaceVersion = context.workspace.version;
       const signature = JSON.stringify([context.userId, projectId, artifactId, baseWorkspaceVersion, input, text]);
@@ -989,7 +992,6 @@ export function usePlanning(projectId: string, artifactId: string) {
     } finally {
       if (current()) setOutlineWaiting(false);
     }
-
   }
 
   const outlineBaseline = loaded?.activeOutline?.pages ?? candidateOutline?.pages ?? null;

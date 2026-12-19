@@ -647,6 +647,7 @@
   },
   "generation": {
     "guided": {
+      "previewSave": "Save your draft before previewing page changes or adding source material.",
       "previewTitle": "Adjust pages or add source material",
       "pages": "Pages",
       "additional": "Additional source (optional)",

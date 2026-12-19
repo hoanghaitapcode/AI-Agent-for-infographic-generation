@@ -7,7 +7,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); });
 const scope = { projectId:"p", artifactId:"a" };
 const input = {prompt:"Football", locale:"en", outputLanguage:"en", sourceOnly:false, overrides:{}} as const;
 
-function fixture(decision: string) {
+function fixture(decision: string, textProviderMode = "mock") {
   const writes: string[] = [];
   const refs = {sourceId:"source", briefId:"brief", analysisId:"analysis"};
   const workspace = {...scope, version:0, sourceId:null, briefId:null, analysisId:null,
@@ -20,9 +20,11 @@ function fixture(decision: string) {
     switch (endpoint) {
       case "me": return Response.json({user:{id:"owner", displayName:"Me", email:"test@example.org"}});
       case "workspace": return Response.json({workspace:options.method === "PUT" ? {...workspace,...refs,version:1} : workspace,
-        articlePlanning:{enabled:true, schemaVersion:1}});
+        articlePlanning:{enabled:true, schemaVersion:1,textProviderMode}});
       case "content-analysis-jobs": return Response.json({job:job("analysis")});
       case "outline-jobs": return Response.json({job:job("outline")});
+      case "outline-drafts": return Response.json({workspace:{...workspace,...refs,version:2,outlineId:"saved"},outline:{
+        ...scope,...refs,id:"saved",status:"draft",schemaVersion:"structured-v2",pagePlan:{budget:650},pages:[{title:"Sports"}]}});
       case "sources": return Response.json({source:{...scope,id:"extra"}});
       case "preview": return Response.json({content:{pages:[{title:"Preview"}]},suggestions:[{id:"extra",text:"New fact",unitIds:["u"]}],issues:[]});
       case "source": return Response.json({source:{...scope,id:"source", text:input.prompt}});
@@ -63,15 +65,25 @@ it("retains the server page plan and brief for a structured draft", async () => 
   expect(result.current.outlineDraft).toMatchObject({schemaVersion:"structured-v2",pagePlan:{budget:650},brief:{goal:"guide"}});
 });
 
-it("previews supplements without modifying or saving the candidate", async () => {
+it("previews supplements only against the saved draft without changing it", async () => {
   const writes = fixture("proceed");
   const {result} = renderHook(() => usePlanning("p","a"));
   await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
   await act(() => result.current.analyse(input, ""));
+  await act(async () => { expect(await result.current.preview(2, "New fact")).toBeUndefined(); });
+  await act(async () => { expect(await result.current.saveOutlineDraft()).toBe(true); });
   await act(async () => {
     const preview = await result.current.preview(2, "New fact");
     expect(preview?.suggestions[0].text).toBe("New fact");
   });
   expect(result.current.outlineDraft?.pages[0].title).toBe("Sports");
   expect(writes.slice(-2)).toEqual(["sources", "preview"]);
+});
+
+it("keeps workspace access separate from permission to submit analysis", async () => {
+  const writes = fixture("proceed", "none");
+  const {result} = renderHook(() => usePlanning("p","a"));
+  await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
+  await act(() => result.current.analyse(input, ""));
+  expect(writes).toEqual([]);
 });
