@@ -49,7 +49,7 @@ func validateStructured(parent *Outline, c *OutlineContent) error {
 		for j := range p.Sections {
 			s := &p.Sections[j]
 			n++
-			if n > MaxSectionsTotal || !valid(s.ID) || s.Text != "" || utf8.RuneCountInString(s.Heading) > 300 || utf8.RuneCountInString(s.VisualDescription) > 2000 {
+			if n > MaxSectionsTotal || !valid(s.ID) || s.Text != "" || utf8.RuneCountInString(s.Heading) > 300 || utf8.RuneCountInString(s.VisualDescription) > 16000 {
 				return invalidRequest("Invalid structured section.")
 			}
 			old, found := sections[s.ID]
@@ -63,7 +63,7 @@ func validateStructured(parent *Outline, c *OutlineContent) error {
 			for _, list := range [][]PrintItem{s.TextLabels, s.Dialogues} {
 				for k := range list {
 					it := &list[k]
-					if !valid(it.ID) || strings.TrimSpace(it.Text) == "" || utf8.RuneCountInString(it.Text) > 2000 {
+					if !valid(it.ID) || strings.TrimSpace(it.Text) == "" || utf8.RuneCountInString(it.Text) > 16000 {
 						return invalidRequest("Invalid print item.")
 					}
 					prev, ok := lines[it.ID]

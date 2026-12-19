@@ -57,12 +57,18 @@ func readEnrichment(in OutlineInput, raw []byte) ([]PrintItem, string) {
 	var out []PrintItem
 	for _, a := range additions {
 		k := keyText(a.Text)
-		if !slices.Contains(in.Analysis.Evaluation.MissingAspects, a.Aspect) || used[a.Aspect] || seen[k] || k == "" || strings.Contains(keyText(in.SourceText), k) || riskyAddition.MatchString(a.Text) || utf8.RuneCountInString(a.Text) > 240 {
+		if overlapsSource(in.SourceText, a.Text) || in.Quick && quickRisk.MatchString(a.Text) {
+			continue
+		}
+		if !slices.Contains(in.Analysis.Evaluation.MissingAspects, a.Aspect) || used[a.Aspect] || seen[k] || k == "" || riskyAddition.MatchString(a.Text) || utf8.RuneCountInString(a.Text) > 240 {
 			continue
 		}
 		used[a.Aspect] = true
 		seen[k] = true
 		out = append(out, PrintItem{ID: fmt.Sprintf("ai-%d", len(out)+1), Text: a.Text, Origin: "ai_enriched", Aspect: a.Aspect, UnitIDs: []string{}, PreservedFactIDs: []string{}})
+	}
+	if in.Quick && len(out) > 1 {
+		out = out[:1]
 	}
 	if len(out) == 0 {
 		return nil, "Supply only safe distinct missing aspects."
@@ -86,6 +92,9 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 		} else if mode == "minimal" && len(items) > 0 {
 			continue
 		}
+		if len(u.Facts) > 0 || in.Analysis.Evaluation.SourceOnly || in.Analysis.Evaluation.Decision == "source-only" {
+			u = literalUnit(u)
+		}
 		k := keyText(u.Text)
 		j, ok := seen[k]
 		if !ok {
@@ -103,7 +112,7 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 	if mode == "minimal" && len(ai) > 1 {
 		ai = ai[:1]
 	}
-	items = append(items, ai...)
+	items = append(items, ai[:min(len(ai), MaxSectionsTotal-len(items))]...)
 	sections := []OutlineSection{}
 	size := 0
 	for _, it := range items {
@@ -159,6 +168,10 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 	c := OutlineContent{StructuredMetadata: StructuredMetadata{SchemaVersion: structuredVersion, Brief: &in.Brief, PagePlan: &PagePlan{suggested, count, reason, mode, budget}}, RequiredUnitIDs: required, OmittedUnits: []OmittedUnit{}, Repetitions: []RepetitionUnit{}, Acknowledgments: []string{}}
 	c.Pages = distribute(nil, sections, count, title)
 	if title != "" && !strings.Contains(keyText(in.SourceText), keyText(title)) {
+		if in.Analysis.Evaluation.SourceOnly || in.Analysis.Evaluation.Decision == "source-only" {
+			c.Pages[0].Title = ""
+		}
+
 		c.Pages[0].TitleOrigin = "user_edited"
 	}
 	return c, structuredIssues(in.Analysis, c)
@@ -232,7 +245,7 @@ func distribute(old []OutlinePage, sections []OutlineSection, count int, title s
 	return pages
 }
 
-func sectionItems(s OutlineSection) []PrintItem { return slices.Concat(s.TextLabels, s.Dialogues) }
+func sectionItems(s OutlineSection) []PrintItem { return slices.Concat(s.PrintLabels(), s.Dialogues) }
 func structuredIssues(a Analysis, c OutlineContent) []Issue {
 	issues := []Issue{}
 	covered := map[string]bool{}
@@ -300,4 +313,56 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 		}
 	}
 	return issues
+}
+
+// PrintLabels exposes one copy of legacy text without rewriting its snapshot.
+func (s OutlineSection) PrintLabels() []PrintItem {
+	if len(s.TextLabels) > 0 || s.Text == "" {
+		return s.TextLabels
+	}
+	origin := s.Origin
+	if origin == "user" {
+		origin = "user_edited"
+	}
+	return []PrintItem{{ID: s.ID + "-text", Text: s.Text, Origin: origin, UnitIDs: s.UnitIDs, PreservedFactIDs: s.PreservedFactIDs}}
+}
+
+var quickRisk = regexp.MustCompile("(?i)medical|treatment|invest|legal|dosage|diagnosis|thuốc|điều trị|đầu tư|pháp lý")
+var knownAttributes = []*regexp.Regexp{
+	regexp.MustCompile("(?i)\\b(white|blue|green|red|black|yellow|colour|color|kit|jersey)\\b|màu áo|áo đấu|sắc trắng|áo trắng"),
+	regexp.MustCompile("(?i)stadium|home ground|sân nhà|sân vận động"),
+}
+
+// Suppress direct duplicates and competing descriptions of the same attribute.
+// This conservative filter does not verify the truth of a suggestion.
+func overlapsSource(source, suggestion string) bool {
+	if strings.Contains(keyText(source), keyText(suggestion)) {
+		return true
+	}
+	for _, attr := range knownAttributes {
+		if attr.MatchString(source) && attr.MatchString(suggestion) {
+			return true
+		}
+	}
+	return false
+}
+
+// Keep the comparison and conditions surrounding a literal in the same item.
+func literalUnit(u Unit) Unit {
+	for _, f := range u.Facts {
+		if !slices.Contains(u.Evidence, f.Evidence) {
+			u.Evidence = append(u.Evidence, f.Evidence)
+		}
+	}
+	slices.SortStableFunc(u.Evidence, func(a, b Evidence) int { return a.Start - b.Start })
+	var quotes []string
+	for _, ev := range u.Evidence {
+		if !slices.Contains(quotes, ev.Quote) {
+			quotes = append(quotes, ev.Quote)
+		}
+	}
+	if len(quotes) > 0 {
+		u.Text = strings.Join(quotes, " ")
+	}
+	return u
 }

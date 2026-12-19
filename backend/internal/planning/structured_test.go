@@ -3,6 +3,8 @@ package planning
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -63,5 +65,40 @@ func TestStructuredFourIdeas(t *testing.T) {
 	raw, err := (MockAnalysisProvider{}).Complete(t.Context(), AnalysisRequest{Input: AnalysisInput{SourceID: "s", SourceText: prompt, Content: opts}})
 	if err != nil || !strings.Contains(string(raw.Raw), "unit-4") {
 		t.Fatal(string(raw.Raw), err)
+	}
+}
+
+func TestStructuredGeminiQuick(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"[{\"aspect\":\"identity\",\"text\":\"White kit\"},{\"aspect\":\"fans\",\"text\":\"Supporters share team traditions\"},{\"aspect\":\"titles\",\"text\":\"15 titles\"}]"}]}}]}`)
+	}))
+	defer srv.Close()
+	provider := &geminiOutlineProvider{baseURL: srv.URL + "/", budget: outlineContextLimit, client: srv.Client()}
+	in := structuredInput()
+	in.SourceText = "Real Madrid wears a blue kit"
+	in.Quick = true
+	in.Analysis.Evaluation.MissingAspects = []string{"identity", "fans", "titles"}
+	c, m, _, err := GenerateOutline(t.Context(), provider, in, nil)
+	if err != nil || m.Calls != 1 || len(c.Pages[0].Sections) != 2 || c.Pages[0].Sections[1].TextLabels[0].Aspect != "fans" {
+		t.Fatal(c, m, err)
+	}
+}
+func TestStructuredLegacyRead(t *testing.T) {
+	s := OutlineSection{ID: "old", Text: "Legacy", Origin: "user"}
+	labels := s.PrintLabels()
+	if len(labels) != 1 || labels[0].Text != "Legacy" || labels[0].Origin != "user_edited" || s.Origin != "user" {
+		t.Fatal(labels, s)
+	}
+}
+
+func TestStructuredSourceOnlyKeepsComparison(t *testing.T) {
+	in := structuredInput()
+	in.SourceText = "A: 14 kg khi khô, so với B: 10 kg."
+	ev := Evidence{SourceID: "src", Quote: in.SourceText, End: len([]rune(in.SourceText))}
+	in.Analysis.Units = []Unit{{ID: "a", Text: "A nặng hơn", Priority: "required", Evidence: []Evidence{ev}, Facts: []Fact{{ID: "a-kg", Literal: "14 kg", Evidence: ev}}}}
+	in.Analysis.Evaluation.SourceOnly = true
+	c, _, issues, err := GenerateOutline(t.Context(), MockOutlineProvider{}, in, nil)
+	if err != nil || len(issues) != 0 || c.Pages[0].Sections[0].TextLabels[0].Text != in.SourceText {
+		t.Fatal(c, issues, err)
 	}
 }

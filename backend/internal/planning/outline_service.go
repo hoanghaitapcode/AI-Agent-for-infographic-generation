@@ -857,7 +857,7 @@ func prepareDraft(analysis Analysis, parentSnapshot *Outline, content *OutlineCo
 	}
 	for _, p := range content.Pages {
 		for _, s := range p.Sections {
-			if len(sectionItems(s)) > 0 || s.VisualDescription != "" {
+			if len(s.TextLabels)+len(s.Dialogues) > 0 || s.VisualDescription != "" {
 				return nil, errReferences
 			}
 		}

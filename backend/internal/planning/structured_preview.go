@@ -8,6 +8,7 @@ import (
 	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/httpapi"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -33,6 +34,9 @@ func (s *Service) previewHandler(w http.ResponseWriter, r *http.Request, sc scop
 		if fields.values[k] != nil {
 			fields.read(k, dst, false)
 		}
+	}
+	if fields.values["pageCount"] != nil && input.Count == 0 {
+		fields.err = invalidRequest("Page count must be 1–5.")
 	}
 	if fields.err != nil {
 		respondProblem(w, r, fields.err)
@@ -171,6 +175,15 @@ func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline
 		if o.PagePlan.Mode == "none" {
 			s.TextLabels = nil
 			s.VisualDescription = quote
+		}
+		for j := range o.Pages {
+			p := &o.Pages[j]
+			p.Sections = slices.DeleteFunc(p.Sections, func(prev OutlineSection) bool {
+				if prev.Origin != "ai_enriched" || prev.Heading != "" || len(prev.TextLabels) != 1 || len(prev.Dialogues) > 0 {
+					return false
+				}
+				return overlapsSource(quote, prev.TextLabels[0].Text)
+			})
 		}
 		last := &o.Pages[len(o.Pages)-1]
 		last.Sections = append(last.Sections, s)
