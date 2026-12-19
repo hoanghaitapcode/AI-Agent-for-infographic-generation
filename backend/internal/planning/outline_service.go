@@ -319,6 +319,14 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			}
 		}
 
+		if input.Content.Supplement != nil {
+			if parentSnapshot == nil || parentSnapshot.SchemaVersion != structuredVersion {
+				return outlineMutationResult{}, errReferences
+			}
+			if _, err := applySupplement(ctx, q, sc, parentSnapshot, *input.Content.Supplement); err != nil {
+				return outlineMutationResult{}, err
+			}
+		}
 		issues, err := prepareDraft(analysis, parentSnapshot, &input.Content)
 		if err != nil {
 			return outlineMutationResult{}, err

@@ -53,4 +53,41 @@ func TestStructuredLifecycle(t *testing.T) {
 	if len(issues) < 3 || o.Pages[0].Sections[1].TextLabels[0].Origin != "user_edited" || o.Pages[0].Sections[0].Origin != "ai_enriched" {
 		t.Fatal(issues, o)
 	}
+
+	extra, err := svc.createSource(ctx, sc, newID(), sourceInput{Title: "Sân", Text: "Sân nhà Santiago Bernabéu. Ý khác. Sân nhà Santiago Bernabéu."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := func(payload map[string]any) (OutlineContent, []PrintItem) {
+		resp := planningTestRequest(t, ctx, r, sc, "POST", "/outlines/"+o.ID+"/preview", payload)
+		var data struct {
+			Content     OutlineContent
+			Suggestions []PrintItem
+		}
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &data) != nil {
+			t.Fatal(resp.Code, resp.Body.String())
+		}
+		return data.Content, data.Suggestions
+	}
+	c, suggestions := preview(map[string]any{"sourceId": extra.ID, "pageCount": 2})
+	if len(suggestions) != 2 || len(c.Pages) != 2 || len(load(o.ID).Pages) != 1 {
+		t.Fatal(c, suggestions)
+	}
+	c, _ = preview(map[string]any{"sourceId": extra.ID, "selectedUnitIds": suggestions[0].UnitIDs})
+	save(c)
+	s = o.Pages[0].Sections
+	if len(s) != 3 || s[2].TextLabels[0].Evidence[0].SourceID != extra.ID || s[1].TextLabels[0].Text != "Sửa tay" {
+		t.Fatal(s)
+	}
+	o.Pages[0].Sections = s[1:]
+	save(content())
+	_, suggestions = preview(map[string]any{"sourceId": extra.ID})
+	if len(suggestions) != 1 || len(o.Pages[0].Sections) != 2 {
+		t.Fatal(suggestions, o)
+	}
+	o.Pages[0].Sections[1].TextLabels[0].Evidence[0].Quote = "fake"
+	bad := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": content(), "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
+	if bad.Code < 400 || bad.Code >= 500 {
+		t.Fatal(bad.Code)
+	}
 }

@@ -638,6 +638,7 @@ func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (Out
 }
 
 type OutlineContent struct {
+	Supplement *Supplement `json:"supplement,omitempty"`
 	StructuredMetadata
 	Pages           []OutlinePage    `json:"pages"`
 	RequiredUnitIDs []string         `json:"requiredUnitIds"`
