@@ -102,3 +102,12 @@ func TestStructuredSourceOnlyKeepsComparison(t *testing.T) {
 		t.Fatal(c, issues, err)
 	}
 }
+
+func TestSparsePreviewPreservesSectionOnce(t *testing.T) {
+	old := []OutlinePage{{ID: "first"}, {ID: "second", Title: "Details", Sections: []OutlineSection{{ID: "only"}}}}
+	pages := distribute(old, old[1].Sections, 3, "")
+	if len(pages) != 3 || len(pages[0].Sections) != 1 || pages[0].Sections[0].ID != "only" ||
+		pages[1].Title != "Details" || len(pages[1].Sections) != 0 || len(pages[2].Sections) != 0 || len(old[1].Sections) != 1 {
+		t.Fatalf("unexpected redistribution: %+v", pages)
+	}
+}

@@ -199,6 +199,7 @@ func distribute(old []OutlinePage, sections []OutlineSection, count int, title s
 	for i := range pages {
 		if i < len(old) {
 			pages[i] = old[i]
+			pages[i].Sections = []OutlineSection{}
 			continue
 		}
 		for {
