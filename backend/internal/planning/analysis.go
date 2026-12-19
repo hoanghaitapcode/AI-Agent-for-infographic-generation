@@ -24,12 +24,13 @@ const (
 )
 
 type Analysis struct {
-	ID         string    `json:"id"`
-	ProjectID  string    `json:"projectId"`
-	ArtifactID string    `json:"artifactId"`
-	CreatedAt  time.Time `json:"createdAt"`
-	SourceID   string    `json:"sourceId"`
-	BriefID    string    `json:"briefId"`
+	ContentInput *ContentOptions `json:"contentInput,omitempty"`
+	ID           string          `json:"id"`
+	ProjectID    string          `json:"projectId"`
+	ArtifactID   string          `json:"artifactId"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	SourceID     string          `json:"sourceId"`
+	BriefID      string          `json:"briefId"`
 	AnalysisContent
 	Provider ProviderMetadata `json:"provider"`
 }

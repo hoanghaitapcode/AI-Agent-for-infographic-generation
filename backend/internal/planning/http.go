@@ -31,6 +31,7 @@ func (s *Service) Routes(r chi.Router) {
 		r.Get("/sources/{resourceId}", s.scoped(s.snapshotHandler("source")))
 		r.Post("/briefs", s.scoped(s.createBriefHandler))
 		r.Get("/briefs/{resourceId}", s.scoped(s.snapshotHandler("brief")))
+		r.Post("/content-analysis-jobs", s.scoped(s.contentAnalysisHandler))
 		r.Post("/analysis-jobs", s.scoped(s.enqueueHandler))
 		r.Get("/jobs", s.scoped(s.listJobsHandler))
 		r.Get("/jobs/{resourceId}", s.scoped(s.jobHandler))
@@ -282,6 +283,42 @@ func decodeBriefContent(data []byte) (briefContent, error) {
 
 func validBriefText(value string) bool {
 	return value != "" && !strings.ContainsRune(value, 0) && utf8.RuneCountInString(value) <= 300
+}
+
+func (s *Service) contentAnalysisHandler(w http.ResponseWriter, r *http.Request, sc scope) {
+	f := readFields(w, r, "prompt", "sourceId", "locale", "outputLanguage", "sourceOnly", "overrides", "baseWorkspaceVersion", "idempotencyKey")
+	opts := &ContentOptions{Version: contentVersion}
+	input := analysisJobInput{SourceID: f.uuid("sourceId", true), Version: f.version(), Content: opts}
+	key := f.uuid("idempotencyKey", false)
+	f.read("prompt", &opts.Prompt, false)
+	f.read("locale", &opts.Locale, false)
+	f.read("outputLanguage", &opts.OutputLanguage, false)
+	f.read("sourceOnly", &opts.SourceOnly, false)
+	f.read("overrides", &opts.Overrides, false)
+	if f.err == nil {
+		fields := parseFields(f.values["overrides"], "topic", "mainMessage", "goal", "audience", "contentLanguage", "detail", "desiredPageCount", "mustKeepNotes")
+		f.err = fields.err
+		for _, value := range fields.values {
+			if string(value) == "null" {
+				f.err = invalidRequest("Omit unused overrides.")
+			}
+		}
+	}
+	if f.err == nil {
+		f.err = opts.validate()
+	}
+	if input.SourceID.Valid {
+		id := input.SourceID.String()
+		opts.SourceID = &id
+	} else if f.err == nil {
+		f.err = validateSource(sourceInput{Text: opts.Prompt})
+	}
+	if f.err != nil {
+		respondProblem(w, r, f.err)
+		return
+	}
+	value, err := s.enqueueAnalysis(r.Context(), sc, key, input)
+	respondValue(w, r, http.StatusAccepted, "job", value, err)
 }
 
 func (s *Service) enqueueHandler(w http.ResponseWriter, r *http.Request, sc scope) {

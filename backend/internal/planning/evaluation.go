@@ -27,6 +27,8 @@ Even when clarifying include a literal source excerpt as a unit.
 
 // ContentOptions opts both Quick and Guided into the same text-only Analyze path.
 type ContentOptions struct {
+	SourceID       *string          `json:"sourceId"`
+	Version        string           `json:"version,omitempty"`
 	Prompt         string           `json:"prompt"`
 	Locale         string           `json:"locale"`
 	OutputLanguage string           `json:"outputLanguage"`
