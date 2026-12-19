@@ -185,7 +185,7 @@ function fromSource(s){
  return {src:s,a:who?who.charAt(0).toUpperCase()+who.slice(1):'Người đọc phổ thông',goal:re?'Tóm tắt':/hướng dẫn/i.test(s)?'Hướng dẫn':'Truyền thông',lang:'Tiếng Việt',from:[who?'Từ prompt':'AI đề xuất',re||/giới thiệu|hướng dẫn/i.test(s)?'Từ prompt':'AI đề xuất','AI đề xuất'],name,pages,short,full,re}
 }
 function go(n){if(busy)return;if(n===2&&(!snapshot||step===1&&JSON.stringify(draft)!==JSON.stringify(saved)))return;if(n===0&&step!==0){if(quick)guided=false;restore();quick=false}step=n;render();scrollTo(0,0)}
-function sample(i){input=presets[i];source='';render()}
+function sample(i){input=presets[i];if(guided)source='';previousPrompt=null;render()}
 let capability='Đầy đủ'
 function analyse(){
  if(!valid()||capability!=='Đầy đủ')return
@@ -211,8 +211,26 @@ function remember(){quickConfig={layout,style,variant,design,ratio,res,quality,b
 function restore(){if(quickConfig)({layout,style,variant,design,ratio,res,quality,bill}=quickConfig)}
 function switchMode(g){flush();guided=g;quick=false;showIdeas=false;render()}
 function cost(){return bill==='InfoCraft'?([50,340,1340][['Tiêu chuẩn','Cân bằng','Cao cấp'].indexOf(quality)]*parseInt(res)).toLocaleString('vi-VN')+' đ':'BYOK'}
+let previousPrompt=null
+function toggleEnhance(){
+ if(previousPrompt!==null){
+   input=previousPrompt
+   previousPrompt=null
+ }else{
+   if(!valid())return
+   const improved='Tạo infographic dễ đọc với các ý chính ngắn gọn về '+input.trim()
+   if(improved.length>10000){$('warn').textContent='Mô tả sau tinh chỉnh vượt 10.000 ký tự.';return}
+   previousPrompt=input
+   input=improved
+ }
+ showIdeas=false
+ dirty()
+ render()
+}
 function prepare(){
- const data=build(input);data.pages=[{title:data.name,items:data.pages.flatMap(p=>p.items)}];return data
+ // Canvas is a stand-in for the image provider. Keep all planning state out of Quick.
+ const text=input.trim()
+ return {name:text,pages:[{title:"Quick Generate",items:[{h:"Prompt",t:text}]}]}
 }
 function runQuick(){
  if(busy||!valid())return
@@ -399,20 +417,20 @@ function guidedSample(doc){
  return '<section class="card stack preview qpreview"><div class="line"><h3>Xem trước thiết kế</h3><button class="text" id="compare" onclick="compareAll()">So sánh 9 mẫu ↗</button></div><div class="hero" id="svgArt"></div><div class="line"><b>'+layouts[layout]+' · '+styles[style]+'</b><span class="tag">Đã duyệt · v'+version+'</span></div><p class="hint thin">Ví dụ SVG cố định để so sánh thiết kế. Mẫu không dùng nội dung đã duyệt.</p>'+(doc.pages.length>1?pagesBar(doc.pages):'')+factsView(doc)+'</section>'
 }
 function manualKeep(s){sourceOnly=s;showIdeas=false;render()}
-function valid(){flush();if(limits())return false;const ev=evaluateInput(input);$('warn').textContent=ev.action==='Clarify'?'Clarify · '+(must.trim()&&!combined(input).includes(must.trim())?'source-based':'ambiguous')+' · '+ev.why:'';return ev.action!=='Clarify'}
+function valid(){flush();if(limits())return false;if(!guided){const ok=/\p{L}/u.test(input);$('warn').textContent=ok?'':'Nhập mô tả có ít nhất một chữ cái.';return ok;}const ev=evaluateInput(input);$('warn').textContent=ev.action==='Clarify'?'Clarify · '+(must.trim()&&!combined(input).includes(must.trim())?'source-based':'ambiguous')+' · '+ev.why:'';return ev.action!=='Clarify'}
 function newText(t){input=t;dirty();showIdeas=false;const ideas=$('ideas');if(ideas)ideas.innerHTML='';$('warn').textContent='';$('entryCount').textContent=t.length+' / 10.000';if($('suggest'))$('suggest').lastChild.textContent=' Gợi ý thiết kế';$('evalNote').textContent=noteText()}
-function noteText(){return sourceOnly?'Không bổ sung thông tin ngoài nguồn.':'Nếu thiếu ý, AI có thể bổ sung bối cảnh. Chọn duyệt trước để kiểm tra từng ý.'}
+function noteText(){if(!guided)return 'Tạo một ảnh trực tiếp từ mô tả và thiết kế đã chọn. Chỉ Tinh chỉnh hoặc Gợi ý thiết kế mới dùng AI văn bản.';return sourceOnly?'Không bổ sung thông tin ngoài nguồn.':'Nếu thiếu ý, AI có thể bổ sung bối cảnh. Chọn duyệt trước để kiểm tra từng ý.'}
 function policy(){return '<div class="policy"><label><input type="checkbox" id="sourceOnly" '+(sourceOnly?'checked':'')+' onchange="manualKeep(this.checked)"> Chỉ sử dụng thông tin tôi cung cấp</label><p class="thin muted" id="evalNote">'+noteText()+'</p></div>'}
 
 function home(){
- const prompt=`<div class="stack compact"><div class="line"><label for="entry">Bạn muốn tạo hình ảnh gì?</label><span id="entryCount" class="mini">${input.length} / 10.000</span></div><textarea id="entry" rows="4" onblur="flush()" oninput="newText(this.value)">${esc(input)}</textarea><div class="row">${['Có nguồn','Chủ đề ngắn','Bài dài','Quy trình','Mơ hồ'].map((x,i)=>`<button class="chip" onclick="showIdeas=false;sample(${i})">${x} <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></button>`).join('')}</div>${policy()}
-<details ${source||audience||goal||must?'open':''}><summary>Nguồn riêng và yêu cầu</summary>
+ const prompt=`<div class="stack compact"><div class="line"><label for="entry">Bạn muốn tạo hình ảnh gì?</label><span id="entryCount" class="mini">${input.length} / 10.000</span></div><textarea id="entry" rows="4" onblur="flush()" oninput="newText(this.value)">${esc(input)}</textarea><div class="row">${['Có nguồn','Chủ đề ngắn','Bài dài','Quy trình','Mơ hồ'].map((x,i)=>`<button class="chip" onclick="showIdeas=false;sample(${i})">${x} <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></button>`).join('')}</div>${guided?policy():'<div class="line"><button class="text" id="enhance" onclick="toggleEnhance()">'+(previousPrompt===null?'Tinh chỉnh bằng AI · mô phỏng':'Khôi phục mô tả gốc')+'</button></div><p class="thin muted" id="evalNote">'+noteText()+'</p>'}
+${guided?`<details ${source||audience||goal||must?'open':''}><summary>Nguồn riêng và yêu cầu</summary>
 <div class="stack compact">
 <label>Nguồn · tối đa 50.000 ký tự<textarea id="source" rows="3" oninput="source=this.value;dirty()" onblur="flush()">${esc(source)}</textarea></label>
 <label>Đối tượng đọc<input value="${esc(audience)}" placeholder="Theo mô tả" oninput="audience=this.value;dirty()" onblur="flush()"></label>
 <label>Mục đích<select onchange="goal=this.value;dirty()"><option value="">Theo mô tả</option>${opts(['Tóm tắt','Truyền thông','Hướng dẫn'],goal)}</select></label>
 <label>Phải giữ nguyên<input placeholder="Ví dụ 24 kg" value="${esc(must)}" oninput="must=this.value;dirty()" onblur="flush()"></label>
-</div></details>
+</div></details>`:""}
 <div class="line"><small role="status" id="autosave"></small><button class="text" onclick="flush()" id="retry" hidden>Thử lưu lại</button></div>
 <div id="limits" role="alert"></div><small id="stale"></small><div id="warn" role="alert" class="inlineMsg"></div></div>`
  if(guided)return `<div class="grid equal"><section class="card stack">${prompt}<button class="btn primary" id="analyse" ${capability!=='Đầy đủ'?'disabled':''} onclick="analyse()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg> Phân tích nội dung</button>${draft&&capability==='Đầy đủ'?'<button class="text" onclick="remember();quick=false;current=0;go(1)">Mở lại dàn ý trước đó</button>':''}</section><section class="card stack"><h3>Quyền phân tích</h3>
@@ -536,7 +554,7 @@ ${['Tỉ lệ khung hình','Độ phân giải','Chất lượng','Nguồn thanh
 function generate(){if(busy||(!quick&&!snapshot))return;busy=true;const doc=quick?quickDoc:snapshot;out=structuredClone(doc.pages);applied=out.map(()=>false);current=0;render();setTimeout(()=>{busy=false;go(4)},750)}
 function result(){if(busy)return '<div class="card stack"><h3>Đang tạo '+out.length+' ảnh…</h3><progress style="width:100%"></progress></div>'
 return `<div class="grid equal">${preview(true)}<section class="card stack"><div class="line rule"><h3>${out.length>1?'Kết quả theo trang':'Kết quả tạo ảnh'}</h3><span class="badge">${out.length}/${out.length} hoàn tất</span></div>${out.map((p,i)=>`<button class="block line" style="${i===current?'border-color:var(--primary)':''}" onclick="current=${i};render()"><b>${i+1}. ${esc(p.title)}</b><span class="status">${applied[i]?'Đã áp dụng':'Sẵn sàng'}</span></button>`).join('')}
-${quick?evaluationCard(quickDoc):factsView(snapshot)}<div class="row"><button class="btn primary widebtn" ${applied[current]?'disabled':''} onclick="applied[current]=true;render()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg> ${applied[current]?'Đã áp dụng':'Áp dụng ảnh '+(current+1)}</button><button class="btn" onclick="download()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download" aria-hidden="true"><path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path></svg> Tải PNG</button></div>
+${quick?'<div class="note ok"><b>Prompt gửi trực tiếp · 0 lượt phân tích</b><p>'+esc(quickDoc.name)+'</p></div>':factsView(snapshot)}<div class="row"><button class="btn primary widebtn" ${applied[current]?'disabled':''} onclick="applied[current]=true;render()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg> ${applied[current]?'Đã áp dụng':'Áp dụng ảnh '+(current+1)}</button><button class="btn" onclick="download()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download" aria-hidden="true"><path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path></svg> Tải PNG</button></div>
 <p class="hint thin">Áp dụng chỉ thay đổi trạng thái của ảnh đang chọn trong bản mô phỏng. PNG tải về là bản vẽ mẫu.</p><button class="text" onclick="go(0)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> Quay lại Studio</button></section></div>`}
 function download(){let a=document.createElement('a');a.href=$('art').toDataURL();a.download='InfoCraft-mau-'+(current+1)+'.png';a.click()}
 function render(){
@@ -604,12 +622,12 @@ try{
  }
 }catch{}
 function limits(){
- return [input.length>10000?'Mô tả vượt 10.000 ký tự.':'',source.length>50000?'Nguồn vượt 50.000 ký tự.':''].join(' ').trim()
+ return [Array.from(input).length>10000?'Mô tả vượt 10.000 ký tự.':'',guided&&source.length>50000?'Nguồn vượt 50.000 ký tự.':''].join(' ').trim()
 }
 function statusLine(){
  if(!$('autosave'))return
  $('limits').textContent=limits()
- $('stale').textContent=draft&&draft.context!==context()?'Đầu vào đã đổi. Phân tích lại để tạo dàn ý mới.':''
+ $('stale').textContent=guided&&draft&&draft.context!==context()?'Đầu vào đã đổi. Phân tích lại để tạo dàn ý mới.':''
  $('retry').hidden=!failed
  $('autosave').textContent=writing?'Đang lưu…':failed?'Chưa lưu được trên máy':ack!==payload()?'Chờ lưu · 2 giây':!persisted?'Tự lưu trên máy sau 2 giây':'Đã lưu trên máy · Chỉ đầu vào và tùy chọn nhanh'
 }
