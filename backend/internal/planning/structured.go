@@ -57,7 +57,7 @@ func readEnrichment(in OutlineInput, raw []byte) ([]PrintItem, string) {
 	var out []PrintItem
 	for _, a := range additions {
 		k := keyText(a.Text)
-		if overlapsSource(in.SourceText, a.Text) || in.Quick && quickRisk.MatchString(a.Text) {
+		if overlapsSource(in.SourceText, a.Text) {
 			continue
 		}
 		if !slices.Contains(in.Analysis.Evaluation.MissingAspects, a.Aspect) || used[a.Aspect] || seen[k] || k == "" || riskyAddition.MatchString(a.Text) || utf8.RuneCountInString(a.Text) > 240 {
@@ -66,9 +66,6 @@ func readEnrichment(in OutlineInput, raw []byte) ([]PrintItem, string) {
 		used[a.Aspect] = true
 		seen[k] = true
 		out = append(out, PrintItem{ID: fmt.Sprintf("ai-%d", len(out)+1), Text: a.Text, Origin: "ai_enriched", Aspect: a.Aspect, UnitIDs: []string{}, PreservedFactIDs: []string{}})
-	}
-	if in.Quick && len(out) > 1 {
-		out = out[:1]
 	}
 	if len(out) == 0 {
 		return nil, "Supply only safe distinct missing aspects."
@@ -328,7 +325,6 @@ func (s OutlineSection) PrintLabels() []PrintItem {
 	return []PrintItem{{ID: s.ID + "-text", Text: s.Text, Origin: origin, UnitIDs: s.UnitIDs, PreservedFactIDs: s.PreservedFactIDs}}
 }
 
-var quickRisk = regexp.MustCompile("(?i)medical|treatment|invest|legal|dosage|diagnosis|thuốc|điều trị|đầu tư|pháp lý")
 var knownAttributes = []*regexp.Regexp{
 	regexp.MustCompile("(?i)\\b(white|blue|green|red|black|yellow|colour|color|kit|jersey)\\b|màu áo|áo đấu|sắc trắng|áo trắng"),
 	regexp.MustCompile("(?i)stadium|home ground|sân nhà|sân vận động"),

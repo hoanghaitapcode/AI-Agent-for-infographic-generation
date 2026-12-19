@@ -332,9 +332,9 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	if analyzer == nil {
 		switch {
 		case cfg.ImageProviderMode == config.ProviderModeMock:
-			analyzer = planning.MockQuickAnalyzer{}
+			analyzer = promptpipeline.LocalSuggestions{}
 		case gemini != nil:
-			analyzer = promptpipeline.NewQuickAnalyzer(gemini, planning.QuickPolicy{})
+			analyzer = promptpipeline.NewSuggestionAnalyzer(gemini)
 		}
 	}
 	imageService.SetDesignCache(promptpipeline.NewDesignCache(pool, analyzer))

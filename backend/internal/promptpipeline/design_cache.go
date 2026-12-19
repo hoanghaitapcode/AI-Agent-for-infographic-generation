@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	designSchemaVersion = 2
+	designSchemaVersion = 3
 	designTTL           = 24 * time.Hour
 	designTimeout       = 25 * time.Second
 )
@@ -29,6 +29,7 @@ type DesignScope struct {
 	ProjectID string
 }
 
+// DesignCache serves Suggest Design only. Its records cannot supply generation content.
 type DesignCache struct {
 	pool     *pgxpool.Pool
 	analyzer Analyzer
@@ -90,8 +91,8 @@ func (c *DesignCache) analyze(ctx context.Context, in Input) (Design, error) {
 	if err != nil {
 		return Design{}, err
 	}
-	if err := ValidateDesign(in, d); err != nil {
-		return Design{}, err
+	if !validRecommendations(d.Recommendations) {
+		return Design{}, ErrInvalidDesign
 	}
 	return d, nil
 }
@@ -120,7 +121,7 @@ func (c *DesignCache) resolveLocked(ctx context.Context, sc DesignScope, in Inpu
 		WHERE a.owner_id = $1 AND a.project_id = $2 AND a.input_hash = $3
 		  AND a.schema_version = $4 AND a.expires_at > statement_timestamp()
 	`, sc.OwnerID, sc.ProjectID, hash, designSchemaVersion).Scan(&result.ID, &cached)
-	if err == nil && json.Unmarshal(cached, &result.Design) == nil && ValidateDesign(in, result.Design) == nil {
+	if err == nil && json.Unmarshal(cached, &result.Design) == nil && validRecommendations(result.Design.Recommendations) {
 		return result, true, nil
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -138,7 +139,10 @@ func (c *DesignCache) resolveLocked(ctx context.Context, sc DesignScope, in Inpu
 	if err != nil {
 		return DesignSnapshot{}, false, err
 	}
-	body, err := json.Marshal(d)
+	body, err := json.Marshal(struct {
+		Recommendations []Recommendation `json:"recommendations"`
+		Fallback        bool             `json:"recommendationsFallback,omitempty"`
+	}{d.Recommendations, d.RecommendationsFallback})
 	if err != nil {
 		return DesignSnapshot{}, false, errors.Join(ErrAnalysisUnavailable, err)
 	}

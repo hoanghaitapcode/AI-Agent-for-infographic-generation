@@ -68,7 +68,7 @@ func TestStructuredFourIdeas(t *testing.T) {
 	}
 }
 
-func TestStructuredGeminiQuick(t *testing.T) {
+func TestStructuredGeminiConflictingAdditions(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"[{\"aspect\":\"identity\",\"text\":\"White kit\"},{\"aspect\":\"fans\",\"text\":\"Supporters share team traditions\"},{\"aspect\":\"titles\",\"text\":\"15 titles\"}]"}]}}]}`)
 	}))
@@ -76,7 +76,6 @@ func TestStructuredGeminiQuick(t *testing.T) {
 	provider := &geminiOutlineProvider{baseURL: srv.URL + "/", budget: outlineContextLimit, client: srv.Client()}
 	in := structuredInput()
 	in.SourceText = "Real Madrid wears a blue kit"
-	in.Quick = true
 	in.Analysis.Evaluation.MissingAspects = []string{"identity", "fans", "titles"}
 	c, m, _, err := GenerateOutline(t.Context(), provider, in, nil)
 	if err != nil || m.Calls != 1 || len(c.Pages[0].Sections) != 2 || c.Pages[0].Sections[1].TextLabels[0].Aspect != "fans" {

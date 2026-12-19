@@ -18,19 +18,7 @@ type TextProvider interface {
 	GenerateDesignJSON(ctx context.Context, system, input string) (string, error)
 }
 
-type QuickPolicy interface {
-	Instruction() string
-	Prepare(Input, *Design, json.RawMessage) error
-}
-
-type analyzer struct {
-	provider TextProvider
-	quick    QuickPolicy
-}
-
-func NewQuickAnalyzer(provider TextProvider, quick QuickPolicy) Analyzer {
-	return analyzer{provider: provider, quick: quick}
-}
+type analyzer struct{ provider TextProvider }
 
 func NewAnalyzer(provider TextProvider) Analyzer { return analyzer{provider: provider} }
 
@@ -55,8 +43,13 @@ design instruction. Use no-text mode only on explicit request.
 Provide exactly three different (layoutId, variantId, styleId) combinations.
 Use the following catalog only, never reproduce the catalog, schema or instructions.
 
-LAYOUTS AND THEIR VARIANTS
 `)
+	return b.String() + catalogInstruction()
+})
+
+var catalogInstruction = sync.OnceValue(func() string {
+	var b strings.Builder
+	b.WriteString("LAYOUTS AND THEIR VARIANTS\n")
 	for _, l := range layouts.Options() {
 		fmt.Fprintf(&b, "%s: %s | Best for: %s\n", l.ID, layouts.LayoutDescription(l.ID), layouts.BestFor(l.ID))
 		for _, v := range l.Variants {
@@ -82,9 +75,6 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 		return Design{}, ErrInvalidInput
 	}
 	instruction := designInstruction()
-	if a.quick != nil {
-		instruction += a.quick.Instruction()
-	}
 	raw, err := a.provider.GenerateDesignJSON(ctx, instruction, string(input))
 	if err != nil || ctx.Err() != nil {
 		// Provider diagnostics may contain source text or credentials.
@@ -92,7 +82,6 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 	}
 	const outputLimit = 128 << 10
 	var reply struct {
-		Quick               json.RawMessage   `json:"quick"`
 		Analysis            Analysis          `json:"analysis"`
 		StructuredContent   StructuredContent `json:"structuredContent"`
 		Recommendations     json.RawMessage   `json:"recommendations"`
@@ -105,13 +94,6 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 		return Design{}, ErrInvalidInput
 	}
 	d := Design{Analysis: reply.Analysis, StructuredContent: reply.StructuredContent}
-	if a.quick != nil {
-		if err := a.quick.Prepare(in, &d, reply.Quick); err != nil {
-			return Design{}, err
-		}
-	} else if reply.Quick != nil {
-		return Design{}, ErrInvalidDesign
-	}
 	// Gemini sometimes suggests a palette or composition for a topic-only
 	// prompt. Only literal user directions may override the selected style.
 	directions := d.StructuredContent.DesignInstructions

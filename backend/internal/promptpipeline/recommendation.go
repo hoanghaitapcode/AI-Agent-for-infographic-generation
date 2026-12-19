@@ -22,8 +22,8 @@ func validRecommendations(recs []Recommendation) bool {
 	return true
 }
 
-// ValidateDesign is also the read barrier for cached designs: stale catalog
-// IDs, changed input policy and content defects are never silently accepted.
+// ValidateDesign checks full legacy analysis documents. Suggestion-only records
+// are validated independently and cannot act as image content.
 func ValidateDesign(in Input, d Design) error {
 	if err := ValidateInput(in); err != nil {
 		return err

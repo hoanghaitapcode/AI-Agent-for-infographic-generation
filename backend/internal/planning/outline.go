@@ -77,7 +77,6 @@ type OutlineCandidate struct {
 }
 
 type OutlineInput struct {
-	Quick            bool
 	SourceID         string
 	SourceText       string
 	SourceTitle      string
@@ -353,9 +352,6 @@ func (request OutlineRequest) instruction() string {
 	instruction := fmt.Sprintf(outlineInstruction, inputs)
 	if request.Stage == "enrich" {
 		instruction = enrichInstruction
-		if request.Input.Quick {
-			instruction += " Quick: at most one broad educational idea. No advice, health, legal, investment or personal claims."
-		}
 	}
 	if len(request.RepairIssues) == 0 {
 		return instruction

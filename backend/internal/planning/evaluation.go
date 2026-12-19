@@ -28,7 +28,7 @@ Respect requests for no additions in any language with source-only. Clarify ambi
 topics like football or missing mandatory facts with a specific question as reason.
 `
 
-// ContentOptions opts both Quick and Guided into the same text-only Analyze path.
+// ContentOptions configures Guided content analysis.
 type ContentOptions struct {
 	SourceID       *string          `json:"sourceId"`
 	Version        string           `json:"version,omitempty"`
