@@ -149,7 +149,10 @@ export type OutlineIssue = {
   unitId?: string;
 };
 
+type Supplement = { sourceId: string; selectedUnitIds: string[] };
+export type OutlinePreview = { content: OutlineDraftContent; issues: OutlineIssue[] | null; suggestions: PrintItem[] };
 export type OutlineDraftContent = StructuredMetadata & {
+  supplement?: Supplement;
   pages: OutlinePage[];
   requiredUnitIds?: string[];
   omittedUnits?: { unitId: string; reason: string }[];
@@ -233,6 +236,8 @@ export function planningApi({ projectId, artifactId }: Scope) {
     directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
     enqueueOutline: (body: OutlineJobRequest) => request<{ job: Job }>("/outline-jobs", "POST", body),
     outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] | null }>(`/outlines/${encodeURIComponent(id)}`),
+    preview: (id: string, body: Partial<Supplement> & {pageCount:number}) =>
+      request<OutlinePreview>(`/outlines/${encodeURIComponent(id)}/preview`, "POST", body),
     saveOutlineDraft: (body: SaveOutlineDraftRequest) =>
       request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] | null }>("/outline-drafts", "POST", body),
     approveOutline: (id: string, body: ApproveOutlineRequest) =>

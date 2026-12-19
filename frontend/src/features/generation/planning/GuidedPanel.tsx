@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import type { NavigationState } from "@/types/navigation";
+import { PreviewChanges } from "./PreviewChanges";
 import { OutlineEditorPanel } from "./OutlineEditorPanel";
 import { usePlanning } from "./usePlanning";
 import styles from "../generation.module.css";
@@ -98,6 +99,9 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         </dl>}
       </>}
     </div>}
+    {loaded.enabled && !blocked && p.outlineDraft?.pagePlan && !p.outlineDirty &&
+      <PreviewChanges key={loaded.activeOutline?.id ?? p.candidateOutline?.id}
+        count={p.outlineDraft.pages.length} preview={p.preview} apply={p.updateOutlineDraft} busy={busy} />}
     {loaded.active && (p.outlineDraft || (resume && !busy)) && (
           <OutlineEditorPanel
             contentFirst={p.contentFirst}

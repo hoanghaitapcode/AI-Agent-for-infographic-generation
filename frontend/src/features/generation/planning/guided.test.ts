@@ -23,6 +23,8 @@ function fixture(decision: string) {
         articlePlanning:{enabled:true, schemaVersion:1}});
       case "content-analysis-jobs": return Response.json({job:job("analysis")});
       case "outline-jobs": return Response.json({job:job("outline")});
+      case "sources": return Response.json({source:{...scope,id:"extra"}});
+      case "preview": return Response.json({content:{pages:[{title:"Preview"}]},suggestions:[{id:"extra",text:"New fact",unitIds:["u"]}],issues:[]});
       case "source": return Response.json({source:{...scope,id:"source", text:input.prompt}});
       case "brief": return Response.json({brief:{...scope,id:"brief",mustKeepNotes:[]}});
       case "analysis": case "outline":
@@ -59,4 +61,17 @@ it("retains the server page plan and brief for a structured draft", async () => 
   await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
   await act(() => result.current.analyse(input, ""));
   expect(result.current.outlineDraft).toMatchObject({schemaVersion:"structured-v2",pagePlan:{budget:650},brief:{goal:"guide"}});
+});
+
+it("previews supplements without modifying or saving the candidate", async () => {
+  const writes = fixture("proceed");
+  const {result} = renderHook(() => usePlanning("p","a"));
+  await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
+  await act(() => result.current.analyse(input, ""));
+  await act(async () => {
+    const preview = await result.current.preview(2, "New fact");
+    expect(preview?.suggestions[0].text).toBe("New fact");
+  });
+  expect(result.current.outlineDraft?.pages[0].title).toBe("Sports");
+  expect(writes.slice(-2)).toEqual(["sources", "preview"]);
 });

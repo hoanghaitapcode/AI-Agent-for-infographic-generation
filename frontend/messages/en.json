@@ -647,6 +647,13 @@
   },
   "generation": {
     "guided": {
+      "previewTitle": "Adjust pages or add source material",
+      "pages": "Pages",
+      "additional": "Additional source (optional)",
+      "preview": "Preview",
+      "noChanges": "No new points found",
+      "apply": "Apply to draft",
+      "cancel": "Cancel",
       "ai": "AI suggestion",
       "textLabels": "Text label",
       "dialogues": "Dialogue",

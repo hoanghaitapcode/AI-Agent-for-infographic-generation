@@ -647,6 +647,13 @@
   },
   "generation": {
     "guided": {
+      "previewTitle": "Chia lại trang hoặc bổ sung nguồn",
+      "pages": "Số trang",
+      "additional": "Nguồn bổ sung (không bắt buộc)",
+      "preview": "Xem trước",
+      "noChanges": "Không có ý mới",
+      "apply": "Áp dụng vào bản nháp",
+      "cancel": "Hủy",
       "ai": "AI bổ sung",
       "textLabels": "Nhãn chữ",
       "dialogues": "Lời thoại",

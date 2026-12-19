@@ -4,7 +4,7 @@ import { analysisLogoutMarker, observeSessionChanges } from "@/features/auth/ses
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
 import type { BatchCapability } from "./batch/api";
-import { planningApi, type ContentInput, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Outline, type OutlineDraftContent, type OutlineIssue, type OutlinePage, type OutlineSection, type Source, type Workspace, type WorkspaceRequest } from "./api";
+import { planningApi, type ContentInput, type OutlinePreview, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Outline, type OutlineDraftContent, type OutlineIssue, type OutlinePage, type OutlineSection, type Source, type Workspace, type WorkspaceRequest } from "./api";
 
 export const defaultBrief: BriefContent = {
   goal: "summarize", audience: "Người đọc phổ thông", detail: "standard",
@@ -782,6 +782,27 @@ export function usePlanning(projectId: string, artifactId: string) {
     updateOutlineDraft({ ...outlineDraft, pages: nextPages });
   }
 
+  const supplement = useRef<{text:string; source:Source} | null>(null);
+  async function preview(pageCount: number, text: string, selectedUnitIds: string[] = []) {
+    let result: OutlinePreview | undefined;
+    await mutate(async (context, current) => {
+      const parent = context.activeOutline ?? candidateOutline;
+      if (!context.enabled || context !== loaded || !parent?.pagePlan || outlineDirty) return;
+      let sourceId: string | undefined;
+      if (text.trim()) {
+        if (supplement.current?.text !== text) {
+          const {source} = await api.createSource({title:"", text, parentSourceId:context.workspace.sourceId, idempotencyKey:crypto.randomUUID()});
+          if (!current() || source.projectId !== projectId || source.artifactId !== artifactId) return;
+          supplement.current = {text, source};
+        }
+        sourceId = supplement.current.source.id;
+      }
+      const response = await api.preview(parent.id, {pageCount, ...(sourceId && {sourceId, selectedUnitIds})});
+      if (current() && context === state.current) result = response;
+    });
+    return result;
+  }
+
   async function saveOutlineDraft(): Promise<boolean> {
     if (!outlineDraft) return false;
     let succeeded = false;
@@ -978,7 +999,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   );
 
   return {
-    analyse, question, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
+    preview, analyse, question, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
