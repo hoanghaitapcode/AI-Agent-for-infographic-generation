@@ -7,11 +7,12 @@ import (
 	"unicode/utf8"
 )
 
-const contentVersion = "content-analysis-v1"
+const contentVersion = "content-analysis-v2"
 const evaluationInstruction = `
 The brief contains prompt, overrides, locale, outputLanguage and sourceOnly. Resolve each field
 independently: explicit overrides first, then prompt, then inference. Use outputLanguage as
 the default language. Use overrides.mustKeepNotes as the ordered mandatory notes.
+For every note put its zero-based index exactly once in mustKeepIndexes (optional array on a required unit whose evidence supports the note), or in unmetMustKeepNotes when unsupported.
 Return evaluation with keys inputType (topic-only, source-based, ambiguous), decision
 (proceed, enrich, clarify, source-only), reason (explanation in locale), missingAspects
 (array of specific gaps), sourceOnly (boolean, true if requested in prompt or options),
@@ -60,7 +61,7 @@ func validLanguage(s string) bool { return s == "vi" || s == "en" }
 func validGoal(s string) bool     { return s == "summarize" || s == "communicate" || s == "guide" }
 func (o ContentOptions) validate() error {
 	v := o.Overrides
-	if !slices.Contains([]string{"", "standard", "minimal", "none"}, v.TextMode) || !validLanguage(o.Locale) || !validLanguage(o.OutputLanguage) || utf8.RuneCountInString(o.Prompt) > 50000 || strings.ContainsRune(o.Prompt, 0) ||
+	if !slices.Contains([]string{"", "standard", "minimal", "none"}, v.TextMode) || !validLanguage(o.Locale) || !validLanguage(o.OutputLanguage) || utf8.RuneCountInString(o.Prompt) > 10_000 || strings.ContainsRune(o.Prompt, 0) ||
 		v.ContentLanguage != "" && !validLanguage(v.ContentLanguage) || v.Goal != "" && !validGoal(v.Goal) ||
 		v.Detail != "" && v.Detail != "standard" && v.Detail != "concise" || len(v.MustKeepNotes) > 10 ||
 		v.Audience != "" && !validBriefText(strings.TrimSpace(v.Audience)) ||

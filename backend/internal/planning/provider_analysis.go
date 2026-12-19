@@ -94,6 +94,20 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 		content.Topic = strings.TrimSpace(string(topic[:min(len(topic), 200)]))
 	}
 	if input.Content != nil {
+		content.UnmetMustKeepNotes = []int{}
+		for index, note := range input.MustKeepNotes {
+			found := false
+			for i, unit := range content.Units {
+				if strings.Contains(strings.ToLower(unit.Text), strings.ToLower(strings.TrimSpace(note))) {
+					content.Units[i].MustKeepIndexes = append(unit.MustKeepIndexes, index)
+					found = true
+					break
+				}
+			}
+			if !found {
+				content.UnmetMustKeepNotes = append(content.UnmetMustKeepNotes, index)
+			}
+		}
 		content.Evaluation = mockEvaluation(input, &content)
 	}
 	raw, err := json.Marshal(content)

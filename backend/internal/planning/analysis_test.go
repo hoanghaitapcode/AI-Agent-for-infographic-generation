@@ -267,3 +267,30 @@ func TestGeminiAnalysisSeparatesSourceFromInstructions(t *testing.T) {
 		t.Fatalf("error=%v meta=%+v calls=%d", err, meta, calls)
 	}
 }
+
+func TestContentMandatoryEvidence(t *testing.T) {
+	in := fixtureInput()
+	in.Content = &ContentOptions{Prompt: "Summary", Locale: "en", OutputLanguage: "en", Overrides: ContentOverrides{MustKeepNotes: []string{"120"}}}
+	provider := scriptedAnalysisProvider{complete: func(ctx context.Context, r AnalysisRequest) (AnalysisResponse, error) {
+		r.Input.MustKeepNotes = nil
+		return MockAnalysisProvider{}.Complete(ctx, r)
+	}}
+	if _, _, err := Analyze(t.Context(), provider, in, nil); err == nil {
+		t.Fatal("accepted mandatory note without evidence mapping or unmet index")
+	}
+	if _, _, err := Analyze(t.Context(), MockAnalysisProvider{}, in, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestContentPromptBound(t *testing.T) {
+	in := fixtureInput()
+	in.Content = &ContentOptions{Prompt: strings.Repeat("á", 10001), Locale: "vi", OutputLanguage: "vi"}
+	if _, _, err := Analyze(t.Context(), MockAnalysisProvider{}, in, nil); err == nil {
+		t.Fatal("accepted oversized prompt")
+	}
+	in.Content.Prompt = strings.Repeat("á", 10000)
+	if _, _, err := Analyze(t.Context(), MockAnalysisProvider{}, in, nil); err != nil {
+		t.Fatal(err)
+	}
+}

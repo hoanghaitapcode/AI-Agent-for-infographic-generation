@@ -45,12 +45,13 @@ type AnalysisContent struct {
 }
 
 type Unit struct {
-	ID       string     `json:"id"`
-	Text     string     `json:"text"`
-	Kind     string     `json:"kind"`
-	Priority string     `json:"priority"`
-	Evidence []Evidence `json:"evidence"`
-	Facts    []Fact     `json:"facts"`
+	MustKeepIndexes []int      `json:"mustKeepIndexes,omitempty"`
+	ID              string     `json:"id"`
+	Text            string     `json:"text"`
+	Kind            string     `json:"kind"`
+	Priority        string     `json:"priority"`
+	Evidence        []Evidence `json:"evidence"`
+	Facts           []Fact     `json:"facts"`
 }
 
 type Evidence struct {
@@ -301,6 +302,13 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 			addIssue(fmt.Sprintf("units[%d] requires a unique id and nonblank text.", i))
 		}
 		units[unit.ID] = true
+		for _, index := range unit.MustKeepIndexes {
+			if input.Content == nil || unit.Priority != "required" || index < 0 || index >= len(input.MustKeepNotes) || notes[index] {
+				addIssue("Map each note index once to a required unit with supporting evidence.")
+				continue
+			}
+			notes[index] = true
+		}
 		for j, evidence := range unit.Evidence {
 			if len(issues) < 12 && !validAnalysisEvidence(source, input.SourceID, evidence) {
 				path := fmt.Sprintf("units[%d].evidence[%d]", i, j)
@@ -338,6 +346,9 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 			break
 		}
 		notes[index] = true
+	}
+	if input.Content != nil && len(notes) != len(input.MustKeepNotes) {
+		addIssue("Every mandatory note must have a required unit or an unmet index.")
 	}
 	if len(issues) != 0 {
 		return AnalysisContent{}, issues
@@ -402,6 +413,7 @@ const analysisSchemaJSON = `{
         "text":{"$ref":"#/$defs/text","maxLength":400},
         "kind":{"enum":["fact","instruction","event","comparison","explanation"]},
         "priority":{"enum":["required","optional"]},
+        "mustKeepIndexes":{"type":"array","maxItems":10,"items":{"type":"integer","minimum":0}},
         "evidence":{"type":"array","minItems":1,"maxItems":5,"items":{"$ref":"#/$defs/evidence"}},
         "facts":{"type":"array","maxItems":10,"items":{"$ref":"#/$defs/fact"}}
       }
