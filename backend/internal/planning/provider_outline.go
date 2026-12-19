@@ -18,6 +18,24 @@ type MockOutlineProvider struct{}
 func (MockOutlineProvider) Mode() string { return "mock" }
 
 func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest) (OutlineResponse, error) {
+	if request.Stage == "enrich" {
+		gaps := request.Input.Analysis.Evaluation.MissingAspects
+		if len(gaps) == 0 {
+			return OutlineResponse{}, nil
+		}
+		text := "Khám phá nét đặc trưng của chủ đề"
+		if request.Input.Brief.ContentLanguage == "en" {
+			text = "Explore defining characteristics"
+		}
+		if strings.Contains(strings.ToLower(request.Input.SourceText), "real madrid") {
+			text = "Sắc trắng gắn liền với hình ảnh đội bóng"
+			if request.Input.Brief.ContentLanguage == "en" {
+				text = "White is closely associated with the team"
+			}
+		}
+		data, _ := json.Marshal([]addition{{Aspect: gaps[0], Text: text}})
+		return OutlineResponse{Raw: data, Model: "mock"}, nil
+	}
 	if err := ctx.Err(); err != nil {
 		return OutlineResponse{}, err
 	}

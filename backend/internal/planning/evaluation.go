@@ -36,6 +36,7 @@ type ContentOptions struct {
 	Overrides      ContentOverrides `json:"overrides"`
 }
 type ContentOverrides struct {
+	TextMode         string          `json:"textMode,omitempty"`
 	Topic            string          `json:"topic,omitempty"`
 	MainMessage      string          `json:"mainMessage,omitempty"`
 	Goal             string          `json:"goal,omitempty"`
@@ -59,7 +60,7 @@ func validLanguage(s string) bool { return s == "vi" || s == "en" }
 func validGoal(s string) bool     { return s == "summarize" || s == "communicate" || s == "guide" }
 func (o ContentOptions) validate() error {
 	v := o.Overrides
-	if !validLanguage(o.Locale) || !validLanguage(o.OutputLanguage) || utf8.RuneCountInString(o.Prompt) > 50000 || strings.ContainsRune(o.Prompt, 0) ||
+	if !slices.Contains([]string{"", "standard", "minimal", "none"}, v.TextMode) || !validLanguage(o.Locale) || !validLanguage(o.OutputLanguage) || utf8.RuneCountInString(o.Prompt) > 50000 || strings.ContainsRune(o.Prompt, 0) ||
 		v.ContentLanguage != "" && !validLanguage(v.ContentLanguage) || v.Goal != "" && !validGoal(v.Goal) ||
 		v.Detail != "" && v.Detail != "standard" && v.Detail != "concise" || len(v.MustKeepNotes) > 10 ||
 		v.Audience != "" && !validBriefText(strings.TrimSpace(v.Audience)) ||

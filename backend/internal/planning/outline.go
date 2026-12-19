@@ -28,6 +28,7 @@ const (
 )
 
 type Outline struct {
+	StructuredMetadata
 	ID              string           `json:"id"`
 	ParentOutlineID string           `json:"parentOutlineId,omitempty"`
 	ProjectID       string           `json:"projectId"`
@@ -183,6 +184,17 @@ func computeOutlineContentHash(pages []OutlinePage) string {
 
 // GenerateOutline coordinates calls to the OutlineProvider with validation and repair.
 func GenerateOutline(ctx context.Context, provider OutlineProvider, input OutlineInput, beforeCall func(context.Context, int) error) (OutlineContent, ProviderMetadata, []Issue, error) {
+	structured := input.DirectionSetID == "" && input.Analysis.Evaluation != nil
+	if structured {
+		e := input.Analysis.Evaluation
+		if e.Decision == "clarify" || len(input.Analysis.UnmetMustKeepNotes) > 0 {
+			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{Code: "clarification_required", Message: e.Reason}
+		}
+		if e.Decision != "enrich" || e.SourceOnly || input.Analysis.ContentInput != nil && restricted(input.Analysis.ContentInput) {
+			c, issues := assembleStructured(input, nil)
+			return c, ProviderMetadata{}, issues, nil
+		}
+	}
 	if provider == nil {
 		return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{Code: "provider_unavailable", Message: "The outline provider is unavailable.", Retryable: true}
 	}
@@ -193,7 +205,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 
 	// Pre-dispatch budget & constraint checks
 	reqCopy := requiredUnitsTotalCodePoints(input.Analysis)
-	if !isAuto {
+	if !structured && !isAuto {
 		// S4-05-T03: User asked for specific pages, but required copy exceeds the total page budget.
 		if reqCopy > targetPages*MaxCopyPerPage {
 			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
@@ -235,6 +247,11 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 		Input: input, Stage: "outline", SchemaVersion: OutlineSchemaVersion,
 		PromptVersion: OutlinePromptVersion, TargetPages: targetPages, IsAuto: isAuto,
 		data: string(payloadData),
+	}
+	if structured {
+		request.Stage = "enrich"
+		request.SchemaVersion = structuredVersion
+		request.PromptVersion = structuredVersion
 	}
 	metadata := ProviderMetadata{Mode: provider.Mode(), PromptVersion: request.PromptVersion}
 	contextLimit := outlineContextLimit
@@ -280,6 +297,15 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 			}
 			return OutlineContent{}, metadata, nil, &OutlineError{Code: "provider_outcome_unknown", Message: "Provider call failed."}
 		default:
+			if structured {
+				items, failure := readEnrichment(input, result.Raw)
+				if failure != "" {
+					request.RepairIssues = []string{failure}
+					continue
+				}
+				c, issues := assembleStructured(input, items)
+				return c, metadata, issues, nil
+			}
 			candidate, validationIssues := validateOutlineOutput(input, targetPages, isAuto, result.Raw)
 			if len(validationIssues) == 0 {
 				content, issues := finalizeOutlineContent(input, candidate)
@@ -324,6 +350,9 @@ func (request OutlineRequest) instruction() string {
 		inputs = "the analysis, brief, and chosen direction"
 	}
 	instruction := fmt.Sprintf(outlineInstruction, inputs)
+	if request.Stage == "enrich" {
+		instruction = enrichInstruction
+	}
 	if len(request.RepairIssues) == 0 {
 		return instruction
 	}
@@ -609,6 +638,7 @@ func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (Out
 }
 
 type OutlineContent struct {
+	StructuredMetadata
 	Pages           []OutlinePage    `json:"pages"`
 	RequiredUnitIDs []string         `json:"requiredUnitIds"`
 	OmittedUnits    []OmittedUnit    `json:"omittedUnits"`

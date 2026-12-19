@@ -296,7 +296,7 @@ func (s *Service) contentAnalysisHandler(w http.ResponseWriter, r *http.Request,
 	f.read("sourceOnly", &opts.SourceOnly, false)
 	f.read("overrides", &opts.Overrides, false)
 	if f.err == nil {
-		fields := parseFields(f.values["overrides"], "topic", "mainMessage", "goal", "audience", "contentLanguage", "detail", "desiredPageCount", "mustKeepNotes")
+		fields := parseFields(f.values["overrides"], "textMode", "topic", "mainMessage", "goal", "audience", "contentLanguage", "detail", "desiredPageCount", "mustKeepNotes")
 		f.err = fields.err
 		for _, value := range fields.values {
 			if string(value) == "null" {
