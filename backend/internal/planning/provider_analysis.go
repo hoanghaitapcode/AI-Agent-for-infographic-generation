@@ -85,7 +85,7 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 			unit.Kind = "fact"
 		}
 		content.Units = append(content.Units, unit)
-		if index == 3 {
+		if index == MaxSectionsTotal || index == 3 && input.Content == nil {
 			break
 		}
 	}

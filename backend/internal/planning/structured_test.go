@@ -2,6 +2,8 @@ package planning
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -37,5 +39,29 @@ func TestStructuredCoverage(t *testing.T) {
 	in.Analysis.Evaluation.Decision = "clarify"
 	if _, m, _, err := GenerateOutline(t.Context(), MockOutlineProvider{}, in, nil); err == nil || m.Calls != 0 {
 		t.Fatal(err, m)
+	}
+}
+
+func TestStructuredWeightedPlan(t *testing.T) {
+	in := structuredInput()
+	in.Analysis.ContentInput = &ContentOptions{Locale: "en"}
+	in.Analysis.Evaluation.Decision = "proceed"
+	in.Analysis.Units = nil
+	for i, n := range []int{800, 210, 230, 250} {
+		text := strings.Repeat(string(rune('a'+i)), n)
+		in.Analysis.Units = append(in.Analysis.Units, Unit{ID: fmt.Sprint(i), Text: text, Priority: "required", Evidence: []Evidence{{SourceID: "src", Quote: text}}})
+	}
+	c, m, issues, err := GenerateOutline(t.Context(), MockOutlineProvider{}, in, nil)
+	if err != nil || m.Calls != 0 || len(issues) != 0 || len(c.Pages) != 2 || len(c.Pages[0].Sections) != 1 || !strings.Contains(c.PagePlan.Reason, "page") {
+		t.Fatal(c.PagePlan, issues, err)
+	}
+}
+
+func TestStructuredFourIdeas(t *testing.T) {
+	prompt := "A. B. C. D."
+	opts := &ContentOptions{Locale: "vi", OutputLanguage: "vi", Prompt: prompt}
+	raw, err := (MockAnalysisProvider{}).Complete(t.Context(), AnalysisRequest{Input: AnalysisInput{SourceID: "s", SourceText: prompt, Content: opts}})
+	if err != nil || !strings.Contains(string(raw.Raw), "unit-4") {
+		t.Fatal(string(raw.Raw), err)
 	}
 }

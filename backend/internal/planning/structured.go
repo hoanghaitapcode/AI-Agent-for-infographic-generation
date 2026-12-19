@@ -129,29 +129,105 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 	}
 	available := max(100, budget-utf8.RuneCountInString(title))
 	suggested := min(5, max(1, (size+available-1)/available, (len(sections)+5)/6))
+	for suggested < min(5, len(sections)) {
+		pages := distribute(nil, sections, suggested, title)
+		overflow := false
+		for _, page := range pages {
+			copySize := utf8.RuneCountInString(page.Title)
+			for _, sec := range page.Sections {
+				for _, it := range sectionItems(sec) {
+					copySize += utf8.RuneCountInString(it.Text)
+				}
+			}
+			if copySize > budget && len(page.Sections) > 1 {
+				overflow = true
+			}
+		}
+		if !overflow {
+			break
+		}
+		suggested++
+	}
 	count, auto := RecommendPageCount(in.Analysis, in.DesiredPageCount)
 	if auto {
 		count = suggested
 	}
 	reason := fmt.Sprintf("%d ý, %d ý bắt buộc, %d ký tự, tối đa %d ký tự/trang.", len(sections), len(required), size, budget)
+	if o := in.Analysis.ContentInput; o != nil && o.Locale == "en" {
+		reason = fmt.Sprintf("%d ideas, %d required, %d characters, up to %d characters per page.", len(sections), len(required), size, budget)
+	}
 	c := OutlineContent{StructuredMetadata: StructuredMetadata{SchemaVersion: structuredVersion, Brief: &in.Brief, PagePlan: &PagePlan{suggested, count, reason, mode, budget}}, RequiredUnitIDs: required, OmittedUnits: []OmittedUnit{}, Repetitions: []RepetitionUnit{}, Acknowledgments: []string{}}
 	c.Pages = distribute(nil, sections, count, title)
+	if title != "" && !strings.Contains(keyText(in.SourceText), keyText(title)) {
+		c.Pages[0].TitleOrigin = "user_edited"
+	}
 	return c, structuredIssues(in.Analysis, c)
 }
+
+// Partition contiguous sections without splitting their facts or dialogues.
+// Minimize the longest page, including existing page titles.
 func distribute(old []OutlinePage, sections []OutlineSection, count int, title string) []OutlinePage {
 	pages := make([]OutlinePage, count)
+	occupied := map[string]bool{}
+	for _, p := range old {
+		occupied[p.ID] = true
+	}
+	prefix := make([]int, len(sections)+1)
+	for i, s := range sections {
+		occupied[s.ID] = true
+		weight := utf8.RuneCountInString(s.Heading)
+		for _, it := range sectionItems(s) {
+			occupied[it.ID] = true
+			weight += utf8.RuneCountInString(it.Text)
+		}
+		prefix[i+1] = prefix[i] + max(1, weight)
+	}
+	next := 1
 	for i := range pages {
-		p := OutlinePage{ID: fmt.Sprintf("page-%d", i+1), TitleOrigin: "source"}
-		if i == 0 {
-			p.Title = title
-		}
 		if i < len(old) {
-			p = old[i]
+			pages[i] = old[i]
+			continue
 		}
-		lo := (len(sections)*i + count - 1) / count
-		hi := (len(sections)*(i+1) + count - 1) / count
-		p.Sections = sections[lo:hi]
-		pages[i] = p
+		for {
+			id := fmt.Sprintf("page-%d", next)
+			next++
+			if !occupied[id] {
+				pages[i].ID = id
+				break
+			}
+		}
+		if i == 0 {
+			pages[i].Title = title
+			pages[i].TitleOrigin = "source"
+		}
+		pages[i].Sections = []OutlineSection{}
+	}
+	n := min(count, len(sections))
+	cuts := make([][]int, n+1)
+	best := make([]int, len(prefix))
+	for i := 1; i < len(best); i++ {
+		best[i] = 1 << 30
+	}
+	for k := 1; k <= n; k++ {
+		cuts[k] = make([]int, len(prefix))
+		header := utf8.RuneCountInString(pages[k-1].Title)
+		for end := len(sections); end >= k; end-- {
+			cost := 1 << 30
+			for start := k - 1; start < end; start++ {
+				score := max(best[start], header+prefix[end]-prefix[start])
+				if score < cost {
+					cost = score
+					cuts[k][end] = start
+				}
+			}
+			best[end] = cost
+		}
+	}
+	end := len(sections)
+	for k := n; k > 0; k-- {
+		start := cuts[k][end]
+		pages[k-1].Sections = sections[start:end:end]
+		end = start
 	}
 	return pages
 }
