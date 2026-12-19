@@ -10,7 +10,14 @@ import type { Artifact } from "./types";
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/link", () => ({ default: ({ children, ...props }: ComponentProps<"a">) => <a {...props}>{children}</a> }));
-vi.mock("@/features/generation/GenerationPage", () => ({ GenerationPage: () => <p>Generation ready</p> }));
+type Report = (state: import("@/types/navigation").NavigationState) => void;
+let report: Report;
+vi.mock("@/features/generation/GenerationPage", () => ({
+  GenerationPage: ({ onNavigationStateChange }: { onNavigationStateChange: Report }) => {
+    React.useEffect(() => { report = onNavigationStateChange; }, [onNavigationStateChange]);
+    return <p>Generation ready</p>;
+  },
+}));
 vi.mock("@/features/generation/planning/PlanningWorkspace", () => ({ PlanningWorkspace: ({ onAvailabilityChange }: { onAvailabilityChange?: (available: boolean) => void }) => {
   React.useEffect(() => { onAvailabilityChange?.(true); }, [onAvailabilityChange]);
   return <p>Planning ready</p>;
@@ -90,4 +97,21 @@ it("uses the analysis tab's own workspace result for tab availability", async ()
   ui.rerender(<NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Bangkok"><ProjectWorkspace projectId={projectId} artifactId={firstId} mode="generate" /></NextIntlClientProvider>);
   await screen.findByText("Generation ready");
   expect(calls.filter(call => call.endsWith("/planning/workspace"))).toHaveLength(0);
+});
+
+it.each(["guided edits", "busy action", "shell link"])("guards pending Studio saves with %s", async scenario => {
+  items.push({ ...items[0], id: secondId, name: "Second" });
+  render(view(firstId));
+  await screen.findByText("Generation ready");
+  let ack!: (saved: boolean) => void;
+  const flush = vi.fn(() => new Promise<boolean>(resolve => { ack = resolve; }));
+  act(() => report({ dirty: true, busy: false, flush }));
+  fireEvent.click(scenario === "shell link" ? screen.getByRole("link") : screen.getByText("Second"));
+  expect(flush).toHaveBeenCalledOnce();
+  expect(router.push).not.toHaveBeenCalled();
+  act(() => report({ dirty: scenario === "guided edits", busy: scenario === "busy action" }));
+  await act(async () => { ack(true); });
+  if (scenario === "shell link") expect(router.push).toHaveBeenCalledWith("/projects");
+  else expect(router.push).not.toHaveBeenCalled();
+  if (scenario === "guided edits") expect(screen.getByRole("dialog")).toBeTruthy();
 });

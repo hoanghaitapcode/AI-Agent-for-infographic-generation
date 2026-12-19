@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { flushSync } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowDown, ArrowUpRight, Coins, FileImage, FolderOpen, Image as ImageIcon, LoaderCircle, RefreshCw, Sparkles, WandSparkles } from "lucide-react";
 import { Brand } from "@/components/common/Brand";
@@ -248,7 +248,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   }
 
   const flushBeforeLeave = guidedState.dirty || editDraftDirty || posterState.dirty ? undefined : generation.flush;
-  useEffect(() => {
+  useLayoutEffect(() => {
     onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy, flush: flushBeforeLeave });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
   }, [onNavigationStateChange, navigationDirty, navigationBusy, flushBeforeLeave]);

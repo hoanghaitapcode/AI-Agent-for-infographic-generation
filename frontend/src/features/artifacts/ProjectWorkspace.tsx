@@ -178,14 +178,14 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     setNavigationState(state);
   }, []);
 
-  function guard(action: () => void) {
+  const guard = useCallback((action: () => void) => {
     if (running.current || navigating.current || navigation.current.busy || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
     if (navigation.current.dirty) { pendingAction.current = action; setLeaveOpen(true); }
     else action();
-  }
+  }, [readEpoch]);
 
   const flushing = useRef(false);
-  function navigate(href: string) {
+  const navigate = useCallback((href: string) => {
     if (href === destination.current) { setMobileOpen(false); return; }
     const go = () => { navigating.current = true; setMobileOpen(false); router.push(href); };
     const { flush, dirty, busy } = navigation.current;
@@ -193,13 +193,12 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     if (!dirty || !flush) return guard(go);
     const origin = destination.current;
     flushing.current = true;
-    void flush().then(saved => {
+    void flush().catch(() => false).then(() => {
       flushing.current = false;
       if (!mounted.current || origin !== destination.current || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
-      if (saved) go();
-      else guard(go);
+      guard(go);
     });
-  }
+  }, [guard, readEpoch, router]);
 
   // Guard links from the workspace shell and the active artifact tool.
   useEffect(() => {
@@ -212,8 +211,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
       if (!navigation.current.dirty && !navigation.current.busy && !running.current) return;
       event.preventDefault(); event.stopPropagation();
       if (navigation.current.busy || running.current) return;
-      pendingAction.current = () => { navigating.current = true; router.push(`${url.pathname}${url.search}${url.hash}`); };
-      setLeaveOpen(true);
+      navigate(`${url.pathname}${url.search}${url.hash}`);
     }
     function beforeUnload(event: BeforeUnloadEvent) {
       if (navigation.current.dirty || navigation.current.busy || running.current) {
@@ -231,8 +229,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
       event.preventDefault();
       if (navigation.current.busy || running.current) return;
       const url = new URL(event.destination.url);
-      pendingAction.current = () => { navigating.current = true; router.push(`${url.pathname}${url.search}${url.hash}`); };
-      setLeaveOpen(true);
+      navigate(`${url.pathname}${url.search}${url.hash}`);
     }
     document.addEventListener("click", click, true);
     window.addEventListener("beforeunload", beforeUnload);
@@ -242,7 +239,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
       window.removeEventListener("beforeunload", beforeUnload);
       browserNavigation?.removeEventListener("navigate", traverse);
     };
-  }, [router]);
+  }, [navigate]);
 
   function openName(dialog: NameDialog) {
     setMobileOpen(false); setMutationFailed(false);
