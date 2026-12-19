@@ -17,7 +17,20 @@ export type BriefContent = {
 };
 export type Brief = Snapshot & BriefContent;
 export type Evidence = { sourceId: string; start: number; end: number; quote: string };
+export type ContentInput = {
+  prompt: string;
+  sourceId: string | null;
+  sourceOnly: boolean;
+  locale: "vi" | "en";
+  outputLanguage: "vi" | "en";
+  overrides: Partial<BriefContent>;
+};
 export type Analysis = Snapshot & {
+  contentInput?: ContentInput;
+  evaluation?: {
+    decision: "proceed" | "enrich" | "source-only" | "clarify";
+    reason: string;
+  };
   sourceId: string;
   briefId: string;
   topic: string;
@@ -185,6 +198,8 @@ export function planningApi({ projectId, artifactId }: Scope) {
       request<{ source: Source }>("/sources", "POST", body),
     brief: (id: string) => request<{ brief: Brief }>(`/briefs/${encodeURIComponent(id)}`),
     createBrief: (body: { content: BriefContent; idempotencyKey: string }) => request<{ brief: Brief }>("/briefs", "POST", body),
+    analyse: (body: ContentInput & {baseWorkspaceVersion: number; idempotencyKey: string}) =>
+      request<{ job: Job }>("/content-analysis-jobs", "POST", body),
     enqueue: (body: AnalysisRequest) => request<{ job: Job }>("/analysis-jobs", "POST", body),
     jobs: (idempotencyKey?: string) => {
       const query = new URLSearchParams({ kind: "analysis", limit: idempotencyKey ? "1" : "20" });
