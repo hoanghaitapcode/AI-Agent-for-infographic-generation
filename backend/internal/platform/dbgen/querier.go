@@ -115,6 +115,9 @@ type Querier interface {
 	ReconcileLegacyOrphanedJobs(ctx context.Context) ([]ReconcileLegacyOrphanedJobsRow, error)
 	RecordMCPExportHash(ctx context.Context, arg RecordMCPExportHashParams) error
 	RenewJobLease(ctx context.Context, arg RenewJobLeaseParams) (RenewJobLeaseRow, error)
+	// Reuse immutable snapshots but register each new key separately. Only a
+	// provider-backed job can start the TTL, so hits cannot extend it.
+	ReuseContentAnalysis(ctx context.Context, arg ReuseContentAnalysisParams) (PlanningJob, error)
 	RevokeGoogleRecoveryChallenge(ctx context.Context, tokenHash string) error
 	SaveGenerationBatchPage(ctx context.Context, arg SaveGenerationBatchPageParams) error
 	SaveGoogleRecoveryChallenge(ctx context.Context, arg SaveGoogleRecoveryChallengeParams) (int64, error)

@@ -73,12 +73,13 @@ type Ambiguity struct {
 }
 
 type ProviderMetadata struct {
-	Mode          string `json:"mode"`
-	Model         string `json:"model"`
-	PromptVersion string `json:"promptVersion"`
-	Calls         int    `json:"calls"`
-	InputTokens   *int   `json:"inputTokens"`
-	OutputTokens  *int   `json:"outputTokens"`
+	ConfiguredModel string `json:"configuredModel,omitempty"`
+	Mode            string `json:"mode"`
+	Model           string `json:"model"`
+	PromptVersion   string `json:"promptVersion"`
+	Calls           int    `json:"calls"`
+	InputTokens     *int   `json:"inputTokens"`
+	OutputTokens    *int   `json:"outputTokens"`
 }
 
 type AnalysisInput struct {
@@ -158,6 +159,9 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 		request.PromptVersion = contentVersion
 	}
 	metadata := ProviderMetadata{Mode: provider.Mode(), PromptVersion: request.PromptVersion}
+	if input.Content != nil {
+		metadata.ConfiguredModel = analysisCacheModel(provider)
+	}
 	contextLimit := analysisContextLimit
 	if provider, ok := provider.(interface{ contextLimit() int }); ok {
 		contextLimit = provider.contextLimit()

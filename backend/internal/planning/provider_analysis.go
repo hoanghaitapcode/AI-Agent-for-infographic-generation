@@ -100,6 +100,19 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 	return AnalysisResponse{Raw: raw, Model: "literal-mock"}, err
 }
 
+// The response model may be a release-specific version of the configured
+// Gemini alias. Only opt known provider implementations into cross-key reuse.
+func analysisCacheModel(provider AnalysisProvider) string {
+	switch p := provider.(type) {
+	case MockAnalysisProvider, *MockAnalysisProvider:
+		return "literal-mock"
+	case *geminiAnalysisProvider:
+		return p.model
+	default:
+		return ""
+	}
+}
+
 var analysisModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 type geminiAnalysisProvider struct {
