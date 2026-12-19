@@ -93,6 +93,9 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 		topic := []rune(content.MainMessage)
 		content.Topic = strings.TrimSpace(string(topic[:min(len(topic), 200)]))
 	}
+	if input.Content != nil {
+		content.Evaluation = mockEvaluation(input, &content)
+	}
 	raw, err := json.Marshal(content)
 	return AnalysisResponse{Raw: raw, Model: "literal-mock"}, err
 }

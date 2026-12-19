@@ -35,6 +35,7 @@ type Analysis struct {
 }
 
 type AnalysisContent struct {
+	Evaluation         *Evaluation `json:"evaluation,omitempty"`
 	Topic              string      `json:"topic"`
 	MainMessage        string      `json:"mainMessage"`
 	Units              []Unit      `json:"units"`
@@ -80,6 +81,7 @@ type ProviderMetadata struct {
 }
 
 type AnalysisInput struct {
+	Content       *ContentOptions
 	SourceID      string
 	SourceText    string
 	SourceHash    string
@@ -125,6 +127,13 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 	if provider == nil {
 		return AnalysisContent{}, ProviderMetadata{}, &AnalysisError{Code: "provider_unavailable", Retryable: true}
 	}
+	if input.Content != nil {
+		if err := input.Content.validate(); err != nil {
+			return AnalysisContent{}, ProviderMetadata{}, err
+		}
+		input.MustKeepNotes = input.Content.Overrides.MustKeepNotes
+		input.Brief, _ = json.Marshal(input.Content)
+	}
 	ctx, stop := context.WithTimeout(ctx, analysisJobTimeout)
 	defer stop()
 	data, err := json.Marshal(struct {
@@ -143,6 +152,9 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 	request := AnalysisRequest{
 		Input: input, Stage: "analysis", SchemaVersion: AnalysisSchemaVersion,
 		PromptVersion: AnalysisPromptVersion, data: string(data),
+	}
+	if input.Content != nil {
+		request.PromptVersion = contentVersion
 	}
 	metadata := ProviderMetadata{Mode: provider.Mode(), PromptVersion: request.PromptVersion}
 	contextLimit := analysisContextLimit
@@ -237,10 +249,15 @@ Return [] for empty facts, ambiguities, unitIds and unmetMustKeepNotes.
 `
 
 func (request AnalysisRequest) instruction() string {
-	if len(request.RepairIssues) == 0 {
-		return analysisInstruction
+	instruction := analysisInstruction
+	if request.Input.Content != nil {
+		instruction = strings.Replace(instruction, "Return Vietnamese human-readable text.", "Use brief.outputLanguage for text.", 1)
+		instruction = strings.Replace(instruction, "unmetMustKeepNotes. No other", "unmetMustKeepNotes, evaluation. No other", 1) + evaluationInstruction
 	}
-	return analysisInstruction + "\nThe previous candidate failed validation. Correct these issues and return the complete JSON object:\n- " +
+	if len(request.RepairIssues) == 0 {
+		return instruction
+	}
+	return instruction + "\nThe previous candidate failed validation. Correct these issues and return the complete JSON object:\n- " +
 		strings.Join(request.RepairIssues, "\n- ")
 }
 
@@ -253,10 +270,16 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 		return AnalysisContent{}, []string{"Return exactly one valid JSON object with unique field names and valid Unicode."}
 	}
 	var content AnalysisContent
+	if obj, ok := value.(map[string]any); ok && input.Content != nil {
+		delete(obj, "evaluation")
+	}
 	if analysisContentSchema.Validate(value) != nil || jsonv2.Unmarshal(raw, &content, jsonv2.RejectUnknownMembers(true)) != nil {
 		return AnalysisContent{}, []string{"Follow the exact field names, types, allowed values and lengths in the output contract."}
 	}
 
+	if input.Content != nil && !resolveEvaluation(input.Content, &content) {
+		return AnalysisContent{}, []string{"Supply valid evaluation, origins, brief and concrete missingAspects for enrich."}
+	}
 	source := []rune(input.SourceText)
 	units, facts, ambiguities, notes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[int]bool{}
 	var issues []string
