@@ -13,11 +13,12 @@ import (
 )
 
 type generationDesign struct {
-	Version  int                          `json:"version"`
-	OwnerID  string                       `json:"ownerId"`
-	Locale   string                       `json:"locale,omitempty"`
-	Language string                       `json:"language,omitempty"`
-	Approved *promptpipeline.PromptDesign `json:"approved,omitempty"`
+	SourceOnly bool                         `json:"sourceOnly,omitempty"`
+	Version    int                          `json:"version"`
+	OwnerID    string                       `json:"ownerId"`
+	Locale     string                       `json:"locale,omitempty"`
+	Language   string                       `json:"language,omitempty"`
+	Approved   *promptpipeline.PromptDesign `json:"approved,omitempty"`
 }
 
 func (s *Service) SetDesignCache(cache *promptpipeline.DesignCache) {
@@ -74,7 +75,7 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		}
 		result, err := s.designCache.Resolve(ctx, promptpipeline.DesignScope{
 			OwnerID: design.OwnerID, ProjectID: job.ProjectID,
-		}, promptpipeline.Input{Prompt: job.Prompt, Locale: design.Locale, OutputLanguage: design.Language})
+		}, promptpipeline.Input{Prompt: job.Prompt, SourceOnly: design.SourceOnly, Locale: design.Locale, OutputLanguage: design.Language})
 		if err != nil {
 			if errors.Is(err, promptpipeline.ErrInvalidInput) {
 				return GenerateRequest{}, designFailure("design_content_invalid")

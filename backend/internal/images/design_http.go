@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/platform/httpapi"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 func (h *Handler) SuggestDesigns(w http.ResponseWriter, r *http.Request) {
@@ -15,6 +15,7 @@ func (h *Handler) SuggestDesigns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
+		SourceOnly     bool   `json:"sourceOnly,omitempty"`
 		Prompt         string `json:"prompt"`
 		Locale         string `json:"locale"`
 		OutputLanguage string `json:"outputLanguage,omitempty"`
@@ -23,7 +24,7 @@ func (h *Handler) SuggestDesigns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.service.SuggestDesign(r.Context(), ownerIDFromContext(r), projectID.String(), promptpipeline.Input{
-		Prompt: request.Prompt, Locale: request.Locale, OutputLanguage: request.OutputLanguage,
+		Prompt: request.Prompt, SourceOnly: request.SourceOnly, Locale: request.Locale, OutputLanguage: request.OutputLanguage,
 	})
 	switch {
 	case errors.Is(err, ErrProjectNotFound):
@@ -34,9 +35,9 @@ func (h *Handler) SuggestDesigns(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusServiceUnavailable, "design_analysis_unavailable", "Design analysis is temporarily unavailable.")
 	default:
 		httpapi.JSON(w, http.StatusOK, struct {
-			AnalysisID      string                       `json:"analysisId,omitempty"`
+			AnalysisID      string                          `json:"analysisId,omitempty"`
 			Recommendations []promptpipeline.Recommendation `json:"recommendations"`
-			Fallback        bool                         `json:"fallback,omitempty"`
+			Fallback        bool                            `json:"fallback,omitempty"`
 		}{result.ID, result.Design.Recommendations, result.Design.RecommendationsFallback})
 	}
 }

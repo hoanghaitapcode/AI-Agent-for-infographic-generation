@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"infocraft.local/api/internal/promptpipeline/references"
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline/references"
 )
 
 // TextProvider has no image operations and receives no image credential.
@@ -18,7 +18,19 @@ type TextProvider interface {
 	GenerateDesignJSON(ctx context.Context, system, input string) (string, error)
 }
 
-type analyzer struct{ provider TextProvider }
+type QuickPolicy interface {
+	Instruction() string
+	Prepare(Input, *Design, json.RawMessage) error
+}
+
+type analyzer struct {
+	provider TextProvider
+	quick    QuickPolicy
+}
+
+func NewQuickAnalyzer(provider TextProvider, quick QuickPolicy) Analyzer {
+	return analyzer{provider: provider, quick: quick}
+}
 
 func NewAnalyzer(provider TextProvider) Analyzer { return analyzer{provider: provider} }
 
@@ -69,13 +81,18 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 	if err != nil {
 		return Design{}, ErrInvalidInput
 	}
-	raw, err := a.provider.GenerateDesignJSON(ctx, designInstruction(), string(input))
+	instruction := designInstruction()
+	if a.quick != nil {
+		instruction += a.quick.Instruction()
+	}
+	raw, err := a.provider.GenerateDesignJSON(ctx, instruction, string(input))
 	if err != nil || ctx.Err() != nil {
 		// Provider diagnostics may contain source text or credentials.
 		return Design{}, errors.Join(ErrAnalysisUnavailable, ctx.Err())
 	}
 	const outputLimit = 128 << 10
 	var reply struct {
+		Quick               json.RawMessage   `json:"quick"`
 		Analysis            Analysis          `json:"analysis"`
 		StructuredContent   StructuredContent `json:"structuredContent"`
 		Recommendations     json.RawMessage   `json:"recommendations"`
@@ -88,6 +105,13 @@ func (a analyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 		return Design{}, ErrInvalidInput
 	}
 	d := Design{Analysis: reply.Analysis, StructuredContent: reply.StructuredContent}
+	if a.quick != nil {
+		if err := a.quick.Prepare(in, &d, reply.Quick); err != nil {
+			return Design{}, err
+		}
+	} else if reply.Quick != nil {
+		return Design{}, ErrInvalidDesign
+	}
 	// Gemini sometimes suggests a palette or composition for a topic-only
 	// prompt. Only literal user directions may override the selected style.
 	directions := d.StructuredContent.DesignInstructions

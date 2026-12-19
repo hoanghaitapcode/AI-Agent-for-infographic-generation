@@ -13,7 +13,10 @@ The brief contains prompt, overrides, locale, outputLanguage and sourceOnly. Res
 independently: explicit overrides first, then prompt, then inference. Use outputLanguage as
 the default language. Use overrides.mustKeepNotes as the ordered mandatory notes.
 For every note put its zero-based index exactly once in mustKeepIndexes (optional array on a required unit whose evidence supports the note), or in unmetMustKeepNotes when unsupported.
-Return evaluation with keys inputType (topic-only, source-based, ambiguous), decision
+` + evaluationFields + `
+Even when clarifying include a literal source excerpt as a unit.
+`
+const evaluationFields = `Return evaluation with keys inputType (topic-only, source-based, ambiguous), decision
 (proceed, enrich, clarify, source-only), reason (explanation in locale), missingAspects
 (array of specific gaps), sourceOnly (boolean, true if requested in prompt or options),
 brief (goal: summarize/communicate/guide, audience: short string, contentLanguage: vi/en),
@@ -23,7 +26,6 @@ meaning. Proceed with sufficiently concrete ideas, including three short steps. 
 a clear but sparse topic like Real Madrid: list missing aspects only, never add facts.
 Respect requests for no additions in any language with source-only. Clarify ambiguous
 topics like football or missing mandatory facts with a specific question as reason.
-Even when clarifying include a literal source excerpt as a unit.
 `
 
 // ContentOptions opts both Quick and Guided into the same text-only Analyze path.

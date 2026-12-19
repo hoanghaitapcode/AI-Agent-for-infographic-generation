@@ -22,6 +22,7 @@ var (
 // Locale controls UI reasons, not the language of on-image text. The latter
 // follows OutputLanguage, or the user's request/source when omitted.
 type Input struct {
+	SourceOnly     bool   `json:"sourceOnly,omitempty"`
 	Prompt         string `json:"prompt"`
 	Locale         string `json:"locale"`
 	OutputLanguage string `json:"outputLanguage,omitempty"`

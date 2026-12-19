@@ -170,6 +170,7 @@ type GenerateImageParams struct {
 	Quality          string
 	IllustrationOnly bool
 	ImageBilling     *imagebilling.Selection
+	SourceOnly       bool
 	DesignLocale     string
 	OutputLanguage   string
 	ApprovedDesign   *promptpipeline.PromptDesign
@@ -2193,9 +2194,9 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	if billing.Source == imagebilling.User {
 		input.billingOwnerID = params.OwnerID
 	}
-	if params.DesignLocale != "" || params.OutputLanguage != "" || params.ApprovedDesign != nil {
+	if params.SourceOnly || params.DesignLocale != "" || params.OutputLanguage != "" || params.ApprovedDesign != nil {
 		normalized := promptpipeline.NormalizeInput(promptpipeline.Input{Locale: params.DesignLocale, OutputLanguage: params.OutputLanguage})
-		input.design = &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: params.OwnerID, Locale: normalized.Locale, Language: normalized.OutputLanguage, Approved: params.ApprovedDesign}
+		input.design = &generationDesign{Version: promptpipeline.CompilerVersion, SourceOnly: params.SourceOnly, OwnerID: params.OwnerID, Locale: normalized.Locale, Language: normalized.OutputLanguage, Approved: params.ApprovedDesign}
 	}
 	input.Fingerprint = computeGenerationFingerprint(params.ProjectID, input)
 

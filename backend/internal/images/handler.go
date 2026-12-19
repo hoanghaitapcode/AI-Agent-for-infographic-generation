@@ -11,10 +11,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 type Handler struct {
@@ -269,6 +269,7 @@ type GenerateImageReq struct {
 	Quality         string          `json:"quality,omitempty"`
 	ImageBilling    json.RawMessage `json:"imageBilling,omitempty"`
 	Locale          string          `json:"locale,omitempty"`
+	SourceOnly      bool            `json:"sourceOnly,omitempty"`
 	OutputLanguage  string          `json:"outputLanguage,omitempty"`
 	AnalysisID      string          `json:"analysisId,omitempty"`
 }
@@ -363,6 +364,7 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		Quality:        req.Quality,
 		ImageBilling:   billing,
 		DesignLocale:   req.Locale,
+		SourceOnly:     req.SourceOnly,
 		OutputLanguage: req.OutputLanguage,
 	})
 	if err != nil {

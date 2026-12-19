@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	designSchemaVersion = 1
+	designSchemaVersion = 2
 	designTTL           = 24 * time.Hour
 	designTimeout       = 25 * time.Second
 )

@@ -13,6 +13,22 @@ import (
 	"unicode/utf8"
 )
 
+func mockAdditions(source, language, aspect string) []byte {
+	text := "Khám phá nét đặc trưng của chủ đề"
+	if language == "en" {
+		text = "Explore defining characteristics"
+	}
+	if strings.Contains(strings.ToLower(source), "real madrid") {
+		text = "Sắc trắng gắn liền với hình ảnh đội bóng"
+		if language == "en" {
+			text = "White is closely associated with the team"
+		}
+	}
+	data, _ := json.Marshal([]addition{{Aspect: aspect, Text: text}})
+
+	return data
+}
+
 type MockOutlineProvider struct{}
 
 func (MockOutlineProvider) Mode() string { return "mock" }
@@ -23,17 +39,7 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 		if len(gaps) == 0 {
 			return OutlineResponse{}, nil
 		}
-		text := "Khám phá nét đặc trưng của chủ đề"
-		if request.Input.Brief.ContentLanguage == "en" {
-			text = "Explore defining characteristics"
-		}
-		if strings.Contains(strings.ToLower(request.Input.SourceText), "real madrid") {
-			text = "Sắc trắng gắn liền với hình ảnh đội bóng"
-			if request.Input.Brief.ContentLanguage == "en" {
-				text = "White is closely associated with the team"
-			}
-		}
-		data, _ := json.Marshal([]addition{{Aspect: gaps[0], Text: text}})
+		data := mockAdditions(request.Input.SourceText, request.Input.Brief.ContentLanguage, gaps[0])
 		return OutlineResponse{Raw: data, Model: "mock"}, nil
 	}
 	if err := ctx.Err(); err != nil {
