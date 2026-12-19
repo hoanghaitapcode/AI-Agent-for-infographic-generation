@@ -231,3 +231,40 @@ it("shows approval review dialog and requires acknowledgments before approving",
   fireEvent.click(confirmBtn);
   expect(onApprove).toHaveBeenCalledWith(["custom_content", "ambiguities", "unmet_notes"]);
 });
+
+it("shows the supplemental quote and source ID on a saved section", () => {
+  const draft = structuredClone(sampleDraft);
+  draft.schemaVersion = "structured-v2";
+  const section = draft.pages[0].sections[0];
+  section.unitIds = ["extra-unit"];
+  section.textLabels = [{ id:"extra", text:"Edited", origin:"user_edited", unitIds:section.unitIds, preservedFactIds:[],
+    evidence:[{sourceId:"extra-source", quote:"Original quote", start:0, end:14}] }];
+  render(
+    <OutlineEditorPanel
+      outlineDraft={draft}
+      activeOutline={sampleOutline}
+      candidateOutline={null}
+      outlineIssues={[]}
+      analysis={sampleAnalysis}
+      disabled={false}
+      busy={false}
+      outlineWaiting={false}
+      outlineDirty={false}
+      onGenerateOutline={vi.fn()}
+      onSaveDraft={vi.fn().mockResolvedValue(true)}
+      onApprove={vi.fn().mockResolvedValue(true)}
+      onUpdateTitle={vi.fn()}
+      onAddPage={vi.fn()}
+      onRemovePage={vi.fn()}
+      onMovePage={vi.fn()}
+      onAddSection={vi.fn()}
+      onRemoveSection={vi.fn()}
+      onMoveSection={vi.fn()}
+      onUpdateSection={vi.fn()}
+    />
+  );
+
+
+  expect(screen.getByText("Original quote")).toBeDefined();
+  expect(screen.getByText(/extra-source/)).toBeDefined();
+});

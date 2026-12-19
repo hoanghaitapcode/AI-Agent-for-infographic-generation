@@ -1,5 +1,6 @@
 "use client";
 
+import { EvidenceQuotes } from "./EvidenceQuotes";
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
@@ -352,7 +353,7 @@ export function OutlineEditorPanel({
                             onChange={e => onUpdateSection(page.id, section.id, {
                               [field]:section[field]?.map(value => value.id === item.id ? {...value, text:e.target.value, origin:"user_edited"} : value),
                             })} />
-                          {item.evidence?.map((ev, index) => <q key={index} className="text-muted-foreground">{ev.quote}</q>)}
+                          <EvidenceQuotes item={item} />
                         </label>))}
                       {section.visualDescription && <p className="text-sm">{g("visual")} · {section.visualDescription}</p>}
                     </> : <textarea
@@ -374,7 +375,7 @@ export function OutlineEditorPanel({
                         ))}
                       </div>
                     )}
-                    {section.unitIds.length > 0 && <details className={styles.sectionSources}>
+                    {section.unitIds.some(id => unitsMap.has(id)) && <details className={styles.sectionSources}>
                       <summary>{t("linkedPoints")}</summary>
                       <ul>{section.unitIds.filter(uid => unitsMap.has(uid)).map(uid => <li key={uid}>{unitsMap.get(uid)}</li>)}</ul>
                     </details>}

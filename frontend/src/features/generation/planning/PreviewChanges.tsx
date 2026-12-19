@@ -1,3 +1,4 @@
+import { EvidenceQuotes } from "./EvidenceQuotes";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ export function PreviewChanges({count, preview, apply, busy}: Props) {
           <input type="checkbox" checked={item.unitIds.every(id => selected.includes(id))}
             onChange={event => void refresh(event.target.checked ? [...selected, ...item.unitIds] :
               selected.filter(id => !item.unitIds.includes(id)))} />
-          {item.text}
+          <span>{item.text}<EvidenceQuotes item={item} /></span>
         </label>)}
         {result.content.pages.map((page,index) => <div key={page.id}>
           <strong>{index + 1}. {page.title}</strong>
