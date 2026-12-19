@@ -1,0 +1,634 @@
+<!doctype html><html lang="vi" data-theme="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>InfoCraft · Content-first Generation · Prototype v2</title>
+<!-- Standalone prototype. One Analyse, one review, then design and preview. -->
+<style>
+*{box-sizing:border-box;margin:0}body{font:15px/1.5 Arial,sans-serif;background:var(--background);color:var(--foreground)}button,input,select,textarea{font:inherit;color:inherit;border:0;background:none;min-width:0}button{cursor:pointer;padding:0}svg{vertical-align:middle;flex-shrink:0}
+/* Shared semantic tokens. The root data-theme follows the saved preference. */
+:root {
+  color-scheme: light;
+  --background: #f7f8f5;
+  --foreground: #172a24;
+  --card: #ffffff;
+  --card-foreground: #172a24;
+  --popover: #ffffff;
+  --popover-foreground: #172a24;
+  --primary: #176b51;
+  --primary-foreground: #ffffff;
+  --secondary: #e8efeb;
+  --secondary-foreground: #172a24;
+  --muted: #eef2ef;
+  --muted-foreground: #58675f;
+  --accent: #e0eee7;
+  --accent-foreground: #172a24;
+  --destructive: #c53030;
+  --warning: #875500;
+  --border: #d8e2dc;
+  --input: #d8e2dc;
+  --ring: #176b51;
+  --radius: 0.75rem;
+  --font-ui: Arial, Helvetica, sans-serif;
+  --page-width: 76rem;
+  --chart-mint: #50e3aa;
+  --chart-blue: #91b5ff;
+  --chart-lilac: #c4b0f1;
+  --chart-peach: #efb99b;
+  --ink: #173c35;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b100f;
+  --foreground: #f3f6f4;
+  --card: #121a17;
+  --card-foreground: #f3f6f4;
+  --popover: #151e1a;
+  --popover-foreground: #f3f6f4;
+  --primary: #62e9b2;
+  --primary-foreground: #082c1e;
+  --secondary: #1c2822;
+  --secondary-foreground: #edf5f0;
+  --muted: #17211c;
+  --muted-foreground: #a5b7ad;
+  --accent: #22372c;
+  --accent-foreground: #f3f6f4;
+  --destructive: #ff8989;
+  --warning: #ffd68a;
+  --border: #29362f;
+  --input: #34483d;
+  --ring: #62e9b2;
+}
+
+/* Shared reference palette for the landing, dashboard, and their portals. */
+.landing-theme, .app-theme {
+  color-scheme: light;
+  --background: #f3f4f6;
+  --foreground: #10131c;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #00b14f;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f5ec;
+  --secondary-foreground: var(--foreground);
+  --muted: #edeff2;
+  --muted-foreground: #5c626d;
+  --accent: #e4f6eb;
+  --accent-foreground: var(--foreground);
+  --border: #dadde2;
+  --input: #d3d7dd;
+  --ring: var(--primary);
+}
+
+:root[data-theme="dark"] :is(.landing-theme, .app-theme) {
+  color-scheme: dark;
+  --background: #111315;
+  --foreground: #f5f6f7;
+  --card: #1b1e22;
+  --popover: #20242a;
+  --primary: #28cf76;
+  --primary-foreground: #082b17;
+  --secondary: #213b2b;
+  --muted: #25292f;
+  --muted-foreground: #a8afb9;
+  --accent: #193525;
+  --border: #343941;
+  --input: #454c56;
+}
+
+
+.shell { display: flex; min-height: 100dvh; color: var(--foreground); background: var(--background); }
+.sidebar { width: 18rem; flex-shrink: 0; display: flex; flex-direction: column; gap: 1rem; padding: 1.5rem 1rem; border-right: 1px solid var(--border); background: var(--card); }
+.back { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; font-size: .875rem; color: var(--muted-foreground); }
+.projectName { overflow-wrap: anywhere; font-weight: 650; }
+.sideHeading { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .875rem; }
+.sideHeading span { color: var(--muted-foreground); }
+.list { display: flex; flex-direction: column; gap: .375rem; overflow-y: auto; }
+.item { display: flex; align-items: center; border: 1px solid transparent; border-radius: .75rem; }
+.item[data-selected="true"] { background: var(--accent); border-color: var(--border); }
+.select { min-width: 0; min-height: 2.75rem; display: flex; align-items: center; gap: .5rem; flex: 1; text-align: left; padding: .5rem; border-radius: .5rem; cursor: pointer; }
+.select svg { flex-shrink: 0; }
+.select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item > button:not(.select) { width: 2.75rem; height: 2.75rem; flex-shrink: 0; }
+.workspace { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.header { position: relative; min-height: 5rem; padding: 1rem 1.5rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.heading { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.heading p { font-size: .75rem; color: var(--muted-foreground); }
+.heading h1 { font-size: 1.125rem; font-weight: 650; }
+.theme button { width: 2.75rem; height: 2.75rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border: 1px solid var(--border); border-radius: .75rem; }
+.tabs button { min-height: 2.75rem; padding: .5rem 1rem; border-radius: .5rem; cursor: pointer; }
+.tabs button[aria-current="page"] { background: var(--primary); color: var(--primary-foreground); }
+.content { flex: 1; min-width: 0; }
+.empty { max-width: 40rem; margin: 1.5rem; padding: clamp(1.25rem, 4vw, 2.5rem); display: grid; justify-items: start; gap: .9rem; background: var(--card); border: 1px solid var(--border); border-radius: .75rem; }
+.empty > svg { color: color-mix(in srgb, var(--primary) 65%, var(--foreground)); }
+.empty h2 { font-size: 1.25rem; font-weight: 600; }
+.empty p { color: var(--muted-foreground); max-width: 30rem; }
+.error { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); color: var(--destructive); }
+.notice {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + .5rem);
+  inset-inline: 1rem;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.notice > span {
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  font-size: .875rem;
+}
+.form { display: flex; flex-direction: column; gap: 1rem; margin-top: 1.25rem; }
+.form > p { color: var(--destructive); }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
+.mobileMenu { display: none; }
+.mobileSidebar { overflow-y: auto; padding-block-end: max(1.5rem, env(safe-area-inset-bottom)); }
+.mobileSidebar > h2, .mobileSidebar > p { padding-inline-end: 2.5rem; overflow-wrap: anywhere; }
+.shell button:focus-visible, .shell a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.shell button:disabled { cursor: not-allowed; opacity: .55; }
+@media (max-width: 900px) {
+  .sidebar { display: none; }
+  .mobileMenu { display: inline-flex; }
+  .header { padding: .75rem 1rem; gap: .75rem; }
+}
+@media (max-width: 480px) {
+  .header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem; }
+  .heading { grid-column: 1; grid-row: 1; }
+  .mobileMenu { grid-column: 2; grid-row: 1; min-height: 2.75rem; }
+  .theme { grid-column: 3; grid-row: 1; }
+  .tabs { grid-column: 1 / -1; grid-row: 2; }
+  .tabs button { flex: 1; }
+  .empty { margin: 1rem; }
+}
+
+h1,h2,h3{line-height:1.26}h2{font-size:30px;letter-spacing:-.8px}h3{font-size:18px;letter-spacing:-.25px}.sideHeading h2{font-size:14px;letter-spacing:0}.select{font-size:16px}.btn,.chip,.line,.row,.tabs,.text,.badge,.step,.stack{display:flex;align-items:center;gap:9px}.line{justify-content:space-between;flex-wrap:wrap}.btn,.chip,.theme button{border:1px solid var(--input);border-radius:9px;justify-content:center;padding:10px 16px;min-height:43px;font-weight:600;font-size:14px}.theme button{padding:0}.primary{background:var(--primary);color:var(--primary-foreground);border:0}.text{color:var(--green);font-size:14px;font-weight:600}.app-theme{--green:color-mix(in srgb,var(--primary) 65%,var(--foreground))}html[data-theme=dark] .app-theme{--green:#50df91}button:hover:not(:disabled){filter:brightness(1.1);text-decoration:underline}.tabs button{font-size:15px}.content{max-width:1184px;margin:0 auto;width:100%;padding:32px clamp(18px,3vw,40px) 110px}.intro{margin:7px 0 24px}small,.hint,.intro,.back{color:var(--muted-foreground);font-size:14px}.grid{display:grid;grid-template-columns:minmax(0,.96fr) minmax(0,1.04fr);gap:22px;align-items:start}.card{padding:22px;background:var(--card);border-radius:15px;border:1px solid var(--border);min-width:0}.stack{flex-direction:column;align-items:stretch;gap:18px}.rule{border-bottom:1px solid var(--border);padding-bottom:15px}.row{flex-wrap:wrap}.chip{font-size:13px;padding:6px 11px;min-height:34px;border-radius:8px;font-weight:500}.chip[aria-pressed=true],.badge{color:var(--green);border-color:var(--green);background:var(--accent)}.badge{display:inline-flex;border-radius:6px;font-size:12px;padding:4px 8px;font-weight:600;gap:5px}.label,label{font-size:14px;font-weight:600}.label{margin-bottom:7px}textarea,input,select{display:block;width:100%;border-radius:8px;background:var(--background);border:1px solid var(--input);padding:11px 12px;outline-color:var(--primary);font-weight:400}textarea{resize:vertical;font-size:16px;line-height:1.58;min-height:100px}select{cursor:pointer}.counter{margin-top:6px;text-align:right;font-size:12px}.mini{color:var(--muted-foreground);font-size:12px;font-weight:400}.fields{display:grid;grid-template-columns:1fr 1fr;gap:16px}.field{min-width:0}.field .line{margin-bottom:6px}.field .text{font-size:12px}.note{border-left:3px solid var(--warning);padding:11px 14px;background:color-mix(in srgb,var(--warning) 6%,var(--card));border-radius:0 8px 8px 0;font-size:14px}.note strong{color:var(--warning);display:block;margin-bottom:4px}.ok{border-color:var(--primary);background:var(--accent)}.ok strong{color:var(--green)}.note,.message,.topic{overflow-wrap:anywhere}.topic{font-size:21px;font-weight:650}.message{font-size:15px}.message p{margin-top:5px}.fine{font-size:13px}.dock{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#f5f6f7;color:#15191c;box-shadow:0 6px 26px #0004;display:flex;align-items:center;border-radius:30px;padding:5px;z-index:10;border:1px solid #ccc;font-size:14px;font-weight:bold;white-space:nowrap;gap:12px}@media(min-width:1121px){.dock{left:144px;gap:5px}.dock span{display:none}}.dock button{width:36px;height:36px;border-radius:50%;background:#e1e4e7}.dock span{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#555;padding-right:10px;border-right:1px solid #bbb}.dock b{min-width:120px;text-align:center}.wide{max-width:790px;margin:auto}.wide textarea{height:110px}.wide .topic{font-size:25px}.steps{display:flex;gap:18px;flex-wrap:wrap;font-weight:600;font-size:14px}.step{color:var(--muted-foreground)}.step i{font-style:normal;border-radius:50%;background:var(--muted);width:26px;line-height:26px;text-align:center}.step.on{color:var(--green)}.step.on i{background:var(--accent)}.inline{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.inline .field{flex:1 1 150px}.inline .field input,.inline select{background:var(--accent);color:var(--green);font-weight:600;border-color:transparent}.inline .line{justify-content:start}.inline+.note{margin-top:2px}details summary{cursor:pointer;font-size:14px;color:var(--green)}details p{padding:8px 0}.sub{font-size:13px;margin-top:8px}.off{opacity:.67}#feedback:empty{display:none}.hidden{display:none}button:disabled{pointer-events:none}html[data-theme=light] .primary,html[data-theme=light] .tabs button[aria-current=page]{background:#147544}
+@media(max-width:1120px){.grid{grid-template-columns:1fr}.content{max-width:780px}}@media(max-width:580px){.content{padding:20px 14px 100px}.card{padding:16px}.fields{grid-template-columns:1fr}.tabs{width:100%;gap:1px}.tabs button{padding:6px;font-size:13px;flex:auto}.header{gap:10px}.dock{gap:6px}.dock span{display:none}h2{font-size:25px}.step{font-size:12px;gap:4px}.steps{gap:10px}.intro{margin-bottom:16px}.grid{gap:14px}}
+main.content{padding-top:25px;padding-bottom:48px}.nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 25px}.nav .step{font-size:13px}.nav .on i,.num{background:var(--primary);color:var(--primary-foreground)}.nav .step.on{color:var(--foreground)}.nav .step:disabled{opacity:.65}.nav>svg{color:var(--input)}.grid{grid-template-columns:minmax(0,.88fr) minmax(0,1.2fr)}.card{padding:20px}.stack{gap:15px}.block{background:var(--background);border:1px solid var(--border);padding:13px;border-radius:10px}.block input,.block textarea{padding:4px 0;background:transparent;border:none;outline-offset:2px}.block textarea{resize:vertical;min-height:48px;font-size:14px;line-height:1.5}.block input{font-weight:bold;font-size:15px}.num{display:inline-grid;place-items:center;flex-shrink:0;border-radius:6px;width:25px;height:25px;font-size:12px;font-weight:bold}.icon{display:inline-grid;place-items:center;min-width:26px;height:28px;color:var(--muted-foreground)}.icon:hover{color:var(--green)}.pick{display:grid;grid-template-columns:96px 1fr 18px;align-items:center;text-align:left;gap:12px;border:1px solid var(--border);background:var(--background);padding:10px;border-radius:11px}.pick img{width:100%;border-radius:6px;aspect-ratio:1.4;object-fit:cover}.pick[aria-pressed=true]{box-shadow:0 0 0 1px var(--primary);border-color:var(--primary);background:var(--accent)}.pick small{display:block;font-size:13px;margin-top:3px}.pick i{color:var(--green)}canvas{display:block;width:100%;max-height:570px;object-fit:contain;border-radius:10px}.hero{border-radius:12px;padding:15px;background:var(--muted)}.widebtn{flex:1}.status{color:var(--green);font-size:13px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}.top .intro{margin:5px 0 0}.counter{text-align:left}.thin{font-size:13px;line-height:1.55}button.primary:disabled{opacity:.45}#app{overflow-wrap:anywhere}.copy{white-space:pre-line;font-size:14px}.row select{width:auto;max-width:100%;padding:6px}.compact{gap:8px}.block .row{gap:4px}.card h3{font-size:18px}.muted{color:var(--muted-foreground)}.titlebox{font-size:18px;font-weight:650}.meta{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted-foreground)}.foot{position:sticky;bottom:10px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:0 6px 16px #0002}.foot button{flex:1}.primary{min-height:44px}.sample{border-radius:9px;overflow:hidden;max-width:100%}.sample canvas{max-height:440px}.preview{position:sticky;top:16px}.settings label{display:grid;gap:6px}summary{color:var(--green)}.row .chip{white-space:normal}.tag{color:var(--green);font-size:12px}.grid.equal{grid-template-columns:1fr 1fr}.caption{font-size:13px;color:var(--muted-foreground);text-align:center}.sidebar{max-height:100vh;position:sticky;top:0}.inlineMsg{font-size:14px;color:var(--warning)}@media(max-width:1180px){.sidebar{width:14rem}.grid,.grid.equal{grid-template-columns:1fr}.preview{position:static}.nav{gap:7px}}@media(max-width:640px){.header .tabs{width:auto}.nav>svg{display:none}.nav{justify-content:space-between}.nav .step{font-size:11px;gap:3px;flex-direction:column}.card{padding:14px}.pick{grid-template-columns:68px 1fr 18px}.foot .btn{padding:8px;font-size:13px}.foot{bottom:2px}.grid{gap:12px}.top{margin-bottom:15px}.block{padding:10px}h2{font-size:24px}}
+.modes button{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}.modes button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}.quickgrid{grid-template-columns:1.15fr 1fr}.qpanel{gap:13px}.qpanel textarea{font-size:15px;line-height:1.45}.qpanel select{font-size:14px;padding:9px}.qrule{border-top:1px solid var(--border);padding-top:14px}.qpanel .chip{min-height:30px;padding:5px 10px}.qpanel .chip svg{width:13px}.swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}.swatches button{position:relative;font-size:12px;border:1px solid var(--border);border-radius:10px;text-align:left;padding:4px;display:flex;flex-direction:column;gap:5px;line-height:1.35}.swatches img{width:100%;aspect-ratio:1.65;object-fit:cover;border-radius:6px}.swatches button[aria-pressed=true]{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary);background:var(--accent)}.swatches i{width:20px;height:20px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);position:absolute;right:6px;top:6px;display:grid;place-items:center}.qpreview canvas{max-height:404px}.qpreview .hero{padding:10px}.qpreview{gap:14px}#warn:empty,#ideas:empty{display:none}.qpanel .fields{gap:11px}.qpanel b{font-size:14px}.qpanel .pick{grid-template-columns:62px 1fr 20px;padding:8px}.qpanel .pick img{aspect-ratio:1.75}.qpreview .line b{font-size:14px}@media(max-width:1180px){.quickgrid{grid-template-columns:1fr}.swatches{grid-template-columns:repeat(3,1fr)}}@media(max-width:580px){.modes button{font-size:13px;padding:6px 8px;gap:4px}.modes{width:100%}.modes button{justify-content:center}.qpanel .fields{grid-template-columns:1fr 1fr}.qpanel select{padding:8px 4px;font-size:13px}.qpreview{min-width:0}.swatches button{font-size:12px}.qpanel .chip{padding:4px 6px}}html[data-theme=light] .modes button[aria-pressed=true]{background:#147544}.swatches{grid-template-columns:repeat(3,minmax(0,1fr))}.swatches button{align-items:center;min-width:0;font-size:13px;padding:6px}.swatches img,.qpanel .pick img{height:96px;aspect-ratio:auto;object-fit:contain;background:var(--background)}.qpanel .pick img{height:60px}.qpreview .hero{display:flex;justify-content:center;padding:0;background:none}#svgArt svg{width:100%;height:auto;max-height:430px;display:block;border-radius:8px}.matrix{position:fixed;margin:auto;width:min(1060px,96vw);max-height:94dvh;padding:0 18px 18px;color:var(--foreground);background:var(--card);border:1px solid var(--border);border-radius:16px}.matrix::backdrop{background:#000a}.matrixhead{position:sticky;top:0;padding:15px 0;background:var(--card);z-index:2}.matrixhead small{font-size:13px}.nine{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.nine button{background:var(--background);padding:9px;border:1px solid var(--border);font-size:13px;border-radius:10px}.nine button:hover,.nine [aria-pressed=true]{border-color:var(--primary);color:var(--green)}.nine img{width:100%;height:auto;aspect-ratio:1;display:block;border-radius:6px;margin-bottom:6px}.qpreview .caption{font-size:13px}.matrix button:focus-visible{outline:2px solid var(--primary)}.qpreview{gap:12px}.sample-tools{display:flex;justify-content:space-between;gap:12px;align-items:center}.sample-tools button{font-size:13px}.qpanel select:disabled{color:var(--muted-foreground)}@media(max-width:620px){.nine{grid-template-columns:1fr}.matrixhead>div{flex:1}.matrixhead small{display:none}.matrixhead h3{font-size:16px}.matrix{width:94vw}.swatches img{height:auto;aspect-ratio:1}.swatches button{font-size:11px}.sample-tools{flex-wrap:wrap}.qpreview .line h3{font-size:16px}}@media(min-width:900px){.matrix{width:clamp(720px,calc(94dvh - 144px),1060px)}}.policy{display:grid;gap:5px;padding:10px 12px;border-radius:8px;background:var(--muted)}.policy label{display:flex;gap:8px;align-items:center;cursor:pointer}.policy input{display:inline;width:16px;height:16px;accent-color:var(--primary)}.policy p{font-size:13px}#entry{min-height:88px;height:106px}.qpanel .chip{font-size:12px}.qpanel .chip svg{display:none}.qpanel .row{gap:6px}.qpanel .stack.compact{gap:9px}.block .mini{color:var(--green)}.note .sub{font-size:13px}.foot{position:static}.card .pick img{aspect-ratio:1;object-fit:contain}.qpreview #svgArt svg{max-height:404px}#warn:not(:empty){font-size:14px;color:var(--warning)}@media(max-width:620px){.step{font-size:11px}.qpanel .chip{padding-inline:7px}.qpanel .row{gap:6px}}
+</style>
+<body class="app-theme"><div class="shell"><aside class="sidebar"><div class="back"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> Về danh sách dự án</div><p class="projectName">Bóng đá</p><div class="sideHeading"><h2>Thiết kế</h2><span>2</span></div><button class="btn primary" onclick="go(0)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> Tạo thiết kế</button><div class="list"><div class="item" data-selected="true"><div class="select"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-image" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><circle cx="10" cy="12" r="2"></circle><path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22"></path></svg> Real Madrid</div><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg> &nbsp; <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> &nbsp;</div><div class="item"><div class="select"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-image" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><circle cx="10" cy="12" r="2"></circle><path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22"></path></svg> Barcelona</div><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg> &nbsp; <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> &nbsp;</div></div><div style="margin-top:auto" class="mini">PROTOTYPE · Dữ liệu mô phỏng<br>Không gọi AI hoặc trừ phí</div></aside>
+<div class="workspace"><header class="header"><div class="heading"><p>Bóng đá</p><h1>Real Madrid</h1></div><div class="theme"><button id="theme" aria-label="Đổi giao diện"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg></button></div><nav class="tabs"><button aria-current="page" onclick="go(0)">Tạo nội dung</button><button disabled>Lớp chữ</button></nav></header>
+<main class="content" id="app"></main></div></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const presets=['Giới thiệu câu lạc bộ Real Madrid cho học sinh.\nReal Madrid là câu lạc bộ bóng đá ở Madrid, Tây Ban Nha. Sân nhà là Santiago Bernabéu. Màu áo truyền thống là trắng.','Câu lạc bộ Real Madrid','Tóm tắt hoạt động tái chế của lớp 6A cho phụ huynh.\nTuần đầu, lớp thu gom 24 kg giấy và 12 kg nhựa. Tuần sau, các bạn phân loại giấy và chuyển nhựa đến điểm thu gom. Chia thành 2 ảnh.']
+const ui=['Nhập nội dung','Duyệt nội dung','Thiết kế','Tạo ảnh','Kết quả'],styles=['Cắt giấy','Bản vẽ kỹ thuật','Bảng phấn'],layouts=['Lưới thẻ','Tỏa nhánh','Tuần tự'],opts=(a,v)=>a.map(o=>'<option '+(o===v?'selected':'')+'>'+esc(o)+'</option>').join('')
+let input=presets[1],step=0,draft=null,saved=null,snapshot=null,version=0,current=0,quick=false,design=0,layout=0,style=0,variant=0,ratio='1:1',res='1K',quality='Tiêu chuẩn',bill='InfoCraft',applied=[],out=[],busy=false,quickDoc=null,sourceOpen=false
+function fromSource(s){
+ const full=s===presets[0],short=s===presets[1],re=s===presets[2],name=full||short?'Real Madrid C.F.':re?'Tái chế cùng lớp 6A':s.split(/[.\n!?]/)[0].slice(0,80)
+ const section=(h,t,e=t)=>({h,t,e}),page=(title,...items)=>({title,items})
+ const pages=full?[page(name,section('Quê hương','Madrid, Tây Ban Nha','Real Madrid là câu lạc bộ bóng đá ở Madrid, Tây Ban Nha.'),section('Sân nhà','Santiago Bernabéu','Sân nhà là Santiago Bernabéu.'),section('Trang phục','Áo đấu màu trắng','Màu áo truyền thống là trắng.'))]:re?[page('Kết quả thu gom',section('Giấy','24 kg','Tuần đầu, lớp thu gom 24 kg giấy và 12 kg nhựa.'),section('Nhựa','12 kg','Tuần đầu, lớp thu gom 24 kg giấy và 12 kg nhựa.')),page('Hành động tiếp theo',section('Bước 1','Phân loại giấy','Tuần sau, các bạn phân loại giấy và chuyển nhựa đến điểm thu gom.'),section('Bước 2','Chuyển nhựa đến điểm thu gom','Tuần sau, các bạn phân loại giấy và chuyển nhựa đến điểm thu gom.'))]:[page(name,...s.split(/[.\n!?]+/).filter(x=>x.trim()).map((x,i)=>section(short?'Chủ đề':'Ý '+(i+1),x.trim())))]
+ const who=s.match(/cho ([^.!?\n]+)/i)?.[1]
+ return {src:s,a:who?who.charAt(0).toUpperCase()+who.slice(1):'Người đọc phổ thông',goal:re?'Tóm tắt':/hướng dẫn/i.test(s)?'Hướng dẫn':'Truyền thông',lang:'Tiếng Việt',from:[who?'Từ prompt':'AI đề xuất',re||/giới thiệu|hướng dẫn/i.test(s)?'Từ prompt':'AI đề xuất','AI đề xuất'],name,pages,short,full,re}
+}
+function go(n){if(busy)return;if(n===2&&(!snapshot||step===1&&JSON.stringify(draft)!==JSON.stringify(saved)))return;if(n===0&&step!==0){if(quick)guided=false;restore();quick=false}step=n;render();scrollTo(0,0)}
+function sample(i){input=presets[i];source='';render()}
+let capability='Đầy đủ'
+function analyse(){
+ if(!valid()||capability!=='Đầy đủ')return
+ const token=context(),button=$('analyse')
+ button.disabled=true
+ button.innerHTML='Đang phân tích… <progress></progress>'
+ setTimeout(()=>{
+  if(!button.isConnected)return
+  button.disabled=false;button.textContent='Phân tích nội dung'
+  if(token!==context())return
+  if(draft&&draft.context!==token&&!confirm('Thay dàn ý trước bằng kết quả mới?'))return
+  remember()
+  if(!draft||draft.context!==token){
+   draft=build(input)
+   saved=snapshot=null;sourceOpen=false
+  }
+  current=0;go(1)
+ },500)
+}
+let guided=false,showIdeas=false,quickConfig=null
+const variants=[['Mặc định'],['Mặc định'],['Quy trình']]
+function remember(){quickConfig={layout,style,variant,design,ratio,res,quality,bill}}
+function restore(){if(quickConfig)({layout,style,variant,design,ratio,res,quality,bill}=quickConfig)}
+function switchMode(g){flush();guided=g;quick=false;showIdeas=false;render()}
+function cost(){return bill==='InfoCraft'?([50,340,1340][['Tiêu chuẩn','Cân bằng','Cao cấp'].indexOf(quality)]*parseInt(res)).toLocaleString('vi-VN')+' đ':'BYOK'}
+function prepare(){
+ const data=build(input);data.pages=[{title:data.name,items:data.pages.flatMap(p=>p.items)}];return data
+}
+function runQuick(){
+ if(busy||!valid())return
+ quick=true;current=0;remember();quickDoc=prepare();generate()
+}
+function pickIdea(i){showIdeas=false;choose(i)}
+// Baoyu layout references: bento-grid, hub-spoke, linear-progression (Process).
+// Style references: craft-handmade (Paper-cutout), technical-schematic (Blueprint), chalkboard.
+// All geometry and text below are local SVG. Shared subject keeps comparisons independent of user input.
+let seq=0
+function waterSVG(L,S,aspect='1:1'){
+ const uid='water'+(++seq)+'-',u=n=>'url(#'+uid+n+')',paper=S===0,tech=S===1,ch=S===2
+ const [bg,ink,accent,sea,leaf,plum,sky,white]=[
+ ['#f6eedb','#253c35','#eea831','#26869a','#526f45','#85405d','#acd9da','#fffbee'],
+ ['#153864','#f2f9ff','#ffbf52','#71def4','#9ce4dd','#b4ccfb','#73c8ff','#f4fcff'],
+ ['#172823','#fffaf0','#ffe270','#78c9ff','#a6e796','#ff9999','#8fdcf1','#fffdf4']][S]
+ const [a,b]=aspect.split(':').map(Number),W=a>b?1200:900,H=Math.round(W*b/a),wide=W>H,tall=H>1200
+ const sans=paper?'Trebuchet MS, Arial, sans-serif':tech?'Arial, sans-serif':'Comic Sans MS, Segoe Print, cursive'
+ const line=(d,c=ink,w=3,dash='')=>'<path d="'+d+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" '+(dash?'stroke-dasharray="'+dash+'"':'')+'/>'
+ const path=(d,c,w=3)=>paper?'<path d="'+d+'" fill="'+c+'"/>':'<path d="'+d+'" fill="'+c+'" fill-opacity="'+(ch?.055:.115)+'" stroke="'+c+'" stroke-width="'+w+'"/>'
+ const circle=(x,y,r,c,fill=true)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+(fill?c:'none')+'" '+(fill?'':'stroke="'+c+'" stroke-width="3"')+'/>'
+ const text=(x,y,t,size,c=ink,weight=700,space=0,anchor='middle')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+c+'" font-weight="'+weight+'" letter-spacing="'+space+'" text-anchor="'+anchor+'">'+t+'</text>'
+ const group=(x,y,z,inside,rot=0)=>'<g transform="translate('+x+' '+y+') scale('+z+') rotate('+rot+')">'+inside+'</g>'
+ const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
+ const shade=(s)=>paper?'<g filter="'+u('shade')+'">'+s+'</g>':s
+ const sun=(x,y,r)=>group(x,y,r/25,repeat(12,i=>group(0,0,1,line('M0 -32v-9',accent,4),i*30))+circle(0,0,25,accent,paper)+(paper?'':repeat(7,i=>line('M-12 '+(-10+i*4)+'l24 -5',accent,1.6))))
+ const cloud=(x,y,k)=>group(x,y,k,shade(path('M-51 16 C-72 12 -69 -18 -45 -17 C-33 -55 10 -49 20 -23 C38 -30 51 -18 50 -7 C74 -2 66 19 47 18 Z',white,3.5))+(tech?line('M-46 6h76',sky,1):''))
+ const wave=(y,c)=>line('M-76 '+y+' q10 -9 20 0t20 0t20 0t20 0t20 0t20 0t20 0',c,4)
+ const tree=(x,y,k)=>group(x,y,k,line('M0 0v-38',paper?plum:leaf,4)+path('M-20 -11L-11 -27L-17 -26L1 -64L16 -29L10 -29L22 -13Z',leaf)+(paper?path('M1 -64L22 -13L2 -12Z','#305e4d'):''))
+ const hill=(x,y,k)=>group(x,y,k,path('M-71 18L-10 -61L4 -67L76 17Z',paper?'#71937d':leaf)+path('M4 -67L76 17L22 12Z',paper?'#396855':leaf)+path('M-24 -42L-10 -61L4 -67L29 -40L8 -47L3 -36L-6 -49Z',white,2))
+ const arrow=(x,y,rot,k,c=sea)=>group(x,y,k,line('M0 22V-22 M-9 -12L0 -23L9 -12',c,4),rot)
+ const rain=repeat(5,i=>line('M'+(-40+i*21)+' '+(i%2?15:7)+'l-9 20',sea,5))
+ function art(i){
+ let s=''
+ if(i===0)s=sun(-26,-23,26)+wave(39,sea)+wave(55,sea)+arrow(17,0,0,.82,plum)+arrow(49,-16,0,1,plum)
+ if(i===1)s=sun(35,-28,20)+cloud(-17,-8,.89)+cloud(25,21,.82)+repeat(3,j=>circle(j*25-34,48,4,sea))
+ if(i===2)s=cloud(0,-19,1.12)+rain+wave(52,sea)
+ if(i===3)s=hill(-20,-4,.88)+tree(34,18,.98)+tree(58,20,.71)+wave(35,sea)+wave(51,sea)
+ if(tech)s+=line('M43 -30L63 -54H90',accent,1.8)+circle(43,-30,3.2,accent)+line('M-85 65H85',sky,1,'6 7')
+ if(ch)s+=line('M-80 -43h16m-8 -8v16 M69 20h12m-6 -6v12',accent,3)
+ return s
+ }
+ function landscape(){
+ const lake=path('M-190 44Q-80 19 0 46T190 39L189 103Q50 119 -189 100Z',sea)
+ return (paper?'<ellipse cx="0" cy="0" rx="173" ry="119" fill="'+sky+'"/>':'')+sun(-84,-54,34)+cloud(83,-83,.83)+group(79,-68,.64,rain)+hill(-21,10,1.54)+hill(91,32,1.1)+shade(path('M-190 44Q-92 -10 -18 25T188 28L189 77H-190Z',paper?'#91ac58':leaf))+lake+shade(path('M-199 41Q-98 27 -27 60L-125 81L-199 76Z',leaf))+tree(-141,55,1.45)+tree(-107,54,1.02)+tree(155,62,1.45)+tree(127,67,.86)+line('M-95 92h58m17 -18h60m-17 25h58m-98 -42h24',white,3)+arrow(-172,-26,0,1,plum)
+ }
+ const card=(x,y,w,h,i)=>{
+ const d='M'+(x+4)+' '+(y+3)+'l'+(w*.57)+' -3 '+(w*.43-5)+' 3 -2 '+(h*.4)+' 2 '+(h*.6-5)+' -'+(w*.64)+' 2 -'+(w*.36-1)+' -4 2 -'+(h*.37)+'Z'
+ if(paper)return shade(path(d,['#ffe5a7','#fefaf0','#c4e4ea','#d5e3b9','#fff8e5'][i]))
+ if(tech)return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="#173e6c" stroke="'+sky+'" stroke-width="1.6"/>'+line('M'+x+' '+(y+18)+'v-18h18M'+(x+w-18)+' '+(y+h)+'h18v-18',white,3)
+ return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="19" stroke="'+[accent,white,sea,leaf,white][i]+'" stroke-opacity=".72" stroke-width="3" fill="'+bg+'"/>'
+ }
+ const titles=['Bay hơi','Ngưng tụ','Mưa','Dòng chảy'],sub=['Nước thành hơi','Hơi tạo mây','Nước rơi xuống','Nước về sông, biển']
+ const tile=(x,y,w,h,i,side=false)=>{
+ const z=side?Math.min(w/430,h/151,1.42):Math.min(w/236,h/240,1.7),cx=x+w/2,cy=y+h/2
+ const content=side?group(-116,0,.89,art(i))+text(-15,-6,titles[i],29,ink,750,0,'start')+text(-15,28,sub[i],21,ink,500,0,'start'):group(0,-39,1,art(i))+text(0,60,titles[i],29)+text(0,91,sub[i],20,ink,500)
+ return card(x,y,w,h,i)+group(cx,cy,z,content)
+ }
+ let body='',top=wide?126:tall?222:150,margin=wide?44:38,span=W-margin*2,bottom=H-(tall?80:48),height=bottom-top,gap=17
+ if(L===0){
+ const heroW=wide?span*.40:span,heroH=wide?height:height*(tall?.35:.42)
+ body+=card(margin,top,heroW,heroH,4)+group(margin+heroW/2,top+heroH/2,Math.min(heroW/435,heroH/270),landscape())
+ if(paper)body+=group(margin+heroW*.23,top,1,'<path fill="#deac4d" opacity=".72" d="M-53 -13h106l-4 7 4 7 -5 8 4 6H-53l5 -7 -5 -9 4 -6Z"/>',-7)
+ const x=wide?margin+heroW+gap:margin,y=wide?top:top+heroH+gap,w=(W-margin-x-gap)/2,h=(bottom-y-gap)/2
+ body+=repeat(4,i=>tile(x+i%2*(w+gap),y+Math.floor(i/2)*(h+gap),w,h,i,!wide&&!tall))
+ }else if(L===1){
+ const cx=W/2,cy=top+height/2,r=Math.min(span*.198,height*.267),ww=wide?span*.26:span*.383,hh=Math.min(height*.30,ww*1.04)
+ body+=repeat(4,i=>{const x=i===0||i===3?margin:W-margin-ww,y=i<2?top:bottom-hh
+ return line('M'+cx+' '+cy+'L'+(x+ww/2)+' '+(y+hh/2),paper?plum:sea,6,ch?'12 8':'')+tile(x,y,ww,hh,i,wide)})
+ body+=shade(circle(cx,cy,r,paper?'#fffbee':bg))+circle(cx,cy,r-6,paper?accent:sea,false)+group(cx,cy-r*.13,r/254,landscape())+text(cx,cy+r*.62,'Vòng tuần hoàn',r*.187,ink)
+ }else{
+ const horiz=wide||(!tall&&aspect==='1:1'),count=4
+ if(horiz){
+ const w=(span-3*gap)/4,y=top+height*.32,h=height*.65
+ body+=group(W/2,top+height*.153,Math.min(height/920,1.15),landscape())
+ body+=repeat(4,i=>{const x=margin+i*(w+gap),cx=x+w/2,cy=y+h*.535
+ return card(x,y,w,h,i)+group(cx,cy,Math.min(w/214,h/320),art(i))+text(cx,cy+h*.263,titles[i],w*.125)+text(cx,cy+h*.367,sub[i],w*.088,ink,500)})
+ const yy=y+h*.185
+ body+=line('M'+(margin+w/2)+' '+yy+'H'+(W-margin-w/2),paper?plum:sea,4)
+ body+=repeat(4,i=>{const x=margin+w/2+i*(w+gap);return circle(x,yy,27,paper?plum:accent)+text(x,yy+9,i+1,26,paper?white:bg)+(i<3?arrow(x+(w+gap)/2,yy,90,.85,paper?plum:sea):'')})
+ }else{
+ const h=(height-3*gap)/4
+ body+=line('M99 '+(top+h/2)+'v'+(3*(h+gap)),sea,6)
+ body+=repeat(4,i=>{const y=top+i*(h+gap),cy=y+h/2;return circle(99,cy,37,paper?plum:accent)+text(99,cy+12,i+1,36,paper?white:bg)+(i<3?arrow(99,cy+(h+gap)/2,180,1.4):'')+tile(172,y,W-margin-172,h,i,true)})
+ }
+ }
+ const title=tech?'VÒNG TUẦN HOÀN NƯỚC':'Vòng tuần hoàn nước'
+ const header=text(W/2,top*.61,title,tech?47:60,ink,800,tech?2:-1)+line('M'+(W/2-95)+' '+(top*.77)+'q100 '+(tech?0:5)+' 190 0',accent,tech?3:7)
+ const grain='<filter id="'+uid+'grain" x="0%" y="0%" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".61" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>'
+ const filters=grain+'<filter id="'+uid+'shade" x="-25%" y="-25%" width="150%" height="160%"><feDropShadow dx="1" dy="4" stdDeviation="2.5" flood-color="#543923" flood-opacity=".27"/></filter><filter id="'+uid+'rough" x="-4%" y="-4%" width="108%" height="108%"><feTurbulence type="fractalNoise" baseFrequency=".21" numOctaves="2" result="grain"/><feDisplacementMap in="SourceGraphic" in2="grain" scale="3.6" xChannelSelector="R" yChannelSelector="G"/></filter>'
+ const grid='<pattern id="'+uid+'grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" fill="none" stroke="#85cdf9" stroke-opacity=".29" stroke-width="1.4"/></pattern>'
+ const edge=tech?'<rect x="14" y="14" width="'+(W-28)+'" height="'+(H-28)+'" stroke="'+sky+'" stroke-width="1.6" fill="none"/>':''
+ const sweep=ch?repeat(9,i=>line('M20 '+(H*.49+i*14)+'l'+(W-40)+' -132','#ffffff05',40)):''
+ return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+layouts[L]+' · '+styles[S]+'" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" font-family="'+sans+'" stroke-linecap="round" stroke-linejoin="round"><defs>'+filters+grid+'</defs>'+box(bg)+edge+(tech?box(u('grid')):sweep)+'<g '+(ch?'filter="'+u('rough')+'"':'')+'>'+header+body+'</g>'+(!tech?'<rect width="100%" height="100%" opacity="'+(ch?.16:.22)+'" style="mix-blend-mode:'+(ch?'screen':'multiply')+'" filter="'+u('grain')+'"/>':'')+'</svg>'
+ function box(fill){return '<rect width="100%" height="100%" fill="'+fill+'"/>'}
+}
+function sampleThumb(l,s){return '<img alt="" src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(waterSVG(l,s))+'">'}
+function paintSample(){$('svgArt').innerHTML=waterSVG(layout,style,ratio)}
+function exportSample(){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([$('svgArt').innerHTML],{type:'image/svg+xml;charset=utf-8'}));a.href=url;a.download=['bento-grid','hub-spoke','linear-progression'][layout]+'-'+['craft-handmade','technical-schematic','chalkboard'][style]+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function compareAll(){
+ const d=document.createElement('dialog');d.className='matrix';d.setAttribute('aria-label','So sánh 9 thiết kế')
+ d.innerHTML='<div class="line matrixhead"><div><h3>So sánh 9 thiết kế</h3><small>Cùng nội dung mẫu · Chọn một ô để áp dụng bố cục và phong cách.</small></div><button class="chip" onclick="this.closest(\'dialog\').close()">Đóng ×</button></div><div class="nine">'+layouts.map((l,i)=>styles.map((s,j)=>'<button aria-pressed="'+(i===layout&&j===style)+'" onclick="usePair('+i+','+j+')">'+sampleThumb(i,j)+'<b>'+l+'</b> · '+s+'</button>').join('')).join('')+'</div>'
+ document.body.append(d);d.onclose=()=>d.remove();d.showModal()
+}
+function usePair(i,j){document.querySelector('.matrix').close();layout=i;style=j;variant=0;design=i===j?i:-1;render()}
+
+function modeHeader(){return `<div class="top"><div><h2>Tạo hình minh họa</h2><p class="intro">${guided?'Duyệt dàn ý và chọn thiết kế cho một hoặc nhiều ảnh.':'Chọn thiết kế và thông số để tạo một ảnh từ mô tả.'}</p></div><div class="tabs modes"><button id="fast" aria-pressed="${!guided}" onclick="switchMode(false)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-zap" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"></path></svg> Tạo nhanh</button><button id="guided" aria-pressed="${guided}" onclick="switchMode(true)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-checks" aria-hidden="true"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></svg> Duyệt nội dung trước</button></div></div>`}
+function setting(label,values,selected,change){return `<label>${label}<select aria-label="${label}" ${values.length===1?"disabled":""} onchange="${change};render()">${opts(values,selected)}</select></label>`}
+// Local workflow fixture. A text provider is not used in this prototype.
+presets.push('Đăng ký → Xác thực → Đăng nhập','Bóng đá')
+let sourceOnly=false
+function combined(raw){return [raw.trim(),source.trim()].filter(Boolean).join('\n')}
+function evaluateInput(raw){
+ raw=combined(raw)
+ if(must.trim()&&!raw.includes(must.trim()))return {action:'Clarify',why:'Thiếu nguồn. Hãy bổ sung đoạn chứa “'+must.trim()+'”.'}
+
+ const s=raw.trim(),locked=/chỉ (?:dùng|sử dụng) (?:nội dung|nguồn|thông tin)|source-only/i.test(s)
+ const madrid=/real madrid/i.test(s),recycling=/tái chế|thu gom/i.test(s),known=madrid||recycling
+ const unclear=(!source.trim()&&/^(chỉ (?:dùng|sử dụng) (?:nội dung|nguồn|thông tin)|source-only)[.!?]*$/i.test(s))||!/[a-zÀ-ỹ]{2}/i.test(s)||/^(bóng đá|abcxyz|thể thao|tạo ảnh|abc)[.!?]*$/i.test(s)
+ const enough=s.includes('→')||s===presets[0]||s===presets[2]||/\d+\s*(kg|%|km)/i.test(s)||new Set(s.toLowerCase().split(/[.!?\n]+/).map(x=>x.trim()).filter(Boolean)).size>=3
+ if(unclear)return {action:'Clarify',why:'Bạn muốn giới thiệu câu lạc bộ, giải đấu hay luật chơi? Hãy thêm chủ đề cụ thể.'}
+ if(sourceOnly||locked)return {action:'Source-only',why:'Giữ đúng thông tin bạn cung cấp, kể cả khi nguồn chỉ có tên chủ đề.'}
+ if(!enough&&known)return {action:'Enrich',why:'Chủ đề rõ nhưng còn ít ý. AI đề xuất thêm bối cảnh, không thêm số liệu hoặc trích dẫn.'}
+ return {action:'Proceed',why:enough?'Các ý đã đủ để lập dàn ý. Giữ nội dung và dữ kiện từ nguồn.':'Chưa có ví dụ AI cho chủ đề này. Bản mô phỏng chỉ tách ý từ nội dung đã nhập.'}
+}
+function build(s){
+ const ev=evaluateInput(s)
+ s=combined(s)
+ const data=fromSource(s),items=data.pages[0].items
+ if(source.trim())data.pages=[{title:data.name,items:fromSource(source.trim()).pages.flatMap(p=>p.items)}]
+ data.context=context()
+ data.type=source.trim()||data.re||data.full||s.includes('→')||s.split(/[.!?\n]+/).filter(x=>x.trim()).length>1?'source-based':'topic-only'
+ if(audience.trim()){data.a=audience.trim();data.from[0]='Bạn chọn'}
+ if(goal){data.goal=goal;data.from[1]='Bạn chọn'}
+ else if(/tóm tắt/i.test(input)){data.goal='Tóm tắt';data.from[1]='Từ prompt'}
+ if(/tiếng anh/i.test(input)){data.lang='Tiếng Anh';data.from[2]='Từ prompt'}
+ data.evaluation=ev;data.limit=sourceOnly
+ if((source.trim()||s).includes('→'))data.pages=[{title:s===presets[3]?'Quy trình đăng nhập':'Quy trình',items:(source.trim()||s).split('→').map((x,i)=>({h:'Bước '+(i+1),t:x.trim(),e:x.trim()}))}]
+ if(ev.action==='Enrich'){
+  const club=/real madrid/i.test(s)
+  data.name=club?'Real Madrid C.F.':'Tái chế tại nhà'
+  data.pages=[{title:data.name,items:(club?[
+    ['Câu lạc bộ','Đội bóng đến từ Madrid, Tây Ban Nha.'],
+    ['Bản sắc','Áo trắng gắn với biệt danh Los Blancos.'],
+    ['Sân nhà','Real Madrid thi đấu trên sân Santiago Bernabéu.']
+   ]:[['Phân loại','Tách giấy, nhựa và thủy tinh.'],['Làm sạch','Loại bỏ thức ăn còn sót trên bao bì.'],['Thu gom','Kiểm tra danh sách vật liệu được điểm thu gom tiếp nhận.']]).map(([h,t])=>({h,t,ai:true,e:''}))}]
+  if(s!==presets[1]){ const provided=source.trim()?fromSource(source.trim()).pages.flatMap(p=>p.items):items.filter(x=>!/^((giới thiệu|câu lạc bộ) )?(câu lạc bộ )?real madrid( cho .+)?$/i.test(x.t));data.pages[0].items=data.pages[0].items.filter(x=>!(x.h==='Sân nhà'&&/bernabéu|sân nhà/i.test(s))&&!(x.h==='Bản sắc'&&/áo trắng|los blancos/i.test(s)));data.pages[0].items.unshift(...provided) }
+ }
+ if(ev.action==='Source-only'&&!source&&/chỉ (?:dùng|sử dụng)|source-only/i.test(s)){
+  const stripped=s.replace(/chỉ (?:dùng|sử dụng) (?:nội dung|nguồn|thông tin)(?: tôi cung cấp)?|source-only/ig,'').trim().replace(/^[,.: ]+|[,.: ]+$/g,'')
+  if(stripped){data.pages=fromSource(stripped).pages;data.name=data.pages[0].title}
+ }
+ if(ev.action==='Source-only'&&data.short)data.name=data.pages[0].title=s.trim()
+ const seen=new Set()
+ data.pages.forEach(p=>p.items=p.items.filter(x=>{
+  const key=x.t.toLowerCase()
+  if(seen.has(key))return false
+  seen.add(key);x.id=++seq;return true
+ }))
+ const all=data.pages.flatMap(p=>p.items)
+ data.missing=all.filter(x=>x.ai).map(x=>x.h)
+ data.required=must.trim()?[must.trim()]:data.re?['24 kg','12 kg']:[]
+ data.suggested=data.re?2:recommend(all)
+ if(data.suggested>1&&!data.re)data.pages=distribute(data,data.suggested)
+ return data
+}
+function recommend(items){return Math.min(5,Math.max(1,Math.ceil(items.length/4),Math.ceil(items.map(x=>x.t).join(' ').length/320)))}
+function distribute(d,n){
+ const items=d.pages.flatMap(p=>p.items)
+ return Array.from({length:n},(_,i)=>({
+  title:d.pages[i]?.title||d.name+' · '+(i+1),
+  items:items.slice(Math.ceil(i*items.length/n),Math.ceil((i+1)*items.length/n))
+ }))
+}
+function evaluationCard(d){
+ const pending=d.pages.flatMap(p=>p.items).filter(x=>x.ai).length
+ return '<div class="note '+(d.evaluation.action==='Enrich'?'':'ok')+'"><strong>'+d.evaluation.action+' · '+d.type+'</strong><p>'+(d.missing.length?'Thiếu ý về '+d.missing.join(', '):'')+'</p><strong>'+({Enrich:'AI đề xuất bổ sung',Proceed:'Dùng nội dung đã có','Source-only':'Chỉ dùng nguồn gốc'})[d.evaluation.action]+'</strong>'+d.evaluation.why+(d.evaluation.action==='Enrich'?'<p class="sub">'+pending+' ý AI chưa được kiểm chứng. Bạn có thể dùng chế độ Duyệt nội dung trước để kiểm tra từng ý.</p>':'')+'</div>'
+}
+function factsView(doc){
+ return '<details class="block"><summary>Xem chữ đã duyệt · Ảnh '+(current+1)+'</summary><b>'+esc(doc.pages[current].title)+'</b>'+doc.pages[current].items.map(x=>'<p class="thin">'+esc(x.h)+' · '+esc(x.t)+'</p>').join('')+'</details>'
+}
+function manual(){return '<div class="stack compact settings">'+setting('Bố cục',layouts,layouts[layout],'layout=this.selectedIndex;variant=0;design=-1')+setting('Biến thể',variants[layout],variants[layout][variant],'variant=this.selectedIndex;design=-1')+setting('Phong cách',styles,styles[style],'chooseStyle(this.selectedIndex);design=-1')+'</div>'}
+function guidedSample(doc){
+ return '<section class="card stack preview qpreview"><div class="line"><h3>Xem trước thiết kế</h3><button class="text" id="compare" onclick="compareAll()">So sánh 9 mẫu ↗</button></div><div class="hero" id="svgArt"></div><div class="line"><b>'+layouts[layout]+' · '+styles[style]+'</b><span class="tag">Đã duyệt · v'+version+'</span></div><p class="hint thin">Ví dụ SVG cố định để so sánh thiết kế. Mẫu không dùng nội dung đã duyệt.</p>'+(doc.pages.length>1?pagesBar(doc.pages):'')+factsView(doc)+'</section>'
+}
+function manualKeep(s){sourceOnly=s;showIdeas=false;render()}
+function valid(){flush();if(limits())return false;const ev=evaluateInput(input);$('warn').textContent=ev.action==='Clarify'?'Clarify · '+(must.trim()&&!combined(input).includes(must.trim())?'source-based':'ambiguous')+' · '+ev.why:'';return ev.action!=='Clarify'}
+function newText(t){input=t;dirty();showIdeas=false;const ideas=$('ideas');if(ideas)ideas.innerHTML='';$('warn').textContent='';$('entryCount').textContent=t.length+' / 10.000';if($('suggest'))$('suggest').lastChild.textContent=' Gợi ý thiết kế';$('evalNote').textContent=noteText()}
+function noteText(){return sourceOnly?'Không bổ sung thông tin ngoài nguồn.':'Nếu thiếu ý, AI có thể bổ sung bối cảnh. Chọn duyệt trước để kiểm tra từng ý.'}
+function policy(){return '<div class="policy"><label><input type="checkbox" id="sourceOnly" '+(sourceOnly?'checked':'')+' onchange="manualKeep(this.checked)"> Chỉ sử dụng thông tin tôi cung cấp</label><p class="thin muted" id="evalNote">'+noteText()+'</p></div>'}
+
+function home(){
+ const prompt=`<div class="stack compact"><div class="line"><label for="entry">Bạn muốn tạo hình ảnh gì?</label><span id="entryCount" class="mini">${input.length} / 10.000</span></div><textarea id="entry" rows="4" onblur="flush()" oninput="newText(this.value)">${esc(input)}</textarea><div class="row">${['Có nguồn','Chủ đề ngắn','Bài dài','Quy trình','Mơ hồ'].map((x,i)=>`<button class="chip" onclick="showIdeas=false;sample(${i})">${x} <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></button>`).join('')}</div>${policy()}
+<details ${source||audience||goal||must?'open':''}><summary>Nguồn riêng và yêu cầu</summary>
+<div class="stack compact">
+<label>Nguồn · tối đa 50.000 ký tự<textarea id="source" rows="3" oninput="source=this.value;dirty()" onblur="flush()">${esc(source)}</textarea></label>
+<label>Đối tượng đọc<input value="${esc(audience)}" placeholder="Theo mô tả" oninput="audience=this.value;dirty()" onblur="flush()"></label>
+<label>Mục đích<select onchange="goal=this.value;dirty()"><option value="">Theo mô tả</option>${opts(['Tóm tắt','Truyền thông','Hướng dẫn'],goal)}</select></label>
+<label>Phải giữ nguyên<input placeholder="Ví dụ 24 kg" value="${esc(must)}" oninput="must=this.value;dirty()" onblur="flush()"></label>
+</div></details>
+<div class="line"><small role="status" id="autosave"></small><button class="text" onclick="flush()" id="retry" hidden>Thử lưu lại</button></div>
+<div id="limits" role="alert"></div><small id="stale"></small><div id="warn" role="alert" class="inlineMsg"></div></div>`
+ if(guided)return `<div class="grid equal"><section class="card stack">${prompt}<button class="btn primary" id="analyse" ${capability!=='Đầy đủ'?'disabled':''} onclick="analyse()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg> Phân tích nội dung</button>${draft&&capability==='Đầy đủ'?'<button class="text" onclick="remember();quick=false;current=0;go(1)">Mở lại dàn ý trước đó</button>':''}</section><section class="card stack"><h3>Quyền phân tích</h3>
+${setting('Planning · mô phỏng',['Đầy đủ','Chỉ đọc','Tạm tắt'],capability,'capability=this.value')}
+${capability==='Đầy đủ'?'':'<p>Phân tích đang tắt. Bạn vẫn có thể tạo nhanh.</p>'}
+${capability==='Chỉ đọc'?'<details open><summary>Dàn ý cũ · Chỉ đọc</summary>'+ (draft||fromSource(presets[0])).pages.map(p=>'<b>'+esc(p.title)+'</b>'+p.items.map(i=>'<p>'+esc(i.t)+'</p>').join('')).join('')+'</details>':''}
+<h3>Các bước sau · Mô phỏng</h3><p>1. Kiểm tra đối tượng đọc, mục đích và từng dòng chữ trên ảnh.</p><p>2. Duyệt nội dung rồi chọn một trong ba gợi ý hoặc tự chọn thiết kế.</p><p>3. Kiểm tra thông số và chi phí trước khi tạo.</p><small>Mô phỏng cục bộ. Chuyển chế độ giữ mô tả và tùy chọn. Chỉ lưu đầu vào và tùy chọn nhanh trên máy.</small></section></div>`
+ return `<div class="grid quickgrid"><section class="card stack qpanel">${prompt}
+ <div class="line qrule"><h3>Thiết kế</h3><button class="text" id="suggest" onclick="if(valid()){showIdeas=!showIdeas;render()}"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg> ${showIdeas?'Đóng gợi ý':'Gợi ý thiết kế'}</button></div>
+ <div id="ideas">${showIdeas?`<div class="stack compact"><small>Gợi ý mẫu từ prompt. Chọn một phương án để áp dụng, sau đó chỉnh lại nếu cần.</small>${layouts.map((l,i)=>`<button class="pick" aria-pressed="${design===i}" onclick="pickIdea(${i})">${sampleThumb(i,i)}<span><b>${l} · ${styles[i]}</b><small>${variants[i][0]} · ${['So sánh các ý độc lập','Nhấn mạnh chủ đề chính','Kể theo trình tự'][i]}</small></span><i><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></i></button>`).join('')}</div>`:''}</div>
+ <div class="fields settings">${setting('Bố cục',layouts,layouts[layout],'layout=this.selectedIndex;variant=0;design=-1')}${setting('Biến thể',variants[layout],variants[layout][variant],'variant=this.selectedIndex;design=-1')}</div>
+ <div class="stack compact"><div class="line"><b>Phong cách</b><span class="status">${styles[style]}</span></div><div class="swatches">${styles.map((s,i)=>`<button aria-pressed="${i===style}" onclick="chooseStyle(${i});design=-1;render()">${sampleThumb(layout,i)}${s}${i===style?'<i><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></i>':''}</button>`).join('')}</div></div>
+ <div class="line qrule"><h3>Thông số ảnh</h3></div>
+ <div class="settings fields">${setting('Tỉ lệ khung hình',['1:1','4:5','9:16','16:9'],ratio,'ratio=this.value')}${setting('Độ phân giải',['1K','2K','4K'],res,'res=this.value')}${setting('Chất lượng',['Tiêu chuẩn','Cân bằng','Cao cấp'],quality,'quality=this.value')}${setting('Nguồn thanh toán',['InfoCraft','BYOK · Khóa cá nhân'],bill,'bill=this.value')}</div>
+ </section>
+ <section class="card stack preview qpreview"><div class="line"><h3>Xem trước thiết kế</h3><button class="text" id="compare" onclick="compareAll()">So sánh 9 mẫu ↗</button></div><div class="hero" id="svgArt"></div><div class="sample-tools"><span class="mini">Mẫu cố định · Không dùng prompt</span><button id="saveSvg" class="text" onclick="exportSample()">Tải SVG ↓</button></div>
+ <div class="line"><b>${layouts[layout]} · ${styles[style]}</b><small>${ratio} · ${res} · ${quality}</small></div>
+ <div class="line qrule"><span>${bill==='InfoCraft'?'Chi phí dự kiến':'Chi phí BYOK'}</span><b>${bill==='InfoCraft'?cost():'Theo nhà cung cấp'}</b></div>
+ <button class="btn primary" id="runQuick" onclick="runQuick()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg> Tạo 1 ảnh · ${cost()}</button>
+ <p class="caption">Mô phỏng cục bộ · Không gọi AI hoặc trừ phí. Chỉ lưu đầu vào và tùy chọn nhanh trên máy.</p></section></div>`
+}
+
+const msg=()=>draft.full?'Giúp '+draft.a.toLowerCase()+' nhận biết Real Madrid qua thành phố, sân nhà và màu áo.':draft.re?'Giúp '+draft.a.toLowerCase()+' nắm kết quả thu gom và kế hoạch tái chế của lớp 6A.':(draft.goal==='Tóm tắt'?'Tóm tắt những điểm chính về ':draft.goal==='Hướng dẫn'?'Hướng dẫn tìm hiểu về ':'Giới thiệu ')+draft.name+' cho '+draft.a.toLowerCase()+'.'
+function touch(){snapshot=null;if($('status'))$('status').textContent='Có thay đổi chưa lưu';if($('err'))$('err').textContent=''}
+function briefChange(k,i,val){draft[k]=val;draft.from[i]='Bạn chọn';$('src'+i).textContent='Bạn chọn';$('mainmsg').textContent=msg();touch()}
+function edit(i,key,v){let x=draft.pages[current].items[i];x[key]=v;x.changed=true;$('origin'+i).textContent='S'+x.id+' · Bạn chỉnh sửa';touch();coverage()}
+function move(i,delta){const a=draft.pages[current].items;a.splice(i+delta,0,a.splice(i,1)[0]);touch();render()}
+function shift(i,index){if(index==='')return;draft.pages[index].items.push(draft.pages[current].items.splice(i,1)[0]);touch();render()}
+function previewPages(n){
+ const pages=distribute(draft,n)
+ $('plan').innerHTML=pages.map((p,i)=>'<p>Ảnh '+(i+1)+' · '+(p.items.map(x=>esc(x.h)).join(', ')||'Cần thêm mục')+'</p>').join('')+
+ '<button class="btn" onclick="render()">Hủy</button> <button class="btn primary" onclick="applyPages('+n+')">Áp dụng phân bổ</button>'
+}
+function applyPages(n){
+ draft.pages=distribute(draft,n);current=0;touch();render()
+}
+function issues(){
+ const list=[]
+ for(const term of draft.required){
+  const index=draft.pages.findIndex(p=>p.items.some(x=>!x.ai&&x.e?.includes(term)&&x.t.includes(term)))
+  list.push(term+' · '+(index<0?'Thiếu trong dàn ý, cần đưa lại từ nguồn':'Có nguồn ở ảnh '+(index+1)))
+ }
+ draft.pages.forEach((p,i)=>{
+  if(recommend(p.items)>1)list.push('Ảnh '+(i+1)+' quá dài. Hãy rút gọn hoặc chia trang.')
+ })
+ return list.join(' • ')
+}
+function coverage(){$('coverage').textContent=issues()}
+function keyFor(t){
+ return /santiago bernabéu/i.test(t)?'bernabeu':t.toLowerCase().replace(/[.!?]+$/,'').trim()
+}
+function compareSource(){
+ const text=$('extra').value
+ if(text.length>50000){$('diff').textContent='Nguồn vượt 50.000 ký tự.';return}
+ const seen=new Set(draft.pages.flatMap(p=>p.items).filter(x=>!x.ai||x.changed).flatMap(x=>[keyFor(x.t),keyFor(x.e||'')]))
+ const fresh=[]
+ for(const line of text.split('\n')){
+  const t=line.trim(),key=keyFor(t)
+  if(!key||seen.has(key))continue
+  seen.add(key);fresh.push(t)
+ }
+ $('diff').innerHTML=fresh.length?fresh.map(t=>'<label class="row"><input type="checkbox" value="'+esc(t)+'">'+esc(t)+'</label>').join('')+
+ '<button class="btn primary" onclick="mergeSource()">Nhập ý đã chọn</button>':'Không có ý mới.'
+}
+function mergeSource(){
+ const selected=$('diff').querySelectorAll(':checked')
+ if(!selected.length)return
+ for(const {value:t} of selected){
+  const old=draft.pages.flatMap(p=>p.items).find(x=>x.ai&&!x.changed&&keyFor(x.t)===keyFor(t))
+  if(old)Object.assign(old,{t,e:t,ai:false})
+  else draft.pages[current].items.push({id:++seq,h:'Nguồn bổ sung',t,e:t})
+ }
+ draft.suggested=recommend(draft.pages.flatMap(p=>p.items))
+ touch();render()
+}
+function save(approve){
+ if(!draft.a.trim()||draft.pages.some(x=>!x.title.trim()||!x.items.length||x.items.some(y=>!y.h.trim()||!y.t.trim()))){$('err').textContent='Mỗi trang cần tiêu đề và ít nhất một mục có đủ nội dung. Kiểm tra cả đối tượng đọc.';return}
+ if(approve&&issues().includes('Thiếu trong dàn ý')){$('err').textContent=issues();return}
+ if(approve&&draft.pages.some(p=>p.items.some(x=>x.ai))&&!confirm('Dàn ý chứa ý AI chưa được kiểm chứng. Bạn đã xem và muốn giữ các ý này trong bản duyệt?'))return; if(!saved||JSON.stringify(saved)!==JSON.stringify(draft)){saved=structuredClone(draft);version++}
+ if(approve){snapshot=structuredClone(saved);quick=false;current=0;go(2)}else render()
+}
+function pagesBar(p){return '<div class="row">'+p.map((x,i)=>`<button class="chip" aria-pressed="${i===current}" onclick="current=${i};render()">Ảnh ${i+1}${step===4&&applied[i]?' ✓':''}</button>`).join('')+'</div>'}
+function review(){let d=draft,p=d.pages[current],n=d.pages.length;return `
+<div class="grid"><section class="stack"><div class="card stack"><div class="line rule"><h3>Yêu cầu nội dung</h3><span class="badge"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg> ${d.short?'Chủ đề ngắn':'Từ nội dung gốc'}</span></div>
+<div class="topic">${esc(d.name)}</div>
+${['Đối tượng đọc','Mục đích','Ngôn ngữ'].map((t,i)=>{const k=['a','goal','lang'][i],attr='id="f'+i+'" oninput="briefChange(\''+k+'\','+i+',this.value)"';return `<div class="stack compact"><div class="line"><label for="f${i}">${t}</label><span id="src${i}" class="tag">${d.from[i]}</span></div>${i?'<select '+attr+'>'+opts(i===1?['Tóm tắt','Truyền thông','Hướng dẫn']:['Tiếng Việt','Tiếng Anh'],d[k])+'</select>':'<input '+attr+' value="'+esc(d.a)+'">'}</div>`}).join('')}
+<div><b>Thông điệp chính</b><p id="mainmsg" class="hint">${esc(msg())}</p></div>
+${evaluationCard(d)}
+<details ontoggle="sourceOpen=this.open" ${sourceOpen?'open':''}><summary>Xem nội dung gốc</summary><p class="copy">${esc(d.src)}</p></details></div>
+<div class="card stack">
+<h3>Đề xuất ${d.suggested} ảnh</h3>
+<p class="hint">${d.re?'Tách kết quả thu gom và hành động tiếp theo.':'Mỗi ảnh khoảng 4 mục và 320 ký tự. Giữ thứ tự và từng ý trọn vẹn.'}</p>
+<div class="row">${[1,2,3,4,5].map(i=>'<button class="chip" aria-pressed="'+(i===n)+'" onclick="previewPages('+i+')">'+i+' ảnh</button>').join('')}</div>
+<div id="plan" aria-live="polite"></div>
+<p id="coverage" class="hint">${esc(issues())}</p>
+<details><summary>Bổ sung nguồn</summary>
+<p class="hint">Mỗi dòng một ý. Chọn dữ kiện để thay gợi ý AI trùng tên sân hoặc thêm vào ảnh đang mở.</p>
+<textarea rows="3" id="extra" aria-label="Nguồn bổ sung">${/real madrid/i.test(d.src)?'Sân nhà là Santiago Bernabéu.\nMàu áo truyền thống là trắng.':''}</textarea>
+<button class="btn" onclick="compareSource()">Xem ý mới</button>
+<div id="diff" class="stack"></div>
+</details></div></section>
+<section class="stack"><div class="card stack"><div class="line rule"><h3>Dàn ý infographic</h3><span class="meta" id="status">${snapshot?'Đã duyệt · v'+version:JSON.stringify(d)===JSON.stringify(saved)?'Đã lưu · v'+version:'Bản nháp'}</span></div>
+${pagesBar(d.pages)}
+<label>Tiêu đề ảnh<input style="margin-top:6px" class="titlebox" value="${esc(p.title)}" oninput="draft.pages[current].title=this.value;touch()"></label>
+${p.items.map((x,i)=>`<div class="block"><div class="line"><div class="row"><span class="num">${i+1}</span><span class="mini" id="origin${i}">${'S'+x.id+' · '}${x.changed?'Bạn chỉnh sửa':x.ai?'AI bổ sung · Chưa xác minh':'Từ nguồn'}</span></div><div class="row">
+<button class="icon" title="Lên" ${i?'':'disabled'} onclick="move(${i},-1)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></button><button class="icon" title="Xuống" ${i<p.items.length-1?'':'disabled'} onclick="move(${i},1)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down" aria-hidden="true"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg></button><button class="icon" title="Xóa" onclick="draft.pages[current].items.splice(${i},1);touch();render()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button></div></div>
+<input aria-label="Tiêu đề mục ${i+1}" value="${esc(x.h)}" oninput="edit(${i},'h',this.value)"><textarea aria-label="Nội dung mục ${i+1}" rows="1" oninput="edit(${i},'t',this.value)">${esc(x.t)}</textarea>
+<div class="line">${x.ai?'<span class="tag">Đề xuất ngoài nguồn</span>':x.e?'<details><summary>Đối chiếu nguồn gốc</summary><p class="thin">'+esc(x.e)+'</p></details>':'<small>Người dùng thêm</small>'}${n>1?`<div class="row"><select aria-label="Chuyển mục" onchange="shift(${i},this.value)"><option value="">Chuyển sang…</option>${d.pages.map((_,j)=>j===current?'':'<option value="'+j+'">Ảnh '+(j+1)+'</option>').join('')}</select></div>`:''}</div></div>`).join('')}
+<button class="text" onclick="draft.pages[current].items.push({id:++seq,h:'Mục mới',t:'',changed:true});touch();render()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> Thêm mục</button></div><div class="foot"><p class="inlineMsg" id="err"></p><div class="row"><button class="btn" onclick="save(false)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-save" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"></path><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"></path><path d="M7 3v4a1 1 0 0 0 1 1h7"></path></svg> Lưu nháp</button><button class="btn primary" onclick="save(true)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg> Duyệt nội dung</button></div></div></section></div>`}
+function choose(i){design=i;layout=i;style=i;variant=0;render()}
+function chooseStyle(i){style=i} function preview(result=false){const doc=quick?quickDoc:snapshot;if(!result)return guidedSample(doc);return `<section class="card stack preview"><div class="line"><h3>${result?'Ảnh mô phỏng':'Xem trước thiết kế'}</h3><span class="badge">${quick?'Tạo nhanh':'<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock-keyhole" aria-hidden="true"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg> Nội dung v'+version}</span></div>${doc.pages.length>1?pagesBar(doc.pages):''}<div class="hero"><canvas id="art"></canvas></div><p class="caption">${layouts[layout]} · ${styles[style]} · ${ratio}</p>${result?'':'<p class="hint thin">Minh họa bố cục và màu sắc. Ảnh AI thực tế có thể khác mẫu.</p>'}</section>`}
+function suggest(){return `<div class="grid equal"><div class="stack"><section class="card stack"><div class="line"><h3>3 phương án phù hợp</h3><span class="status"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg> Đã duyệt</span></div>
+${layouts.map((l,i)=>`<button class="pick" aria-pressed="${design===i}" onclick="choose(${i})">${sampleThumb(i,i)}<span><b>${l} · ${styles[i]}</b><small>${['Cân đối · Dễ so sánh các ý độc lập.','Từ tâm · Nhấn mạnh chủ đề chính.','Đánh số · Dẫn mắt qua từng ý.'][i]}</small></span><i>${design===i?'<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>':''}</i></button>`).join('')}
+<details ${design<0?'open':''}><summary>Tự chọn bố cục và phong cách</summary><br>${manual()}</details></section><div class="row"><button class="btn" onclick="go(1)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg> Sửa nội dung</button><button class="btn primary widebtn" onclick="go(3)">Tiếp tục <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></button></div></div>${preview()}</div>`}
+function settings(){const n=quick?1:snapshot.pages.length,fee=[50,340,1340][['Tiêu chuẩn','Cân bằng','Cao cấp'].indexOf(quality)]*[1,2,4][['1K','2K','4K'].indexOf(res)]*n
+return `<div class="grid equal"><section class="card stack settings"><div class="line rule"><h3>Thông số tạo ảnh</h3><span class="badge">${n>1?'Batch · '+n+' ảnh':'Một ảnh'}</span></div>
+${quick?'<details><summary>Tùy chỉnh thiết kế</summary>'+manual()+'</details>':''}
+${['Tỉ lệ khung hình','Độ phân giải','Chất lượng','Nguồn thanh toán'].map((t,i)=>`<label>${t}<select onchange="${['ratio','res','quality','bill'][i]}=this.value;render()">${opts([['1:1','4:5','9:16','16:9'],['1K','2K','4K'],['Tiêu chuẩn','Cân bằng','Cao cấp'],['InfoCraft','BYOK · Khóa cá nhân']][i],[ratio,res,quality,bill][i])}</select></label>`).join('')}
+<div class="line"><b>Ước tính mô phỏng</b><b>${bill==='InfoCraft'?fee.toLocaleString('vi-VN')+' đ':'Theo nhà cung cấp'}</b></div>
+<p class="hint thin">Giá minh họa. Không dùng khóa API thật và không trừ tiền.</p><button class="btn primary" id="run" onclick="generate()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles lucide-stars" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg> Tạo ${n} ảnh</button></section>${preview()}</div>`}
+function generate(){if(busy||(!quick&&!snapshot))return;busy=true;const doc=quick?quickDoc:snapshot;out=structuredClone(doc.pages);applied=out.map(()=>false);current=0;render();setTimeout(()=>{busy=false;go(4)},750)}
+function result(){if(busy)return '<div class="card stack"><h3>Đang tạo '+out.length+' ảnh…</h3><progress style="width:100%"></progress></div>'
+return `<div class="grid equal">${preview(true)}<section class="card stack"><div class="line rule"><h3>${out.length>1?'Kết quả theo trang':'Kết quả tạo ảnh'}</h3><span class="badge">${out.length}/${out.length} hoàn tất</span></div>${out.map((p,i)=>`<button class="block line" style="${i===current?'border-color:var(--primary)':''}" onclick="current=${i};render()"><b>${i+1}. ${esc(p.title)}</b><span class="status">${applied[i]?'Đã áp dụng':'Sẵn sàng'}</span></button>`).join('')}
+${quick?evaluationCard(quickDoc):factsView(snapshot)}<div class="row"><button class="btn primary widebtn" ${applied[current]?'disabled':''} onclick="applied[current]=true;render()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg> ${applied[current]?'Đã áp dụng':'Áp dụng ảnh '+(current+1)}</button><button class="btn" onclick="download()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download" aria-hidden="true"><path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path></svg> Tải PNG</button></div>
+<p class="hint thin">Áp dụng chỉ thay đổi trạng thái của ảnh đang chọn trong bản mô phỏng. PNG tải về là bản vẽ mẫu.</p><button class="text" onclick="go(0)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> Quay lại Studio</button></section></div>`}
+function download(){let a=document.createElement('a');a.href=$('art').toDataURL();a.download='InfoCraft-mau-'+(current+1)+'.png';a.click()}
+function render(){
+ let n=busy?4:step,doc=quick?quickDoc:snapshot
+ if(n===0){$('app').innerHTML=modeHeader()+'<p class="hint">02–04 · Mô phỏng ngoại tuyến · Duyệt, thiết kế và tạo ảnh là mô phỏng cho các bước sau.</p>'+home();if(!guided)paintSample();dirty();return}
+ if(quick&&n===4){$('app').innerHTML='<div class="top"><h2>Hình minh họa của bạn</h2><button class="text" onclick="go(0)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> Sửa thông số</button></div>'+result();if(!busy)draw(out[current],doc,false);return}
+ $('app').innerHTML=`<div class="nav">${ui.map((name,i)=>quick&&n>=3&&(i===1||i===2)?'':`<button class="step ${n===i?'on':''}" ${i>n||busy?'disabled':''} onclick="go(${i})"><i>${i<n?'✓':quick&&n>=3&&i>=3?i-1:i+1}</i>${name}</button>`).filter(Boolean).join('<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>')}<span style="margin-left:auto" class="mini">02–04 · Duyệt, thiết kế và tạo ảnh chỉ là mô phỏng</span></div>
+<div class="top"><div><h2>${['Tạo infographic','Duyệt nội dung','Chọn thiết kế',quick?'Tạo nhanh':'Tùy chỉnh ảnh','Hình minh họa của bạn'][n]}</h2><p class="intro">${['Nhập một chủ đề hoặc dán bài viết để bắt đầu.','Chỉnh trực tiếp phần chữ sẽ xuất hiện trên từng ảnh.','Đổi bố cục, giữ nguyên nội dung đã duyệt.','Kiểm tra thông số và chi phí trước khi tạo ảnh.','Xem lại từng ảnh trước khi áp dụng vào tài liệu.'][n]}</p></div>${n>0&&!busy?`<button class="text" onclick="go(${quick&&n===3?0:n-1})"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> Quay lại</button>`:''}</div>${[home,review,suggest,settings,result][n]()}`
+ if($('svgArt'))paintSample();if($('art'))draw(n===0?build(presets[0]).pages[0]:n===4?out[current]:doc.pages[current],n===0?build(presets[0]):doc,n===0)
+}
+$('theme').onclick=()=>{let d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';$('theme').innerHTML=d.dataset.theme==='dark'?'<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg>'}
+function draw(p,doc,sample){
+ const cv=$('art'),c=cv.getContext('2d'),[a,b]=(sample?'1:1':ratio).split(':').map(Number),W=1000,H=W*b/a,L=sample?0:layout,S=sample?0:(style===2?3:style)
+ cv.width=sample?1000:1024*parseInt(res);cv.height=cv.width*H/W;c.scale(cv.width/W,cv.width/W)
+ const [bg,ink,gold,paper]=[['#142954','#152957','#f7bd51','#fff8e9'],['#123f65','#133354','#83daf7','#e9f8ff'],['#305e69','#293d55','#ffb8a2','#fff3e3'],['#15483c','#184b3d','#ffe07f','#f1fbf4'],['#552e59','#4f2d4f','#ffa454','#fff5da']][S]
+ function box(x,y,w,h,r,color){c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+ function circle(x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+ function text(t,x,y,size,col,max,wt=700){c.fillStyle=col;c.font=wt+' '+size+'px Arial';c.fillText(t,x,y,max)}
+ box(0,0,W,H,0,bg)
+ for(let i=0;i<22;i++){c.strokeStyle='#ffffff16';c.lineWidth=2;c.beginPath();c.arc(800,H*.22,60+i*25,0,7);c.stroke()}
+ const top=H*(L===1?.44:.48)
+ c.save();c.translate(763,top*.49);c.scale(Math.min(1,H/950),Math.min(1,H/950))
+ circle(0,0,180,gold);circle(0,0,155,'#ffffff29')
+ if(doc.full||doc.short||/madrid/i.test(doc.name)){
+ c.rotate(.12);c.fillStyle='#fff';c.fill(new Path2D('M-56 -120 Q0 -70 56 -120 L102 -106 158 -24 98 9 80 -18 88 133 -88 133 -80 -18 -98 9 -158 -24 -102 -106Z'))
+ c.fillStyle=ink;c.fill(new Path2D('M-56 -120 Q0 -70 56 -120 Q0 -37 -56 -120 M-158 -24 L-98 9 -92 -2 -151 -35Z M158 -24 L98 9 92 -2 151 -35Z'))
+ c.strokeStyle=gold;c.lineWidth=6;c.beginPath();c.moveTo(-88,111);c.lineTo(88,111);c.stroke()
+ text('★',-25,4,52,gold,56);text('FC',-45,79,68,ink,96,900)
+ }else{text(doc.re?'♻':'✦',-116,80,245,ink,240)}
+ c.restore()
+ const f=Math.min(1,H/850)
+ box(54,top*.18,87,9,4,gold)
+ text(doc.re?'MÔI TRƯỜNG':doc.full||doc.short?'BÓNG ĐÁ':'INFOCRAFT',54,top*.18+54*f,31*f,gold,430)
+ const title=p.title.split(' '),split=title.length>1?Math.ceil(title.length/2):1
+ text(title.slice(0,split).join(' '),50,top*.57,92*f,paper,500,900);text(title.slice(split).join(' '),50,top*.57+98*f,92*f,paper,490,900)
+ const n=p.items.length,cols=L===0&&H<1300?Math.min(n,3):L===1&&n>1?2:1,rows=Math.ceil(n/cols),w=(W-96-(cols-1)*16)/cols,h=(H-top-66-(rows-1)*16)/rows
+ p.items.forEach((x,i)=>{let left=48+i%cols*(w+16),y=top+Math.floor(i/cols)*(h+16),hi=(variant&&!sample&&i===0)||L===1&&i%2===0
+ box(left,y,w,h,Math.min(h/5,23),hi?gold:paper)
+ const scale=Math.min(1,h/173,w/245),pad=22*scale
+ circle(left+pad+21*scale,y+pad+21*scale,21*scale,hi?paper:gold);text(i+1,left+pad+14*scale,y+pad+30*scale,25*scale,ink,35*scale)
+ text(x.h,left+pad+57*scale,y+pad+31*scale,32*scale,ink,w-2*pad-57*scale)
+ let size=Math.min(w<380?34:40,h*.22),lines=[]
+ do{c.font='600 '+size+'px Arial';lines=[''];for(let word of x.t.split(/\s+/)){let next=(lines.at(-1)+' '+word).trim();if(c.measureText(next).width>w-2*pad&&lines.at(-1))lines.push(word);else lines[lines.length-1]=next}if(lines.length*size*1.22<h-85*scale)break;size-=1}while(size>7)
+ lines.forEach((s,j)=>text(s,left+pad,y+h*.54+(j-(lines.length-1)/2)*size*1.22+size*.6,size,ink,w-pad*2,600))
+ })
+ text('INFOCRAFT     /     '+(sample?'01':String(current+1).padStart(2,'0')),50,H-21,19,paper,400)
+}
+let source='',audience='',goal='',must='',timer,writing=false,failed=false
+const storageKey='infocraft.demo.v2.football.madrid'
+function context(){return JSON.stringify({input,source,audience,goal,must,sourceOnly})}
+function payload(){return JSON.stringify({context:context(),layout,style,variant,design,ratio,res,quality,bill})}
+let ack=payload(),persisted=false
+try{
+ const data=JSON.parse(localStorage.getItem(storageKey))
+ if(data){
+  const fields=JSON.parse(data.context)
+  if(['input','source','audience','goal','must'].every(k=>typeof fields[k]==='string')
+   &&layouts[data.layout]&&styles[data.style]&&data.variant===0&&['1:1','4:5','9:16','16:9'].includes(data.ratio)
+   &&['1K','2K','4K'].includes(data.res)&&['Tiêu chuẩn','Cân bằng','Cao cấp'].includes(data.quality)
+   &&['InfoCraft','BYOK · Khóa cá nhân'].includes(data.bill)){
+   ({input,source,audience,goal,must,sourceOnly}=fields)
+   ;({layout,style,variant,design,ratio,res,quality,bill}=data)
+   ack=payload();persisted=true
+  }
+ }
+}catch{}
+function limits(){
+ return [input.length>10000?'Mô tả vượt 10.000 ký tự.':'',source.length>50000?'Nguồn vượt 50.000 ký tự.':''].join(' ').trim()
+}
+function statusLine(){
+ if(!$('autosave'))return
+ $('limits').textContent=limits()
+ $('stale').textContent=draft&&draft.context!==context()?'Đầu vào đã đổi. Phân tích lại để tạo dàn ý mới.':''
+ $('retry').hidden=!failed
+ $('autosave').textContent=writing?'Đang lưu…':failed?'Chưa lưu được trên máy':ack!==payload()?'Chờ lưu · 2 giây':!persisted?'Tự lưu trên máy sau 2 giây':'Đã lưu trên máy · Chỉ đầu vào và tùy chọn nhanh'
+}
+function dirty(){clearTimeout(timer);statusLine();if(ack!==payload())timer=setTimeout(flush,2000)}
+function flush(){
+ clearTimeout(timer)
+ const data=payload()
+ if(writing||data===ack||limits())return
+ writing=true;statusLine()
+ setTimeout(()=>{
+  try{localStorage.setItem(storageKey,data);ack=data;failed=false;persisted=true}catch{failed=true}
+  writing=false;statusLine()
+  if(!failed&&step===0&&!quick)flush()
+ },180)
+}
+addEventListener('beforeunload',event=>{
+ if(writing||step===0&&payload()!==ack||draft&&JSON.stringify(saved)!==JSON.stringify(draft)){
+  event.preventDefault();event.returnValue=''
+ }
+})
+render()
+</script></body></html>
