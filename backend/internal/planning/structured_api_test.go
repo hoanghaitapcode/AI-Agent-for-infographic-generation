@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/testutil"
@@ -89,5 +90,83 @@ func TestStructuredLifecycle(t *testing.T) {
 	bad := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": content(), "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
 	if bad.Code < 400 || bad.Code >= 500 {
 		t.Fatal(bad.Code)
+	}
+}
+
+type failedEnrichment struct{ MockOutlineProvider }
+
+func (failedEnrichment) Complete(context.Context, OutlineRequest) (OutlineResponse, error) {
+	return OutlineResponse{Raw: []byte("[]")}, nil
+}
+
+func TestStageContentReplacement(t *testing.T) {
+	ctx := t.Context()
+	pool := testutil.Database(t)
+	sc := newDirectionScope(t, ctx, pool, testutil.Owner(t, pool))
+	svc := NewService(pool, true, MockAnalysisProvider{})
+	r := chi.NewRouter()
+	svc.Routes(r)
+	run := func(path string, payload map[string]any) string {
+		j := decodeOutlineJobResponse(t, planningTestRequest(t, ctx, r, sc, "POST", path, payload))
+		done := runDraftJob(t, svc, r, sc, j.ID)
+		if done.Result == nil {
+			t.Fatalf("%s failed %+v", path, done.Error)
+		}
+		return done.Result.ID
+	}
+	aid := run("/content-analysis-jobs", map[string]any{"prompt": "Real Madrid", "sourceId": nil, "locale": "vi", "outputLanguage": "vi", "sourceOnly": false, "overrides": map[string]any{}, "baseWorkspaceVersion": 0, "idempotencyKey": newID()})
+	var a struct{ Analysis Analysis }
+	if err := json.Unmarshal(planningTestRequest(t, ctx, r, sc, "GET", "/analyses/"+aid, nil).Body.Bytes(), &a); err != nil {
+		t.Fatal(err)
+	}
+	ws := decodeWorkspaceResponse(t, planningTestRequest(t, ctx, r, sc, "PUT", "/workspace", map[string]any{"sourceId": a.Analysis.SourceID, "briefId": a.Analysis.BriefID, "analysisId": aid, "directionId": nil, "directionSetId": nil, "baseWorkspaceVersion": 0, "idempotencyKey": newID()}))
+	oid := run("/outline-jobs", map[string]any{"mode": "content-first", "briefId": a.Analysis.BriefID, "analysisId": aid, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
+	load := func(id string) Outline {
+		o, _ := decodeOutlineGetResponse(t, planningTestRequest(t, ctx, r, sc, "GET", "/outlines/"+id, nil))
+		return o
+	}
+	o := load(oid)
+	save := func(c OutlineContent) []Issue {
+		resp := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": c, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
+		var issues []Issue
+		o, ws, issues = decodeOutlineMutationResponse(t, resp, 201)
+		o = load(o.ID)
+		return issues
+	}
+	content := func() OutlineContent { return OutlineContent{StructuredMetadata: o.StructuredMetadata, Pages: o.Pages} }
+
+	save(content())
+	old := ws
+	nextID := run("/content-analysis-jobs", map[string]any{"prompt": "Câu lạc bộ Real Madrid", "sourceId": nil, "locale": "vi", "outputLanguage": "vi", "sourceOnly": false, "overrides": map[string]any{}, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
+	if err := json.Unmarshal(planningTestRequest(t, ctx, r, sc, "GET", "/analyses/"+nextID, nil).Body.Bytes(), &a); err != nil {
+		t.Fatal(err)
+	}
+	stage := func() job {
+		body := map[string]any{"mode": "content-first", "briefId": a.Analysis.BriefID, "analysisId": nextID, "baseWorkspaceVersion": old.Version, "idempotencyKey": newID()}
+		j := decodeOutlineJobResponse(t, planningTestRequest(t, ctx, r, sc, "POST", "/outline-jobs", body))
+		return runDraftJob(t, svc, r, sc, j.ID)
+	}
+	checkOld := func() {
+		current := decodeWorkspaceResponse(t, planningTestRequest(t, ctx, r, sc, "GET", "/workspace", nil))
+		if current.Version != old.Version || current.OutlineID != old.OutlineID || current.ApprovedOutlineID != old.ApprovedOutlineID || current.AnalysisID != old.AnalysisID {
+			t.Fatal(current)
+		}
+	}
+	svc.SetOutlineProvider(failedEnrichment{})
+	if j := stage(); j.Status != "failed" {
+		t.Fatal(j)
+	}
+	checkOld()
+	svc.SetOutlineProvider(MockOutlineProvider{})
+	j := stage()
+	if j.Result == nil {
+		t.Fatal(j.Error)
+	}
+	checkOld()
+	o = load(j.Result.ID)
+	ws = decodeWorkspaceResponse(t, planningTestRequest(t, ctx, r, sc, "PUT", "/workspace", map[string]any{"sourceId": a.Analysis.SourceID, "briefId": a.Analysis.BriefID, "analysisId": nextID, "directionId": nil, "directionSetId": nil, "baseWorkspaceVersion": old.Version, "idempotencyKey": newID()}))
+	save(content())
+	if ws.OutlineID == old.OutlineID || ws.AnalysisID.String() != nextID || ws.OutlineID.String() != o.ID {
+		t.Fatal(ws)
 	}
 }

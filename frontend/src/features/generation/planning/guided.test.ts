@@ -117,3 +117,25 @@ it("reports unconfirmed when outline polling expires and resumes the same job", 
     vi.useRealTimers();
   }
 });
+
+it("keeps the saved draft and its binding when replacement fails", async () => {
+  const writes = fixture("enrich");
+  const { result } = renderHook(() => usePlanning("p", "a"));
+  await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
+  await act(() => result.current.analyse(input, ""));
+  await act(async () => { await result.current.saveOutlineDraft(); });
+  const respond = fetch;
+  vi.stubGlobal("fetch", async (path: string, options: RequestInit) => {
+    const response = await respond(path, options);
+    if (!path.includes("/jobs/")) return response;
+    const { job } = await response.json();
+    return Response.json({ job: { ...job, baseWorkspaceVersion: 2,
+      ...(job.kind === "outline" ? {status:"failed", result:null, error:{code:"failed"}} : {}) } });
+  });
+  writes.length = 0;
+  await act(() => result.current.analyse(input, ""));
+  expect(writes).toEqual(["content-analysis-jobs", "outline-jobs"]);
+  expect(result.current.error).toBe("failed");
+  expect(result.current.loaded?.workspace.outlineId).toBe("saved");
+  expect(result.current.outlineDraft?.pages[0].title).toBe("Sports");
+});

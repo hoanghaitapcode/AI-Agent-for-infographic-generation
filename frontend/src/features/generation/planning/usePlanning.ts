@@ -175,7 +175,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   const scopeEpoch = useRef(0);
   const writing = useRef(false);
   const [question, setQuestion] = useState("");
-  const attemptRef = useRef<{ signature: string; source: string; analyse: string; bind: string } | null>(null);
+  const attemptRef = useRef<{ signature: string; source: string; analyse: string; outline: string; bind: string } | null>(null);
 
   useEffect(() => {
     const epoch = ++scopeEpoch.current;
@@ -884,7 +884,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       }
       if (job.status === "failed" || job.status === "cancelled") {
         if (expected.kind === "analysis") attemptRef.current = null;
-        else setOutlineJobId(null);
+        else { setOutlineJobId(null); if (attemptRef.current) attemptRef.current.outline = crypto.randomUUID(); }
         setError(job.error?.code ?? "failed");
         return;
       }
@@ -908,7 +908,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       const signature = JSON.stringify([context.userId, projectId, artifactId, baseWorkspaceVersion, input, text]);
       // Reuse mutation keys if a response was lost or polling was interrupted.
       if (attemptRef.current?.signature !== signature) {
-        attemptRef.current = { signature, source: crypto.randomUUID(), analyse: crypto.randomUUID(), bind: crypto.randomUUID() };
+        attemptRef.current = { signature, source: crypto.randomUUID(), analyse: crypto.randomUUID(), outline: crypto.randomUUID(), bind: crypto.randomUUID() };
       }
       const keys = attemptRef.current;
       const sourceId = !text.trim() ? null : context.source?.text === text ? context.source.id :
@@ -938,17 +938,26 @@ export function usePlanning(projectId: string, artifactId: string) {
       const request = bindBody(context.workspace, {
         sourceId:source.id, briefId:brief.id, analysisId:analysis.id, idempotencyKey:keys.bind,
       });
+      const next = {...context, source, brief, active:analysis, directions:null, savedDirection:null,
+        workspace:{...context.workspace, ...request, outlineId:null, approvedOutlineId:null}};
+      // Stage replacements against the saved version. Retrying the same input
+      // replays the outline key after a timeout without publishing it early.
+      const replacing = Boolean(context.workspace.outlineId || context.workspace.approvedOutlineId);
+      const staged = replacing ? await loadOutline(next, current, null, keys.outline) : undefined;
+      if (!current() || (replacing && !staged)) return;
       const {workspace} = await api.bind(request);
       if (!current()) return;
       if (!bindCommitted(workspace, request) || workspace.projectId !== projectId || workspace.artifactId !== artifactId) {
         setError("workspace_conflict");
         return;
       }
-      applyBinding({...context, workspace, source, brief, active:analysis, directions:null, savedDirection:null});
+      applyBinding({...next, workspace});
       setDrafts(savedDrafts(source, brief));
       setDirectionDraft(null);
       attemptRef.current = null;
-      if (state.current) await generateOutline(state.current, current, null);
+      if (!state.current) return;
+      if (staged) showOutline(state.current, staged);
+      else await generateOutline(state.current, current, null);
     });
   }
 
@@ -960,13 +969,18 @@ export function usePlanning(projectId: string, artifactId: string) {
   }
 
   async function generateOutline(context: Loaded, current: () => boolean, resume: string | null) {
+    const candidate = await loadOutline(context, current, resume);
+    if (candidate && current()) showOutline(context, candidate);
+  }
+
+  async function loadOutline(context: Loaded, current: () => boolean, resume: string | null, stagedKey?: string) {
     const inputs = outlineInputs(context);
     if (!context.enabled || !inputs) return;
     setOutlineWaiting(true);
     try {
-      const id = resume ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: crypto.randomUUID() })).job.id;
+      const id = resume ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: stagedKey ?? crypto.randomUUID() })).job.id;
       if (!current()) return;
-      setOutlineJobId(id);
+      if (!stagedKey) setOutlineJobId(id);
       const resultId = await pollResult(id, { ...inputs, kind: "outline" }, current);
       if (!resultId || !current()) return;
       const { outline, issues } = await api.outline(resultId);
@@ -976,18 +990,22 @@ export function usePlanning(projectId: string, artifactId: string) {
         return;
       }
       setOutlineJobId(null);
-      setCandidateOutline(outline);
-      const draft = draftContent(outline);
-      setOutlineDraft(draft);
-      saveBackup(storageKey(context.userId, projectId, artifactId), {
-        outline: {draft, parentOutlineId:outline.id, baseVersion:context.workspace.version},
-      });
-      const next = { ...context, outlineIssues: issues ?? [] };
-      state.current = next;
-      setLoaded(next);
+      return {outline, issues};
     } finally {
       if (current()) setOutlineWaiting(false);
     }
+  }
+
+  function showOutline(context: Loaded, {outline, issues}: Awaited<ReturnType<typeof api.outline>>) {
+    setCandidateOutline(outline);
+    const draft = draftContent(outline);
+    setOutlineDraft(draft);
+    saveBackup(storageKey(context.userId, projectId, artifactId), {
+      outline: {draft, parentOutlineId:outline.id, baseVersion:context.workspace.version},
+    });
+    const next = { ...context, outlineIssues: issues ?? [] };
+    state.current = next;
+    setLoaded(next);
   }
 
   const outlineBaseline = loaded?.activeOutline?.pages ?? candidateOutline?.pages ?? null;

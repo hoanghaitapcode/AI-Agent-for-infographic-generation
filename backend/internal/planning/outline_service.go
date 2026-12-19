@@ -71,12 +71,6 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 		return job{}, versionConflict(current.Version)
 	}
 
-	// Verify all refs match the active workspace
-	if current.AnalysisID != input.AnalysisID || current.BriefID != input.BriefID ||
-		current.DirectionSetID != input.DirectionSetID || current.DirectionID != input.DirectionID {
-		return job{}, errInconsistent
-	}
-
 	// Verify analysis existence and lineage
 	analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{
 		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.AnalysisID,
@@ -88,7 +82,24 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 	if err := json.Unmarshal(analysisData, &analysis); err != nil {
 		return job{}, err
 	}
-	if analysis.SourceID != current.SourceID.String() || analysis.BriefID != input.BriefID.String() {
+	if analysis.BriefID != input.BriefID.String() {
+		return job{}, errInconsistent
+	}
+	// A replacement may be prepared before binding, but only for the latest
+	// content analysis based on the still-active draft's workspace version.
+	if current.AnalysisID != input.AnalysisID && current.OutlineID.Valid && analysis.Evaluation != nil &&
+		!input.DirectionSetID.Valid && !input.DirectionID.Valid {
+		sourceID, ok := parseID(analysis.SourceID)
+		if !ok {
+			return job{}, errInconsistent
+		}
+		refs := workspaceInput{SourceID: sourceID, AnalysisID: input.AnalysisID, BriefID: input.BriefID}
+		if err := validateWorkspaceRefs(ctx, q, sc, current, &refs); err != nil {
+			return job{}, err
+		}
+	} else if current.AnalysisID != input.AnalysisID || current.BriefID != input.BriefID ||
+		current.DirectionSetID != input.DirectionSetID || current.DirectionID != input.DirectionID ||
+		analysis.SourceID != current.SourceID.String() {
 		return job{}, errInconsistent
 	}
 
