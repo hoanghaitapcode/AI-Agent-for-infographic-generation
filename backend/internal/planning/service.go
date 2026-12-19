@@ -176,35 +176,38 @@ type sourceInput struct {
 	ParentSourceID pgtype.UUID
 }
 
-func (s *Service) createSource(ctx context.Context, sc scope, key pgtype.UUID, input sourceInput) (source, error) {
-	return mutate(ctx, s, sc, "create_source", key, input, func(q *dbgen.Queries) (source, error) {
-		id := newID()
-		hash := sha256.Sum256([]byte(input.Text))
-		snapshot := source{
-			snapshotIdentity: identityFor(sc, id), Kind: "text", Title: input.Title, Text: input.Text,
-			ContentHash: hex.EncodeToString(hash[:]), ParentSourceID: input.ParentSourceID,
-		}
-		if input.ParentSourceID.Valid {
-			data, err := q.GetPlanningSource(ctx, dbgen.GetPlanningSourceParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.ParentSourceID})
-			if err != nil {
-				return source{}, referenceError(err)
-			}
-			var parent source
-			if err := json.Unmarshal(data, &parent); err != nil {
-				return source{}, err
-			}
-			if parent.Kind == "url" && parent.Provenance != nil {
-				snapshot.Kind, snapshot.Provenance = "url", parent.Provenance
-				snapshot.Provenance.EditedByUser = true
-			}
-		}
-		data, err := json.Marshal(snapshot)
+func insertTextSource(ctx context.Context, q *dbgen.Queries, sc scope, id pgtype.UUID, input sourceInput) (source, error) {
+	hash := sha256.Sum256([]byte(input.Text))
+	snapshot := source{
+		snapshotIdentity: identityFor(sc, id), Kind: "text", Title: input.Title, Text: input.Text,
+		ContentHash: hex.EncodeToString(hash[:]), ParentSourceID: input.ParentSourceID,
+	}
+	if input.ParentSourceID.Valid {
+		data, err := q.GetPlanningSource(ctx, dbgen.GetPlanningSourceParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.ParentSourceID})
 		if err != nil {
+			return source{}, referenceError(err)
+		}
+		var parent source
+		if err := json.Unmarshal(data, &parent); err != nil {
 			return source{}, err
 		}
-		return snapshot, q.InsertPlanningSource(ctx, dbgen.InsertPlanningSourceParams{
-			ID: id, ProjectID: sc.project, ArtifactID: sc.artifact, ParentSourceID: input.ParentSourceID, Snapshot: data,
-		})
+		if parent.Kind == "url" && parent.Provenance != nil {
+			snapshot.Kind, snapshot.Provenance = "url", parent.Provenance
+			snapshot.Provenance.EditedByUser = true
+		}
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return source{}, err
+	}
+	return snapshot, q.InsertPlanningSource(ctx, dbgen.InsertPlanningSourceParams{
+		ID: id, ProjectID: sc.project, ArtifactID: sc.artifact, ParentSourceID: input.ParentSourceID, Snapshot: data,
+	})
+}
+
+func (s *Service) createSource(ctx context.Context, sc scope, key pgtype.UUID, input sourceInput) (source, error) {
+	return mutate(ctx, s, sc, "create_source", key, input, func(q *dbgen.Queries) (source, error) {
+		return insertTextSource(ctx, q, sc, newID(), input)
 	})
 }
 
@@ -394,13 +397,7 @@ func (s *Service) enqueueAnalysis(ctx context.Context, sc scope, key pgtype.UUID
 			}
 		} else {
 			input.SourceID = newID()
-			text := input.Content.Prompt
-			digest := sha256.Sum256([]byte(text))
-			snapshot, err := json.Marshal(source{snapshotIdentity: identityFor(sc, input.SourceID), Kind: "text", Text: text, ContentHash: hex.EncodeToString(digest[:])})
-			if err != nil {
-				return job{}, err
-			}
-			if err := q.InsertPlanningSource(ctx, dbgen.InsertPlanningSourceParams{ID: input.SourceID, ProjectID: sc.project, ArtifactID: sc.artifact, Snapshot: snapshot}); err != nil {
+			if _, err := insertTextSource(ctx, q, sc, input.SourceID, sourceInput{Text: input.Content.Prompt}); err != nil {
 				return job{}, err
 			}
 		}
