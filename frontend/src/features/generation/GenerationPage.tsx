@@ -12,6 +12,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
+import { useQuickSettings } from "./quickSettings";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
@@ -26,7 +27,6 @@ import {
   ImageCredentialsPanel,
   imageBillingCopy,
   resolveImageBilling,
-  type ImageBillingSelection,
   type ImageProvider,
 } from "@/features/image-billing";
 import { useImageCredentials } from "@/features/image-billing/useImageCredentials";
@@ -39,7 +39,6 @@ import {
   getImagePriceVnd,
   formatPriceVnd,
   type AspectRatio,
-  type ResolutionTier,
   type ImageQuality,
 } from "@/features/images/sizes";
 import { GeneratedResult } from "./GeneratedResult";
@@ -121,13 +120,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const suggestions = useDesignSuggestions({
     projectId, accountScope, locale, prompt: generation.prompt, layouts: capability.layouts, styles: capability.styles,
   });
-  const [choice, setChoice] = useState<{ scope: string; value: ImageBillingSelection } | null>(null);
+  const { aspectRatio, resolution, quality, selected, update } = useQuickSettings(generation.sessionReady ? generation.sessionOwnerId : null, projectId, artifactId);
   const [manager, setManager] = useState<{ scope: string; provider: ImageProvider } | null>(null);
   const privateProviders = capability.byokProviders ?? NO_PERSONAL_PROVIDERS;
   const hasPrivateProviders = privateProviders.length > 0;
   const editProviders = capability.imageEdit?.byokProviders ?? NO_PERSONAL_PROVIDERS;
   const credentials = useImageCredentials(accountScope, hasPrivateProviders || editProviders.length > 0);
-  const selected = choice && choice.scope === accountScope ? choice.value : PLATFORM_BILLING;
   const displayedBilling = waiting || unresolved ? attempt?.imageBilling ?? PLATFORM_BILLING : selected;
   const platformAvailable = !(capability.status === "ready" && capability.providerMode === "unavailable");
   const canSelectPrivate = credentials.visible && hasPrivateProviders;
@@ -161,7 +159,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       capability.retry();
     } else {
       if (generation.billingError === "credential" && accountScope && selected.source === "user") {
-        setChoice({ scope: accountScope, value: { ...selected, credentialId: null } });
+        update({ selected: { ...selected, credentialId: null } });
       }
       credentials.retry();
     }
@@ -199,9 +197,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     openedEdit?.editJobId === editedJob?.jobId ? editedJob?.resultAssetId : undefined;
   const visibleVersion = openedEditAsset ? history.items.find(version => version.versionId === editedJob?.versionId) : selectedVersion;
   const target = images.find(image => image.id === generation.targetId);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
-  const [resolution, setResolution] = useState<ResolutionTier>("1k");
-  const [quality, setQuality] = useState<ImageQuality>("low");
   const currentSize = getImageDimensions(aspectRatio, resolution);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const fallbackAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
@@ -213,7 +208,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const styleAvailable = !generation.imageDraft.styleId ||
     capability.styles?.some(item => item.id === generation.imageDraft.styleId);
   const tooLong = promptLength(generation.prompt) > PROMPT_MAX_LENGTH;
-  const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
+  const design = capability.layouts?.find(item => item.id === generation.imageDraft.layoutId);
+  const designAvailable = (!generation.imageDraft.layoutId || Boolean(design)) &&
+    (!generation.imageDraft.variantId || design?.variants?.some(item => item.id === generation.imageDraft.variantId));
+  const canGenerate = (unresolved || (capability.status === "ready" && designAvailable)) && !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
@@ -264,7 +262,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
   function retryGeneration() {
     // Keep the selected payment source when a definitive retry clears the frozen request.
-    if (attempt?.imageBilling && accountScope) setChoice({ scope: accountScope, value: attempt.imageBilling });
+    if (attempt?.imageBilling && accountScope) update({ selected: attempt.imageBilling });
     void generation.generate();
   }
 
@@ -275,7 +273,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
         onChange={value => {
           if (!accountScope) return;
           generation.clearBillingError();
-          setChoice({ scope: accountScope, value });
+          update({ selected: value });
         }}
         credentials={credentials.state}
         platformAvailable={platformAvailable}
@@ -376,7 +374,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 billing={<>{billingControls}
                   {useGpti2Settings ? <div className={styles.optionsSection}>
                     <label className={styles.optionLabel}>{t("quality")} · 768 × 1024
-                      <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => setQuality(e.target.value as ImageQuality)}>
+                      <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => update({ quality: e.target.value as ImageQuality })}>
                         {QUALITY_OPTIONS.map(q => <option key={q.id} value={q.id}>
                           {(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}
                           {showEstimate && " · " + formatPriceVnd(getImagePriceVnd("768x1024", q.id))}
@@ -442,7 +440,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                         className={styles.optionSelect}
                         value={aspectRatio}
                         disabled={locked}
-                        onChange={e => setAspectRatio(e.target.value as AspectRatio)}
+                        onChange={e => update({ aspectRatio: e.target.value as AspectRatio })}
                       >
                         {ASPECT_RATIOS.map(r => (
                           <option key={r.id} value={r.id}>
@@ -464,7 +462,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               className={styles.optionPill}
                               aria-pressed={resolution === res.id}
                               disabled={locked}
-                              onClick={() => setResolution(res.id)}
+                              onClick={() => update({ resolution: res.id })}
                             >
                               <span>{res.label}</span> ({dim})
                             </button>
@@ -485,7 +483,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               className={styles.optionPill}
                               aria-pressed={quality === q.id}
                               disabled={locked}
-                              onClick={() => setQuality(q.id)}
+                              onClick={() => update({ quality: q.id })}
                               title={locale === "vi" ? q.detailVi : q.detailEn}
                             >
                               <span>{(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}</span>
