@@ -9,8 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 const (
@@ -39,18 +39,22 @@ type ApprovedOutline struct {
 }
 
 type OutlinePage struct {
-	ID       string           `json:"id"`
-	Title    string           `json:"title"`
-	Sections []OutlineSection `json:"sections"`
+	TitleOrigin string           `json:"titleOrigin,omitempty"`
+	ID          string           `json:"id"`
+	Title       string           `json:"title"`
+	Sections    []OutlineSection `json:"sections"`
 }
 
 type OutlineSection struct {
-	ID               string   `json:"id"`
-	Heading          string   `json:"heading"`
-	Text             string   `json:"text"`
-	UnitIDs          []string `json:"unitIds"`
-	PreservedFactIDs []string `json:"preservedFactIds"`
-	Origin           string   `json:"origin"`
+	TextLabels        []PrintItem `json:"textLabels,omitempty"`
+	Dialogues         []PrintItem `json:"dialogues,omitempty"`
+	VisualDescription string      `json:"visualDescription,omitempty"`
+	ID                string      `json:"id"`
+	Heading           string      `json:"heading"`
+	Text              string      `json:"text"`
+	UnitIDs           []string    `json:"unitIds"`
+	PreservedFactIDs  []string    `json:"preservedFactIds"`
+	Origin            string      `json:"origin"`
 }
 
 // BatchCompileInput holds the approved outline with the snapshots of its lineage.
