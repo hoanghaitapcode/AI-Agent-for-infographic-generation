@@ -184,9 +184,21 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
     else action();
   }
 
+  const flushing = useRef(false);
   function navigate(href: string) {
     if (href === destination.current) { setMobileOpen(false); return; }
-    guard(() => { navigating.current = true; setMobileOpen(false); router.push(href); });
+    const go = () => { navigating.current = true; setMobileOpen(false); router.push(href); };
+    const { flush, dirty, busy } = navigation.current;
+    if (flushing.current || running.current || navigating.current || busy) return;
+    if (!dirty || !flush) return guard(go);
+    const origin = destination.current;
+    flushing.current = true;
+    void flush().then(saved => {
+      flushing.current = false;
+      if (!mounted.current || origin !== destination.current || sessionIdentity.getSnapshot().epoch !== readEpoch) return;
+      if (saved) go();
+      else guard(go);
+    });
   }
 
   // Guard links from the workspace shell and the active artifact tool.

@@ -15,7 +15,7 @@ import { useDesignSuggestions } from "./useDesignSuggestions";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
-import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { useImageVersions } from "./useImageVersions";
 import { ImageVersionStrip } from "./ImageVersionStrip";
 import { ImageEditForm } from "./ImageEditForm";
@@ -190,7 +190,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     (!attempt || attempt.baseRevision < (generation.document?.revision ?? 0)) && !unresolved && !pollError);
   const poster = Boolean(artifactId && generation.sessionOwnerId && generation.document && (posterChoice ?? resumePoster));
   const navigationDirty = generation.promptDirty || editDraftDirty || posterState.dirty;
-  const navigationBusy = Boolean(posterState.busy || busy || generation.savingPrompt || edit.busy === "uploading" || edit.busy === "submitting");
+  const navigationBusy = Boolean(posterState.busy || busy || edit.busy === "uploading" || edit.busy === "submitting");
   const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
   const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId, editedJob?.versionId);
   const selectedVersion = history.selected;
@@ -212,6 +212,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const pending = waiting || busy === "generate";
   const styleAvailable = !generation.imageDraft.styleId ||
     capability.styles?.some(item => item.id === generation.imageDraft.styleId);
+  const tooLong = promptLength(generation.prompt) > PROMPT_MAX_LENGTH;
   const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
@@ -243,10 +244,11 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     resultHeading.current?.scrollIntoView?.({ block: "start" });
   }
 
+  const flushBeforeLeave = editDraftDirty || posterState.dirty ? undefined : generation.flush;
   useEffect(() => {
-    onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy });
+    onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy, flush: flushBeforeLeave });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
-  }, [onNavigationStateChange, navigationDirty, navigationBusy]);
+  }, [onNavigationStateChange, navigationDirty, navigationBusy, flushBeforeLeave]);
   const revision = generation.document?.revision;
   useEffect(() => {
     if (!loading && artifactId && revision && !generation.promptDirty) {
@@ -409,9 +411,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
                     <textarea id="generation-prompt" rows={4} value={generation.prompt} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
-                      onChange={event => generation.setPrompt(limitPrompt(event.target.value))} />
-                    <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{promptLength(generation.prompt).toLocaleString("en-US")} / {PROMPT_MAX_LENGTH.toLocaleString("en-US")}</span></div>
+                      onBlur={() => void generation.flush()} onChange={event => generation.setPrompt(event.target.value)} />
+                    <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim() || tooLong} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{promptLength(generation.prompt).toLocaleString("en-US")} / {PROMPT_MAX_LENGTH.toLocaleString("en-US")}</span></div>
                   </div>
+                  {tooLong && <p role="alert" className={styles.error}>{t("errorCodes.prompt_too_long")}</p>}
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
                   <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />

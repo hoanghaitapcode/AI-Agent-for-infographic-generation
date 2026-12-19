@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { POSTER_PROMPT_HEADER } from "./poster/layout";
+import { useStudioSave } from "./useStudioSave";
 import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { getMe } from "@/features/auth/api";
 import { sessionIdentity } from "@/features/auth/session-identity";
@@ -119,11 +120,6 @@ export function useImageGeneration(
   const [savedDraft, setSavedDraft] = useState(imageDraft);
   const { prompt } = imageDraft;
   const setPrompt = (value: string) => setImageDraft(current => ({ ...current, prompt: value }));
-  const dirty = imageDraft.styleId !== savedDraft.styleId || prompt !== savedDraft.prompt || imageDraft.layoutId !== savedDraft.layoutId || imageDraft.variantId !== savedDraft.variantId;
-  const [savingPrompt, setSavingPrompt] = useState(false);
-  const [draftError, setDraftError] = useState(false);
-  const [saveRetry, setSaveRetry] = useState(0);
-  const promptWrites = useRef<Promise<void>>(Promise.resolve());
   const [originalPrompt, setOriginalPrompt] = useState<string | null>(null);
   const [targetId, setTargetId] = useState("");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -156,7 +152,7 @@ export function useImageGeneration(
     setBillingError(null);
     setOriginalPrompt(null);
     setImageDraft({ prompt: "" });
-    setSavedDraft({ prompt: "" }); setSavingPrompt(false); setDraftError(false);
+    setSavedDraft({ prompt: "" });
     setTargetId("");
     setAppliedJob(null);
   }
@@ -299,7 +295,6 @@ export function useImageGeneration(
           loadingRequest.current.cancel("session_changed");
         }
         setBusy(null);
-        setSavingPrompt(false);
         setActionError("sessionExpired");
         setBillingError(null);
       }
@@ -415,28 +410,16 @@ export function useImageGeneration(
     return () => { active = false; ++currentVersion.current; request.cancel(); };
   }, [projectId, artifactId, initialTargetId, reload, replace, clients, workflow]);
 
-  const persistPrompt = useCallback(async (value: ImageDraft, signal: AbortSignal) => {
-    if (!artifactId) return;
-    if (sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) throw new Error("Session changed before saving prompt");
-    await updateArtifact(projectId, artifactId, value, signal);
-    signal.throwIfAborted();
+  const persistPrompt = useCallback(async (value: ImageDraft) => {
+    if (!artifactId || sessionIdentity.getSnapshot().epoch !== verifiedEpoch || !sessionIdentity.getSnapshot().userId) {
+      throw new Error("Session changed before saving prompt");
+    }
+    const { artifact } = await updateArtifact(projectId, artifactId, value);
+    if (artifact.projectId !== projectId) throw new Error("Project mismatch");
+    return readImageDraft(artifact);
   }, [projectId, artifactId, verifiedEpoch]);
-  useEffect(() => {
-    if (!artifactId || loading || !dirty || !sessionReady) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      setSavingPrompt(true); setDraftError(false);
-      const write = promptWrites.current.catch(() => {}).then(async () => {
-        const request = createTimedRequest();
-        try { await persistPrompt(imageDraft, request.signal); } finally { request.finish(); }
-      });
-      promptWrites.current = write;
-      void write.then(() => { if (active) setSavedDraft(imageDraft); })
-        .catch(() => { if (active) setDraftError(true); })
-        .finally(() => { if (active) setSavingPrompt(false); });
-    }, 600);
-    return () => { active = false; clearTimeout(timer); };
-  }, [artifactId, loading, imageDraft, dirty, persistPrompt, saveRetry, sessionReady]);
+  const { dirty, savingPrompt, draftError, flush } = useStudioSave(imageDraft, savedDraft,
+    artifactId && !loading && sessionReady ? persistPrompt : undefined);
 
   async function run(kind: "generate" | "enhance" | "apply", action: (signal: AbortSignal, isCurrent: () => boolean, onCommitted: typeof committed) => Promise<void>, fallback: string, conflictMessage = "documentChanged") {
     if (!mounted.current || operation.current || loading || !sessionReady) return false;
@@ -497,7 +480,7 @@ export function useImageGeneration(
       notify({ id: `generation:${projectId}`, kind: "dismiss" });
       let request = currentAttempt.current;
       if (!request || request.jobId) {
-        if (artifactId && !options?.background) { await promptWrites.current.catch(() => {}); await persistPrompt(imageDraft, signal); if (!isCurrent()) return; setSavedDraft(imageDraft); }
+        if (artifactId && !options?.background) { if (!await flush() || !isCurrent()) return; }
         let spec = await clients.document.load(projectId, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
@@ -665,7 +648,7 @@ export function useImageGeneration(
   }, [workflow, artifactId]);
 
   return { project, document, sessionReady, sessionOwnerId: verifiedSession.userId, sessionScope: sessionReady ? identity.epoch : null, accountScopeKey, loading, loadError, refresh: () => setReload(value => value + 1),
-    promptDirty: Boolean(artifactId && dirty), savingPrompt, draftError, retrySavePrompt: () => setSaveRetry(value => value + 1),
+    promptDirty: Boolean(artifactId && dirty), savingPrompt, draftError, flush, retrySavePrompt: flush,
     imageDraft, setImageDraft, prompt, setPrompt, originalPrompt, undoEnhance: () => { if (originalPrompt !== null) setPrompt(originalPrompt); setOriginalPrompt(null); },
     targetId, setTargetId: (id: string) => { pendingFrame.current = null; setTargetId(id); },
     attempt, job, busy, polling, pollError, retryPolling, actionError, billingError, clearBillingError: () => setBillingError(null),
