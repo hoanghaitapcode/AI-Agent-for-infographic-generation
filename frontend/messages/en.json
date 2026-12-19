@@ -646,6 +646,20 @@
     "noProjectsDesc": "Start creating your first infographic today!"
   },
   "generation": {
+    "guided": {
+      "quick": "Quick Generate",
+      "review": "Review content first",
+      "promptLimit": "Prompt exceeds 10,000 characters.",
+      "source": "Source article (optional)",
+      "sourceLimit": "Source exceeds 50,000 characters.",
+      "strict": "Use only the supplied information",
+      "stale": "The input has changed. Analyse again to update the outline.",
+      "saveFirst": "Save your edits before analysing again.",
+      "replace": "A new analysis will replace the current outline and clear its approval. Continue?",
+      "analysing": "Analysing…",
+      "outlining": "Preparing outline…",
+      "saving": "Saving…"
+    },
     "draftSaveFailed": "Could not save your prompt draft. Retry before leaving this design.",
     "entry": "Create an illustration",
     "backProjects": "Projects",

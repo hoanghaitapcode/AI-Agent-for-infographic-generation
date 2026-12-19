@@ -646,6 +646,20 @@
     "noProjectsDesc": "Bắt đầu tạo infographic đầu tiên của bạn ngay hôm nay!"
   },
   "generation": {
+    "guided": {
+      "quick": "Tạo nhanh",
+      "review": "Duyệt nội dung trước",
+      "promptLimit": "Mô tả vượt quá 10.000 ký tự.",
+      "source": "Bài viết nguồn (không bắt buộc)",
+      "sourceLimit": "Bài viết vượt quá 50.000 ký tự.",
+      "strict": "Chỉ dùng thông tin đã cung cấp",
+      "stale": "Đầu vào đã thay đổi. Phân tích lại để cập nhật dàn ý.",
+      "saveFirst": "Lưu bản nháp trước khi phân tích lại.",
+      "replace": "Phân tích mới sẽ thay dàn ý hiện tại và bỏ trạng thái đã duyệt. Tiếp tục?",
+      "analysing": "Đang phân tích…",
+      "outlining": "Đang lập dàn ý…",
+      "saving": "Đang lưu…"
+    },
     "draftSaveFailed": "Chưa lưu được bản nháp mô tả. Hãy thử lại trước khi rời thiết kế này.",
     "entry": "Tạo hình minh họa",
     "backProjects": "Dự án",

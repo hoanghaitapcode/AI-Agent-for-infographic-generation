@@ -13,6 +13,7 @@ import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
 import { useQuickSettings } from "./quickSettings";
+import { GuidedPanel } from "./planning/GuidedPanel";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
@@ -140,8 +141,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const showEstimate = displayedBilling.source === "platform" && capability.providerMode === "real";
   const canManage = credentials.visible && (hasPrivateProviders || editProviders.length > 0);
   const managerProvider = manager && manager.scope === accountScope && canManage ? manager.provider : null;
+  const [reviewScope, setReviewScope] = useState<{scope: string; active: boolean}>();
+  const [guidedState, setGuidedState] = useState<NavigationState>({dirty:false, busy:false});
+  const hasGuided = Boolean(artifactId && accountScope && reviewScope?.scope === accountScope);
+  const guided = hasGuided && reviewScope?.active;
   const generationLocked = !platformAvailable && !showBilling;
-  const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
+  const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || (!guided && generationLocked) || guidedState.busy);
   const billingInlineError =
     generation.billingError === "credential" ? billingText.credentialError
       : generation.billingError === "provider"
@@ -187,8 +192,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const resumePoster = posterAttempt || (isPoster(generation.document) &&
     (!attempt || attempt.baseRevision < (generation.document?.revision ?? 0)) && !unresolved && !pollError);
   const poster = Boolean(artifactId && generation.sessionOwnerId && generation.document && (posterChoice ?? resumePoster));
-  const navigationDirty = generation.promptDirty || editDraftDirty || posterState.dirty;
-  const navigationBusy = Boolean(posterState.busy || busy || edit.busy === "uploading" || edit.busy === "submitting");
+  const navigationDirty = guidedState.dirty || generation.promptDirty || editDraftDirty || posterState.dirty;
+  const navigationBusy = Boolean(guidedState.busy || posterState.busy || busy || edit.busy === "uploading" || edit.busy === "submitting");
   const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
   const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId, editedJob?.versionId);
   const selectedVersion = history.selected;
@@ -242,7 +247,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     resultHeading.current?.scrollIntoView?.({ block: "start" });
   }
 
-  const flushBeforeLeave = editDraftDirty || posterState.dirty ? undefined : generation.flush;
+  const flushBeforeLeave = guidedState.dirty || editDraftDirty || posterState.dirty ? undefined : generation.flush;
   useEffect(() => {
     onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy, flush: flushBeforeLeave });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
@@ -393,9 +398,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
             <div className={styles.body} hidden={poster}>
               <section ref={promptPanel} tabIndex={-1} className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <h2 id="prompt-heading" className={styles.panelHeading}>{s("promptHeading")}</h2>
+                {artifactId && accountScope && <div className={posterStyles.switcher + " mb-4"} role="group" aria-label={s("promptHeading")}>
+                  <button type="button" aria-pressed={!guided} onClick={() => setReviewScope({scope:accountScope, active:false})}>{t("guided.quick")}</button>
+                  <button type="button" aria-pressed={Boolean(guided)} onClick={() => setReviewScope({scope:accountScope, active:true})}>{t("guided.review")}</button>
+                </div>}
                 <form onSubmit={event => {
                   event.preventDefault();
-                  if (!canGenerate) return;
+                  if (guided || !canGenerate) return;
                   if (unresolved) {
                     retryGeneration();
                     return;
@@ -412,9 +421,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       onBlur={() => void generation.flush()} onChange={event => generation.setPrompt(event.target.value)} />
                     <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim() || tooLong} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{promptLength(generation.prompt).toLocaleString("en-US")} / {PROMPT_MAX_LENGTH.toLocaleString("en-US")}</span></div>
                   </div>
-                  {tooLong && <p role="alert" className={styles.error}>{t("errorCodes.prompt_too_long")}</p>}
+                  {tooLong && <p role="alert" className={styles.error}>{t("guided.promptLimit")}</p>}
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
+                  {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}
+                  {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
+                  {!guided && <>
                   <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
                   <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
                     disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
@@ -505,8 +517,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     </div>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
 
-                  {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}
-                  {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
                   <div className={styles.submitArea}>
@@ -522,11 +532,16 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     </Button>
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
+                  </>}
                 </form>
 
               </section>
 
-              <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
+              {hasGuided && artifactId && <section className={styles.resultPanel} hidden={!guided} aria-busy={guidedState.busy}>
+                <GuidedPanel key={accountScope} projectId={projectId} artifactId={artifactId} locale={locale} prompt={generation.prompt}
+                  flush={generation.flush} locked={Boolean(busy || pending || unresolved || pollError)} onState={setGuidedState} />
+              </section>}
+              <section hidden={guided} className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {artifactId && generation.sessionReady && <ImageVersionStrip history={history}
                   pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}
