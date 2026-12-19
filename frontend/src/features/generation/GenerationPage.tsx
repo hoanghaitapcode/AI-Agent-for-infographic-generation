@@ -216,7 +216,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const design = capability.layouts?.find(item => item.id === generation.imageDraft.layoutId);
   const designAvailable = (!generation.imageDraft.layoutId || Boolean(design)) &&
     (!generation.imageDraft.variantId || design?.variants?.some(item => item.id === generation.imageDraft.variantId));
-  const canGenerate = (unresolved || (capability.status === "ready" && designAvailable)) && !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
+  const canGenerate = (unresolved || (capability.status === "ready" && designAvailable)) && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
@@ -410,7 +410,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     return;
                   }
                   void generation.generate({
-                    locale, analysisId: suggestions.review?.analysisId,
+                    locale,
                     ...(useGpti2Settings ? { size: currentSize, quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });

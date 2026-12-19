@@ -2274,7 +2274,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return job, nil
 	}
 
-	request, prepareErr := prepareImageRequest(ctx, s, job)
+	request, prepareErr := prepareImageRequest(job)
 	if prepareErr != nil {
 		var failure *ClassifiedError
 		if !errors.As(prepareErr, &failure) {

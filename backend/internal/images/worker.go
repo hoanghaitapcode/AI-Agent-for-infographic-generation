@@ -150,7 +150,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 
 	// 2. State machine
 	if job.ExecutionPhase == "reserved" {
-		req, err := prepareImageRequest(ctx, w.service, job)
+		req, err := prepareImageRequest(job)
 		if err != nil {
 			var failure *ClassifiedError
 			if !errors.As(err, &failure) {
@@ -280,7 +280,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 }
 
 func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
-	req, err := prepareImageRequest(ctx, w.service, job)
+	req, err := prepareImageRequest(job)
 	if err != nil {
 		return ImageResult{}, err
 	}

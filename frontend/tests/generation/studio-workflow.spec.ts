@@ -820,7 +820,8 @@ for (const [width, theme, locale] of [[390, "dark", "vi"], [1440, "light", "en"]
     expect(state.writeAttempts).toBe(0);
     await page.getByRole("button", { name: vi ? "Tạo hình minh họa" : "Generate illustration", exact: true }).click();
     await expect.poll(() => state.submissions.length).toBe(1);
-    expect(state.submissions[0]).toMatchObject({ prompt, locale, analysisId, layoutId: "linear-progression", variantId: "timeline", styleId: "origami" });
+    expect(state.submissions[0]).not.toHaveProperty("analysisId");
+    expect(state.submissions[0]).toMatchObject({ prompt, locale, layoutId: "linear-progression", variantId: "timeline", styleId: "origami" });
     expect(requests).toHaveLength(1);
   });
 }

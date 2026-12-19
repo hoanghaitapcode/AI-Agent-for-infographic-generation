@@ -3,7 +3,6 @@ package images
 import (
 	"bytes"
 	"context"
-	"errors"
 	"image"
 	"image/png"
 	"strings"
@@ -22,7 +21,7 @@ func TestMCPIllustrationOnlyPreservesPreparedPrompt(t *testing.T) {
 		IllustrationOnly: true, ProviderRequestKey: "mcp-fixture", Size: "1280x544",
 		Selection: layouts.Selection{LayoutID: "linear-progression", VariantID: "process"},
 	}
-	got, err := prepareImageRequest(context.Background(), nil, job)
+	got, err := prepareImageRequest(job)
 	if err != nil || !got.IllustrationOnly || !got.Compiled || got.Prompt != job.ProviderPrompt(job.Prompt) ||
 		got.Size != job.Size || got.IdempotencyKey != job.ProviderRequestKey {
 		t.Fatalf("MCP illustration prompt changed during Studio preparation: %+v, %v", got, err)
@@ -84,19 +83,25 @@ func (a *unavailableDesignAnalyzer) Analyze(context.Context, promptpipeline.Inpu
 	return promptpipeline.Design{}, promptpipeline.ErrAnalysisUnavailable
 }
 
-func TestDesignAnalysisFailsBeforePrivateImageDispatch(t *testing.T) {
+func TestQuickDispatchWithoutTextProvider(t *testing.T) {
 	svc, repo, worker, vault, platform, params := byokSetup(t)
 	analyzer := &unavailableDesignAnalyzer{}
 	svc.SetDesignCache(promptpipeline.NewDesignCache(nil, analyzer))
-	personal := 0
+	var sent []GenerateRequest
+	var fixture bytes.Buffer
+	if err := png.Encode(&fixture, image.NewRGBA(image.Rect(0, 0, 50, 50))); err != nil {
+		t.Fatal(err)
+	}
 	svc.SetImageBilling(vault, map[imagebilling.Provider]BYOKExecutor{
-		imagebilling.OpenAI: func(context.Context, string, GenerateRequest, string) (ImageResult, error) {
-			personal++
-			return ImageResult{}, errors.New("unexpected image provider dispatch")
+		imagebilling.OpenAI: func(_ context.Context, _ string, req GenerateRequest, _ string) (ImageResult, error) {
+			sent = append(sent, req)
+			return ImageResult{ImageBytes: fixture.Bytes(), MIMEType: "image/png"}, nil
 		},
 	}, true)
 	ctx := context.Background()
 	params.DesignLocale = "vi"
+	params.Prompt = "Câu lạc bộ Real Madrid"
+	params.LayoutID, params.VariantID, params.StyleID = "linear-progression", "process", "craft-handmade"
 	original, err := svc.GenerateImageAdvanced(ctx, params)
 	if err != nil || original == nil || original.Status != "queued" || analyzer.calls != 0 {
 		t.Fatalf("reservation must not call text or image: %v", err)
@@ -109,16 +114,17 @@ func TestDesignAnalysisFailsBeforePrivateImageDispatch(t *testing.T) {
 		t.Fatalf("worker: worked=%v, err=%v", worked, err)
 	}
 	job, err := repo.GetJobByIDAndOwner(ctx, original.ID, params.OwnerID)
-	if err != nil || job.Status != "failed" || job.ErrorCode == nil || *job.ErrorCode != "design_analysis_unavailable" ||
-		analyzer.calls != 1 || personal != 0 || platform.calls != 0 || vault.resolutions != 0 || !job.Retryable {
-		t.Fatalf("analysis did not fail closed: error %v; image calls personal=%d platform=%d", err, personal, platform.calls)
+	if err != nil || job.Status != "succeeded" || analyzer.calls != 0 || len(sent) != 1 || !sent[0].Compiled || platform.calls != 0 || vault.resolutions != 1 {
+		t.Fatalf("unexpected dispatch: %v, text=%d images=%d", err, analyzer.calls, len(sent))
+	}
+	for _, want := range []string{params.Prompt, "Variant Rules:", "Text Placement:", "craft-handmade", "## Color Palette"} {
+		if !strings.Contains(sent[0].Prompt, want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 }
 
 func TestCompiledApprovedPageSkipsTextAnalysisAndPreservesLabels(t *testing.T) {
-	svc := NewService(nil, nil, nil)
-	unavailable := &unavailableDesignAnalyzer{}
-	svc.SetDesignCache(promptpipeline.NewDesignCache(nil, unavailable))
 	job := &Job{
 		Kind: JobKindGenerate,
 		design: &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: "owner", Approved: &promptpipeline.PromptDesign{
@@ -128,8 +134,8 @@ func TestCompiledApprovedPageSkipsTextAnalysisAndPreservesLabels(t *testing.T) {
 			},
 		}},
 	}
-	request, err := prepareImageRequest(context.Background(), svc, job)
-	if err != nil || !request.Compiled || unavailable.calls != 0 || !strings.Contains(request.Prompt, "Đã thu gom 125 kg.") {
+	request, err := prepareImageRequest(job)
+	if err != nil || !request.Compiled || !strings.Contains(request.Prompt, "Đã thu gom 125 kg.") {
 		t.Fatalf("approved snapshot was not used verbatim: %v", err)
 	}
 }
@@ -149,5 +155,38 @@ func TestCompiledPromptChecksBytesAndCharactersBeforeProvider(t *testing.T) {
 		if got := compiledPromptError(job, tc.source); got != tc.want {
 			t.Errorf("provider %s, bytes %d: got %q want %q", tc.provider, len(tc.source), got, tc.want)
 		}
+	}
+}
+
+type quickPlatform struct{ sent []GenerateRequest }
+
+func (p *quickPlatform) Submit(_ context.Context, req GenerateRequest) (GenerateResult, error) {
+	p.sent = append(p.sent, req)
+	return GenerateResult{Status: "queued", ProviderJobID: "image-1"}, nil
+}
+func (*quickPlatform) Poll(context.Context, string) (GenerateResult, error) {
+	return GenerateResult{Status: "queued"}, nil
+}
+
+func TestQuickPlatformAfterSuggestionFailure(t *testing.T) {
+	_, repo, _, _, _, params := byokSetup(t)
+	platform := &quickPlatform{}
+	svc := NewService(NewFileStore(t.TempDir(), "/api/v1/assets/"), platform, repo)
+	analyzer := &unavailableDesignAnalyzer{}
+	svc.SetDesignCache(promptpipeline.NewDesignCache(nil, analyzer))
+	params.DesignLocale = "vi"
+	params.ImageBilling = nil
+	params.Prompt = "Bóng đá"
+	suggestion, err := svc.SuggestDesign(t.Context(), params.OwnerID, params.ProjectID, promptpipeline.Input{Locale: "vi", Prompt: params.Prompt})
+	if err != nil || !suggestion.Design.RecommendationsFallback || analyzer.calls != 1 || len(platform.sent) != 0 {
+		t.Fatalf("suggestion fallback: %v", err)
+	}
+	job, err := svc.GenerateImageAdvanced(t.Context(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := svc.GenerateImageAdvanced(t.Context(), params)
+	if err != nil || replay.ID != job.ID || analyzer.calls != 1 || len(platform.sent) != 1 || !platform.sent[0].Compiled || !strings.Contains(platform.sent[0].Prompt, params.Prompt) {
+		t.Fatalf("replay after fallback: %v text=%d images=%d", err, analyzer.calls, len(platform.sent))
 	}
 }

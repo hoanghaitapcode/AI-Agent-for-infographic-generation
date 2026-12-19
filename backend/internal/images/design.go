@@ -37,7 +37,7 @@ func (s *Service) SuggestDesign(ctx context.Context, ownerID, projectID string, 
 	return result, err
 }
 
-func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateRequest, error) {
+func prepareImageRequest(job *Job) (GenerateRequest, error) {
 	req := GenerateRequest{
 		Styled: job.StyleID != "", IllustrationOnly: job.IllustrationOnly, IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality,
 	}
@@ -64,31 +64,15 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		req.Prompt = job.ProviderPrompt(job.Prompt)
 		return req, nil
 	}
-	aspect := imageAspectRatio(job.Size)
-	var prepared promptpipeline.PromptDesign
+	var prompt string
+	var err error
 	if design.Approved != nil {
-		aspect = "2:3"
-		prepared = *design.Approved
+		prompt, err = promptpipeline.CompilePrompt(job.Selection, "2:3", *design.Approved)
 	} else {
-		if s == nil {
-			return GenerateRequest{}, designFailure("design_analysis_unavailable")
-		}
-		result, err := s.designCache.Resolve(ctx, promptpipeline.DesignScope{
-			OwnerID: design.OwnerID, ProjectID: job.ProjectID,
-		}, promptpipeline.Input{Prompt: job.Prompt, SourceOnly: design.SourceOnly, Locale: design.Locale, OutputLanguage: design.Language})
-		if err != nil {
-			if errors.Is(err, promptpipeline.ErrInvalidInput) {
-				return GenerateRequest{}, designFailure("design_content_invalid")
-			}
-			return GenerateRequest{}, designFailure("design_analysis_unavailable")
-		}
-		prepared = promptpipeline.PromptDesign{
-			StructuredContent: result.Design.StructuredContent,
-			PreservedFacts:    result.Design.Analysis.PreservedFacts,
-			SourceLanguage:    result.Design.Analysis.SourceLanguage,
-		}
+		prompt, err = promptpipeline.CompileQuickPrompt(promptpipeline.Input{
+			Prompt: job.Prompt, SourceOnly: design.SourceOnly, Locale: design.Locale, OutputLanguage: design.Language,
+		}, job.Selection, imageAspectRatio(job.Size))
 	}
-	prompt, err := promptpipeline.CompilePrompt(job.Selection, aspect, prepared)
 	if err != nil {
 		return GenerateRequest{}, designFailure("design_content_invalid")
 	}
