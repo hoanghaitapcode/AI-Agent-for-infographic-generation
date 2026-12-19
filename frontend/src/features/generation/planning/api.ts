@@ -17,7 +17,23 @@ export type BriefContent = {
 };
 export type Brief = Snapshot & BriefContent;
 export type Evidence = { sourceId: string; start: number; end: number; quote: string };
+export type ContentInput = {
+  prompt: string;
+  sourceId: string | null;
+  sourceOnly: boolean;
+  locale: "vi" | "en";
+  outputLanguage: "vi" | "en";
+  overrides: Partial<BriefContent>;
+};
 export type Analysis = Snapshot & {
+  contentInput?: ContentInput;
+  evaluation?: {
+    decision: "proceed" | "enrich" | "source-only" | "clarify";
+    reason: string;
+    origins: Record<"topic" | "mainMessage" | "goal" | "audience" | "contentLanguage", "override" | "prompt" | "inferred">;
+    missingAspects: string[];
+    brief: ResolvedBrief;
+  };
   sourceId: string;
   briefId: string;
   topic: string;
@@ -73,13 +89,31 @@ export type Workspace = Scope & {
   outlineId: string | null;
   approvedOutlineId: string | null;
 };
+type ResolvedBrief = Omit<BriefContent, "contentLanguage"> & {contentLanguage: "vi" | "en"};
+type StructuredMetadata = {
+  schemaVersion?: "structured-v2";
+  brief?: ResolvedBrief;
+  pagePlan?: { suggestedPageCount:number; pageCount:number; budget:number; textMode:"standard"|"minimal"|"none"; reason:string };
+};
+export type PrintItem = {
+  id: string;
+  text: string;
+  origin: "source" | "ai_enriched" | "user_edited";
+  unitIds: string[];
+  preservedFactIds: string[];
+  evidence?: Evidence[];
+  aspect?: string;
+};
 export type OutlineSection = {
+  textLabels?: PrintItem[];
+  dialogues?: PrintItem[];
+  visualDescription?: string;
   id: string;
   heading: string;
   text: string;
   unitIds: string[];
   preservedFactIds: string[];
-  origin: "source" | "user";
+  origin: PrintItem["origin"] | "user";
 };
 
 export type OutlinePage = {
@@ -88,7 +122,7 @@ export type OutlinePage = {
   sections: OutlineSection[];
 };
 
-export type Outline = Snapshot & {
+export type Outline = Snapshot & StructuredMetadata & {
   status: "draft" | "approved";
   contentHash: string;
   sourceId: string;
@@ -115,7 +149,10 @@ export type OutlineIssue = {
   unitId?: string;
 };
 
-export type OutlineDraftContent = {
+type Supplement = { sourceId: string; selectedUnitIds: string[] };
+export type OutlinePreview = { content: OutlineDraftContent; issues: OutlineIssue[] | null; suggestions: PrintItem[] };
+export type OutlineDraftContent = StructuredMetadata & {
+  supplement?: Supplement;
   pages: OutlinePage[];
   requiredUnitIds?: string[];
   omittedUnits?: { unitId: string; reason: string }[];
@@ -185,6 +222,8 @@ export function planningApi({ projectId, artifactId }: Scope) {
       request<{ source: Source }>("/sources", "POST", body),
     brief: (id: string) => request<{ brief: Brief }>(`/briefs/${encodeURIComponent(id)}`),
     createBrief: (body: { content: BriefContent; idempotencyKey: string }) => request<{ brief: Brief }>("/briefs", "POST", body),
+    analyse: (body: ContentInput & {baseWorkspaceVersion: number; idempotencyKey: string}) =>
+      request<{ job: Job }>("/content-analysis-jobs", "POST", body),
     enqueue: (body: AnalysisRequest) => request<{ job: Job }>("/analysis-jobs", "POST", body),
     jobs: (idempotencyKey?: string) => {
       const query = new URLSearchParams({ kind: "analysis", limit: idempotencyKey ? "1" : "20" });
@@ -197,6 +236,8 @@ export function planningApi({ projectId, artifactId }: Scope) {
     directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
     enqueueOutline: (body: OutlineJobRequest) => request<{ job: Job }>("/outline-jobs", "POST", body),
     outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] | null }>(`/outlines/${encodeURIComponent(id)}`),
+    preview: (id: string, body: Partial<Supplement> & {pageCount:number}) =>
+      request<OutlinePreview>(`/outlines/${encodeURIComponent(id)}/preview`, "POST", body),
     saveOutlineDraft: (body: SaveOutlineDraftRequest) =>
       request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] | null }>("/outline-drafts", "POST", body),
     approveOutline: (id: string, body: ApproveOutlineRequest) =>

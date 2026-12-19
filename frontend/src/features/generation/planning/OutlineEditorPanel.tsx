@@ -69,6 +69,7 @@ export function OutlineEditorPanel({
   onUpdateSection,
 }: OutlineEditorPanelProps) {
   const t = useTranslations("outline");
+  const g = useTranslations("generation.guided");
   const planning = useTranslations("planning");
   const approvalButton = useRef<HTMLButtonElement>(null);
   const [showReview, setShowReview] = useState(false);
@@ -114,13 +115,14 @@ export function OutlineEditorPanel({
     return pages.map(p => {
       const titleLen = Array.from(p.title).length;
       const sectionsLen = p.sections.reduce(
-        (acc, s) => acc + Array.from(s.heading).length + Array.from(s.text).length,
+        (acc, s) => acc + Array.from(s.heading).length + Array.from(s.text || "").length +
+          [...s.textLabels ?? [], ...s.dialogues ?? []].reduce((sum, item) => sum + Array.from(item.text).length, 0),
         0
       );
       const total = titleLen + sectionsLen;
-      return { total, isOver: total > 1200 };
+      return { total, isOver: total > (outlineDraft?.pagePlan?.budget ?? 1200) };
     });
-  }, [pages]);
+  }, [pages, outlineDraft?.pagePlan?.budget]);
 
   const hasOverBudgetPage = pageBudgets.some(b => b.isOver);
   const storedWarnings = outlineDirty ? [] : outlineIssues.filter(issue =>
@@ -189,6 +191,9 @@ export function OutlineEditorPanel({
         </div>
       </header>
 
+      {outlineDraft?.pagePlan && <p className="text-sm">{outlineDraft.pagePlan.reason}</p>}
+      {outlineDraft?.pagePlan && !outlineDirty && outlineIssues.map((issue, index) =>
+        <p key={index} className="text-sm" role="status">{issue.message}</p>)}
       {/* Issues and warnings banner */}
       {(missingRequiredUnits.length > 0 || hasOverBudgetPage || storedWarnings.length > 0) && (
         <div className={styles.issuesBanner} role="alert">
@@ -234,7 +239,7 @@ export function OutlineEditorPanel({
                 </div>
                 <div className={styles.pageActions}>
                   <span className={styles.copyCounter} data-overflow={budget.isOver}>
-                    {t("copyBudget", { count: budget.total })}
+                    {outlineDraft?.pagePlan ? budget.total + " / " + outlineDraft.pagePlan.budget : t("copyBudget", { count: budget.total })}
                   </span>
                   <Button
                     type="button"
@@ -286,7 +291,7 @@ export function OutlineEditorPanel({
                       />
                       <div className={styles.sectionControls}>
                         <span className={styles.originBadge} data-origin={section.origin}>
-                          {t(section.origin === "source" ? "originSource" : "originUser")}
+                          {section.origin === "ai_enriched" ? g("ai") : t(section.origin === "source" ? "originSource" : "originUser")}
                         </span>
                         <Button
                           type="button"
@@ -339,7 +344,18 @@ export function OutlineEditorPanel({
                       </div>
                     </div>
 
-                    <textarea
+                    {outlineDraft?.schemaVersion === "structured-v2" ? <>
+                      {(["textLabels", "dialogues"] as const).map(field => section[field]?.map(item =>
+                        <label className="grid gap-1 text-xs" key={item.id}>
+                          {g(field)} · {item.origin === "ai_enriched" ? g("ai") : t(item.origin === "source" ? "originSource" : "originUser")}
+                          <textarea className={styles.sectionTextarea} value={item.text} rows={2} disabled={disabled || busy}
+                            onChange={e => onUpdateSection(page.id, section.id, {
+                              [field]:section[field]?.map(value => value.id === item.id ? {...value, text:e.target.value, origin:"user_edited"} : value),
+                            })} />
+                          {item.evidence?.map((ev, index) => <q key={index} className="text-muted-foreground">{ev.quote}</q>)}
+                        </label>))}
+                      {section.visualDescription && <p className="text-sm">{g("visual")} · {section.visualDescription}</p>}
+                    </> : <textarea
                       className={styles.sectionTextarea}
                       aria-label={t("sectionText")}
                       placeholder={t("sectionText")}
@@ -347,7 +363,7 @@ export function OutlineEditorPanel({
                       disabled={disabled || busy}
                       rows={2}
                       onChange={e => onUpdateSection(page.id, section.id, { text: e.target.value })}
-                    />
+                    />}
 
                     {section.preservedFactIds.length > 0 && (
                       <div className={styles.tagsRow}>

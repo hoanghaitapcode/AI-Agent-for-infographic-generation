@@ -12,10 +12,12 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
+import { useQuickSettings } from "./quickSettings";
+import { GuidedPanel } from "./planning/GuidedPanel";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
-import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
+import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { useImageVersions } from "./useImageVersions";
 import { ImageVersionStrip } from "./ImageVersionStrip";
 import { ImageEditForm } from "./ImageEditForm";
@@ -26,7 +28,6 @@ import {
   ImageCredentialsPanel,
   imageBillingCopy,
   resolveImageBilling,
-  type ImageBillingSelection,
   type ImageProvider,
 } from "@/features/image-billing";
 import { useImageCredentials } from "@/features/image-billing/useImageCredentials";
@@ -39,7 +40,6 @@ import {
   getImagePriceVnd,
   formatPriceVnd,
   type AspectRatio,
-  type ResolutionTier,
   type ImageQuality,
 } from "@/features/images/sizes";
 import { GeneratedResult } from "./GeneratedResult";
@@ -121,13 +121,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const suggestions = useDesignSuggestions({
     projectId, accountScope, locale, prompt: generation.prompt, layouts: capability.layouts, styles: capability.styles,
   });
-  const [choice, setChoice] = useState<{ scope: string; value: ImageBillingSelection } | null>(null);
+  const { aspectRatio, resolution, quality, selected, update } = useQuickSettings(generation.sessionReady ? generation.sessionOwnerId : null, projectId, artifactId);
   const [manager, setManager] = useState<{ scope: string; provider: ImageProvider } | null>(null);
   const privateProviders = capability.byokProviders ?? NO_PERSONAL_PROVIDERS;
   const hasPrivateProviders = privateProviders.length > 0;
   const editProviders = capability.imageEdit?.byokProviders ?? NO_PERSONAL_PROVIDERS;
   const credentials = useImageCredentials(accountScope, hasPrivateProviders || editProviders.length > 0);
-  const selected = choice && choice.scope === accountScope ? choice.value : PLATFORM_BILLING;
   const displayedBilling = waiting || unresolved ? attempt?.imageBilling ?? PLATFORM_BILLING : selected;
   const platformAvailable = !(capability.status === "ready" && capability.providerMode === "unavailable");
   const canSelectPrivate = credentials.visible && hasPrivateProviders;
@@ -142,8 +141,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const showEstimate = displayedBilling.source === "platform" && capability.providerMode === "real";
   const canManage = credentials.visible && (hasPrivateProviders || editProviders.length > 0);
   const managerProvider = manager && manager.scope === accountScope && canManage ? manager.provider : null;
+  const [reviewScope, setReviewScope] = useState<{scope: string; active: boolean}>();
+  const [guidedState, setGuidedState] = useState<NavigationState>({dirty:false, busy:false});
+  const hasGuided = Boolean(artifactId && accountScope && reviewScope?.scope === accountScope);
+  const guided = hasGuided && reviewScope?.active;
   const generationLocked = !platformAvailable && !showBilling;
-  const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || generationLocked);
+  const locked = Boolean(busy || waiting || pollError || unresolved || !generation.sessionReady || (!guided && generationLocked) || guidedState.busy);
   const billingInlineError =
     generation.billingError === "credential" ? billingText.credentialError
       : generation.billingError === "provider"
@@ -161,7 +164,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       capability.retry();
     } else {
       if (generation.billingError === "credential" && accountScope && selected.source === "user") {
-        setChoice({ scope: accountScope, value: { ...selected, credentialId: null } });
+        update({ selected: { ...selected, credentialId: null } });
       }
       credentials.retry();
     }
@@ -189,8 +192,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const resumePoster = posterAttempt || (isPoster(generation.document) &&
     (!attempt || attempt.baseRevision < (generation.document?.revision ?? 0)) && !unresolved && !pollError);
   const poster = Boolean(artifactId && generation.sessionOwnerId && generation.document && (posterChoice ?? resumePoster));
-  const navigationDirty = generation.promptDirty || editDraftDirty || posterState.dirty;
-  const navigationBusy = Boolean(posterState.busy || busy || generation.savingPrompt || edit.busy === "uploading" || edit.busy === "submitting");
+  const navigationDirty = guidedState.dirty || generation.promptDirty || editDraftDirty || posterState.dirty;
+  const navigationBusy = Boolean(guidedState.busy || posterState.busy || busy || edit.busy === "uploading" || edit.busy === "submitting");
   const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
   const history = useImageVersions(projectId, artifactId, generation.sessionScope, job?.versionId, editedJob?.versionId);
   const selectedVersion = history.selected;
@@ -199,9 +202,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     openedEdit?.editJobId === editedJob?.jobId ? editedJob?.resultAssetId : undefined;
   const visibleVersion = openedEditAsset ? history.items.find(version => version.versionId === editedJob?.versionId) : selectedVersion;
   const target = images.find(image => image.id === generation.targetId);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
-  const [resolution, setResolution] = useState<ResolutionTier>("1k");
-  const [quality, setQuality] = useState<ImageQuality>("low");
   const currentSize = getImageDimensions(aspectRatio, resolution);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const fallbackAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
@@ -212,7 +212,11 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const pending = waiting || busy === "generate";
   const styleAvailable = !generation.imageDraft.styleId ||
     capability.styles?.some(item => item.id === generation.imageDraft.styleId);
-  const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
+  const tooLong = promptLength(generation.prompt) > PROMPT_MAX_LENGTH;
+  const design = capability.layouts?.find(item => item.id === generation.imageDraft.layoutId);
+  const designAvailable = (!generation.imageDraft.layoutId || Boolean(design)) &&
+    (!generation.imageDraft.variantId || design?.variants?.some(item => item.id === generation.imageDraft.variantId));
+  const canGenerate = (unresolved || (capability.status === "ready" && designAvailable)) && !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
@@ -243,10 +247,11 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     resultHeading.current?.scrollIntoView?.({ block: "start" });
   }
 
+  const flushBeforeLeave = guidedState.dirty || editDraftDirty || posterState.dirty ? undefined : generation.flush;
   useEffect(() => {
-    onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy });
+    onNavigationStateChange?.({ dirty: navigationDirty, busy: navigationBusy, flush: flushBeforeLeave });
     return () => onNavigationStateChange?.({ dirty: false, busy: false });
-  }, [onNavigationStateChange, navigationDirty, navigationBusy]);
+  }, [onNavigationStateChange, navigationDirty, navigationBusy, flushBeforeLeave]);
   const revision = generation.document?.revision;
   useEffect(() => {
     if (!loading && artifactId && revision && !generation.promptDirty) {
@@ -262,7 +267,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
   function retryGeneration() {
     // Keep the selected payment source when a definitive retry clears the frozen request.
-    if (attempt?.imageBilling && accountScope) setChoice({ scope: accountScope, value: attempt.imageBilling });
+    if (attempt?.imageBilling && accountScope) update({ selected: attempt.imageBilling });
     void generation.generate();
   }
 
@@ -273,7 +278,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
         onChange={value => {
           if (!accountScope) return;
           generation.clearBillingError();
-          setChoice({ scope: accountScope, value });
+          update({ selected: value });
         }}
         credentials={credentials.state}
         platformAvailable={platformAvailable}
@@ -374,7 +379,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 billing={<>{billingControls}
                   {useGpti2Settings ? <div className={styles.optionsSection}>
                     <label className={styles.optionLabel}>{t("quality")} · 768 × 1024
-                      <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => setQuality(e.target.value as ImageQuality)}>
+                      <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => update({ quality: e.target.value as ImageQuality })}>
                         {QUALITY_OPTIONS.map(q => <option key={q.id} value={q.id}>
                           {(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}
                           {showEstimate && " · " + formatPriceVnd(getImagePriceVnd("768x1024", q.id))}
@@ -393,9 +398,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
             <div className={styles.body} hidden={poster}>
               <section ref={promptPanel} tabIndex={-1} className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <h2 id="prompt-heading" className={styles.panelHeading}>{s("promptHeading")}</h2>
+                {artifactId && accountScope && <div className={posterStyles.switcher + " mb-4"} role="group" aria-label={s("promptHeading")}>
+                  <button type="button" aria-pressed={!guided} onClick={() => setReviewScope({scope:accountScope, active:false})}>{t("guided.quick")}</button>
+                  <button type="button" aria-pressed={Boolean(guided)} onClick={() => setReviewScope({scope:accountScope, active:true})}>{t("guided.review")}</button>
+                </div>}
                 <form onSubmit={event => {
                   event.preventDefault();
-                  if (!canGenerate) return;
+                  if (guided || !canGenerate) return;
                   if (unresolved) {
                     retryGeneration();
                     return;
@@ -409,11 +418,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
                   <div className={styles.promptBox}>
                     <textarea id="generation-prompt" rows={4} value={generation.prompt} disabled={locked} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
-                      onChange={event => generation.setPrompt(limitPrompt(event.target.value))} />
-                    <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{promptLength(generation.prompt).toLocaleString("en-US")} / {PROMPT_MAX_LENGTH.toLocaleString("en-US")}</span></div>
+                      onBlur={() => void generation.flush()} onChange={event => generation.setPrompt(event.target.value)} />
+                    <div className={styles.promptTools}><Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim() || tooLong} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button><span id="prompt-count">{promptLength(generation.prompt).toLocaleString("en-US")} / {PROMPT_MAX_LENGTH.toLocaleString("en-US")}</span></div>
                   </div>
+                  {tooLong && <p role="alert" className={styles.error}>{t("guided.promptLimit")}</p>}
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
+                  {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}
+                  {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
+                  {!guided && <>
                   <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
                   <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
                     disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
@@ -439,7 +452,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                         className={styles.optionSelect}
                         value={aspectRatio}
                         disabled={locked}
-                        onChange={e => setAspectRatio(e.target.value as AspectRatio)}
+                        onChange={e => update({ aspectRatio: e.target.value as AspectRatio })}
                       >
                         {ASPECT_RATIOS.map(r => (
                           <option key={r.id} value={r.id}>
@@ -461,7 +474,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               className={styles.optionPill}
                               aria-pressed={resolution === res.id}
                               disabled={locked}
-                              onClick={() => setResolution(res.id)}
+                              onClick={() => update({ resolution: res.id })}
                             >
                               <span>{res.label}</span> ({dim})
                             </button>
@@ -482,7 +495,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               className={styles.optionPill}
                               aria-pressed={quality === q.id}
                               disabled={locked}
-                              onClick={() => setQuality(q.id)}
+                              onClick={() => update({ quality: q.id })}
                               title={locale === "vi" ? q.detailVi : q.detailEn}
                             >
                               <span>{(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}</span>
@@ -504,8 +517,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     </div>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
 
-                  {generation.actionError && <p role="alert" className={styles.error}>{t(generation.actionError)}</p>}
-                  {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
                   <div className={styles.submitArea}>
@@ -521,11 +532,16 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     </Button>
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
+                  </>}
                 </form>
 
               </section>
 
-              <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
+              {hasGuided && artifactId && <section className={styles.resultPanel} hidden={!guided} aria-busy={guidedState.busy}>
+                <GuidedPanel key={accountScope} projectId={projectId} artifactId={artifactId} locale={locale} prompt={generation.prompt}
+                  flush={generation.flush} locked={Boolean(busy || pending || unresolved || pollError)} onState={setGuidedState} />
+              </section>}
+              <section hidden={guided} className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {artifactId && generation.sessionReady && <ImageVersionStrip history={history}
                   pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}

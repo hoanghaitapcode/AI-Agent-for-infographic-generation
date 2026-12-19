@@ -4,7 +4,7 @@ import { analysisLogoutMarker, observeSessionChanges } from "@/features/auth/ses
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
 import type { BatchCapability } from "./batch/api";
-import { planningApi, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Outline, type OutlineDraftContent, type OutlineIssue, type OutlinePage, type OutlineSection, type Source, type Workspace, type WorkspaceRequest } from "./api";
+import { planningApi, type ContentInput, type OutlinePreview, type Analysis, type AnalysisRequest, type Brief, type BriefContent, type Direction, type DirectionRequest, type DirectionSet, type Job, type Outline, type OutlineDraftContent, type OutlineIssue, type OutlinePage, type OutlineSection, type Source, type Workspace, type WorkspaceRequest } from "./api";
 
 export const defaultBrief: BriefContent = {
   goal: "summarize", audience: "Người đọc phổ thông", detail: "standard",
@@ -146,6 +146,11 @@ async function userId() {
   } finally { timed.finish(); }
 }
 
+function draftContent(outline: Outline): OutlineDraftContent {
+  const { schemaVersion, pagePlan, brief, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments } = outline;
+  return { schemaVersion, pagePlan, brief, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments };
+}
+
 export function usePlanning(projectId: string, artifactId: string) {
   const api = useMemo(() => planningApi({ projectId, artifactId }), [projectId, artifactId]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -169,6 +174,8 @@ export function usePlanning(projectId: string, artifactId: string) {
   const state = useRef<Loaded | null>(null);
   const scopeEpoch = useRef(0);
   const writing = useRef(false);
+  const [question, setQuestion] = useState("");
+  const attemptRef = useRef<{ signature: string; source: string; analyse: string; bind: string } | null>(null);
 
   useEffect(() => {
     const epoch = ++scopeEpoch.current;
@@ -278,13 +285,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         if (restore && backupOutline.draft) {
           setOutlineDraft(backupOutline.draft);
         } else if (value.activeOutline) {
-          setOutlineDraft({
-            pages: value.activeOutline.pages,
-            requiredUnitIds: value.activeOutline.requiredUnitIds,
-            omittedUnits: value.activeOutline.omittedUnits,
-            repetitions: value.activeOutline.repetitions,
-            acknowledgments: value.activeOutline.acknowledgments,
-          });
+          setOutlineDraft(draftContent(value.activeOutline));
         } else {
           setOutlineDraft(null);
         }
@@ -647,6 +648,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     selectedDirectionId !== loaded.workspace.directionId));
 
   function updateOutlineDraft(next: OutlineDraftContent) {
+    if (next.pagePlan) next = {...next, pagePlan:{...next.pagePlan, pageCount:next.pages.length}};
     setOutlineDraft(next);
     const current = state.current;
     if (current) {
@@ -666,11 +668,16 @@ export function usePlanning(projectId: string, artifactId: string) {
     updateOutlineDraft({ ...outlineDraft, pages: nextPages });
   }
 
+  function newLabel(structured: boolean): Partial<OutlineSection> {
+    if (!structured) return {};
+    return {origin:"user_edited", textLabels:[{id:"label-" + crypto.randomUUID().slice(0, 12), text:"", unitIds:[], preservedFactIds:[], origin:"user_edited"}]};
+  }
+
   function addPage() {
     if (!outlineDraft || outlineDraft.pages.length >= 5) return;
     const newNum = outlineDraft.pages.length + 1;
     const newPage: OutlinePage = {
-      id: `page-${newNum}`,
+      id: `page-${crypto.randomUUID().slice(0, 8)}`,
       title: `Trang ${newNum}`,
       sections: [
         {
@@ -680,6 +687,7 @@ export function usePlanning(projectId: string, artifactId: string) {
           unitIds: [],
           preservedFactIds: [],
           origin: "user",
+          ...newLabel(!!outlineDraft.pagePlan),
         },
       ],
     };
@@ -715,6 +723,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       unitIds: [],
       preservedFactIds: [],
       origin: "user",
+      ...newLabel(!!outlineDraft.pagePlan),
     };
     const nextPages = outlineDraft.pages.map(p => p.id === pageId ? { ...p, sections: [...p.sections, newSec] } : p);
     updateOutlineDraft({ ...outlineDraft, pages: nextPages });
@@ -773,6 +782,27 @@ export function usePlanning(projectId: string, artifactId: string) {
     updateOutlineDraft({ ...outlineDraft, pages: nextPages });
   }
 
+  const supplement = useRef<{text:string; source:Source} | null>(null);
+  async function preview(pageCount: number, text: string, selectedUnitIds: string[] = []) {
+    let result: OutlinePreview | undefined;
+    await mutate(async (context, current) => {
+      const parent = context.activeOutline ?? candidateOutline;
+      if (!context.enabled || context !== loaded || !parent?.pagePlan || outlineDirty) return;
+      let sourceId: string | undefined;
+      if (text.trim()) {
+        if (supplement.current?.text !== text) {
+          const {source} = await api.createSource({title:"", text, parentSourceId:context.workspace.sourceId, idempotencyKey:crypto.randomUUID()});
+          if (!current() || source.projectId !== projectId || source.artifactId !== artifactId) return;
+          supplement.current = {text, source};
+        }
+        sourceId = supplement.current.source.id;
+      }
+      const response = await api.preview(parent.id, {pageCount, ...(sourceId && {sourceId, selectedUnitIds})});
+      if (current() && context === state.current) result = response;
+    });
+    return result;
+  }
+
   async function saveOutlineDraft(): Promise<boolean> {
     if (!outlineDraft) return false;
     let succeeded = false;
@@ -794,13 +824,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       state.current = nextLoaded;
       setLoaded(nextLoaded);
       setCandidateOutline(null);
-      setOutlineDraft({
-        pages: res.outline.pages,
-        requiredUnitIds: res.outline.requiredUnitIds,
-        omittedUnits: res.outline.omittedUnits,
-        repetitions: res.outline.repetitions,
-        acknowledgments: res.outline.acknowledgments,
-      });
+      setOutlineDraft(draftContent(res.outline));
       saveBackup(storageKey(context.userId, projectId, artifactId), {
         outline: undefined,
       });
@@ -837,58 +861,135 @@ export function usePlanning(projectId: string, artifactId: string) {
 
   const inputs = outlineInputs(loaded);
 
+  function analyse(input: Omit<ContentInput, "sourceId">, text: string) {
+    return mutate(async (context, current) => {
+      if (!context.enabled || context !== loaded || outlineDirty || pendingSave || pendingAttempt || waiting) return;
+      setQuestion("");
+      const baseWorkspaceVersion = context.workspace.version;
+      const signature = JSON.stringify([context.userId, projectId, artifactId, baseWorkspaceVersion, input, text]);
+      // Reuse mutation keys if a response was lost or polling was interrupted.
+      if (attemptRef.current?.signature !== signature) {
+        attemptRef.current = { signature, source: crypto.randomUUID(), analyse: crypto.randomUUID(), bind: crypto.randomUUID() };
+      }
+      const keys = attemptRef.current;
+      const sourceId = !text.trim() ? null : context.source?.text === text ? context.source.id :
+        (await api.createSource({title:"", text, parentSourceId:context.source?.id ?? null, idempotencyKey:keys.source})).source.id;
+      if (!current()) return;
+      const { job } = await api.analyse({...input, sourceId, baseWorkspaceVersion, idempotencyKey:keys.analyse});
+      const deadline = Date.now() + 180_000;
+      while (current() && Date.now() < deadline) {
+        const {job: result} = await api.job(job.id);
+        if (!current()) return;
+        if (result.projectId !== projectId || result.artifactId !== artifactId || result.kind !== "analysis" ||
+            result.id !== job.id || result.baseWorkspaceVersion !== baseWorkspaceVersion) {
+          setError("workspace_conflict");
+          return;
+        }
+        if (result.status === "failed" || result.status === "cancelled") {
+          attemptRef.current = null;
+          setError(result.error?.code ?? "failed");
+          return;
+        }
+        if (result.status !== "succeeded") {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          continue;
+        }
+        if (result.result?.resourceType !== "analysis") throw Error("Missing analysis");
+        const {analysis} = await api.analysis(result.result.id);
+        if (!current()) return;
+        if (analysis.id !== result.result.id || analysis.projectId !== projectId || analysis.artifactId !== artifactId ||
+            !analysis.evaluation || analysis.contentInput?.prompt !== input.prompt || analysis.contentInput.sourceId !== sourceId) {
+          setError("workspace_conflict");
+          return;
+        }
+        if (analysis.evaluation.decision === "clarify") {
+          setQuestion(analysis.evaluation.reason);
+          return;
+        }
+        const [{source}, {brief}] = await Promise.all([api.source(analysis.sourceId), api.brief(analysis.briefId)]);
+        if (!current()) return;
+        if (source.id !== analysis.sourceId || brief.id !== analysis.briefId ||
+            [source, brief].some(record => record.projectId !== projectId || record.artifactId !== artifactId)) {
+          setError("workspace_conflict");
+          return;
+        }
+        const request = bindBody(context.workspace, {
+          sourceId:source.id, briefId:brief.id, analysisId:analysis.id, idempotencyKey:keys.bind,
+        });
+        const {workspace} = await api.bind(request);
+        if (!current()) return;
+        if (!bindCommitted(workspace, request) || workspace.projectId !== projectId || workspace.artifactId !== artifactId) {
+          setError("workspace_conflict");
+          return;
+        }
+        applyBinding({...context, workspace, source, brief, active:analysis, directions:null, savedDirection:null});
+        setDrafts(savedDrafts(source, brief));
+        setDirectionDraft(null);
+        attemptRef.current = null;
+        if (state.current) await generateOutline(state.current, current, null);
+        return;
+      }
+      if (current()) setError("unconfirmed");
+    });
+  }
+
   function startOutlineJob() {
     return mutate(async (context, current) => {
-      if (!context.enabled || context !== loaded || !inputs) return;
-      setOutlineWaiting(true);
-      try {
-        const id = outlineJobId ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: crypto.randomUUID() })).job.id;
+      if (context !== loaded) return;
+      await generateOutline(context, current, outlineJobId);
+    });
+  }
+
+  async function generateOutline(context: Loaded, current: () => boolean, resume: string | null) {
+    const inputs = outlineInputs(context);
+    if (!context.enabled || !inputs) return;
+    setOutlineWaiting(true);
+    try {
+      const id = resume ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: crypto.randomUUID() })).job.id;
+      if (!current()) return;
+      setOutlineJobId(id);
+      const expiresAt = Date.now() + 180_000;
+      while (Date.now() < expiresAt) {
+        const { job: polled } = await api.job(id);
         if (!current()) return;
-        setOutlineJobId(id);
-        const expiresAt = Date.now() + 180_000;
-        while (Date.now() < expiresAt) {
-          const { job: polled } = await api.job(id);
+        if (polled.id !== id || polled.kind !== "outline" || polled.projectId !== projectId || polled.artifactId !== artifactId ||
+          polled.baseWorkspaceVersion !== inputs.baseWorkspaceVersion || polled.inputRefs.analysisId !== inputs.analysisId ||
+          polled.inputRefs.briefId !== inputs.briefId) {
+          setError("workspace_conflict");
+          return;
+        }
+        if (polled.status === "failed" || polled.status === "cancelled") {
+          setOutlineJobId(null);
+          setError(polled.error?.code ?? "failed");
+          return;
+        }
+        if (polled.status === "succeeded") {
+          if (polled.result?.resourceType !== "outline" || !polled.result.id) throw new Error("result");
+          const { outline, issues } = await api.outline(polled.result.id);
           if (!current()) return;
-          if (polled.id !== id || polled.kind !== "outline" || polled.projectId !== projectId || polled.artifactId !== artifactId ||
-            polled.baseWorkspaceVersion !== inputs.baseWorkspaceVersion || polled.inputRefs.analysisId !== inputs.analysisId ||
-            polled.inputRefs.briefId !== inputs.briefId) {
+          if (!matchesOutline(outline, polled.result.id, context.workspace) || outline.status !== "draft") {
             setError("workspace_conflict");
             return;
           }
-          if (polled.status === "failed" || polled.status === "cancelled") {
-            setOutlineJobId(null);
-            setError(polled.error?.code ?? "failed");
-            return;
-          }
-          if (polled.status === "succeeded") {
-            if (polled.result?.resourceType !== "outline" || !polled.result.id) throw new Error("result");
-            const { outline, issues } = await api.outline(polled.result.id);
-            if (!current()) return;
-            if (!matchesOutline(outline, polled.result.id, context.workspace) || outline.status !== "draft") {
-              setError("workspace_conflict");
-              return;
-            }
-            setOutlineJobId(null);
-            setCandidateOutline(outline);
-            setOutlineDraft({
-              pages: outline.pages,
-              requiredUnitIds: outline.requiredUnitIds,
-              omittedUnits: outline.omittedUnits,
-              repetitions: outline.repetitions,
-              acknowledgments: outline.acknowledgments,
-            });
-            const next = { ...context, outlineIssues: issues ?? [] };
-            state.current = next;
-            setLoaded(next);
-            return;
-          }
-          await new Promise(resolve => setTimeout(resolve, 1500));
-          if (!current()) return;
+          setOutlineJobId(null);
+          setCandidateOutline(outline);
+          const draft = draftContent(outline);
+          setOutlineDraft(draft);
+          saveBackup(storageKey(context.userId, projectId, artifactId), {
+            outline: {draft, parentOutlineId:outline.id, baseVersion:context.workspace.version},
+          });
+          const next = { ...context, outlineIssues: issues ?? [] };
+          state.current = next;
+          setLoaded(next);
+          return;
         }
-      } finally {
-        if (current()) setOutlineWaiting(false);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (!current()) return;
       }
-    });
+    } finally {
+      if (current()) setOutlineWaiting(false);
+    }
+
   }
 
   const outlineBaseline = loaded?.activeOutline?.pages ?? candidateOutline?.pages ?? null;
@@ -898,7 +999,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   );
 
   return {
-    loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
+    preview, analyse, question, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
