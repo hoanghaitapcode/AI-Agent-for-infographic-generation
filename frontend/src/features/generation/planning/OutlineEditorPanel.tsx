@@ -18,6 +18,7 @@ import type { Analysis, Outline, OutlineDraftContent, OutlineIssue, OutlineSecti
 import styles from "./outline.module.css";
 
 type OutlineEditorPanelProps = {
+  contentFirst?: boolean;
   outlineDraft: OutlineDraftContent | null;
   activeOutline: Outline | null;
   candidateOutline: Outline | null;
@@ -26,6 +27,7 @@ type OutlineEditorPanelProps = {
   disabled: boolean;
   busy: boolean;
   outlineWaiting: boolean;
+  outlineInterrupted?: boolean;
   outlineDirty: boolean;
   onGenerateOutline: () => void;
   onSaveDraft: () => Promise<boolean>;
@@ -43,6 +45,7 @@ type OutlineEditorPanelProps = {
 const emptyPages: OutlineDraftContent["pages"] = [];
 
 export function OutlineEditorPanel({
+  contentFirst = false,
   outlineDraft,
   activeOutline,
   candidateOutline,
@@ -51,6 +54,7 @@ export function OutlineEditorPanel({
   disabled,
   busy,
   outlineWaiting,
+  outlineInterrupted,
   outlineDirty,
   onGenerateOutline,
   onSaveDraft,
@@ -65,6 +69,7 @@ export function OutlineEditorPanel({
   onUpdateSection,
 }: OutlineEditorPanelProps) {
   const t = useTranslations("outline");
+  const planning = useTranslations("planning");
   const approvalButton = useRef<HTMLButtonElement>(null);
   const [showReview, setShowReview] = useState(false);
   const [ackCustom, setAckCustom] = useState(false);
@@ -149,7 +154,7 @@ export function OutlineEditorPanel({
         <header className={styles.header}>
           <div>
             <h3 id="outline-heading" tabIndex={-1}>{t("title")}</h3>
-            <p>{t("intro")}</p>
+            <p>{outlineInterrupted ? planning("pollInterrupted") : t(contentFirst ? "contentIntro" : "intro")}</p>
           </div>
         </header>
         <div className={styles.addPageRow}>
@@ -160,7 +165,7 @@ export function OutlineEditorPanel({
             disabled={disabled || busy || outlineWaiting}
           >
             <Sparkles size={16} aria-hidden="true" className="mr-2" />
-            {t(outlineWaiting ? "generating" : "generateOutline")}
+            {outlineInterrupted ? planning("checkStatus") : t(outlineWaiting ? "generating" : contentFirst ? "generateFromAnalysis" : "generateOutline")}
           </Button>
         </div>
       </section>
@@ -172,7 +177,7 @@ export function OutlineEditorPanel({
       <header className={styles.header}>
         <div>
           <h3 id="outline-heading" tabIndex={-1}>{t("title")}</h3>
-          <p>{t("intro")}</p>
+          <p>{t(contentFirst ? "contentIntro" : "intro")}</p>
         </div>
         <div className={styles.statusBadges}>
           <span className={styles.badge} data-status={isApproved ? "approved" : "draft"}>
@@ -402,12 +407,12 @@ export function OutlineEditorPanel({
           <Button
             type="button"
             variant="outline"
-            disabled={disabled || busy || !outlineDirty}
+            disabled={disabled || busy || (!outlineDirty && !candidateOutline)}
             onClick={() => void onSaveDraft()}
           >
             {t(busy ? "saving" : "saveDraft")}
           </Button>
-          <Button
+          {!contentFirst && <Button
             ref={approvalButton}
             className={styles.primaryAction}
             type="button"
@@ -421,11 +426,11 @@ export function OutlineEditorPanel({
             }}
           >
             {t(busy ? "approving" : "approve")}
-          </Button>
+          </Button>}
         </div>
       </footer>
 
-      <Modal open={showReview} onOpenChange={setShowReview} busy={busy}
+      <Modal open={!contentFirst && showReview} onOpenChange={setShowReview} busy={busy}
         title={t("reviewTitle")} description={t("reviewIntro")} returnFocusRef={approvalButton}
         footer={<div className={styles.dialogActions}>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setShowReview(false)}>{t("cancelReview")}</Button>

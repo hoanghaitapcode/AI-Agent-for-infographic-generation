@@ -29,6 +29,7 @@ const (
 
 type Outline struct {
 	ID              string           `json:"id"`
+	ParentOutlineID string           `json:"parentOutlineId,omitempty"`
 	ProjectID       string           `json:"projectId"`
 	ArtifactID      string           `json:"artifactId"`
 	CreatedAt       time.Time        `json:"createdAt"`
@@ -37,10 +38,10 @@ type Outline struct {
 	SourceID        string           `json:"sourceId"`
 	BriefID         string           `json:"briefId"`
 	AnalysisID      string           `json:"analysisId"`
-	DirectionSetID  string           `json:"directionSetId"`
-	DirectionID     string           `json:"directionId"`
-	Style           string           `json:"style"`
-	Palette         string           `json:"palette"`
+	DirectionSetID  string           `json:"directionSetId,omitempty"`
+	DirectionID     string           `json:"directionId,omitempty"`
+	Style           string           `json:"style,omitempty"`
+	Palette         string           `json:"palette,omitempty"`
 	Pages           []OutlinePage    `json:"pages"`
 	RequiredUnitIDs []string         `json:"requiredUnitIds"`
 	OmittedUnits    []OmittedUnit    `json:"omittedUnits"`
@@ -212,15 +213,15 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 	}
 
 	payloadData, err := json.Marshal(struct {
-		SourceID       string          `json:"sourceId"`
-		SourceTitle    string          `json:"sourceTitle"`
-		SourceText     string          `json:"sourceText"`
-		Brief          briefContent    `json:"brief"`
-		Analysis       Analysis        `json:"analysis"`
-		DirectionSetID string          `json:"directionSetId"`
-		Direction      Direction       `json:"direction"`
-		TargetPages    int             `json:"targetPages"`
-		IsAuto         bool            `json:"isAuto"`
+		SourceID       string       `json:"sourceId"`
+		SourceTitle    string       `json:"sourceTitle"`
+		SourceText     string       `json:"sourceText"`
+		Brief          briefContent `json:"brief"`
+		Analysis       Analysis     `json:"analysis"`
+		DirectionSetID string       `json:"directionSetId,omitempty"`
+		Direction      Direction    `json:"direction,omitzero"`
+		TargetPages    int          `json:"targetPages"`
+		IsAuto         bool         `json:"isAuto"`
 	}{
 		SourceID: input.SourceID, SourceTitle: input.SourceTitle, SourceText: input.SourceText,
 		Brief: input.Brief, Analysis: input.Analysis, DirectionSetID: input.DirectionSetID,
@@ -295,7 +296,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 
 const outlineInstruction = `
 You are the editorial outline planner for InfoCraft infographic generation.
-Given the analysis, brief, and chosen direction, generate an outline structure of 1 to 5 pages.
+Given %s, generate an outline structure of 1 to 5 pages.
 Each page represents one raster infographic image.
 
 Rules:
@@ -318,10 +319,15 @@ Return exactly one JSON object with:
 `
 
 func (request OutlineRequest) instruction() string {
-	if len(request.RepairIssues) == 0 {
-		return outlineInstruction
+	inputs := "the source, brief, and analysis"
+	if request.Input.DirectionSetID != "" {
+		inputs = "the analysis, brief, and chosen direction"
 	}
-	return outlineInstruction + "\nThe previous candidate failed validation. Correct these issues and return the complete JSON object:\n- " +
+	instruction := fmt.Sprintf(outlineInstruction, inputs)
+	if len(request.RepairIssues) == 0 {
+		return instruction
+	}
+	return instruction + "\nThe previous candidate failed validation. Correct these issues and return the complete JSON object:\n- " +
 		strings.Join(request.RepairIssues, "\n- ")
 }
 

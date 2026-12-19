@@ -247,7 +247,7 @@ type PlanningOutline struct {
 	AnalysisID     pgtype.UUID `json:"analysis_id"`
 	BriefID        pgtype.UUID `json:"brief_id"`
 	DirectionSetID pgtype.UUID `json:"direction_set_id"`
-	DirectionID    string      `json:"direction_id"`
+	DirectionID    pgtype.Text `json:"direction_id"`
 	Snapshot       []byte      `json:"snapshot"`
 }
 

@@ -361,26 +361,12 @@ func (s *Service) outlineInput(ctx context.Context, row dbgen.PlanningJob) (Outl
 		return OutlineInput{}, err
 	}
 
-	directionSetData, err := s.queries.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{
-		ProjectID: row.ProjectID, ArtifactID: row.ArtifactID, ID: row.DirectionSetID,
+	selectedDirection, err := resolveDirection(ctx, s.queries, scope{row.OwnerID, row.ProjectID, row.ArtifactID}, workspaceInput{
+		AnalysisID: row.AnalysisID, BriefID: row.BriefID,
+		DirectionSetID: row.DirectionSetID, DirectionID: row.DirectionID,
 	})
 	if err != nil {
 		return OutlineInput{}, err
-	}
-	var set directionSet
-	if err := json.Unmarshal(directionSetData, &set); err != nil {
-		return OutlineInput{}, err
-	}
-
-	var selectedDirection Direction
-	for _, opt := range set.Options {
-		if opt.ID == row.DirectionID.String {
-			selectedDirection = opt
-			break
-		}
-	}
-	if selectedDirection.ID == "" {
-		return OutlineInput{}, errors.New("direction option not found in direction set")
 	}
 
 	return OutlineInput{
@@ -391,7 +377,7 @@ func (s *Service) outlineInput(ctx context.Context, row dbgen.PlanningJob) (Outl
 		Brief:            savedBrief.briefContent,
 		AnalysisID:       analysis.ID,
 		Analysis:         analysis,
-		DirectionSetID:   set.ID,
+		DirectionSetID:   row.DirectionSetID.String(),
 		Direction:        selectedDirection,
 		DesiredPageCount: savedBrief.DesiredPageCount,
 	}, nil
@@ -427,7 +413,7 @@ func (s *Service) finalizeOutline(ctx context.Context, row dbgen.PlanningJob) er
 	if err := q.InsertPlanningOutline(ctx, dbgen.InsertPlanningOutlineParams{
 		ID: outlineID, ProjectID: row.ProjectID, ArtifactID: row.ArtifactID,
 		AnalysisID: row.AnalysisID, BriefID: row.BriefID, DirectionSetID: row.DirectionSetID,
-		DirectionID: row.DirectionID.String, Snapshot: row.Checkpoint,
+		DirectionID: row.DirectionID, Snapshot: row.Checkpoint,
 	}); err != nil {
 		return err
 	}

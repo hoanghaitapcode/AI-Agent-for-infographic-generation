@@ -94,10 +94,11 @@ export type Outline = Snapshot & {
   sourceId: string;
   briefId: string;
   analysisId: string;
-  directionSetId: string;
-  directionId: string;
-  style: string;
-  palette: string;
+  parentOutlineId?: string;
+  directionSetId?: string;
+  directionId?: string;
+  style?: string;
+  palette?: string;
   pages: OutlinePage[];
   requiredUnitIds: string[];
   omittedUnits: { unitId: string; reason: string }[];
@@ -139,11 +140,12 @@ export type ApproveOutlineRequest = {
 export type OutlineJobRequest = {
   analysisId: string;
   briefId: string;
-  directionSetId: string;
-  directionId: string;
   baseWorkspaceVersion: number;
   idempotencyKey: string;
-};
+} & (
+  | { mode: "content-first"; directionSetId?: never; directionId?: never }
+  | { mode?: never; directionSetId: string; directionId: string }
+);
 
 export type Job = Snapshot & {
   kind: "analysis" | "outline";
@@ -194,10 +196,10 @@ export function planningApi({ projectId, artifactId }: Scope) {
     createDirections: (body: DirectionRequest) => request<{ directionSet: DirectionSet }>("/direction-sets", "POST", body),
     directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
     enqueueOutline: (body: OutlineJobRequest) => request<{ job: Job }>("/outline-jobs", "POST", body),
-    outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] }>(`/outlines/${encodeURIComponent(id)}`),
+    outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] | null }>(`/outlines/${encodeURIComponent(id)}`),
     saveOutlineDraft: (body: SaveOutlineDraftRequest) =>
-      request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] }>("/outline-drafts", "POST", body),
+      request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] | null }>("/outline-drafts", "POST", body),
     approveOutline: (id: string, body: ApproveOutlineRequest) =>
-      request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] }>(`/outlines/${encodeURIComponent(id)}/approve`, "POST", body),
+      request<{ outline: Outline; workspace: Workspace; issues: OutlineIssue[] | null }>(`/outlines/${encodeURIComponent(id)}/approve`, "POST", body),
   };
 }

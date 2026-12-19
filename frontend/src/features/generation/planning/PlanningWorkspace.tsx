@@ -80,9 +80,9 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   }, [available, onAvailabilityChange]);
   const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => {
-    onNavigationStateChange({ dirty, busy: busy || batchBusy || p.outlineBusy });
+    onNavigationStateChange({ dirty, busy: busy || batchBusy });
     return () => onNavigationStateChange({ dirty: false, busy: false });
-  }, [batchBusy, busy, dirty, onNavigationStateChange, p.outlineBusy]);
+  }, [batchBusy, busy, dirty, onNavigationStateChange]);
 
   const points = Array.from(drafts.source.text).length;
   const titlePoints = Array.from(drafts.source.title).length;
@@ -91,10 +91,10 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
   const audience = drafts.brief.audience.trim();
   const validBrief = audience.length > 0 && Array.from(audience).length <= 300 &&
     notes.length <= 10 && notes.every(note => Array.from(note).length <= 300);
-  const formDisabled = busy || Boolean(pendingSave) || p.directionsPending || !loaded?.enabled;
+  const formDisabled = busy || p.outlineDirty || Boolean(pendingSave) || p.directionsPending || !loaded?.enabled || error === "workspace_conflict";
   const result = candidate?.analysis ?? loaded?.active;
-  const hasOutlineStep = !candidate && Boolean(loaded?.active && loaded.workspace.directionSetId && loaded.workspace.directionId);
-  const canAnalyze = loaded?.enabled && loaded.source && loaded.brief && !dirty && !busy && !pendingSave && !p.directionsPending && !waiting && !pollInterrupted && !pendingAttempt;
+  const hasOutlineStep = !candidate && p.hasOutlineInputs && Boolean(loaded?.enabled || loaded?.activeOutline);
+  const canAnalyze = !formDisabled && loaded?.source && loaded.brief && !dirty && !waiting && !pollInterrupted && !pendingAttempt;
   const failure = error ?? job?.error?.code;
   const code = knownErrors.find(item => item === failure);
 
@@ -126,6 +126,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
       </div>}
       {loaded && <>
         {!loaded.enabled && <p className={styles.card} role="status">{t("disabled")}</p>}
+        {p.outlineDirty && <p className={styles.hint}>{outline("saveBeforeChangingInputs")}</p>}
         {pendingSave && !busy && error !== "workspace_conflict" && <div className={styles.alert}>
           <p>{t("pendingSave")}</p>
           <Button variant="outline" size="sm" onClick={() => void p.retrySave()}
@@ -204,24 +205,26 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
           analysis={loaded.active} source={loaded.source} directionSet={loaded.directions}
           selectedId={p.selectedDirectionId} savedId={loaded.workspace.directionId}
           savedDirection={loaded.savedDirection}
-          disabled={!loaded.enabled || sourceDirty || briefDirty || Boolean(pendingSave) || Boolean(pendingAttempt) ||
+          disabled={!loaded.enabled || sourceDirty || briefDirty || p.outlineDirty || Boolean(pendingSave) || Boolean(pendingAttempt) ||
             waiting || pollInterrupted || error === "workspace_conflict" || error === "pending_expired"}
           pending={p.directionsPending} busy={busy}
-          hasOutline={Boolean(loaded.workspace.outlineId || loaded.workspace.approvedOutlineId)}
+          hasOutline={Boolean(loaded.workspace.outlineId || loaded.workspace.approvedOutlineId || p.candidateOutline)}
           saved={Boolean(loaded.directions && loaded.workspace.directionSetId === loaded.directions.id &&
             loaded.workspace.directionId === p.selectedDirectionId)}
           onRequest={() => void p.requestDirections()} onSelect={p.selectDirection} onSave={p.saveDirection} />}
-        {!candidate && loaded.active && loaded.workspace.directionSetId && loaded.workspace.directionId && (
+        {hasOutlineStep && loaded.active && (
           <OutlineEditorPanel
+            contentFirst={p.contentFirst}
             outlineDraft={p.outlineDraft}
             activeOutline={loaded.activeOutline}
             candidateOutline={p.candidateOutline}
             outlineIssues={loaded.outlineIssues}
             analysis={loaded.active}
-            disabled={!loaded.enabled || sourceDirty || briefDirty || p.directionDirty || Boolean(pendingSave) || Boolean(pendingAttempt) ||
+            disabled={!loaded.enabled || sourceDirty || briefDirty || p.directionDirty || p.directionsPending || Boolean(pendingSave) || Boolean(pendingAttempt) ||
               waiting || pollInterrupted || error === "workspace_conflict" || error === "pending_expired"}
-            busy={busy || p.outlineBusy}
+            busy={busy}
             outlineWaiting={p.outlineWaiting}
+            outlineInterrupted={p.outlineInterrupted}
             outlineDirty={p.outlineDirty}
             onGenerateOutline={() => void p.startOutlineJob()}
             onSaveDraft={p.saveOutlineDraft}

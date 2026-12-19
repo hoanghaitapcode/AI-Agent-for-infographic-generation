@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -13,6 +15,45 @@ import (
 type scriptedOutlineProvider struct {
 	complete func(context.Context, OutlineRequest) (OutlineResponse, error)
 	budget   int
+}
+
+func TestContentFirstOutlinePrompt(t *testing.T) {
+	input := fixtureOutlineInput(json.RawMessage(`2`))
+	input.DirectionSetID, input.Direction = "", Direction{}
+	candidate, err := (MockOutlineProvider{}).Complete(t.Context(), OutlineRequest{Input: input, TargetPages: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := NewGeminiOutlineProvider("local-test-key", "gemini-fixture", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter.(*geminiOutlineProvider).client.Transport = analysisRoundTripper(func(request *http.Request) (*http.Response, error) {
+		var body struct {
+			SystemInstruction analysisGeminiContent   `json:"systemInstruction"`
+			Contents          []analysisGeminiContent `json:"contents"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		var data map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(body.Contents[0].Parts[0].Text), &data); err != nil {
+			t.Fatal(err)
+		}
+		if data["directionSetId"] != nil || data["direction"] != nil || strings.Contains(body.SystemInstruction.Parts[0].Text, "chosen direction") {
+			t.Error("content-first prompt assumes a design was selected")
+		}
+		if data["sourceText"] == nil || data["analysis"] == nil || data["brief"] == nil {
+			t.Error("missing content inputs")
+		}
+		text, _ := json.Marshal(string(candidate.Raw))
+		wire := `{"candidates":[{"content":{"parts":[{"text":` + string(text) + `}]}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(wire))}, nil
+	})
+	content, _, _, err := GenerateOutline(t.Context(), adapter, input, nil)
+	if err != nil || len(content.Pages) != 2 || content.Pages[0].Sections[0].Heading != "Mục 1" {
+		t.Fatalf("expected two neutral pages, got %+v, err=%v", content, err)
+	}
 }
 
 func (scriptedOutlineProvider) Mode() string { return "mock" }

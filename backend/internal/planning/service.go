@@ -301,7 +301,8 @@ func validateWorkspaceRefs(ctx context.Context, q *dbgen.Queries, sc scope, curr
 		}
 		input.DirectionSetID, input.DirectionID = pgtype.UUID{}, pgtype.Text{}
 	}
-	return validateDirectionRefs(ctx, q, sc, input)
+	_, err := resolveDirection(ctx, q, sc, *input)
+	return err
 }
 
 type analysisJobInput struct {
