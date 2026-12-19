@@ -2,9 +2,35 @@ package planning
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 )
+
+func TestOutlineJobRejectsInconsistentDesignMode(t *testing.T) {
+	router := chi.NewRouter()
+	NewService(nil, true, MockAnalysisProvider{}).Routes(router)
+	sc := scope{newID(), newID(), newID()}
+	for name, fields := range map[string]map[string]any{
+		"missing legacy direction":        {},
+		"partial legacy direction":        {"directionSetId": newID()},
+		"malformed legacy direction":      {"directionSetId": newID(), "directionId": " "},
+		"unknown mode":                    {"mode": "other"},
+		"empty mode":                      {"mode": "", "directionSetId": newID(), "directionId": "process"},
+		"partial content-first direction": {"mode": "content-first", "directionId": "process"},
+		"mixed modes":                     {"mode": "content-first", "directionSetId": newID(), "directionId": "process"},
+		"explicit nulls":                  {"mode": "content-first", "directionSetId": nil, "directionId": nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fields["analysisId"], fields["briefId"] = newID(), newID()
+			fields["baseWorkspaceVersion"], fields["idempotencyKey"] = 2, newID()
+			resp := planningTestRequest(t, t.Context(), router, sc, http.MethodPost, "/outline-jobs", fields)
+			assertPlanningError(t, resp, http.StatusBadRequest, "invalid_request")
+		})
+	}
+}
 
 func sampleAnalysisForDraft() Analysis {
 	return Analysis{

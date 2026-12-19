@@ -81,30 +81,31 @@ func (s *Service) createDirectionSetHandler(w http.ResponseWriter, r *http.Reque
 	respondValue(w, r, http.StatusCreated, "directionSet", value, err)
 }
 
-func validateDirectionRefs(ctx context.Context, q *dbgen.Queries, sc scope, input *workspaceInput) error {
+// A missing pair is a content-first workspace or job. No catalog defaults apply.
+func resolveDirection(ctx context.Context, q *dbgen.Queries, sc scope, input workspaceInput) (Direction, error) {
 	if input.DirectionSetID.Valid != input.DirectionID.Valid {
-		return errReferences
+		return Direction{}, errReferences
 	}
 	if !input.DirectionSetID.Valid {
-		return nil
+		return Direction{}, nil
 	}
 	data, err := q.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{
 		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.DirectionSetID,
 	})
 	if err != nil {
-		return referenceError(err)
+		return Direction{}, referenceError(err)
 	}
 	var set directionSet
 	if err := json.Unmarshal(data, &set); err != nil {
-		return err
+		return Direction{}, err
 	}
 	if set.AnalysisID != input.AnalysisID.String() || set.BriefID != input.BriefID.String() {
-		return errInconsistent
+		return Direction{}, errInconsistent
 	}
 	for _, direction := range set.Options {
 		if direction.ID == input.DirectionID.String {
-			return nil
+			return direction, nil
 		}
 	}
-	return errReferences
+	return Direction{}, errReferences
 }

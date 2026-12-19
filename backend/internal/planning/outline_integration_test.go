@@ -250,5 +250,60 @@ func TestIntegrationOutlineLifecycleAndWorker(t *testing.T) {
 	otherSc := scope{otherOwner, sc.project, sc.artifact}
 	assertPlanningError(t, planningTestRequest(t, ctx, router, otherSc, http.MethodGet, "/outlines/"+outlineID, nil), http.StatusNotFound, "not_found")
 	assertPlanningError(t, planningTestRequest(t, ctx, router, otherSc, http.MethodGet, "/jobs/"+job.ID, nil), http.StatusNotFound, "not_found")
-	_ = dirSet
+	// Clearing a direction must not turn its old candidate into a content-first draft.
+	first := dirSet.Options[0]
+	cleared := decodeWorkspaceResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodPut, "/workspace", workspacePayload(wsAfter, newID(), nil, nil)))
+	save := map[string]any{
+		"parentOutlineId": outline.ID, "content": OutlineContent{Pages: outline.Pages},
+		"baseWorkspaceVersion": cleared.Version, "idempotencyKey": newID(),
+	}
+	assertPlanningError(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/outline-drafts", save), http.StatusUnprocessableEntity, "inconsistent_references")
+	save["parentOutlineId"] = nil
+	assertPlanningError(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/outline-drafts", save), http.StatusBadRequest, "invalid_request")
+
+	next := decodeOutlineJobResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/outline-jobs", map[string]any{
+		"mode": "content-first", "analysisId": cleared.AnalysisID, "briefId": cleared.BriefID,
+		"baseWorkspaceVersion": cleared.Version, "idempotencyKey": newID(),
+	}))
+	claimed, err := service.queries.ClaimPlanningJob(ctx, newID())
+	if err != nil || claimed.ID.String() != next.ID {
+		t.Fatalf("claim content-first job: %v", err)
+	}
+	if err := service.processOutline(ctx, claimed); err != nil {
+		t.Fatal(err)
+	}
+	completed := decodeOutlineJobResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodGet, "/jobs/"+next.ID, nil))
+	if completed.Result == nil {
+		t.Fatalf("missing content-first candidate: %+v", completed)
+	}
+	saveUnedited := func(candidate Outline, current workspace) (Outline, workspace) {
+		t.Helper()
+		payload := map[string]any{
+			"parentOutlineId": candidate.ID, "content": OutlineContent{Pages: candidate.Pages},
+			"baseWorkspaceVersion": current.Version, "idempotencyKey": newID(),
+		}
+		draft, active, savedIssues := decodeOutlineMutationResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/outline-drafts", payload), http.StatusCreated)
+		_, _, replayIssues := decodeOutlineMutationResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/outline-drafts", payload), http.StatusCreated)
+		reloaded, reloadIssues := decodeOutlineGetResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodGet, "/outlines/"+draft.ID, nil))
+		for operation, issues := range map[string][]Issue{"save": savedIssues, "replay": replayIssues, "reload": reloadIssues} {
+			if issues == nil || len(issues) != 0 {
+				t.Errorf("%s clean draft (direction %q): expected empty issues array, got %#v", operation, candidate.DirectionID, issues)
+			}
+		}
+		return reloaded, active
+	}
+	candidate, _ := decodeOutlineGetResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodGet, "/outlines/"+completed.Result.ID, nil))
+	_, active := saveUnedited(candidate, cleared)
+	reselected := decodeWorkspaceResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodPut, "/workspace", workspacePayload(active, newID(), dirSet.ID, first.ID)))
+	save["parentOutlineId"], save["baseWorkspaceVersion"] = completed.Result.ID, reselected.Version
+	assertPlanningError(t, planningTestRequest(t, ctx, router, sc, http.MethodPost, "/outline-drafts", save), http.StatusUnprocessableEntity, "inconsistent_references")
+	reopened, _ := decodeOutlineGetResponse(t, planningTestRequest(t, ctx, router, sc, http.MethodGet, "/outlines/"+outlineID, nil))
+	if reopened.ContentHash != outline.ContentHash || reopened.DirectionID != first.ID || reopened.DirectionSetID != dirSet.ID || reopened.Style != first.Style || reopened.Palette != first.Palette {
+		t.Fatal("legacy candidate changed after switching modes")
+	}
+	legacy, _ := saveUnedited(reopened, reselected)
+	if legacy.ParentOutlineID != outlineID || legacy.ContentHash != outline.ContentHash || legacy.DirectionSetID != dirSet.ID ||
+		legacy.DirectionID != first.ID || legacy.Style != first.Style || legacy.Palette != first.Palette {
+		t.Fatal("legacy draft lost its parent, content, or design")
+	}
 }

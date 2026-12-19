@@ -158,6 +158,8 @@ test("changing a saved direction confirms outline invalidation and cancellation 
   await page.getByRole("button", { name: "Change and save" }).click();
   await expect(page.getByText("Presentation saved", { exact: true })).toBeVisible();
   expect(state.workspace()).toMatchObject({ directionId: "list", outlineId: null, approvedOutlineId: null, version: 4 });
+  await expect(page.getByRole("button", { name: "Generate outline from selected presentation" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Approve outline" })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("radio", { name: /^List / })).toBeChecked();
   expect(state.posts).toHaveLength(0);

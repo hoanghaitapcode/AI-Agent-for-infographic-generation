@@ -42,6 +42,24 @@ type Backup = {
 };
 type Candidate = { analysis: Analysis; baseWorkspaceVersion: number };
 
+function outlineInputs(loaded: Loaded | null) {
+  if (!loaded?.active || !loaded.source || !loaded.brief) return null;
+  const { workspace, active, source, brief } = loaded;
+  const { analysisId, briefId, directionSetId, directionId } = workspace;
+  if (active.id !== analysisId || active.sourceId !== source.id || source.id !== workspace.sourceId ||
+    active.briefId !== brief.id || brief.id !== briefId) return null;
+  const refs = { analysisId, briefId, baseWorkspaceVersion: workspace.version };
+  if (directionSetId === null && directionId === null) return { ...refs, mode: "content-first" as const };
+  if (directionSetId && directionId) return { ...refs, directionSetId, directionId };
+  return null;
+}
+
+function matchesOutline(outline: Outline, id: string, workspace: Workspace) {
+  return outline.id === id && outline.projectId === workspace.projectId && outline.artifactId === workspace.artifactId &&
+    outline.sourceId === workspace.sourceId && outline.briefId === workspace.briefId && outline.analysisId === workspace.analysisId &&
+    (outline.directionSetId ?? null) === workspace.directionSetId && (outline.directionId ?? null) === workspace.directionId;
+}
+
 function briefDraft(brief: BriefContent): BriefDraft {
   return {
     goal: brief.goal, audience: brief.audience, detail: brief.detail,
@@ -114,7 +132,7 @@ function readBackup(key: string): Backup {
 function saveBackup(key: string, patch: Partial<Backup>) {
   try {
     const backup = { ...readBackup(key), ...patch, logoutMarker: analysisLogoutMarker() };
-    if (backup.drafts || backup.attempt || backup.save || backup.directions) sessionStorage.setItem(key, JSON.stringify(backup));
+    if (backup.drafts || backup.attempt || backup.save || backup.directions || backup.outline) sessionStorage.setItem(key, JSON.stringify(backup));
     else sessionStorage.removeItem(key);
   } catch { /* The current tab still keeps its live form and job state. */ }
 }
@@ -139,10 +157,8 @@ export function usePlanning(projectId: string, artifactId: string) {
   const [directionDraft, setDirectionDraft] = useState<DirectionDraft | null>(null);
   const [outlineDraft, setOutlineDraft] = useState<OutlineDraftContent | null>(null);
   const [candidateOutline, setCandidateOutline] = useState<Outline | null>(null);
-  const [outlineJob, setOutlineJob] = useState<Job | null>(null);
+  const [outlineJobId, setOutlineJobId] = useState<string | null>(null);
   const [outlineWaiting, setOutlineWaiting] = useState(false);
-  const [outlineBusy, setOutlineBusy] = useState(false);
-  const [outlineError, setOutlineError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pollInterrupted, setPollInterrupted] = useState(false);
@@ -172,10 +188,8 @@ export function usePlanning(projectId: string, artifactId: string) {
       setCandidate(null);
       setOutlineDraft(null);
       setCandidateOutline(null);
-      setOutlineJob(null);
+      setOutlineJobId(null);
       setOutlineWaiting(false);
-      setOutlineBusy(false);
-      setOutlineError(null);
       setWaiting(false);
       setPendingAttempt(null);
       setPendingSave(null);
@@ -199,11 +213,16 @@ export function usePlanning(projectId: string, artifactId: string) {
         const restoredDirection = backup.directions?.analysisId === workspace.analysisId &&
           backup.directions?.briefId === workspace.briefId ? backup.directions : null;
         const directionSetId = restoredDirection?.setId ?? workspace.directionSetId;
+        const backupOutline = backup.outline?.baseVersion === workspace.version ? backup.outline : null;
+        const parentId = workspace.outlineId ?? backupOutline?.parentOutlineId;
         const [sourceResponse, briefResponse, activeResponse, outlineResponse] = await Promise.all([
           workspace.sourceId ? api.source(workspace.sourceId) : null,
           workspace.briefId ? api.brief(workspace.briefId) : null,
           workspace.analysisId ? api.analysis(workspace.analysisId) : null,
-          workspace.outlineId ? api.outline(workspace.outlineId) : null,
+          parentId ? api.outline(parentId).catch(issue => {
+            if (!workspace.outlineId && issue instanceof APIError && issue.status === 404) return null;
+            throw issue;
+          }) : null,
         ]);
         if (!current()) return;
         const [directionResponse, savedDirectionResponse] = await Promise.all([
@@ -215,14 +234,17 @@ export function usePlanning(projectId: string, artifactId: string) {
           (savedDirectionResponse && !validDirections(savedDirectionResponse.directionSet, workspace, activeResponse?.analysis ?? null))) {
           throw new Error("directions");
         }
+        const parent = outlineResponse?.outline;
+        const restore = parent && parent.id === backupOutline?.parentOutlineId && matchesOutline(parent, parent.id, workspace) &&
+          (workspace.outlineId || (parent.status === "draft" && !parent.parentOutlineId));
         const value: Loaded = {
           workspace, enabled, userId: owner, batch: response.generationBatch ?? null, source: sourceResponse?.source ?? null,
           brief: briefResponse?.brief ?? null, active: activeResponse?.analysis ?? null,
           directions: directionResponse?.directionSet ?? null,
           savedDirection: (savedDirectionResponse ?? directionResponse)?.directionSet.options.find(option =>
             workspace.directionId === option.id && Boolean(workspace.directionSetId)) ?? null,
-          activeOutline: outlineResponse?.outline ?? null,
-          outlineIssues: outlineResponse?.issues ?? [],
+          activeOutline: workspace.outlineId && parent ? parent : null,
+          outlineIssues: workspace.outlineId || restore ? outlineResponse?.issues ?? [] : [],
         };
         const saved = savedDrafts(value.source, value.brief);
         const recoveredDrafts = { ...saved, ...backup.drafts };
@@ -252,19 +274,21 @@ export function usePlanning(projectId: string, artifactId: string) {
         }
         setPendingAttempt(attempt);
 
-        if (backup.outline?.draft && backup.outline.baseVersion === workspace.version) {
-          setOutlineDraft(backup.outline.draft);
-        } else if (outlineResponse?.outline) {
+        setCandidateOutline(restore && !workspace.outlineId ? parent : null);
+        if (restore && backupOutline.draft) {
+          setOutlineDraft(backupOutline.draft);
+        } else if (value.activeOutline) {
           setOutlineDraft({
-            pages: outlineResponse.outline.pages,
-            requiredUnitIds: outlineResponse.outline.requiredUnitIds,
-            omittedUnits: outlineResponse.outline.omittedUnits,
-            repetitions: outlineResponse.outline.repetitions,
-            acknowledgments: outlineResponse.outline.acknowledgments,
+            pages: value.activeOutline.pages,
+            requiredUnitIds: value.activeOutline.requiredUnitIds,
+            omittedUnits: value.activeOutline.omittedUnits,
+            repetitions: value.activeOutline.repetitions,
+            acknowledgments: value.activeOutline.acknowledgments,
           });
         } else {
           setOutlineDraft(null);
         }
+        if (backup.outline && !restore) saveBackup(key, { outline: undefined });
         if (workspace.sourceId && workspace.briefId) {
           try {
             const { items } = await api.jobs(attempt?.idempotencyKey);
@@ -369,6 +393,16 @@ export function usePlanning(projectId: string, artifactId: string) {
     };
   }
 
+  function applyBinding(next: Loaded) {
+    // A changed source, brief, analysis or direction invalidates the previous outline.
+    const bound = { ...next, activeOutline: null, outlineIssues: [] };
+    state.current = bound;
+    setLoaded(bound);
+    setCandidateOutline(null);
+    setOutlineDraft(null);
+    setOutlineJobId(null);
+  }
+
   function save(kind: Save["kind"], content?: BriefContent) {
     return mutate(async (context, current) => {
       if (!context.enabled) return;
@@ -416,8 +450,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       const nextDrafts = operation.request?.kind === "source"
         ? { ...drafts, source: reset.source }
         : { ...drafts, brief: reset.brief };
-      state.current = next;
-      setLoaded(next);
+      applyBinding(next);
       setDrafts(nextDrafts);
       setPendingSave(null);
       setDirectionDraft(null);
@@ -482,8 +515,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       const { workspace } = await api.bind(operation.bind);
       if (!current()) return;
       const next = { ...context, workspace, active: candidate.analysis, directions: null, savedDirection: null };
-      state.current = next;
-      setLoaded(next);
+      applyBinding(next);
       setCandidate(null);
       setJob(null);
       setPendingSave(null);
@@ -567,8 +599,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       const { workspace: saved } = await api.bind(operation.bind);
       if (!current()) return;
       const next = { ...context, workspace: saved, savedDirection: directions.options.find(option => option.id === saved.directionId) ?? null };
-      state.current = next;
-      setLoaded(next);
+      applyBinding(next);
       setDirectionDraft(null);
       setPendingSave(null);
       saveBackup(key, { save: undefined, directions: undefined });
@@ -592,6 +623,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     });
     setError(null);
     setJob(null);
+    setOutlineJobId(null);
     setWaiting(false);
     setCandidate(null);
     setPendingSave(null);
@@ -757,7 +789,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         ...context,
         workspace: res.workspace,
         activeOutline: res.outline,
-        outlineIssues: res.issues,
+        outlineIssues: res.issues ?? [],
       };
       state.current = nextLoaded;
       setLoaded(nextLoaded);
@@ -794,7 +826,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         ...context,
         workspace: res.workspace,
         activeOutline: res.outline,
-        outlineIssues: res.issues,
+        outlineIssues: res.issues ?? [],
       };
       state.current = nextLoaded;
       setLoaded(nextLoaded);
@@ -803,33 +835,40 @@ export function usePlanning(projectId: string, artifactId: string) {
     return succeeded;
   }
 
-  async function startOutlineJob() {
-    const context = state.current;
-    if (!context?.enabled || !context.workspace.analysisId || !context.workspace.directionSetId || !context.workspace.directionId || outlineBusy) return;
-    setOutlineBusy(true);
-    setOutlineError(null);
-    try {
-      const key = crypto.randomUUID();
-      const { job: queued } = await api.enqueueOutline({
-        analysisId: context.workspace.analysisId,
-        briefId: context.workspace.briefId!,
-        directionSetId: context.workspace.directionSetId,
-        directionId: context.workspace.directionId,
-        baseWorkspaceVersion: context.workspace.version,
-        idempotencyKey: key,
-      });
-      setOutlineJob(queued);
-      setOutlineWaiting(true);
+  const inputs = outlineInputs(loaded);
 
-      const expiresAt = Date.now() + 180_000;
-      while (Date.now() < expiresAt) {
-        await new Promise(r => setTimeout(r, 1500));
-        const { job: polled } = await api.job(queued.id);
-        setOutlineJob(polled);
-        if (polled.status === "succeeded") {
-          setOutlineWaiting(false);
-          if (polled.result?.id) {
+  function startOutlineJob() {
+    return mutate(async (context, current) => {
+      if (!context.enabled || context !== loaded || !inputs) return;
+      setOutlineWaiting(true);
+      try {
+        const id = outlineJobId ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: crypto.randomUUID() })).job.id;
+        if (!current()) return;
+        setOutlineJobId(id);
+        const expiresAt = Date.now() + 180_000;
+        while (Date.now() < expiresAt) {
+          const { job: polled } = await api.job(id);
+          if (!current()) return;
+          if (polled.id !== id || polled.kind !== "outline" || polled.projectId !== projectId || polled.artifactId !== artifactId ||
+            polled.baseWorkspaceVersion !== inputs.baseWorkspaceVersion || polled.inputRefs.analysisId !== inputs.analysisId ||
+            polled.inputRefs.briefId !== inputs.briefId) {
+            setError("workspace_conflict");
+            return;
+          }
+          if (polled.status === "failed" || polled.status === "cancelled") {
+            setOutlineJobId(null);
+            setError(polled.error?.code ?? "failed");
+            return;
+          }
+          if (polled.status === "succeeded") {
+            if (polled.result?.resourceType !== "outline" || !polled.result.id) throw new Error("result");
             const { outline, issues } = await api.outline(polled.result.id);
+            if (!current()) return;
+            if (!matchesOutline(outline, polled.result.id, context.workspace) || outline.status !== "draft") {
+              setError("workspace_conflict");
+              return;
+            }
+            setOutlineJobId(null);
             setCandidateOutline(outline);
             setOutlineDraft({
               pages: outline.pages,
@@ -838,24 +877,18 @@ export function usePlanning(projectId: string, artifactId: string) {
               repetitions: outline.repetitions,
               acknowledgments: outline.acknowledgments,
             });
-            const curr = state.current;
-            if (curr) {
-              setLoaded({ ...curr, outlineIssues: issues });
-            }
+            const next = { ...context, outlineIssues: issues ?? [] };
+            state.current = next;
+            setLoaded(next);
+            return;
           }
-          break;
-        } else if (polled.status === "failed" || polled.status === "cancelled") {
-          setOutlineWaiting(false);
-          setOutlineError(polled.error?.code ?? "failed");
-          break;
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          if (!current()) return;
         }
+      } finally {
+        if (current()) setOutlineWaiting(false);
       }
-    } catch (err) {
-      setOutlineError(errorCode(err));
-      setOutlineWaiting(false);
-    } finally {
-      setOutlineBusy(false);
-    }
+    });
   }
 
   const outlineBaseline = loaded?.activeOutline?.pages ?? candidateOutline?.pages ?? null;
@@ -869,7 +902,8 @@ export function usePlanning(projectId: string, artifactId: string) {
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
-    outlineDraft, candidateOutline, outlineJob, outlineWaiting, outlineBusy, outlineError, outlineDirty,
+    outlineDraft, candidateOutline, outlineWaiting, outlineDirty, outlineInterrupted: Boolean(outlineJobId && !outlineWaiting),
+    hasOutlineInputs: Boolean(inputs), contentFirst: Boolean(inputs && "mode" in inputs),
     updateDrafts, save, start, bindAnalysis, reload, checkStatus, requestDirections, selectDirection, saveDirection, retrySave,
     startOutlineJob, updateOutlineDraft, updatePageTitle, addPage, removePage, movePage, addSection, removeSection, moveSection, updateSection,
     saveOutlineDraft, approveOutline,

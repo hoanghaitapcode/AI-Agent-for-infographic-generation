@@ -22,7 +22,7 @@ type outlineJobInput struct {
 	AnalysisID     pgtype.UUID
 	BriefID        pgtype.UUID
 	DirectionSetID pgtype.UUID
-	DirectionID    string
+	DirectionID    pgtype.Text
 	Version        int64
 }
 
@@ -73,7 +73,7 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 
 	// Verify all refs match the active workspace
 	if current.AnalysisID != input.AnalysisID || current.BriefID != input.BriefID ||
-		current.DirectionSetID != input.DirectionSetID || !current.DirectionID.Valid || current.DirectionID.String != input.DirectionID {
+		current.DirectionSetID != input.DirectionSetID || current.DirectionID != input.DirectionID {
 		return job{}, errInconsistent
 	}
 
@@ -99,29 +99,11 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 		return job{}, referenceError(err)
 	}
 
-	// Verify direction set existence and selected direction option
-	directionSetData, err := q.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{
-		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.DirectionSetID,
-	})
-	if err != nil {
-		return job{}, referenceError(err)
-	}
-	var set directionSet
-	if err := json.Unmarshal(directionSetData, &set); err != nil {
+	if _, err := resolveDirection(ctx, q, sc, workspaceInput{
+		AnalysisID: input.AnalysisID, BriefID: input.BriefID,
+		DirectionSetID: input.DirectionSetID, DirectionID: input.DirectionID,
+	}); err != nil {
 		return job{}, err
-	}
-	if set.AnalysisID != input.AnalysisID.String() || set.BriefID != input.BriefID.String() {
-		return job{}, errInconsistent
-	}
-	foundOption := false
-	for _, opt := range set.Options {
-		if opt.ID == input.DirectionID {
-			foundOption = true
-			break
-		}
-	}
-	if !foundOption {
-		return job{}, errInconsistent
 	}
 
 	if err := q.LockPlanningAdmission(ctx, sc.owner); err != nil {
@@ -139,7 +121,7 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 		ID: newID(), OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact,
 		IdempotencyKey: key, RequestHash: hash, BaseWorkspaceVersion: input.Version,
 		AnalysisID: input.AnalysisID, BriefID: input.BriefID, DirectionSetID: input.DirectionSetID,
-		DirectionID: pgtype.Text{String: input.DirectionID, Valid: true}, ProviderMode: s.outlineProvider.Mode(),
+		DirectionID: input.DirectionID, ProviderMode: s.outlineProvider.Mode(),
 	})
 	if err != nil {
 		return job{}, err
@@ -151,23 +133,30 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 }
 
 func (s *Service) enqueueOutlineHandler(w http.ResponseWriter, r *http.Request, sc scope) {
-	f := readFields(w, r, "analysisId", "briefId", "directionSetId", "directionId", "baseWorkspaceVersion", "idempotencyKey")
-	var directionID string
-	f.read("directionId", &directionID, false)
+	f := readFields(w, r, "analysisId", "briefId", "mode", "directionSetId", "directionId", "baseWorkspaceVersion", "idempotencyKey")
 	input := outlineJobInput{
-		AnalysisID:     f.uuid("analysisId", false),
-		BriefID:        f.uuid("briefId", false),
-		DirectionSetID: f.uuid("directionSetId", false),
-		DirectionID:    directionID,
-		Version:        f.version(),
+		AnalysisID: f.uuid("analysisId", false),
+		BriefID:    f.uuid("briefId", false),
+		Version:    f.version(),
+	}
+	if _, hasMode := f.values["mode"]; hasMode {
+		var mode string
+		f.read("mode", &mode, false)
+		if f.err == nil && (mode != "content-first" || f.values["directionSetId"] != nil || f.values["directionId"] != nil) {
+			f.err = invalidRequest("Use content-first mode without direction fields, or omit mode and provide both direction fields.")
+		}
+	} else {
+		input.DirectionSetID = f.uuid("directionSetId", false)
+		var directionID string
+		f.read("directionId", &directionID, false)
+		if f.err == nil && !localDirectionID.MatchString(directionID) {
+			f.err = invalidRequest("Invalid direction ID.")
+		}
+		input.DirectionID = pgtype.Text{String: directionID, Valid: true}
 	}
 	key := f.uuid("idempotencyKey", false)
 	if f.err != nil {
 		respondProblem(w, r, f.err)
-		return
-	}
-	if directionID == "" || len(directionID) > 64 {
-		respondProblem(w, r, invalidRequest("Invalid direction ID."))
 		return
 	}
 	job, err := s.enqueueOutline(r.Context(), sc, key, input)
@@ -250,7 +239,7 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 		if current.Version != input.Version {
 			return outlineMutationResult{}, versionConflict(current.Version)
 		}
-		if !current.AnalysisID.Valid || !current.BriefID.Valid || !current.DirectionSetID.Valid || !current.DirectionID.Valid {
+		if !current.SourceID.Valid || !current.AnalysisID.Valid || !current.BriefID.Valid || current.DirectionSetID.Valid != current.DirectionID.Valid {
 			return outlineMutationResult{}, errInconsistent
 		}
 
@@ -267,7 +256,7 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			if err := json.Unmarshal(parentData, &parent); err != nil {
 				return outlineMutationResult{}, err
 			}
-			if parent.AnalysisID != current.AnalysisID.String() ||
+			if parent.SourceID != current.SourceID.String() || parent.AnalysisID != current.AnalysisID.String() ||
 				parent.BriefID != current.BriefID.String() ||
 				parent.DirectionSetID != current.DirectionSetID.String() ||
 				parent.DirectionID != current.DirectionID.String {
@@ -283,15 +272,13 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 					return outlineMutationResult{}, errInconsistent
 				}
 				if origin.AnalysisID != current.AnalysisID || origin.BriefID != current.BriefID ||
-					origin.DirectionSetID != current.DirectionSetID || origin.DirectionID.String != current.DirectionID.String {
+					origin.DirectionSetID != current.DirectionSetID || origin.DirectionID != current.DirectionID {
 					return outlineMutationResult{}, errInconsistent
 				}
 			}
 			parentSnapshot = &parent
-		} else {
-			if current.OutlineID.Valid {
-				return outlineMutationResult{}, invalidRequest("parentOutlineId is required when an active outline exists.")
-			}
+		} else if current.OutlineID.Valid || !current.DirectionSetID.Valid {
+			return outlineMutationResult{}, invalidRequest("A candidate or active outline is required as parentOutlineId.")
 		}
 
 		// Fetch Analysis
@@ -306,30 +293,24 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			return outlineMutationResult{}, err
 		}
 
-		// Fetch DirectionSet to get style & palette
-		directionSetData, err := q.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{
-			ProjectID: sc.project, ArtifactID: sc.artifact, ID: current.DirectionSetID,
+		if analysis.SourceID != current.SourceID.String() || analysis.BriefID != current.BriefID.String() {
+			return outlineMutationResult{}, errInconsistent
+		}
+
+		direction, err := resolveDirection(ctx, q, sc, workspaceInput{
+			AnalysisID: current.AnalysisID, BriefID: current.BriefID,
+			DirectionSetID: current.DirectionSetID, DirectionID: current.DirectionID,
 		})
 		if err != nil {
-			return outlineMutationResult{}, referenceError(err)
-		}
-		var dirSet directionSet
-		if err := json.Unmarshal(directionSetData, &dirSet); err != nil {
 			return outlineMutationResult{}, err
 		}
-		style, palette := "friendly", "green"
-		for _, opt := range dirSet.Options {
-			if opt.ID == current.DirectionID.String {
-				style = opt.Style
-				palette = opt.Palette
-				break
+		if current.DirectionSetID.Valid && parentSnapshot != nil {
+			if parentSnapshot.Style != "" {
+				direction.Style = parentSnapshot.Style
 			}
-		}
-		if parentSnapshot != nil && parentSnapshot.Style != "" {
-			style = parentSnapshot.Style
-		}
-		if parentSnapshot != nil && parentSnapshot.Palette != "" {
-			palette = parentSnapshot.Palette
+			if parentSnapshot.Palette != "" {
+				direction.Palette = parentSnapshot.Palette
+			}
 		}
 
 		// Structural validation for draft
@@ -381,6 +362,7 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 
 		outline := Outline{
 			ID:              newIDVal.String(),
+			ParentOutlineID: input.ParentOutlineID.String(),
 			ProjectID:       sc.project.String(),
 			ArtifactID:      sc.artifact.String(),
 			CreatedAt:       time.Now().UTC(),
@@ -391,8 +373,8 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			AnalysisID:      current.AnalysisID.String(),
 			DirectionSetID:  current.DirectionSetID.String(),
 			DirectionID:     current.DirectionID.String,
-			Style:           style,
-			Palette:         palette,
+			Style:           direction.Style,
+			Palette:         direction.Palette,
 			Pages:           input.Content.Pages,
 			RequiredUnitIDs: requiredIDs,
 			OmittedUnits:    input.Content.OmittedUnits,
@@ -424,7 +406,7 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			AnalysisID:     current.AnalysisID,
 			BriefID:        current.BriefID,
 			DirectionSetID: current.DirectionSetID,
-			DirectionID:    current.DirectionID.String,
+			DirectionID:    current.DirectionID,
 			Snapshot:       snapshotData,
 		}); err != nil {
 			return outlineMutationResult{}, err
@@ -551,7 +533,7 @@ func validateOutlineDraftStructure(analysis Analysis, content OutlineContent) er
 }
 
 func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
-	var issues []Issue
+	issues := []Issue{}
 	coveredUnits := make(map[string]int)
 	for _, p := range content.Pages {
 		for _, s := range p.Sections {
@@ -663,6 +645,10 @@ func (s *Service) saveOutlineDraftHandler(w http.ResponseWriter, r *http.Request
 		respondProblem(w, r, err)
 		return
 	}
+	// Older idempotency records may have encoded a clean draft's issues as null.
+	if res.Issues == nil {
+		res.Issues = []Issue{}
+	}
 	httpapi.JSON(w, http.StatusCreated, res)
 }
 
@@ -704,6 +690,9 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 
 		if stored.Outline.ContentHash != input.ContentHash {
 			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "The outline content has changed since you reviewed it.", false)
+		}
+		if !current.DirectionSetID.Valid || !current.DirectionID.Valid || stored.DirectionSetID == "" || stored.DirectionID == "" {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Content-first drafts cannot be approved yet.", false)
 		}
 
 		analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{
