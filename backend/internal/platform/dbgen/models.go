@@ -227,6 +227,7 @@ type PlanningJob struct {
 	AnalysisID           pgtype.UUID        `json:"analysis_id"`
 	DirectionSetID       pgtype.UUID        `json:"direction_set_id"`
 	DirectionID          pgtype.Text        `json:"direction_id"`
+	ContentInput         []byte             `json:"content_input"`
 }
 
 type PlanningMutation struct {

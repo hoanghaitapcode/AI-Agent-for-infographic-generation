@@ -24,17 +24,19 @@ const (
 )
 
 type Analysis struct {
-	ID         string    `json:"id"`
-	ProjectID  string    `json:"projectId"`
-	ArtifactID string    `json:"artifactId"`
-	CreatedAt  time.Time `json:"createdAt"`
-	SourceID   string    `json:"sourceId"`
-	BriefID    string    `json:"briefId"`
+	ContentInput *ContentOptions `json:"contentInput,omitempty"`
+	ID           string          `json:"id"`
+	ProjectID    string          `json:"projectId"`
+	ArtifactID   string          `json:"artifactId"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	SourceID     string          `json:"sourceId"`
+	BriefID      string          `json:"briefId"`
 	AnalysisContent
 	Provider ProviderMetadata `json:"provider"`
 }
 
 type AnalysisContent struct {
+	Evaluation         *Evaluation `json:"evaluation,omitempty"`
 	Topic              string      `json:"topic"`
 	MainMessage        string      `json:"mainMessage"`
 	Units              []Unit      `json:"units"`
@@ -71,15 +73,17 @@ type Ambiguity struct {
 }
 
 type ProviderMetadata struct {
-	Mode          string `json:"mode"`
-	Model         string `json:"model"`
-	PromptVersion string `json:"promptVersion"`
-	Calls         int    `json:"calls"`
-	InputTokens   *int   `json:"inputTokens"`
-	OutputTokens  *int   `json:"outputTokens"`
+	ConfiguredModel string `json:"configuredModel,omitempty"`
+	Mode            string `json:"mode"`
+	Model           string `json:"model"`
+	PromptVersion   string `json:"promptVersion"`
+	Calls           int    `json:"calls"`
+	InputTokens     *int   `json:"inputTokens"`
+	OutputTokens    *int   `json:"outputTokens"`
 }
 
 type AnalysisInput struct {
+	Content       *ContentOptions
 	SourceID      string
 	SourceText    string
 	SourceHash    string
@@ -125,6 +129,13 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 	if provider == nil {
 		return AnalysisContent{}, ProviderMetadata{}, &AnalysisError{Code: "provider_unavailable", Retryable: true}
 	}
+	if input.Content != nil {
+		if err := input.Content.validate(); err != nil {
+			return AnalysisContent{}, ProviderMetadata{}, err
+		}
+		input.MustKeepNotes = input.Content.Overrides.MustKeepNotes
+		input.Brief, _ = json.Marshal(input.Content)
+	}
 	ctx, stop := context.WithTimeout(ctx, analysisJobTimeout)
 	defer stop()
 	data, err := json.Marshal(struct {
@@ -144,7 +155,13 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 		Input: input, Stage: "analysis", SchemaVersion: AnalysisSchemaVersion,
 		PromptVersion: AnalysisPromptVersion, data: string(data),
 	}
+	if input.Content != nil {
+		request.PromptVersion = contentVersion
+	}
 	metadata := ProviderMetadata{Mode: provider.Mode(), PromptVersion: request.PromptVersion}
+	if input.Content != nil {
+		metadata.ConfiguredModel = analysisCacheModel(provider)
+	}
 	contextLimit := analysisContextLimit
 	if provider, ok := provider.(interface{ contextLimit() int }); ok {
 		contextLimit = provider.contextLimit()
@@ -237,10 +254,15 @@ Return [] for empty facts, ambiguities, unitIds and unmetMustKeepNotes.
 `
 
 func (request AnalysisRequest) instruction() string {
-	if len(request.RepairIssues) == 0 {
-		return analysisInstruction
+	instruction := analysisInstruction
+	if request.Input.Content != nil {
+		instruction = strings.Replace(instruction, "Return Vietnamese human-readable text.", "Use brief.outputLanguage for text.", 1)
+		instruction = strings.Replace(instruction, "unmetMustKeepNotes. No other", "unmetMustKeepNotes, evaluation. No other", 1) + evaluationInstruction
 	}
-	return analysisInstruction + "\nThe previous candidate failed validation. Correct these issues and return the complete JSON object:\n- " +
+	if len(request.RepairIssues) == 0 {
+		return instruction
+	}
+	return instruction + "\nThe previous candidate failed validation. Correct these issues and return the complete JSON object:\n- " +
 		strings.Join(request.RepairIssues, "\n- ")
 }
 
@@ -253,10 +275,16 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 		return AnalysisContent{}, []string{"Return exactly one valid JSON object with unique field names and valid Unicode."}
 	}
 	var content AnalysisContent
+	if obj, ok := value.(map[string]any); ok && input.Content != nil {
+		delete(obj, "evaluation")
+	}
 	if analysisContentSchema.Validate(value) != nil || jsonv2.Unmarshal(raw, &content, jsonv2.RejectUnknownMembers(true)) != nil {
 		return AnalysisContent{}, []string{"Follow the exact field names, types, allowed values and lengths in the output contract."}
 	}
 
+	if input.Content != nil && !resolveEvaluation(input.Content, &content) {
+		return AnalysisContent{}, []string{"Supply valid evaluation, origins, brief and concrete missingAspects for enrich."}
+	}
 	source := []rune(input.SourceText)
 	units, facts, ambiguities, notes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[int]bool{}
 	var issues []string

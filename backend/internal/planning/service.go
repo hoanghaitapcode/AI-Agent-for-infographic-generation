@@ -277,10 +277,7 @@ func validateWorkspaceRefs(ctx context.Context, q *dbgen.Queries, sc scope, curr
 		}
 	}
 	inputChanged := current.SourceID != input.SourceID || current.BriefID != input.BriefID
-	if inputChanged {
-		if input.AnalysisID.Valid && input.AnalysisID != current.AnalysisID {
-			return errInconsistent
-		}
+	if inputChanged && input.AnalysisID == current.AnalysisID {
 		input.AnalysisID = pgtype.UUID{}
 	}
 	if input.AnalysisID.Valid && input.AnalysisID != current.AnalysisID {
@@ -289,6 +286,21 @@ func validateWorkspaceRefs(ctx context.Context, q *dbgen.Queries, sc scope, curr
 		})
 		if err != nil {
 			return referenceError(err)
+		}
+		if len(origin.ContentInput) > 0 {
+			if !origin.LatestContent {
+				return errInconsistent
+			}
+			data, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.AnalysisID})
+			if err != nil {
+				return referenceError(err)
+			}
+			var snapshot Analysis
+			if json.Unmarshal(data, &snapshot) != nil || snapshot.Evaluation == nil || snapshot.Evaluation.Decision == "clarify" {
+				return errInconsistent
+			}
+		} else if inputChanged {
+			return errInconsistent
 		}
 		if origin.SourceID != input.SourceID || origin.BriefID != input.BriefID || origin.BaseWorkspaceVersion != current.Version {
 			return errInconsistent
@@ -306,6 +318,7 @@ func validateWorkspaceRefs(ctx context.Context, q *dbgen.Queries, sc scope, curr
 }
 
 type analysisJobInput struct {
+	Content           *ContentOptions `json:",omitempty"`
 	SourceID, BriefID pgtype.UUID
 	Version           int64
 }
@@ -352,7 +365,46 @@ func (s *Service) enqueueAnalysis(ctx context.Context, sc scope, key pgtype.UUID
 	if current.Version != input.Version {
 		return job{}, versionConflict(current.Version)
 	}
-	if current.SourceID != input.SourceID || current.BriefID != input.BriefID {
+	var contentInput []byte
+	if input.Content != nil {
+		// The request hash covers the immutable source ID (or prompt), base
+		// workspace version, content logic version and all user options.
+		if model := analysisCacheModel(s.provider); model != "" {
+			cached, err := q.ReuseContentAnalysis(ctx, dbgen.ReuseContentAnalysisParams{
+				JobID: newID(), NewKey: key, OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact,
+				RequestHash: hash, ProviderMode: s.provider.Mode(), Model: model,
+			})
+			if err == nil {
+				if err := tx.Commit(ctx); err != nil {
+					return job{}, err
+				}
+				return jobFromRow(cached)
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return job{}, err
+			}
+		}
+		contentInput, err = json.Marshal(input.Content)
+		if err != nil {
+			return job{}, err
+		}
+		if input.SourceID.Valid {
+			if _, err := q.GetPlanningSource(ctx, dbgen.GetPlanningSourceParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.SourceID}); err != nil {
+				return job{}, referenceError(err)
+			}
+		} else {
+			input.SourceID = newID()
+			text := input.Content.Prompt
+			digest := sha256.Sum256([]byte(text))
+			snapshot, err := json.Marshal(source{snapshotIdentity: identityFor(sc, input.SourceID), Kind: "text", Text: text, ContentHash: hex.EncodeToString(digest[:])})
+			if err != nil {
+				return job{}, err
+			}
+			if err := q.InsertPlanningSource(ctx, dbgen.InsertPlanningSourceParams{ID: input.SourceID, ProjectID: sc.project, ArtifactID: sc.artifact, Snapshot: snapshot}); err != nil {
+				return job{}, err
+			}
+		}
+	} else if current.SourceID != input.SourceID || current.BriefID != input.BriefID {
 		return job{}, errInconsistent
 	}
 	if err := q.LockPlanningAdmission(ctx, sc.owner); err != nil {
@@ -368,7 +420,7 @@ func (s *Service) enqueueAnalysis(ctx context.Context, sc scope, key pgtype.UUID
 	row, err := q.InsertPlanningJob(ctx, dbgen.InsertPlanningJobParams{
 		ID: newID(), OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact,
 		IdempotencyKey: key, RequestHash: hash, BaseWorkspaceVersion: input.Version,
-		SourceID: input.SourceID, BriefID: input.BriefID, ProviderMode: s.provider.Mode(),
+		SourceID: input.SourceID, BriefID: input.BriefID, ProviderMode: s.provider.Mode(), ContentInput: contentInput,
 	})
 	if err != nil {
 		return job{}, err

@@ -78,7 +78,7 @@ WITH candidate AS (
 UPDATE planning_jobs j SET status = 'running', lease_token = $1,
     lease_expires_at = clock_timestamp() + interval '30 seconds',
     run_started_at = COALESCE(j.run_started_at, clock_timestamp()), updated_at = clock_timestamp()
-FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at, j.analysis_id, j.direction_set_id, j.direction_id
+FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at, j.analysis_id, j.direction_set_id, j.direction_id, j.content_input
 `
 
 func (q *Queries) ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error) {
@@ -110,6 +110,7 @@ func (q *Queries) ClaimPlanningAnalysisJob(ctx context.Context, leaseToken pgtyp
 		&i.AnalysisID,
 		&i.DirectionSetID,
 		&i.DirectionID,
+		&i.ContentInput,
 	)
 	return i, err
 }
@@ -123,7 +124,7 @@ WITH candidate AS (
 UPDATE planning_jobs j SET status = 'running', lease_token = $1,
     lease_expires_at = clock_timestamp() + interval '30 seconds',
     run_started_at = COALESCE(j.run_started_at, clock_timestamp()), updated_at = clock_timestamp()
-FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at, j.analysis_id, j.direction_set_id, j.direction_id
+FROM candidate WHERE j.id = candidate.id RETURNING j.id, j.owner_id, j.project_id, j.artifact_id, j.kind, j.status, j.idempotency_key, j.request_hash, j.base_workspace_version, j.source_id, j.brief_id, j.result_type, j.result_id, j.error, j.provider_mode, j.lease_token, j.lease_expires_at, j.run_started_at, j.calls_started, j.checkpoint, j.created_at, j.updated_at, j.analysis_id, j.direction_set_id, j.direction_id, j.content_input
 `
 
 func (q *Queries) ClaimPlanningJob(ctx context.Context, leaseToken pgtype.UUID) (PlanningJob, error) {
@@ -155,6 +156,7 @@ func (q *Queries) ClaimPlanningJob(ctx context.Context, leaseToken pgtype.UUID) 
 		&i.AnalysisID,
 		&i.DirectionSetID,
 		&i.DirectionID,
+		&i.ContentInput,
 	)
 	return i, err
 }
@@ -208,8 +210,14 @@ func (q *Queries) GetPlanningAnalysis(ctx context.Context, arg GetPlanningAnalys
 }
 
 const getPlanningAnalysisOrigin = `-- name: GetPlanningAnalysisOrigin :one
-SELECT source_id, brief_id, base_workspace_version FROM planning_jobs
-WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND result_id = $4 AND result_type = 'analysis'
+SELECT source_id, brief_id, base_workspace_version, content_input,
+    COALESCE(j.id = (SELECT latest.id FROM planning_jobs latest
+        WHERE latest.owner_id = j.owner_id AND latest.project_id = j.project_id AND latest.artifact_id = j.artifact_id
+          AND latest.base_workspace_version = j.base_workspace_version AND latest.content_input IS NOT NULL
+        ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1), false)::boolean AS latest_content
+FROM planning_jobs j
+WHERE j.owner_id = $1 AND j.project_id = $2 AND j.artifact_id = $3 AND j.result_id = $4 AND result_type = 'analysis'
+ORDER BY j.created_at DESC, j.id DESC LIMIT 1
 `
 
 type GetPlanningAnalysisOriginParams struct {
@@ -223,6 +231,8 @@ type GetPlanningAnalysisOriginRow struct {
 	SourceID             pgtype.UUID `json:"source_id"`
 	BriefID              pgtype.UUID `json:"brief_id"`
 	BaseWorkspaceVersion int64       `json:"base_workspace_version"`
+	ContentInput         []byte      `json:"content_input"`
+	LatestContent        bool        `json:"latest_content"`
 }
 
 func (q *Queries) GetPlanningAnalysisOrigin(ctx context.Context, arg GetPlanningAnalysisOriginParams) (GetPlanningAnalysisOriginRow, error) {
@@ -233,7 +243,13 @@ func (q *Queries) GetPlanningAnalysisOrigin(ctx context.Context, arg GetPlanning
 		arg.ResultID,
 	)
 	var i GetPlanningAnalysisOriginRow
-	err := row.Scan(&i.SourceID, &i.BriefID, &i.BaseWorkspaceVersion)
+	err := row.Scan(
+		&i.SourceID,
+		&i.BriefID,
+		&i.BaseWorkspaceVersion,
+		&i.ContentInput,
+		&i.LatestContent,
+	)
 	return i, err
 }
 
@@ -255,7 +271,7 @@ func (q *Queries) GetPlanningBrief(ctx context.Context, arg GetPlanningBriefPara
 }
 
 const getPlanningJob = `-- name: GetPlanningJob :one
-SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id FROM planning_jobs WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND id = $4
+SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input FROM planning_jobs WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND id = $4
 `
 
 type GetPlanningJobParams struct {
@@ -299,12 +315,13 @@ func (q *Queries) GetPlanningJob(ctx context.Context, arg GetPlanningJobParams) 
 		&i.AnalysisID,
 		&i.DirectionSetID,
 		&i.DirectionID,
+		&i.ContentInput,
 	)
 	return i, err
 }
 
 const getPlanningJobByKey = `-- name: GetPlanningJobByKey :one
-SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id FROM planning_jobs
+SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3 AND kind = $4 AND idempotency_key = $5
 `
 
@@ -351,6 +368,7 @@ func (q *Queries) GetPlanningJobByKey(ctx context.Context, arg GetPlanningJobByK
 		&i.AnalysisID,
 		&i.DirectionSetID,
 		&i.DirectionID,
+		&i.ContentInput,
 	)
 	return i, err
 }
@@ -552,9 +570,9 @@ func (q *Queries) InsertPlanningBrief(ctx context.Context, arg InsertPlanningBri
 }
 
 const insertPlanningJob = `-- name: InsertPlanningJob :one
-INSERT INTO planning_jobs (id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, provider_mode)
-VALUES ($1, $2, $3, $4, 'analysis', $5, $6, $7, $8, $9, $10)
-RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id
+INSERT INTO planning_jobs (id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, provider_mode, content_input)
+VALUES ($1, $2, $3, $4, 'analysis', $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input
 `
 
 type InsertPlanningJobParams struct {
@@ -568,6 +586,7 @@ type InsertPlanningJobParams struct {
 	SourceID             pgtype.UUID `json:"source_id"`
 	BriefID              pgtype.UUID `json:"brief_id"`
 	ProviderMode         string      `json:"provider_mode"`
+	ContentInput         []byte      `json:"content_input"`
 }
 
 func (q *Queries) InsertPlanningJob(ctx context.Context, arg InsertPlanningJobParams) (PlanningJob, error) {
@@ -582,6 +601,7 @@ func (q *Queries) InsertPlanningJob(ctx context.Context, arg InsertPlanningJobPa
 		arg.SourceID,
 		arg.BriefID,
 		arg.ProviderMode,
+		arg.ContentInput,
 	)
 	var i PlanningJob
 	err := row.Scan(
@@ -610,6 +630,7 @@ func (q *Queries) InsertPlanningJob(ctx context.Context, arg InsertPlanningJobPa
 		&i.AnalysisID,
 		&i.DirectionSetID,
 		&i.DirectionID,
+		&i.ContentInput,
 	)
 	return i, err
 }
@@ -677,7 +698,7 @@ INSERT INTO planning_jobs (
     id, owner_id, project_id, artifact_id, kind, idempotency_key, request_hash,
     base_workspace_version, analysis_id, brief_id, direction_set_id, direction_id, provider_mode
 ) VALUES ($1, $2, $3, $4, 'outline', $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id
+RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input
 `
 
 type InsertPlanningOutlineJobParams struct {
@@ -737,6 +758,7 @@ func (q *Queries) InsertPlanningOutlineJob(ctx context.Context, arg InsertPlanni
 		&i.AnalysisID,
 		&i.DirectionSetID,
 		&i.DirectionID,
+		&i.ContentInput,
 	)
 	return i, err
 }
@@ -766,7 +788,7 @@ func (q *Queries) InsertPlanningSource(ctx context.Context, arg InsertPlanningSo
 }
 
 const listPlanningJobs = `-- name: ListPlanningJobs :many
-SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id FROM planning_jobs
+SELECT id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input FROM planning_jobs
 WHERE owner_id = $1 AND project_id = $2 AND artifact_id = $3
     AND ($4::text IS NULL OR kind = $4)
     AND ($5::uuid IS NULL OR idempotency_key = $5)
@@ -825,6 +847,7 @@ func (q *Queries) ListPlanningJobs(ctx context.Context, arg ListPlanningJobsPara
 			&i.AnalysisID,
 			&i.DirectionSetID,
 			&i.DirectionID,
+			&i.ContentInput,
 		); err != nil {
 			return nil, err
 		}
@@ -881,6 +904,84 @@ func (q *Queries) MarkPlanningProviderCall(ctx context.Context, arg MarkPlanning
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reuseContentAnalysis = `-- name: ReuseContentAnalysis :one
+INSERT INTO planning_jobs (
+    id, owner_id, project_id, artifact_id, kind, status, idempotency_key,
+    request_hash, base_workspace_version, source_id, brief_id, provider_mode,
+    content_input, result_type, result_id
+)
+SELECT $1::uuid, j.owner_id, j.project_id, j.artifact_id, 'analysis',
+    'succeeded', $2::uuid, j.request_hash, j.base_workspace_version,
+    j.source_id, j.brief_id, j.provider_mode, j.content_input, 'analysis', j.result_id
+FROM planning_jobs j
+JOIN planning_analyses a ON a.id = j.result_id AND a.project_id = j.project_id
+    AND a.artifact_id = j.artifact_id AND a.source_id = j.source_id AND a.brief_id = j.brief_id
+WHERE j.owner_id = $3 AND j.project_id = $4
+    AND j.artifact_id = $5 AND j.kind = 'analysis'
+    AND j.status = 'succeeded' AND j.calls_started > 0 AND j.content_input IS NOT NULL
+    AND j.updated_at > clock_timestamp() - interval '15 minutes'
+    AND j.request_hash = $6 AND j.provider_mode = $7
+    AND a.snapshot #>> '{provider,configuredModel}' = $8::text
+ORDER BY j.updated_at DESC LIMIT 1
+RETURNING id, owner_id, project_id, artifact_id, kind, status, idempotency_key, request_hash, base_workspace_version, source_id, brief_id, result_type, result_id, error, provider_mode, lease_token, lease_expires_at, run_started_at, calls_started, checkpoint, created_at, updated_at, analysis_id, direction_set_id, direction_id, content_input
+`
+
+type ReuseContentAnalysisParams struct {
+	JobID        pgtype.UUID `json:"job_id"`
+	NewKey       pgtype.UUID `json:"new_key"`
+	OwnerID      pgtype.UUID `json:"owner_id"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	ArtifactID   pgtype.UUID `json:"artifact_id"`
+	RequestHash  []byte      `json:"request_hash"`
+	ProviderMode string      `json:"provider_mode"`
+	Model        string      `json:"model"`
+}
+
+// Reuse immutable snapshots but register each new key separately. Only a
+// provider-backed job can start the TTL, so hits cannot extend it.
+func (q *Queries) ReuseContentAnalysis(ctx context.Context, arg ReuseContentAnalysisParams) (PlanningJob, error) {
+	row := q.db.QueryRow(ctx, reuseContentAnalysis,
+		arg.JobID,
+		arg.NewKey,
+		arg.OwnerID,
+		arg.ProjectID,
+		arg.ArtifactID,
+		arg.RequestHash,
+		arg.ProviderMode,
+		arg.Model,
+	)
+	var i PlanningJob
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.ArtifactID,
+		&i.Kind,
+		&i.Status,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.BaseWorkspaceVersion,
+		&i.SourceID,
+		&i.BriefID,
+		&i.ResultType,
+		&i.ResultID,
+		&i.Error,
+		&i.ProviderMode,
+		&i.LeaseToken,
+		&i.LeaseExpiresAt,
+		&i.RunStartedAt,
+		&i.CallsStarted,
+		&i.Checkpoint,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AnalysisID,
+		&i.DirectionSetID,
+		&i.DirectionID,
+		&i.ContentInput,
+	)
+	return i, err
 }
 
 const savePlanningWorkspace = `-- name: SavePlanningWorkspace :one
@@ -940,19 +1041,25 @@ func (q *Queries) SavePlanningWorkspace(ctx context.Context, arg SavePlanningWor
 }
 
 const succeedPlanningAnalysis = `-- name: SucceedPlanningAnalysis :execrows
-UPDATE planning_jobs SET status = 'succeeded', result_type = 'analysis', result_id = $3,
+UPDATE planning_jobs SET status = 'succeeded', result_type = 'analysis', result_id = $3, brief_id = COALESCE($4::uuid, brief_id),
     checkpoint = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
 WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > clock_timestamp() AND checkpoint IS NOT NULL
 `
 
 type SucceedPlanningAnalysisParams struct {
-	ID         pgtype.UUID `json:"id"`
-	LeaseToken pgtype.UUID `json:"lease_token"`
-	ResultID   pgtype.UUID `json:"result_id"`
+	ID              pgtype.UUID `json:"id"`
+	LeaseToken      pgtype.UUID `json:"lease_token"`
+	ResultID        pgtype.UUID `json:"result_id"`
+	ResolvedBriefID pgtype.UUID `json:"resolved_brief_id"`
 }
 
 func (q *Queries) SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error) {
-	result, err := q.db.Exec(ctx, succeedPlanningAnalysis, arg.ID, arg.LeaseToken, arg.ResultID)
+	result, err := q.db.Exec(ctx, succeedPlanningAnalysis,
+		arg.ID,
+		arg.LeaseToken,
+		arg.ResultID,
+		arg.ResolvedBriefID,
+	)
 	if err != nil {
 		return 0, err
 	}

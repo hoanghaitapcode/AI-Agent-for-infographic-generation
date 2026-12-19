@@ -135,6 +135,10 @@ func (s *Service) processAnalysis(ctx context.Context, row dbgen.PlanningJob) er
 		SourceID: row.SourceID.String(), BriefID: row.BriefID.String(), CreatedAt: time.Now().UTC(),
 		AnalysisContent: content, Provider: metadata,
 	}
+	if input.Content != nil {
+		analysis.BriefID = newID().String()
+		analysis.ContentInput = input.Content
+	}
 	checkpoint, err := json.Marshal(analysis)
 	if err != nil {
 		return err
@@ -159,6 +163,13 @@ func (s *Service) analysisInput(ctx context.Context, row dbgen.PlanningJob) (Ana
 	}
 	if err := json.Unmarshal(sourceData, &snapshot); err != nil {
 		return AnalysisInput{}, err
+	}
+	if len(row.ContentInput) > 0 {
+		var opts ContentOptions
+		if err := json.Unmarshal(row.ContentInput, &opts); err != nil {
+			return AnalysisInput{}, err
+		}
+		return AnalysisInput{SourceID: snapshot.ID, SourceText: snapshot.Text, SourceHash: snapshot.ContentHash, SourceTitle: snapshot.Title, Content: &opts}, nil
 	}
 	briefData, err := s.queries.GetPlanningBrief(ctx, dbgen.GetPlanningBriefParams{
 		ProjectID: row.ProjectID, ArtifactID: row.ArtifactID, ID: row.BriefID,
@@ -194,8 +205,24 @@ func (s *Service) finalizeAnalysis(ctx context.Context, row dbgen.PlanningJob) e
 	if err := lockScope(ctx, q, scope{row.OwnerID, row.ProjectID, row.ArtifactID}); err != nil {
 		return err
 	}
+	if len(row.ContentInput) > 0 {
+		id, ok := parseID(snapshot.BriefID)
+		if !ok || snapshot.SourceID != row.SourceID.String() || snapshot.ProjectID != row.ProjectID.String() || snapshot.ArtifactID != row.ArtifactID.String() || snapshot.Evaluation == nil || snapshot.ContentInput == nil {
+			return errors.New("content analysis checkpoint lineage mismatch")
+		}
+		row.BriefID = id
+		sc := scope{row.OwnerID, row.ProjectID, row.ArtifactID}
+		data, err := json.Marshal(brief{snapshotIdentity: identityFor(sc, id), briefContent: snapshot.Evaluation.Brief})
+		if err != nil {
+			return err
+		}
+		if err := q.InsertPlanningBrief(ctx, dbgen.InsertPlanningBriefParams{ID: id, ProjectID: sc.project, ArtifactID: sc.artifact, Snapshot: data}); err != nil {
+			return err
+		}
+	}
 	rows, err := q.SucceedPlanningAnalysis(ctx, dbgen.SucceedPlanningAnalysisParams{
-		ID: row.ID, LeaseToken: row.LeaseToken, ResultID: analysisID,
+		ResolvedBriefID: row.BriefID,
+		ID:              row.ID, LeaseToken: row.LeaseToken, ResultID: analysisID,
 	})
 	if err := leaseWrite(rows, err); err != nil {
 		return err

@@ -93,8 +93,24 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 		topic := []rune(content.MainMessage)
 		content.Topic = strings.TrimSpace(string(topic[:min(len(topic), 200)]))
 	}
+	if input.Content != nil {
+		content.Evaluation = mockEvaluation(input, &content)
+	}
 	raw, err := json.Marshal(content)
 	return AnalysisResponse{Raw: raw, Model: "literal-mock"}, err
+}
+
+// The response model may be a release-specific version of the configured
+// Gemini alias. Only opt known provider implementations into cross-key reuse.
+func analysisCacheModel(provider AnalysisProvider) string {
+	switch p := provider.(type) {
+	case MockAnalysisProvider, *MockAnalysisProvider:
+		return "literal-mock"
+	case *geminiAnalysisProvider:
+		return p.model
+	default:
+		return ""
+	}
 }
 
 var analysisModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
