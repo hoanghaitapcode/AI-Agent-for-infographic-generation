@@ -92,6 +92,9 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 		return job{}, errInconsistent
 	}
 
+	if analysis.Evaluation != nil && analysis.Evaluation.Decision == "clarify" {
+		return job{}, invalidRequest("Clarify before generating an outline.")
+	}
 	// Verify brief existence
 	if _, err := q.GetPlanningBrief(ctx, dbgen.GetPlanningBriefParams{
 		ProjectID: sc.project, ArtifactID: sc.artifact, ID: input.BriefID,
@@ -276,6 +279,9 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 					return outlineMutationResult{}, errInconsistent
 				}
 			}
+			if parent.SchemaVersion == structuredVersion && current.OutlineID.Valid && !isActive {
+				return outlineMutationResult{}, errInconsistent
+			}
 			parentSnapshot = &parent
 		} else if current.OutlineID.Valid || !current.DirectionSetID.Valid {
 			return outlineMutationResult{}, invalidRequest("A candidate or active outline is required as parentOutlineId.")
@@ -313,42 +319,10 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			}
 		}
 
-		// Structural validation for draft
-		if err := validateOutlineDraftStructure(analysis, input.Content); err != nil {
+		issues, err := prepareDraft(analysis, parentSnapshot, &input.Content)
+		if err != nil {
 			return outlineMutationResult{}, err
 		}
-
-		// Server enforces origin based on parent comparison
-		parentSections := make(map[string]OutlineSection)
-		if parentSnapshot != nil {
-			for _, p := range parentSnapshot.Pages {
-				for _, s := range p.Sections {
-					parentSections[s.ID] = s
-				}
-			}
-		}
-
-		for pIdx := range input.Content.Pages {
-			page := &input.Content.Pages[pIdx]
-			for sIdx := range page.Sections {
-				sec := &page.Sections[sIdx]
-				parentSec, exists := parentSections[sec.ID]
-				if !exists {
-					sec.Origin = "user"
-				} else {
-					if sec.Heading != parentSec.Heading || sec.Text != parentSec.Text {
-						sec.Origin = "user"
-					} else {
-						sec.Origin = parentSec.Origin
-					}
-				}
-				if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
-					sec.Origin = "user"
-				}
-			}
-		}
-
-		issues := deriveDraftIssues(analysis, input.Content)
 
 		requiredIDs := make([]string, 0)
 		for _, u := range analysis.Units {
@@ -361,25 +335,26 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 		contentHash := computeOutlineContentHash(input.Content.Pages)
 
 		outline := Outline{
-			ID:              newIDVal.String(),
-			ParentOutlineID: input.ParentOutlineID.String(),
-			ProjectID:       sc.project.String(),
-			ArtifactID:      sc.artifact.String(),
-			CreatedAt:       time.Now().UTC(),
-			Status:          "draft",
-			ContentHash:     contentHash,
-			SourceID:        current.SourceID.String(),
-			BriefID:         current.BriefID.String(),
-			AnalysisID:      current.AnalysisID.String(),
-			DirectionSetID:  current.DirectionSetID.String(),
-			DirectionID:     current.DirectionID.String,
-			Style:           direction.Style,
-			Palette:         direction.Palette,
-			Pages:           input.Content.Pages,
-			RequiredUnitIDs: requiredIDs,
-			OmittedUnits:    input.Content.OmittedUnits,
-			Repetitions:     input.Content.Repetitions,
-			Acknowledgments: input.Content.Acknowledgments,
+			StructuredMetadata: input.Content.StructuredMetadata,
+			ID:                 newIDVal.String(),
+			ParentOutlineID:    input.ParentOutlineID.String(),
+			ProjectID:          sc.project.String(),
+			ArtifactID:         sc.artifact.String(),
+			CreatedAt:          time.Now().UTC(),
+			Status:             "draft",
+			ContentHash:        contentHash,
+			SourceID:           current.SourceID.String(),
+			BriefID:            current.BriefID.String(),
+			AnalysisID:         current.AnalysisID.String(),
+			DirectionSetID:     current.DirectionSetID.String(),
+			DirectionID:        current.DirectionID.String,
+			Style:              direction.Style,
+			Palette:            direction.Palette,
+			Pages:              input.Content.Pages,
+			RequiredUnitIDs:    requiredIDs,
+			OmittedUnits:       input.Content.OmittedUnits,
+			Repetitions:        input.Content.Repetitions,
+			Acknowledgments:    input.Content.Acknowledgments,
 		}
 		if outline.OmittedUnits == nil {
 			outline.OmittedUnits = []OmittedUnit{}
@@ -860,4 +835,60 @@ func (s *Service) approveOutlineHandler(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	httpapi.JSON(w, http.StatusOK, res)
+}
+
+func prepareDraft(analysis Analysis, parentSnapshot *Outline, content *OutlineContent) ([]Issue, error) {
+	if parentSnapshot != nil && parentSnapshot.SchemaVersion == structuredVersion {
+		if err := validateStructured(parentSnapshot, content); err != nil {
+			return nil, err
+		}
+		return structuredIssues(analysis, *content), nil
+	}
+	if content.SchemaVersion != "" || content.PagePlan != nil || content.Brief != nil {
+		return nil, errReferences
+	}
+	for _, p := range content.Pages {
+		for _, s := range p.Sections {
+			if len(sectionItems(s)) > 0 || s.VisualDescription != "" {
+				return nil, errReferences
+			}
+		}
+	}
+	// Structural validation for draft
+	if err := validateOutlineDraftStructure(analysis, *content); err != nil {
+		return nil, err
+	}
+
+	// Server enforces origin based on parent comparison
+	parentSections := make(map[string]OutlineSection)
+	if parentSnapshot != nil {
+		for _, p := range parentSnapshot.Pages {
+			for _, s := range p.Sections {
+				parentSections[s.ID] = s
+			}
+		}
+	}
+
+	for pIdx := range content.Pages {
+		page := &content.Pages[pIdx]
+		for sIdx := range page.Sections {
+			sec := &page.Sections[sIdx]
+			parentSec, exists := parentSections[sec.ID]
+			if !exists {
+				sec.Origin = "user"
+			} else {
+				if sec.Heading != parentSec.Heading || sec.Text != parentSec.Text {
+					sec.Origin = "user"
+				} else {
+					sec.Origin = parentSec.Origin
+				}
+			}
+			if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
+				sec.Origin = "user"
+			}
+		}
+	}
+
+	return deriveDraftIssues(analysis, *content), nil
+
 }

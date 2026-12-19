@@ -1,0 +1,88 @@
+package planning
+
+import (
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// Save trusts only the previous immutable snapshot. IDs follow a line when
+// moving it between sections, pages or dialogue and label lists.
+func validateStructured(parent *Outline, c *OutlineContent) error {
+	if parent.PagePlan == nil || len(c.Pages) < 1 || len(c.Pages) > 5 || c.SchemaVersion != "" && c.SchemaVersion != structuredVersion {
+		return errReferences
+	}
+	c.StructuredMetadata = parent.StructuredMetadata
+	plan := *parent.PagePlan
+	plan.Count = len(c.Pages)
+	c.PagePlan = &plan
+	pages := map[string]OutlinePage{}
+	sections := map[string]OutlineSection{}
+	lines := map[string]PrintItem{}
+	for _, p := range parent.Pages {
+		pages[p.ID] = p
+		for _, s := range p.Sections {
+			sections[s.ID] = s
+			for _, it := range sectionItems(s) {
+				lines[it.ID] = it
+			}
+		}
+	}
+	seen := map[string]bool{}
+	valid := func(id string) bool {
+		if !localIDPattern.MatchString(id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+		return true
+	}
+	n := 0
+	for i := range c.Pages {
+		p := &c.Pages[i]
+		if !valid(p.ID) || utf8.RuneCountInString(p.Title) > 300 {
+			return invalidRequest("Invalid page.")
+		}
+		p.TitleOrigin = "user_edited"
+		if old, ok := pages[p.ID]; ok && old.Title == p.Title {
+			p.TitleOrigin = old.TitleOrigin
+		}
+		for j := range p.Sections {
+			s := &p.Sections[j]
+			n++
+			if n > MaxSectionsTotal || !valid(s.ID) || s.Text != "" || utf8.RuneCountInString(s.Heading) > 300 || utf8.RuneCountInString(s.VisualDescription) > 2000 {
+				return invalidRequest("Invalid structured section.")
+			}
+			old, found := sections[s.ID]
+			if !slices.Equal(old.UnitIDs, s.UnitIDs) || !slices.Equal(old.PreservedFactIDs, s.PreservedFactIDs) {
+				return errReferences
+			}
+			s.Origin = "user_edited"
+			if found && old.Heading == s.Heading && old.VisualDescription == s.VisualDescription {
+				s.Origin = old.Origin
+			}
+			for _, list := range [][]PrintItem{s.TextLabels, s.Dialogues} {
+				for k := range list {
+					it := &list[k]
+					if !valid(it.ID) || strings.TrimSpace(it.Text) == "" || utf8.RuneCountInString(it.Text) > 2000 {
+						return invalidRequest("Invalid print item.")
+					}
+					prev, ok := lines[it.ID]
+					if !slices.Equal(prev.UnitIDs, it.UnitIDs) || !slices.Equal(prev.PreservedFactIDs, it.PreservedFactIDs) || !slices.Equal(prev.Evidence, it.Evidence) || prev.Aspect != it.Aspect {
+						return errReferences
+					}
+					it.Origin = prev.Origin
+					if !ok || it.Text != prev.Text {
+						it.Origin = "user_edited"
+					}
+					if it.Origin != s.Origin {
+						s.Origin = "user_edited"
+					}
+				}
+			}
+			if len(sectionItems(*s)) == 0 && s.Heading == "" && s.VisualDescription == "" {
+				return invalidRequest("Remove the empty section.")
+			}
+		}
+	}
+	return nil
+}

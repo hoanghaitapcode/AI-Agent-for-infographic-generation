@@ -136,7 +136,7 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 	reason := fmt.Sprintf("%d ý, %d ý bắt buộc, %d ký tự, tối đa %d ký tự/trang.", len(sections), len(required), size, budget)
 	c := OutlineContent{StructuredMetadata: StructuredMetadata{SchemaVersion: structuredVersion, Brief: &in.Brief, PagePlan: &PagePlan{suggested, count, reason, mode, budget}}, RequiredUnitIDs: required, OmittedUnits: []OmittedUnit{}, Repetitions: []RepetitionUnit{}, Acknowledgments: []string{}}
 	c.Pages = distribute(nil, sections, count, title)
-	return c, []Issue{}
+	return c, structuredIssues(in.Analysis, c)
 }
 func distribute(old []OutlinePage, sections []OutlineSection, count int, title string) []OutlinePage {
 	pages := make([]OutlinePage, count)
@@ -154,4 +154,74 @@ func distribute(old []OutlinePage, sections []OutlineSection, count int, title s
 		pages[i] = p
 	}
 	return pages
+}
+
+func sectionItems(s OutlineSection) []PrintItem { return slices.Concat(s.TextLabels, s.Dialogues) }
+func structuredIssues(a Analysis, c OutlineContent) []Issue {
+	issues := []Issue{}
+	covered := map[string]bool{}
+	locations := map[string]Issue{}
+	facts := map[string][]Fact{}
+	for _, u := range a.Units {
+		facts[u.ID] = u.Facts
+	}
+	for _, p := range c.Pages {
+		size := utf8.RuneCountInString(p.Title)
+		if len(p.Sections) == 0 {
+			issues = append(issues, Issue{Code: "empty_page", Severity: "error", PageID: p.ID, Message: "Trang còn thiếu nội dung."})
+		}
+		for _, s := range p.Sections {
+			size += utf8.RuneCountInString(s.Heading)
+			for _, id := range s.UnitIDs {
+				locations[id] = Issue{PageID: p.ID, SectionID: s.ID}
+			}
+			for _, it := range sectionItems(s) {
+				size += utf8.RuneCountInString(it.Text)
+				if it.Origin != "source" {
+					issues = append(issues, Issue{Code: it.Origin + "_review", Severity: "warning", PageID: p.ID, SectionID: s.ID, Message: "Kiểm tra ý chưa xác minh: " + it.Text})
+					continue
+				}
+				for _, id := range it.UnitIDs {
+					ok := len(it.Evidence) > 0
+					for _, f := range facts[id] {
+						ok = ok && strings.Contains(it.Text, f.Literal)
+					}
+					if ok {
+						covered[id] = true
+					}
+				}
+			}
+		}
+		if size > c.PagePlan.Budget {
+			issues = append(issues, Issue{Code: "copy_limit_exceeded", Severity: "error", PageID: p.ID, Message: "Tăng số trang hoặc giảm lượng chữ."})
+		}
+	}
+	for _, u := range a.Units {
+		if u.Priority != "required" || covered[u.ID] {
+			continue
+		}
+		issue := locations[u.ID]
+		issue.UnitID = u.ID
+		issue.Severity = "error"
+		issue.Code = "missing_coverage"
+		issue.Message = "Khôi phục ý bắt buộc: " + u.Text
+		if issue.PageID == "" && len(c.Pages) > 0 {
+			issue.PageID = c.Pages[0].ID
+		}
+		if c.PagePlan.Mode == "none" {
+			issue.Code = "text_mode_conflict"
+			issue.Message = "Chế độ không chữ xung đột với ý bắt buộc: " + u.Text
+		}
+		if len(u.Evidence) == 0 {
+			issue.Code = "missing_source"
+			issue.Message = "Bổ sung nguồn cho ý bắt buộc: " + u.Text
+		}
+		issues = append(issues, issue)
+	}
+	for _, idx := range a.UnmetMustKeepNotes {
+		if idx >= 0 && c.Brief != nil && idx < len(c.Brief.MustKeepNotes) {
+			issues = append(issues, Issue{Code: "missing_source", Severity: "error", Message: "Bổ sung nguồn: " + c.Brief.MustKeepNotes[idx]})
+		}
+	}
+	return issues
 }
