@@ -864,6 +864,42 @@ export function usePlanning(projectId: string, artifactId: string) {
 
   const inputs = outlineInputs(loaded);
 
+  async function pollResult(
+    id: string,
+    expected: { baseWorkspaceVersion: number } & (
+      { kind: "analysis" } | { kind: "outline"; analysisId: string; briefId: string }
+    ),
+    current: () => boolean,
+  ): Promise<string | undefined> {
+    const deadline = Date.now() + 180_000;
+    while (current() && Date.now() < deadline) {
+      const { job } = await api.job(id);
+      if (!current()) return;
+      if (job.id !== id || job.kind !== expected.kind || job.projectId !== projectId ||
+          job.artifactId !== artifactId || job.baseWorkspaceVersion !== expected.baseWorkspaceVersion ||
+          (expected.kind === "outline" && (job.inputRefs.analysisId !== expected.analysisId ||
+            job.inputRefs.briefId !== expected.briefId))) {
+        setError("workspace_conflict");
+        return;
+      }
+      if (job.status === "failed" || job.status === "cancelled") {
+        if (expected.kind === "analysis") attemptRef.current = null;
+        else setOutlineJobId(null);
+        setError(job.error?.code ?? "failed");
+        return;
+      }
+      if (job.status === "succeeded") {
+        if (job.result?.resourceType !== expected.kind || !job.result.id) {
+          setError("workspace_conflict");
+          return;
+        }
+        return job.result.id;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    if (current()) setError("unconfirmed");
+  }
+
   function analyse(input: Omit<ContentInput, "sourceId">, text: string) {
     return mutate(async (context, current) => {
       if (!context.canAnalyse || context !== loaded || outlineDirty || pendingSave || pendingAttempt || waiting) return;
@@ -879,60 +915,40 @@ export function usePlanning(projectId: string, artifactId: string) {
         (await api.createSource({title:"", text, parentSourceId:context.source?.id ?? null, idempotencyKey:keys.source})).source.id;
       if (!current()) return;
       const { job } = await api.analyse({...input, sourceId, baseWorkspaceVersion, idempotencyKey:keys.analyse});
-      const deadline = Date.now() + 180_000;
-      while (current() && Date.now() < deadline) {
-        const {job: result} = await api.job(job.id);
-        if (!current()) return;
-        if (result.projectId !== projectId || result.artifactId !== artifactId || result.kind !== "analysis" ||
-            result.id !== job.id || result.baseWorkspaceVersion !== baseWorkspaceVersion) {
-          setError("workspace_conflict");
-          return;
-        }
-        if (result.status === "failed" || result.status === "cancelled") {
-          attemptRef.current = null;
-          setError(result.error?.code ?? "failed");
-          return;
-        }
-        if (result.status !== "succeeded") {
-          await new Promise(resolve => setTimeout(resolve, 1500));
-          continue;
-        }
-        if (result.result?.resourceType !== "analysis") throw Error("Missing analysis");
-        const {analysis} = await api.analysis(result.result.id);
-        if (!current()) return;
-        if (analysis.id !== result.result.id || analysis.projectId !== projectId || analysis.artifactId !== artifactId ||
-            !analysis.evaluation || analysis.contentInput?.prompt !== input.prompt || analysis.contentInput.sourceId !== sourceId) {
-          setError("workspace_conflict");
-          return;
-        }
-        if (analysis.evaluation.decision === "clarify") {
-          setQuestion(analysis.evaluation.reason);
-          return;
-        }
-        const [{source}, {brief}] = await Promise.all([api.source(analysis.sourceId), api.brief(analysis.briefId)]);
-        if (!current()) return;
-        if (source.id !== analysis.sourceId || brief.id !== analysis.briefId ||
-            [source, brief].some(record => record.projectId !== projectId || record.artifactId !== artifactId)) {
-          setError("workspace_conflict");
-          return;
-        }
-        const request = bindBody(context.workspace, {
-          sourceId:source.id, briefId:brief.id, analysisId:analysis.id, idempotencyKey:keys.bind,
-        });
-        const {workspace} = await api.bind(request);
-        if (!current()) return;
-        if (!bindCommitted(workspace, request) || workspace.projectId !== projectId || workspace.artifactId !== artifactId) {
-          setError("workspace_conflict");
-          return;
-        }
-        applyBinding({...context, workspace, source, brief, active:analysis, directions:null, savedDirection:null});
-        setDrafts(savedDrafts(source, brief));
-        setDirectionDraft(null);
-        attemptRef.current = null;
-        if (state.current) await generateOutline(state.current, current, null);
+      const resultId = await pollResult(job.id, { kind: "analysis", baseWorkspaceVersion }, current);
+      if (!resultId || !current()) return;
+      const {analysis} = await api.analysis(resultId);
+      if (!current()) return;
+      if (analysis.id !== resultId || analysis.projectId !== projectId || analysis.artifactId !== artifactId ||
+          !analysis.evaluation || analysis.contentInput?.prompt !== input.prompt || analysis.contentInput.sourceId !== sourceId) {
+        setError("workspace_conflict");
         return;
       }
-      if (current()) setError("unconfirmed");
+      if (analysis.evaluation.decision === "clarify") {
+        setQuestion(analysis.evaluation.reason);
+        return;
+      }
+      const [{source}, {brief}] = await Promise.all([api.source(analysis.sourceId), api.brief(analysis.briefId)]);
+      if (!current()) return;
+      if (source.id !== analysis.sourceId || brief.id !== analysis.briefId ||
+          [source, brief].some(record => record.projectId !== projectId || record.artifactId !== artifactId)) {
+        setError("workspace_conflict");
+        return;
+      }
+      const request = bindBody(context.workspace, {
+        sourceId:source.id, briefId:brief.id, analysisId:analysis.id, idempotencyKey:keys.bind,
+      });
+      const {workspace} = await api.bind(request);
+      if (!current()) return;
+      if (!bindCommitted(workspace, request) || workspace.projectId !== projectId || workspace.artifactId !== artifactId) {
+        setError("workspace_conflict");
+        return;
+      }
+      applyBinding({...context, workspace, source, brief, active:analysis, directions:null, savedDirection:null});
+      setDrafts(savedDrafts(source, brief));
+      setDirectionDraft(null);
+      attemptRef.current = null;
+      if (state.current) await generateOutline(state.current, current, null);
     });
   }
 
@@ -951,44 +967,24 @@ export function usePlanning(projectId: string, artifactId: string) {
       const id = resume ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: crypto.randomUUID() })).job.id;
       if (!current()) return;
       setOutlineJobId(id);
-      const expiresAt = Date.now() + 180_000;
-      while (Date.now() < expiresAt) {
-        const { job: polled } = await api.job(id);
-        if (!current()) return;
-        if (polled.id !== id || polled.kind !== "outline" || polled.projectId !== projectId || polled.artifactId !== artifactId ||
-          polled.baseWorkspaceVersion !== inputs.baseWorkspaceVersion || polled.inputRefs.analysisId !== inputs.analysisId ||
-          polled.inputRefs.briefId !== inputs.briefId) {
-          setError("workspace_conflict");
-          return;
-        }
-        if (polled.status === "failed" || polled.status === "cancelled") {
-          setOutlineJobId(null);
-          setError(polled.error?.code ?? "failed");
-          return;
-        }
-        if (polled.status === "succeeded") {
-          if (polled.result?.resourceType !== "outline" || !polled.result.id) throw new Error("result");
-          const { outline, issues } = await api.outline(polled.result.id);
-          if (!current()) return;
-          if (!matchesOutline(outline, polled.result.id, context.workspace) || outline.status !== "draft") {
-            setError("workspace_conflict");
-            return;
-          }
-          setOutlineJobId(null);
-          setCandidateOutline(outline);
-          const draft = draftContent(outline);
-          setOutlineDraft(draft);
-          saveBackup(storageKey(context.userId, projectId, artifactId), {
-            outline: {draft, parentOutlineId:outline.id, baseVersion:context.workspace.version},
-          });
-          const next = { ...context, outlineIssues: issues ?? [] };
-          state.current = next;
-          setLoaded(next);
-          return;
-        }
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        if (!current()) return;
+      const resultId = await pollResult(id, { ...inputs, kind: "outline" }, current);
+      if (!resultId || !current()) return;
+      const { outline, issues } = await api.outline(resultId);
+      if (!current()) return;
+      if (!matchesOutline(outline, resultId, context.workspace) || outline.status !== "draft") {
+        setError("workspace_conflict");
+        return;
       }
+      setOutlineJobId(null);
+      setCandidateOutline(outline);
+      const draft = draftContent(outline);
+      setOutlineDraft(draft);
+      saveBackup(storageKey(context.userId, projectId, artifactId), {
+        outline: {draft, parentOutlineId:outline.id, baseVersion:context.workspace.version},
+      });
+      const next = { ...context, outlineIssues: issues ?? [] };
+      state.current = next;
+      setLoaded(next);
     } finally {
       if (current()) setOutlineWaiting(false);
     }

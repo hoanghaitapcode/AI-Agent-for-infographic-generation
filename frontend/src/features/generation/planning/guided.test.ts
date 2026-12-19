@@ -87,3 +87,33 @@ it("keeps workspace access separate from permission to submit analysis", async (
   await act(() => result.current.analyse(input, ""));
   expect(writes).toEqual([]);
 });
+
+it("reports unconfirmed when outline polling expires and resumes the same job", async () => {
+  const writes = fixture("proceed");
+  const { result } = renderHook(() => usePlanning("p", "a"));
+  await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
+  const respond = fetch;
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", async (path: string, options: RequestInit) => {
+      const response = await respond(path, options);
+      if (!path.endsWith("/jobs/outline")) return response;
+      const { job } = await response.json();
+      vi.setSystemTime(Date.now() + 180_000);
+      return Response.json({ job: { ...job, status: "running", result: null } });
+    });
+    await act(async () => {
+      const pending = result.current.analyse(input, "");
+      await vi.advanceTimersByTimeAsync(1500);
+      await pending;
+    });
+    expect(result.current.outlineInterrupted).toBe(true);
+    expect(result.current.error).toBe("unconfirmed");
+    vi.stubGlobal("fetch", respond);
+    await act(() => result.current.startOutlineJob());
+    expect(result.current.outlineDraft?.pages[0].title).toBe("Sports");
+    expect(writes.filter(path => path === "outline-jobs")).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
