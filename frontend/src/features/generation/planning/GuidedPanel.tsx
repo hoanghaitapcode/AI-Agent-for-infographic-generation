@@ -54,6 +54,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
 
   if (loading) return <p role="status">{t("loading")}</p>;
   if (!loaded) return <div role="alert">{t("errors.generic")} <Button variant="outline" onClick={p.reload}>{t("reload")}</Button></div>;
+  const evaluation = loaded.active?.evaluation;
   const resume = loaded.enabled && !stale && !p.outlineDraft && p.contentFirst && input;
   return <div className="grid min-w-0 gap-4">
     {!loaded.enabled ? <p role="status">{t("disabled")}</p> : <>
@@ -82,9 +83,20 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
       <Button variant="outline" disabled={busy} onClick={p.reload}>{t("reload")}</Button>
     </div>}
     {loaded.active && !busy && <div className="grid gap-1">
-      <h3 className="font-semibold">{loaded.active.topic}</h3>
-      <p>{loaded.active.mainMessage}</p>
-      {loaded.active.evaluation && <p className={styles.fieldHelp}>{loaded.active.evaluation.reason}</p>}
+      {!evaluation?.brief && <><h3 className="font-semibold">{loaded.active.topic}</h3><p>{loaded.active.mainMessage}</p></>}
+      {evaluation && <>
+        <strong>{g(evaluation.decision)}</strong>
+        <p className={styles.fieldHelp}>{evaluation.reason}</p>
+        {!!evaluation.missingAspects?.length && <p>{g("missing")} · {evaluation.missingAspects.join(", ")}</p>}
+        {evaluation.brief && <dl className="grid gap-1 text-sm">
+          {(["topic", "mainMessage", "audience", "goal", "contentLanguage"] as const).map(key =>
+            <div key={key}>
+              <dt className="inline font-semibold">{g(key)} · {g(evaluation.origins[key])}</dt>
+              <dd>{key === "topic" || key === "mainMessage" ? loaded.active?.[key] :
+                key === "goal" ? t(evaluation.brief.goal) : evaluation.brief[key]}</dd>
+            </div>)}
+        </dl>}
+      </>}
     </div>}
     {loaded.active && (p.outlineDraft || (resume && !busy)) && (
           <OutlineEditorPanel

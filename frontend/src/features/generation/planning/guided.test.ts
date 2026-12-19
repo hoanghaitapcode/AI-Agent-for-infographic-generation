@@ -28,7 +28,7 @@ function fixture(decision: string) {
       case "analysis": case "outline":
         if (path.includes("/jobs/")) return Response.json({job:job(endpoint)});
         return Response.json({[endpoint]:{...scope,...refs,id:endpoint,contentInput:{...input,sourceId:null},
-          evaluation:{decision,reason:"Which team?"}, status:"draft",pages:[{title:"Sports"}]}});
+          evaluation:{decision,reason:"Which team?"}, status:"draft",schemaVersion:"structured-v2",pagePlan:{budget:650},brief:{goal:"guide"},pages:[{title:"Sports"}]}});
       default: throw Error(path);
     }
   });
@@ -51,4 +51,12 @@ it("follows a single analysis through activation and content-first outline witho
   await act(() => result.current.analyse(input, ""));
   expect(writes).toEqual(["content-analysis-jobs", "workspace", "outline-jobs"]);
   expect(result.current.outlineDraft?.pages[0].title).toBe("Sports");
+});
+
+it("retains the server page plan and brief for a structured draft", async () => {
+  fixture("proceed");
+  const {result} = renderHook(() => usePlanning("p","a"));
+  await waitFor(() => expect(result.current.loaded?.enabled).toBe(true));
+  await act(() => result.current.analyse(input, ""));
+  expect(result.current.outlineDraft).toMatchObject({schemaVersion:"structured-v2",pagePlan:{budget:650},brief:{goal:"guide"}});
 });

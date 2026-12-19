@@ -30,6 +30,9 @@ export type Analysis = Snapshot & {
   evaluation?: {
     decision: "proceed" | "enrich" | "source-only" | "clarify";
     reason: string;
+    origins: Record<"topic" | "mainMessage" | "goal" | "audience" | "contentLanguage", "override" | "prompt" | "inferred">;
+    missingAspects: string[];
+    brief: ResolvedBrief;
   };
   sourceId: string;
   briefId: string;
@@ -86,13 +89,31 @@ export type Workspace = Scope & {
   outlineId: string | null;
   approvedOutlineId: string | null;
 };
+type ResolvedBrief = Omit<BriefContent, "contentLanguage"> & {contentLanguage: "vi" | "en"};
+type StructuredMetadata = {
+  schemaVersion?: "structured-v2";
+  brief?: ResolvedBrief;
+  pagePlan?: { suggestedPageCount:number; pageCount:number; budget:number; textMode:"standard"|"minimal"|"none"; reason:string };
+};
+export type PrintItem = {
+  id: string;
+  text: string;
+  origin: "source" | "ai_enriched" | "user_edited";
+  unitIds: string[];
+  preservedFactIds: string[];
+  evidence?: Evidence[];
+  aspect?: string;
+};
 export type OutlineSection = {
+  textLabels?: PrintItem[];
+  dialogues?: PrintItem[];
+  visualDescription?: string;
   id: string;
   heading: string;
   text: string;
   unitIds: string[];
   preservedFactIds: string[];
-  origin: "source" | "user";
+  origin: PrintItem["origin"] | "user";
 };
 
 export type OutlinePage = {
@@ -101,7 +122,7 @@ export type OutlinePage = {
   sections: OutlineSection[];
 };
 
-export type Outline = Snapshot & {
+export type Outline = Snapshot & StructuredMetadata & {
   status: "draft" | "approved";
   contentHash: string;
   sourceId: string;
@@ -128,7 +149,7 @@ export type OutlineIssue = {
   unitId?: string;
 };
 
-export type OutlineDraftContent = {
+export type OutlineDraftContent = StructuredMetadata & {
   pages: OutlinePage[];
   requiredUnitIds?: string[];
   omittedUnits?: { unitId: string; reason: string }[];

@@ -146,6 +146,11 @@ async function userId() {
   } finally { timed.finish(); }
 }
 
+function draftContent(outline: Outline): OutlineDraftContent {
+  const { schemaVersion, pagePlan, brief, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments } = outline;
+  return { schemaVersion, pagePlan, brief, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments };
+}
+
 export function usePlanning(projectId: string, artifactId: string) {
   const api = useMemo(() => planningApi({ projectId, artifactId }), [projectId, artifactId]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -280,13 +285,7 @@ export function usePlanning(projectId: string, artifactId: string) {
         if (restore && backupOutline.draft) {
           setOutlineDraft(backupOutline.draft);
         } else if (value.activeOutline) {
-          setOutlineDraft({
-            pages: value.activeOutline.pages,
-            requiredUnitIds: value.activeOutline.requiredUnitIds,
-            omittedUnits: value.activeOutline.omittedUnits,
-            repetitions: value.activeOutline.repetitions,
-            acknowledgments: value.activeOutline.acknowledgments,
-          });
+          setOutlineDraft(draftContent(value.activeOutline));
         } else {
           setOutlineDraft(null);
         }
@@ -649,6 +648,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     selectedDirectionId !== loaded.workspace.directionId));
 
   function updateOutlineDraft(next: OutlineDraftContent) {
+    if (next.pagePlan) next = {...next, pagePlan:{...next.pagePlan, pageCount:next.pages.length}};
     setOutlineDraft(next);
     const current = state.current;
     if (current) {
@@ -668,11 +668,16 @@ export function usePlanning(projectId: string, artifactId: string) {
     updateOutlineDraft({ ...outlineDraft, pages: nextPages });
   }
 
+  function newLabel(structured: boolean): Partial<OutlineSection> {
+    if (!structured) return {};
+    return {origin:"user_edited", textLabels:[{id:"label-" + crypto.randomUUID().slice(0, 12), text:"", unitIds:[], preservedFactIds:[], origin:"user_edited"}]};
+  }
+
   function addPage() {
     if (!outlineDraft || outlineDraft.pages.length >= 5) return;
     const newNum = outlineDraft.pages.length + 1;
     const newPage: OutlinePage = {
-      id: `page-${newNum}`,
+      id: `page-${crypto.randomUUID().slice(0, 8)}`,
       title: `Trang ${newNum}`,
       sections: [
         {
@@ -682,6 +687,7 @@ export function usePlanning(projectId: string, artifactId: string) {
           unitIds: [],
           preservedFactIds: [],
           origin: "user",
+          ...newLabel(!!outlineDraft.pagePlan),
         },
       ],
     };
@@ -717,6 +723,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       unitIds: [],
       preservedFactIds: [],
       origin: "user",
+      ...newLabel(!!outlineDraft.pagePlan),
     };
     const nextPages = outlineDraft.pages.map(p => p.id === pageId ? { ...p, sections: [...p.sections, newSec] } : p);
     updateOutlineDraft({ ...outlineDraft, pages: nextPages });
@@ -796,13 +803,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       state.current = nextLoaded;
       setLoaded(nextLoaded);
       setCandidateOutline(null);
-      setOutlineDraft({
-        pages: res.outline.pages,
-        requiredUnitIds: res.outline.requiredUnitIds,
-        omittedUnits: res.outline.omittedUnits,
-        repetitions: res.outline.repetitions,
-        acknowledgments: res.outline.acknowledgments,
-      });
+      setOutlineDraft(draftContent(res.outline));
       saveBackup(storageKey(context.userId, projectId, artifactId), {
         outline: undefined,
       });
@@ -951,13 +952,7 @@ export function usePlanning(projectId: string, artifactId: string) {
           }
           setOutlineJobId(null);
           setCandidateOutline(outline);
-          const draft = {
-            pages: outline.pages,
-            requiredUnitIds: outline.requiredUnitIds,
-            omittedUnits: outline.omittedUnits,
-            repetitions: outline.repetitions,
-            acknowledgments: outline.acknowledgments,
-          };
+          const draft = draftContent(outline);
           setOutlineDraft(draft);
           saveBackup(storageKey(context.userId, projectId, artifactId), {
             outline: {draft, parentOutlineId:outline.id, baseVersion:context.workspace.version},
