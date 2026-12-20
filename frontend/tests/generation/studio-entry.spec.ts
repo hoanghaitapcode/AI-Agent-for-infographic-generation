@@ -17,13 +17,16 @@ async function mockStudio(page: Page, existing = false) {
   let version = existing ? 1 : 0;
   const analysisJob = {...job,id:"analysis-job",result:{resourceType:"analysis",id:"analysis"}};
   const outlineJob = {...job,id:"outline-job",kind:"outline",inputRefs:refs,baseWorkspaceVersion:1,result:{resourceType:"outline",id:"outline"}};
-  const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFactIds:[]};
+  const evidence = [{sourceId:"source",start:0,end:8,quote:"Kick-off"}];
+  const unit = {id:"event",text:"Opening event",priority:"required",evidence,facts:[{id:"fact",literal:"Kick-off"}]};
+  const line = {id:"line",text:"Kick-off",origin:"source",unitIds:["event"],preservedFactIds:["fact"],evidence};
   const brief = {audience:"Fans",goal:"guide",contentLanguage:"en",detail:"standard",desiredPageCount:"auto",mustKeepNotes:[]};
   let saved: unknown;
   const savedWorkspace = {...bound,version:2,outlineId:"saved"};
+  const initialLine = existing ? line : {...line,unitIds:[],preservedFactIds:[],evidence:[]};
   const content = {schemaVersion:"structured-v2",brief,pagePlan:{budget:650,pageCount:1,reason:"One page"},
-    pages:[{id:"p1", title:"Sport", sections:[{...line,id:"s1",text:"",heading:"",textLabels:[line]}]}]};
-  const history = { ...line, id:"history", text:"Founded in 1901", origin:"ai_enriched" };
+    pages:[{id:"p1", title:"Sport", sections:[{...initialLine,id:"s1",text:"",heading:"",textLabels:[initialLine]}]}]};
+  const history = { unitIds:[],preservedFactIds:[], id:"history", text:"Founded in 1901", origin:"ai_enriched" };
   const first = content.pages[0];
   const second = {id:"p2", title:"History", sections:[{...history,id:"s2",heading:"",text:"",textLabels:[history]}]};
   const original = existing ? {...content, pages:[{...first,sections:[...first.sections,...second.sections]}]} : content;
@@ -49,10 +52,10 @@ async function mockStudio(page: Page, existing = false) {
     }
     if (path.endsWith("/jobs/analysis-job") || (path.endsWith("/content-analysis-jobs") && artifact.prompt === "Football clubs")) return send({job:{...analysisJob,baseWorkspaceVersion:version}});
     if (path.endsWith("/analyses/analysis")) return send({analysis:{...scope,...refs,id:"analysis",contentInput:{prompt:artifact.prompt, sourceId:null},
-      units:[], ambiguities:[], unmetMustKeepNotes:[], topic:"Football clubs", mainMessage:"Team sports",
+      units:existing ? [unit] : [], ambiguities:[], unmetMustKeepNotes:[], topic:"Football clubs", mainMessage:"Team sports",
       evaluation:{decision:"enrich",reason:"Few details",origins:{topic:"prompt",mainMessage:"inferred",goal:"inferred",audience:"inferred",contentLanguage:"inferred"},
         brief:{audience:"Fans",goal:"guide",contentLanguage:"en"}}}});
-    if (path.endsWith("/sources/source")) return send({source:{...scope,id:"source",text:artifact.prompt}});
+    if (path.endsWith("/sources/source")) return send({source:{...scope,id:"source",text:existing ? "Kick-off" : artifact.prompt}});
     if (path.endsWith("/briefs/brief")) return send({brief:{...scope,id:"brief",mustKeepNotes:[]}});
     if (path.endsWith("/outline-jobs") || path.endsWith("/jobs/outline-job")) return send({job:outlineJob});
     if (path.endsWith("/outlines/outline")) return send({outline:{...scope,...refs,...original,id:"outline",status:"draft"},issues:[]});
@@ -162,5 +165,29 @@ test("Cancel a split, then apply it and save the keyboard page order", async ({p
   await review.click();
   await expect(titles.first()).toHaveValue("History");
   await expect(titles.nth(1)).toHaveValue("Sport");
+  await expect(page.getByRole("link",{name:"Page 2 · 1"})).toHaveAttribute("href","#section-s1");
   expect(writes).toEqual(["preview","preview","outline-drafts"]);
+});
+
+test("A missing fact follows its section while an unsourced note has a separate warning", async ({page,context,baseURL}) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  await mockStudio(page, true);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByRole("button",{name:"Review content first"}).click();
+  await page.getByRole("button",{name:"Add image",exact:true}).click();
+  const first = page.getByRole("article",{name:"Image 1"});
+  const second = page.getByRole("article",{name:"Image 2"});
+  await first.getByRole("textbox",{name:/Text label/}).first().fill("Opening");
+  const warning = "Missing fact “Kick-off”";
+  await expect(first.getByRole("alert").filter({hasText:warning})).toBeVisible();
+  await first.getByRole("combobox",{name:/Move to image/}).first().press("ArrowDown");
+  await expect(second.getByRole("alert").filter({hasText:warning})).toBeVisible();
+  await expect(first.getByText(warning)).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Page 2 · 2"})).toHaveAttribute("href","#section-s1");
+  await page.getByRole("textbox",{name:/Must-keep notes/}).fill("Stadium");
+  await expect(page.getByText("No evidence for “Stadium”")).toBeVisible();
+  await expect(page.getByText("Missing required unit: Opening event")).toBeVisible();
+  await second.getByRole("textbox",{name:/Text label/}).nth(1).fill("Kick-off");
+  await expect(page.getByText(warning)).toHaveCount(0);
+  await expect(page.getByText("No evidence for “Stadium”")).toBeVisible();
 });
