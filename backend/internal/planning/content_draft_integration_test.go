@@ -416,6 +416,21 @@ func TestIntegrationContentDraftRecovery(t *testing.T) {
 	}), http.StatusCreated)
 
 	// The worker loses its provider after admission. A new request can retry.
+	calls := 0
+	service.provider = scriptedAnalysisProvider{complete: func(context.Context, AnalysisRequest) (AnalysisResponse, error) {
+		calls++
+		return AnalysisResponse{}, &AnalysisError{Code: "provider_unavailable", Retryable: true}
+	}}
+	analysis := decodeOutlineJobResponse(t, planningTestRequest(t, ctx, router, sc, "POST", "/content-analysis-jobs", map[string]any{
+		"prompt": "Câu lạc bộ Real Madrid", "sourceId": nil, "locale": "vi", "outputLanguage": "vi", "sourceOnly": false,
+		"overrides": map[string]any{}, "baseWorkspaceVersion": active.Version, "idempotencyKey": newID(),
+	}))
+	resultFailure := runDraftJob(t, service, router, sc, analysis.ID)
+	var jobs int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE project_id=$1", sc.project).Scan(&jobs); err != nil || jobs != 0 || calls != 1 || resultFailure.Error == nil || resultFailure.Error.Code != "provider_unavailable" {
+		t.Fatalf("analysis failure=%+v text=%d jobs=%d err=%v", resultFailure.Error, calls, jobs, err)
+	}
+	service.provider = MockAnalysisProvider{}
 	pending := enqueue(active)
 	service.SetOutlineProvider(nil)
 	failed := runDraftJob(t, service, router, sc, pending.ID)

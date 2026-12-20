@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/testutil"
 )
@@ -233,6 +234,32 @@ func TestGuidedStyleAfterRemovingAI(t *testing.T) {
 	assertPlanningError(t, b.post(), 409, "workspace_conflict")
 	if b.count("SELECT count(*) FROM jobs WHERE project_id=$1", b.sc.project) != 2 {
 		t.Fatal("stale generation created another job")
+	}
+}
+
+func TestQuickWithGuidedDraft(t *testing.T) {
+	b := newPersonalBatch(t, imagebilling.OpenAI)
+	b.restart(true, true)
+	o, ws := guidedDraft(t, b, 1)
+	// Seed the empty project with a single unlocked image frame, as in Quick HTTP.
+	if _, err := b.pool.Exec(b.ctx, `UPDATE documents SET spec=jsonb_set(spec,'{elements}','[{"id":"target","kind":"image","locks":{"content":false}}]') WHERE id=$1`, b.sc.artifact); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := b.document(b.sc.artifact.String())
+	params := images.GenerateImageParams{
+		OwnerID: b.sc.owner.String(), ProjectID: b.sc.project.String(), ArtifactID: b.sc.artifact.String(),
+		TargetID: doc.Elements[0].ID, BaseRevision: int64(doc.Revision), IdempotencyKey: newID().String(),
+		Prompt: "Bóng đá", DesignLocale: "vi", ImageBilling: &b.billing,
+	}
+	if _, err := b.images.GenerateImageAdvanced(b.ctx, params); err != nil {
+		t.Fatal(err)
+	}
+	b.runOne()
+	reloaded, _ := decodeOutlineGetResponse(t, b.request(b.sc, "GET", "/outlines/"+o.ID, nil))
+	current := decodeWorkspaceResponse(t, b.request(b.sc, "GET", "/workspace", nil))
+	if !reflect.DeepEqual(o, reloaded) || !reflect.DeepEqual(ws, current) || b.personal.submits() != 1 || b.adapter.submits() != 0 ||
+		b.count("SELECT count(*) FROM jobs WHERE project_id=$1", b.sc.project) != 1 || b.count("SELECT count(*) FROM generation_batches WHERE project_id=$1", b.sc.project) != 0 {
+		t.Fatal("Quick changed guided state or dispatch count")
 	}
 }
 

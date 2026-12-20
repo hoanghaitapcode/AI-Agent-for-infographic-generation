@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -20,20 +21,34 @@ import (
 	"infocraft.local/api/internal/testutil"
 )
 
-type studioCountingAnalyzer struct{ calls int }
+type studioCountingAnalyzer struct {
+	calls            int
+	entered, release chan struct{}
+}
 
 func (a *studioCountingAnalyzer) Analyze(ctx context.Context, in promptpipeline.Input) (promptpipeline.Design, error) {
 	a.calls++
+	if in.Prompt == "Gợi ý chậm" {
+		close(a.entered)
+		select {
+		case <-a.release:
+			return promptpipeline.Design{}, context.DeadlineExceeded
+		case <-time.After(10 * time.Second):
+			return promptpipeline.Design{}, context.Canceled
+		}
+	}
 	return (promptpipeline.MockAnalyzer{}).Analyze(ctx, in)
 }
 
 func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
-	t.Run("suggest-openai", func(t *testing.T) { runQuickFixture(t, imagebilling.OpenAI, true) })
-	t.Run("suggest-gemini", func(t *testing.T) { runQuickFixture(t, imagebilling.Gemini, true) })
-	t.Run("manual-gemini", func(t *testing.T) { runQuickFixture(t, imagebilling.Gemini, false) })
+	const source = "Hoạt động tái chế: 120 hộ gia đình tham gia tại 3 điểm thu gom."
+	t.Run("suggest-openai", func(t *testing.T) { runQuickFixture(t, imagebilling.OpenAI, true, source) })
+	t.Run("suggest-gemini", func(t *testing.T) { runQuickFixture(t, imagebilling.Gemini, true, source) })
+	t.Run("manual-gemini", func(t *testing.T) { runQuickFixture(t, imagebilling.Gemini, false, "Bóng đá") })
+	t.Run("enhanced-gemini", func(t *testing.T) { runQuickFixture(t, imagebilling.Gemini, false, "Bóng đá trên sân cỏ") })
 }
 
-func runQuickFixture(t *testing.T, provider imagebilling.Provider, suggest bool) {
+func runQuickFixture(t *testing.T, provider imagebilling.Provider, suggest bool, text string) {
 	pool := testutil.Database(t)
 	ctx := context.Background()
 	owner := testutil.Owner(t, pool)
@@ -48,7 +63,7 @@ func runQuickFixture(t *testing.T, provider imagebilling.Provider, suggest bool)
 
 	repo := NewDBRepository(pool)
 	store := NewFileStore(t.TempDir(), "/api/v1/assets/")
-	analyzer := &studioCountingAnalyzer{}
+	analyzer := &studioCountingAnalyzer{entered: make(chan struct{}), release: make(chan struct{})}
 	platform := &noPlatformExecutor{}
 	vault := &fakeBillingVault{owner: testutil.ID(owner), provider: credentials.ProviderOpenAI, apiKey: "fixture-credential", id: "account-credential-id"}
 	if provider == imagebilling.Gemini {
@@ -101,10 +116,8 @@ func runQuickFixture(t *testing.T, provider imagebilling.Provider, suggest bool)
 		}
 	}
 
-	text := "Bóng đá"
 	wantCalls := 0
 	if suggest {
-		text = "Hoạt động tái chế: 120 hộ gia đình tham gia tại 3 điểm thu gom."
 		wantCalls = 1
 	}
 	_, firstRouter := newService()
@@ -143,8 +156,28 @@ func runQuickFixture(t *testing.T, provider imagebilling.Provider, suggest bool)
 	if provider == imagebilling.OpenAI {
 		generate["analysisId"] = legacyID
 	}
+	done := make(chan int, 1)
+	if suggest {
+		req := httptest.NewRequest("POST", "/projects/"+project+"/images/suggest-designs", strings.NewReader(`{"prompt":"Gợi ý chậm","locale":"vi"}`))
+		req.Header.Set("Content-Type", "application/json")
+		go func() {
+			out := httptest.NewRecorder()
+			firstRouter.ServeHTTP(out, req.WithContext(identity.WithUserID(req.Context(), owner)))
+			done <- out.Code
+		}()
+		select {
+		case <-analyzer.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing cache miss")
+		}
+		wantCalls++
+	}
 	do(firstRouter, owner, http.MethodPost, generatePath, generate, http.StatusAccepted, &accepted)
 	if suggest {
+		close(analyzer.release)
+		if status := <-done; status != http.StatusServiceUnavailable {
+			t.Fatalf("delayed Suggest timeout returned %d", status)
+		}
 		// A later suggestion with different copy cannot change the queued attempt.
 		do(firstRouter, owner, http.MethodPost, "/projects/"+project+"/images/suggest-designs", map[string]string{"prompt": "Bản thay thế", "locale": "vi"}, http.StatusOK, nil)
 		wantCalls++
@@ -162,7 +195,7 @@ func runQuickFixture(t *testing.T, provider imagebilling.Provider, suggest bool)
 	if finished.Status != "succeeded" || len(sent) != 1 || analyzer.calls != wantCalls || platform.calls != 0 || !sent[0].Compiled {
 		t.Fatalf("job status=%s, image calls=%d, analysis calls=%d, platform calls=%d", finished.Status, len(sent), analyzer.calls, platform.calls)
 	}
-	if !strings.Contains(sent[0].Prompt, text) || strings.Contains(sent[0].Prompt, "Bản thay thế") || (legacyID != "" && strings.Contains(sent[0].Prompt, legacyID)) {
+	if !strings.Contains(sent[0].Prompt, text) || (text == "Bóng đá" && strings.Contains(sent[0].Prompt, "trên sân cỏ")) || strings.Contains(sent[0].Prompt, "Gợi ý chậm") || strings.Contains(sent[0].Prompt, "Bản thay thế") || (legacyID != "" && strings.Contains(sent[0].Prompt, legacyID)) {
 		t.Fatal("queued input changed or included analysis ID")
 	}
 	for _, want := range []string{"Dashboard", "craft-handmade", "Text Placement:"} {
