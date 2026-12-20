@@ -244,6 +244,8 @@ export function planningApi({ projectId, artifactId }: Scope) {
     directions: (id: string) => request<{ directionSet: DirectionSet }>(`/direction-sets/${encodeURIComponent(id)}`),
     enqueueOutline: (body: OutlineJobRequest) => request<{ job: Job }>("/outline-jobs", "POST", body),
     outline: (id: string) => request<{ outline: Outline; issues: OutlineIssue[] | null }>(`/outlines/${encodeURIComponent(id)}`),
+    suggestDesigns: (id: string, body: {contentHash:string; baseWorkspaceVersion:number; locale:"vi"|"en"; catalogVersion:string}) =>
+      request<Record<string, unknown>>(`/outlines/${encodeURIComponent(id)}/suggest-designs`, "POST", body),
     preview: (id: string, body: Partial<Supplement> & {pageCount:number}) =>
       request<OutlinePreview>(`/outlines/${encodeURIComponent(id)}/preview`, "POST", body),
     saveOutlineDraft: (body: SaveOutlineDraftRequest) =>

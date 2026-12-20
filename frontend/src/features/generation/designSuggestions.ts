@@ -26,22 +26,31 @@ export function readDesignReview(value: unknown, layouts: ImageLayout[], styles:
     throw new TypeError("Expected three design recommendations");
   }
 
+  const designs = validDesigns(recommendations, layouts, styles);
+  if (designs.length !== 3) throw new TypeError("Invalid or duplicate design recommendation");
+  return { analysisId: analysisId || undefined, designs, source: fallback ? "rules" : "server" };
+}
+
+export function validDesigns(recommendations: unknown[], layouts: ImageLayout[], styles: VisualStyle[]): Design[] {
   const seen = new Set<string>();
-  const designs = recommendations.map(item => {
+  const designs: Design[] = [];
+  for (const item of recommendations) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const { layoutId, variantId, styleId, reason } = readJsonObject(item);
     const layout = layouts.find(option => option.id === layoutId);
     const variant = layout?.variants?.find(option => option.id === variantId);
     const style = styles.find(option => option.id === styleId);
     if (!layout || (variantId != null && !variant) || !style || !/^[a-z0-9-]+$/.test(style.id) ||
         typeof reason !== "string" || !reason.trim()) {
-      throw new TypeError("Invalid design recommendation");
+      continue;
     }
     const key = JSON.stringify([layout.id, variant?.id, style.id]);
-    if (seen.has(key)) throw new TypeError("Duplicate design recommendation");
+    if (seen.has(key)) continue;
     seen.add(key);
-    return { layout, variant, style, reason: reason.trim() };
-  });
-  return { analysisId: analysisId || undefined, designs, source: fallback ? "rules" : "server" };
+    designs.push({ layout, variant, style, reason: reason.trim() });
+    if (designs.length === 3) break;
+  }
+  return designs;
 }
 
 export async function suggestDesigns(

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import type { NavigationState } from "@/types/navigation";
 import { PreviewChanges } from "./PreviewChanges";
+import { GuidedDesigns } from "./GuidedDesigns";
 import { OutlineEditorPanel } from "./OutlineEditorPanel";
 import { usePlanning } from "./usePlanning";
 import type { ResolvedBrief } from "./api";
@@ -77,6 +78,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   if (!loaded) return <div role="alert">{t("errors.generic")} <Button variant="outline" onClick={p.reload}>{t("reload")}</Button></div>;
   const evaluation = loaded.active?.evaluation;
   const draft = p.outlineDraft;
+  const approved = loaded.activeOutline;
   const brief = draft?.brief ?? evaluation?.brief;
   function updateBrief(patch: Partial<ResolvedBrief>) {
     if (draft && brief) p.updateOutlineDraft({...draft, brief:{...brief,...patch}, ...(patch.mustKeepNotes && {acknowledgments:[]})});
@@ -186,5 +188,9 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         onUpdateSection={p.updateSection}
       />
     )}
+    {loaded.enabled && p.contentFirst && !dirty && !blocked && !stale && approved?.status === "approved" &&
+      approved.id === loaded.workspace.approvedOutlineId && approved.contentHash &&
+      <GuidedDesigns key={JSON.stringify([approved.id, approved.contentHash, loaded.workspace.version, locale])}
+        outline={approved} version={loaded.workspace.version} locale={locale} disabled={locked || busy} />}
   </div>;
 }

@@ -5,7 +5,7 @@ const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
 const project = { id:projectId, name:"Project", createdAt:"2026-10-25T00:00:00Z", updatedAt:"2026-10-25T00:00:00Z" };
 
-async function mockStudio(page: Page, existing = false) {
+async function mockStudio(page: Page, existing: boolean | "approved" = false) {
   const artifact = {...project, id:artifactId, projectId, prompt:existing ? "Football clubs" : "Football", revision:1};
   const writes:string[] = [];
   const scope = {projectId, artifactId};
@@ -30,6 +30,12 @@ async function mockStudio(page: Page, existing = false) {
   const first = content.pages[0];
   const second = {id:"p2", title:"History", sections:[{...history,id:"s2",heading:"",text:"",textLabels:[history]}]};
   const original = existing ? {...content, pages:[{...first,sections:[...first.sections,...second.sections]}]} : content;
+  if (existing === "approved") {
+    const approved = {...scope,...refs,...content,id:"saved",status:"approved",acknowledgments:[],contentHash:"saved-hash",contentHashVersion:"v2"};
+    saved = approved;
+    savedWorkspace.approvedOutlineId = "saved";
+    savedWorkspace.version = 3;
+  }
   await page.route("**/api/v1/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -84,6 +90,85 @@ async function mockStudio(page: Page, existing = false) {
   });
   return writes;
 }
+
+const recommendations = [
+  {layoutId:"linear-progression",variantId:"process",styleId:"chalkboard",reason:"Show each step"},
+  {layoutId:"bento-grid",styleId:"origami",reason:"Separate the topics"},
+  {layoutId:"hub-spoke",styleId:"technical-schematic",reason:"Group related ideas"},
+];
+
+async function approvedStudio(page: Page) {
+  const writes = await mockStudio(page, "approved");
+  const preset = (id:string) => ({id,en:id,vi:id,instruction:id});
+  const layouts = [{...preset("linear-progression"),variants:["process","timeline"].map(preset)},preset("bento-grid"),preset("hub-spoke")];
+  const styles = ["chalkboard","origami","technical-schematic","kawaii"].map(id => ({...preset(id),group:1,recommendedLayout:"bento-grid"}));
+  await page.route("**/capabilities", route => route.fulfill({json:{providerMode:"mock",imageGeneration:{available:true,providerMode:"mock",layouts,styles}}}));
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByRole("button",{name:"Review content first"}).click();
+  return writes;
+}
+
+test("Guided designs use approved content and keep manual choices separate from the text", async ({page,context,baseURL}) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  await page.route("**/planning/outlines/saved/suggest-designs", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({baseWorkspaceVersion:3,contentHash:"saved-hash",locale:"en",catalogVersion:"guided-v1"});
+    return route.fulfill({json:{...body,approvedOutlineId:"saved",recommendations}});
+  });
+  const writes = await approvedStudio(page);
+  await expect(page.getByText("3 matching designs")).toBeVisible();
+  for (const item of recommendations) await expect(page.getByText(item.reason)).toBeVisible();
+  await page.getByText("Show each step").click();
+  const variant = page.getByRole("combobox",{name:"Layout variant"});
+  await expect(variant).toHaveValue("process");
+  await expect(variant.locator("option[value=timeline]")).toHaveCount(0);
+  await page.getByRole("combobox",{name:"Infographic layout"}).selectOption("bento-grid");
+  await expect(variant).toHaveCount(0);
+  await expect(page.getByRole("textbox",{name:/Text label/})).toHaveValue("Kick-off");
+  expect(writes).toEqual(["suggest-designs"]);
+});
+
+test("Guided designs keep manual selection through timeout, empty, stale and partial replies", async ({page,context,baseURL}) => {
+  await page.setViewportSize({width:390,height:844});
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  let attempt = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {release = resolve;});
+  await page.route("**/planning/outlines/saved/suggest-designs", async route => {
+    const data = {...route.request().postDataJSON(),approvedOutlineId:"saved"};
+    switch (++attempt) {
+      case 1: return route.abort("timedout");
+      case 2: return route.fulfill({json:{...data,recommendations:[]}});
+      case 3: return route.fulfill({json:{...data,approvedOutlineId:"old",recommendations}});
+      default:
+        await pending;
+        return route.fulfill({json:{...data,recommendations:[recommendations[0],recommendations[0],{...recommendations[1],variantId:"process"}]}});
+    }
+  });
+  const writes = await approvedStudio(page);
+  const retry = page.getByRole("button",{name:"Retry suggestions"});
+  const layout = page.getByRole("combobox",{name:"Infographic layout"});
+  await expect(retry).toBeVisible({timeout:5000});
+  await layout.selectOption("hub-spoke");
+  await retry.click();
+  await expect(page.getByText("No matching designs. Choose a layout and style below.")).toBeVisible();
+  await retry.click();
+  await expect(page.getByText("Suggestions unavailable. Choose a layout and style below.")).toBeVisible();
+  await retry.click();
+  await expect.poll(() => attempt).toBe(4);
+  await layout.selectOption("bento-grid");
+  await page.getByRole("button",{name:/View all \(4\)/}).click();
+  const gallery = page.getByRole("dialog");
+  await gallery.getByRole("button",{name:"kawaii"}).click();
+  await gallery.getByRole("button",{name:"Apply"}).click();
+  release();
+  await expect(page.getByText("1 matching design",{exact:true})).toBeVisible();
+  await expect(layout).toHaveValue("bento-grid");
+  await expect(page.getByRole("button",{name:"kawaii"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByText("Content approved",{exact:true})).toBeVisible();
+  expect(writes).toEqual(Array(4).fill("suggest-designs"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
 
 for (const width of [1366, 390]) test("Studio shares input and keeps Guided state at " + width, async ({page, context, baseURL}) => {
   await page.setViewportSize({width, height:844});
