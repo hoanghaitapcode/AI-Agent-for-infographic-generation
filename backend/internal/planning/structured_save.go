@@ -42,6 +42,10 @@ func validateStructured(parent *Outline, c *OutlineContent) error {
 			}
 		}
 	}
+	originals := map[string]PrintItem{}
+	for _, it := range parent.SourceItems {
+		originals[it.ID] = it
+	}
 	seen := map[string]bool{}
 	valid := func(id string) bool {
 		if !localIDPattern.MatchString(id) || seen[id] {
@@ -81,6 +85,12 @@ func validateStructured(parent *Outline, c *OutlineContent) error {
 						return invalidRequest("Invalid print item.")
 					}
 					prev, ok := lines[it.ID]
+					if original, known := originals[it.ID]; known && (!ok || it.Origin == "source" && it.Text == original.Text) {
+						if it.Text != original.Text {
+							return errReferences
+						}
+						prev, ok = original, true
+					}
 					if !slices.Equal(prev.UnitIDs, it.UnitIDs) || !slices.Equal(prev.PreservedFactIDs, it.PreservedFactIDs) || !slices.Equal(prev.Evidence, it.Evidence) || prev.Aspect != it.Aspect {
 						return errReferences
 					}
@@ -99,4 +109,22 @@ func validateStructured(parent *Outline, c *OutlineContent) error {
 		}
 	}
 	return nil
+}
+
+// Upgrade older structured parents on save using only persisted data.
+func (o *Outline) ensureSourceItems(analysis Analysis) {
+	if o == nil || o.SchemaVersion != structuredVersion || o.PagePlan == nil || o.PagePlan.Mode == "none" || len(o.SourceItems) > 0 || analysis.Evaluation == nil {
+		return
+	}
+	o.SourceItems, _ = sourceItems(analysis, o.PagePlan.Mode)
+	for _, page := range o.Pages {
+		for _, section := range page.Sections {
+			for _, item := range sectionItems(section) {
+				if strings.HasPrefix(item.ID, "extra-") && len(item.Evidence) == 1 {
+					item.Text, item.Origin = item.Evidence[0].Quote, "source"
+					o.SourceItems = append(o.SourceItems, item)
+				}
+			}
+		}
+	}
 }

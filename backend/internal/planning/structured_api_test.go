@@ -37,6 +37,7 @@ func TestStructuredLifecycle(t *testing.T) {
 	}
 	o := load(oid)
 	save := func(c OutlineContent) []Issue {
+		c.SourceItems = nil // Only the server retains originals.
 		resp := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": c, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
 		var issues []Issue
 		o, ws, issues = decodeOutlineMutationResponse(t, resp, 201)
@@ -48,6 +49,7 @@ func TestStructuredLifecycle(t *testing.T) {
 	if o.SchemaVersion != structuredVersion || o.Pages[0].Sections[1].TextLabels[0].Origin != "ai_enriched" {
 		t.Fatal(o)
 	}
+	original := o.Pages[0].Sections[0].TextLabels[0]
 	before := o.ContentHash
 	o.Brief.Goal, o.Brief.Audience = "guide", "Fans"
 	o.Brief.Topic, o.Brief.MainMessage = "Madrid", "Fans unite"
@@ -121,6 +123,27 @@ func TestStructuredLifecycle(t *testing.T) {
 	if len(suggestions) != 1 || len(o.Pages[0].Sections) != 2 {
 		t.Fatal(suggestions, o)
 	}
+	stadium := o.Pages[0].Sections[1].TextLabels[0]
+	o.Brief.MustKeepNotes = []string{"Santiago Bernabéu"}
+	o.Pages[0].Sections = []OutlineSection{{ID: "empty", Heading: "Title"}}
+	issues = save(content())
+	if has("missing_source") || !has("missing_coverage") {
+		t.Fatal(issues)
+	}
+	restore := func(item PrintItem) OutlineSection {
+		return OutlineSection{ID: "restored-" + item.ID, TextLabels: []PrintItem{item}}
+	}
+	o.Pages[0].Sections = []OutlineSection{restore(original), restore(stadium)}
+	o.Pages[0].Sections[0].TextLabels[0].Text = "fake"
+	forged := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": content(), "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
+	if forged.Code < 400 || forged.Code >= 500 {
+		t.Fatal(forged.Code)
+	}
+	o.Pages[0].Sections[0].TextLabels[0] = original
+	issues = save(content())
+	if has("missing_coverage") || has("missing_source") || o.Pages[0].Sections[0].TextLabels[0].Origin != "source" {
+		t.Fatal(issues)
+	}
 	o.Pages[0].Sections[1].TextLabels[0].Evidence[0].Quote = "fake"
 	bad := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": content(), "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
 	if bad.Code < 400 || bad.Code >= 500 {
@@ -167,6 +190,7 @@ func stageReplacement(t *testing.T, saved bool) {
 	}
 	o := load(oid)
 	save := func(c OutlineContent) []Issue {
+		c.SourceItems = nil // Only the server retains originals.
 		resp := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": c, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
 		var issues []Issue
 		o, ws, issues = decodeOutlineMutationResponse(t, resp, 201)

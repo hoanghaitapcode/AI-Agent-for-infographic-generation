@@ -330,6 +330,7 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			}
 		}
 
+		parentSnapshot.ensureSourceItems(analysis)
 		if input.Content.Supplement != nil {
 			if parentSnapshot == nil || parentSnapshot.SchemaVersion != structuredVersion {
 				return outlineMutationResult{}, errReferences
@@ -863,7 +864,7 @@ func prepareDraft(analysis Analysis, parentSnapshot *Outline, content *OutlineCo
 		}
 		return structuredIssues(analysis, *content), nil
 	}
-	if content.SchemaVersion != "" || content.PagePlan != nil || content.Brief != nil {
+	if len(content.SourceItems) != 0 || content.SchemaVersion != "" || content.PagePlan != nil || content.Brief != nil {
 		return nil, errReferences
 	}
 	for _, p := range content.Pages {

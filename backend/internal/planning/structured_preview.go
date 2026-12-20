@@ -178,6 +178,9 @@ func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline
 		if hi-lo > 2000 || total >= MaxSectionsTotal {
 			return nil, nil, invalidRequest("Split the supplementary text into shorter sections.")
 		}
+		if o.PagePlan.Mode != "none" && !slices.ContainsFunc(o.SourceItems, func(old PrintItem) bool { return old.ID == it.ID }) {
+			o.SourceItems = append(o.SourceItems, it)
+		}
 		s := itemSection(it)
 		if o.PagePlan.Mode == "none" {
 			s.TextLabels = nil

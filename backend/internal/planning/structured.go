@@ -12,6 +12,8 @@ import (
 const structuredVersion = "structured-v2"
 
 type StructuredMetadata struct {
+	// Server-owned originals survive edits and deletion of printable lines.
+	SourceItems   []PrintItem   `json:"sourceItems,omitempty"`
 	SchemaVersion string        `json:"schemaVersion,omitempty"`
 	PagePlan      *PagePlan     `json:"pagePlan,omitempty"`
 	Brief         *briefContent `json:"brief,omitempty"`
@@ -80,31 +82,10 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 	if o := in.Analysis.ContentInput; o != nil && o.Overrides.TextMode != "" {
 		mode = o.Overrides.TextMode
 	}
-	var items []PrintItem
-	seen := map[string]int{}
-	var required []string
-	for i, u := range in.Analysis.Units {
-		if u.Priority == "required" {
-			required = append(required, u.ID)
-		} else if mode == "minimal" && len(items) > 0 {
-			continue
-		}
-		if len(u.Facts) > 0 || in.Analysis.Evaluation.SourceOnly || in.Analysis.Evaluation.Decision == "source-only" {
-			u = literalUnit(u)
-		}
-		k := keyText(u.Text)
-		j, ok := seen[k]
-		if !ok {
-			j = len(items)
-			seen[k] = j
-			items = append(items, PrintItem{ID: fmt.Sprintf("label-%d", i+1), Text: u.Text, Origin: "source", PreservedFactIDs: []string{}})
-		}
-		it := &items[j]
-		it.UnitIDs = append(it.UnitIDs, u.ID)
-		it.Evidence = append(it.Evidence, u.Evidence...)
-		for _, f := range u.Facts {
-			it.PreservedFactIDs = append(it.PreservedFactIDs, f.ID)
-		}
+	items, required := sourceItems(in.Analysis, mode)
+	originals := slices.Clone(items)
+	if mode == "none" {
+		originals = nil
 	}
 	if mode == "minimal" && len(ai) > 1 {
 		ai = ai[:1]
@@ -162,7 +143,7 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 	if o := in.Analysis.ContentInput; o != nil && o.Locale == "en" {
 		reason = fmt.Sprintf("%d ideas, %d required, %d characters, up to %d characters per page.", len(sections), len(required), size, budget)
 	}
-	c := OutlineContent{StructuredMetadata: StructuredMetadata{SchemaVersion: structuredVersion, Brief: &in.Brief, PagePlan: &PagePlan{suggested, count, reason, mode, budget}}, RequiredUnitIDs: required, OmittedUnits: []OmittedUnit{}, Repetitions: []RepetitionUnit{}, Acknowledgments: []string{}}
+	c := OutlineContent{StructuredMetadata: StructuredMetadata{SchemaVersion: structuredVersion, SourceItems: originals, Brief: &in.Brief, PagePlan: &PagePlan{suggested, count, reason, mode, budget}}, RequiredUnitIDs: required, OmittedUnits: []OmittedUnit{}, Repetitions: []RepetitionUnit{}, Acknowledgments: []string{}}
 	c.Pages = distribute(nil, sections, count, title)
 	if title != "" && !strings.Contains(keyText(in.SourceText), keyText(title)) {
 		if in.Analysis.Evaluation.SourceOnly || in.Analysis.Evaluation.Decision == "source-only" {
@@ -322,7 +303,9 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 
 func noteIssue(a Analysis, c OutlineContent, note string) Issue {
 	contains := func(e Evidence) bool { return strings.Contains(e.Quote, note) }
-	sourced, supplied := false, false
+	sourced, supplied := slices.ContainsFunc(c.SourceItems, func(it PrintItem) bool {
+		return slices.ContainsFunc(it.Evidence, contains)
+	}), false
 	for _, u := range a.Units {
 		// Existing mapped notes are checked on the required unit itself.
 		// Indices refer to the original Brief, even after reordering.
@@ -408,4 +391,34 @@ func literalUnit(u Unit) Unit {
 		u.Text = strings.Join(quotes, " ")
 	}
 	return u
+}
+
+func sourceItems(analysis Analysis, mode string) ([]PrintItem, []string) {
+	var items []PrintItem
+	seen := map[string]int{}
+	var required []string
+	for i, u := range analysis.Units {
+		if u.Priority == "required" {
+			required = append(required, u.ID)
+		} else if mode == "minimal" && len(items) > 0 {
+			continue
+		}
+		if len(u.Facts) > 0 || analysis.Evaluation.SourceOnly || analysis.Evaluation.Decision == "source-only" {
+			u = literalUnit(u)
+		}
+		k := keyText(u.Text)
+		j, ok := seen[k]
+		if !ok {
+			j = len(items)
+			seen[k] = j
+			items = append(items, PrintItem{ID: fmt.Sprintf("label-%d", i+1), Text: u.Text, Origin: "source", PreservedFactIDs: []string{}})
+		}
+		it := &items[j]
+		it.UnitIDs = append(it.UnitIDs, u.ID)
+		it.Evidence = append(it.Evidence, u.Evidence...)
+		for _, f := range u.Facts {
+			it.PreservedFactIDs = append(it.PreservedFactIDs, f.ID)
+		}
+	}
+	return items, required
 }
