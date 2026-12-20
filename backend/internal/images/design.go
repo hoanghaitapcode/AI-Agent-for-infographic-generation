@@ -66,7 +66,9 @@ func prepareImageRequest(job *Job) (GenerateRequest, error) {
 	}
 	var prompt string
 	var err error
-	if design.Approved != nil {
+	if design.Approved != nil && design.Approved.FrozenPrompt != "" {
+		prompt = design.Approved.FrozenPrompt
+	} else if design.Approved != nil {
 		prompt, err = promptpipeline.CompilePrompt(job.Selection, "2:3", *design.Approved)
 	} else {
 		prompt, err = promptpipeline.CompileQuickPrompt(promptpipeline.Input{

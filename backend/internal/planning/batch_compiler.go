@@ -25,6 +25,7 @@ const (
 // generation reads. Field names follow the shared Outline contract, so a stored
 // snapshot decodes into it directly; unknown fields are ignored.
 type ApprovedOutline struct {
+	StructuredMetadata
 	ID             string        `json:"id"`
 	Status         string        `json:"status"`
 	ContentHash    string        `json:"contentHash"`
@@ -191,6 +192,56 @@ func CompileBatchPrompts(in BatchCompileInput) ([]CompiledPage, error) {
 				DesignContext: fmt.Sprintf("Trang %d/%d. Thông điệp: %s. Mục tiêu: %s. Đối tượng: %s. Định dạng: %s. Gợi ý mặc định từ outline: %s, bảng màu %s.", index+1, len(pages), mainMessage, goal, audience, format, style, palette),
 			},
 		})
+	}
+	return compiled, nil
+}
+
+// CompileGuidedPrompts freezes the provider request before any page is queued.
+// The short job prompt is also used as editable artifact copy. It never feeds
+// analysis, and the provider receives only the compiled snapshot.
+func CompileGuidedPrompts(outline ApprovedOutline, design layouts.Selection, aspectRatio string) ([]CompiledPage, error) {
+	plan := outline.PagePlan
+	if outline.Status != "approved" || outline.SchemaVersion != structuredVersion || plan == nil || outline.Brief == nil || !validLanguage(outline.Brief.ContentLanguage) || len(outline.Pages) < 1 || len(outline.Pages) > batchMaxPages || plan.Count != len(outline.Pages) || design.LayoutID == "" {
+		return nil, invalidOutline("Choose a supported approved snapshot and design.")
+	}
+	compiled := make([]CompiledPage, 0, len(outline.Pages))
+	seen := map[string]bool{}
+	for index, page := range outline.Pages {
+		if page.ID == "" || seen[page.ID] {
+			return nil, invalidOutline("Each approved page needs a unique ID.")
+		}
+		seen[page.ID] = true
+		content := promptpipeline.StructuredContent{Title: page.Title, Language: outline.Brief.ContentLanguage, TextMode: plan.Mode}
+		lines := []string{page.Title}
+		for _, section := range page.Sections {
+			s := promptpipeline.Section{ID: section.ID, Heading: section.Heading, VisualDescription: section.VisualDescription}
+			for _, item := range section.PrintLabels() {
+				s.TextLabels = append(s.TextLabels, item.Text)
+			}
+			for _, item := range section.Dialogues {
+				s.Dialogues = append(s.Dialogues, item.Text)
+			}
+			lines = append(lines, s.Heading)
+			lines = append(lines, s.TextLabels...)
+			lines = append(lines, s.Dialogues...)
+			content.Sections = append(content.Sections, s)
+		}
+		snapshot := promptpipeline.PromptDesign{StructuredContent: content}
+		prompt, err := promptpipeline.CompilePrompt(design, aspectRatio, snapshot)
+		if err != nil {
+			return nil, invalidOutline("The reviewed page cannot be compiled with this design.")
+		}
+		snapshot.FrozenPrompt = prompt
+		title := page.Title
+		if strings.TrimSpace(title) == "" {
+			title = fmt.Sprintf("Page %d", index+1)
+		}
+		summary := strings.TrimSpace(strings.Join(lines, "\n"))
+		if summary == "" {
+			summary = title
+		}
+		sum := sha256.Sum256([]byte(summary))
+		compiled = append(compiled, CompiledPage{LayoutID: design.LayoutID, PageID: page.ID, Title: title, Prompt: summary, PromptHash: hex.EncodeToString(sum[:]), DesignSnapshot: snapshot})
 	}
 	return compiled, nil
 }

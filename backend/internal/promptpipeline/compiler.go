@@ -8,8 +8,8 @@ import (
 	"sync"
 	"text/template"
 
-	"infocraft.local/api/internal/promptpipeline/references"
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline/references"
 )
 
 const CompilerVersion = 1
@@ -17,6 +17,7 @@ const CompilerVersion = 1
 var ErrInvalidPromptDesign = errors.New("invalid prompt design")
 
 type PromptDesign struct {
+	FrozenPrompt      string            `json:"frozenPrompt,omitempty"`
 	StructuredContent StructuredContent `json:"structuredContent"`
 	PreservedFacts    []string          `json:"preservedFacts,omitempty"`
 	DesignContext     string            `json:"designContext,omitempty"`
