@@ -22,9 +22,10 @@ const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 type PageState = Record<string, unknown> & { pageId: string; state: string };
 type Batch = Record<string, unknown> & { status: string; pages: PageState[] };
 
+const pageIds = ["_page-1", "-page-2"];
 function batchPage(index: number, values: Record<string, unknown> = {}): PageState {
   return {
-    pageId: `page-${index + 1}`, index, title: ["Sort waste at home", "Bring waste to the collection point with a very long descriptive title"][index],
+    pageId: pageIds[index], index, title: ["Sort waste at home", "Bring waste to the collection point with a very long descriptive title"][index],
     outputArtifactId: outputs[index], targetId: "page-image", baseRevision: 2, prompt: "prompt", promptHash: "0".repeat(64),
     attempt: 0, maxAttempts: 3, idempotencyKey: null, imageJobId: null, assetId: null, state: "pending", error: null,
     application: "none", appliedRevision: null, ...values,
@@ -40,7 +41,8 @@ const ready = (index: number, values: Record<string, unknown> = {}) => batchPage
 
 async function batchFixture(page: Page, initial: Batch | null, providerMode = "mock", outlineStatus: "approved" | "draft" = "approved", byokProviders?: string[]) {
   const scope = { projectId, artifactId, createdAt };
-  const state = { batch: initial, posts: [] as { path: string; body: Record<string, unknown> }[], unhandled: [] as string[], revision: 2 };
+  const revisions = [2, 2];
+  const state = { batch: initial, posts: [] as { path: string; body: Record<string, unknown> }[], unhandled: [] as string[] };
   const workspace = {
     projectId, artifactId, version: 6, sourceId, briefId, analysisId, directionSetId: setId, directionId: "list",
     outlineId, approvedOutlineId: outlineStatus === "approved" ? outlineId : null,
@@ -64,8 +66,8 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
       ...scope, id: outlineId, status: outlineStatus, contentHash: "hash-1", sourceId, briefId, analysisId,
       directionSetId: setId, directionId: "list", style: "friendly", palette: "green",
       pages: [
-        { id: "page-1", title: "Sort", sections: [{ id: "s1", heading: "Sort waste", text, unitIds: ["u0"], preservedFactIds: [], origin: "source" }] },
-        { id: "page-2", title: "Bring", sections: [{ id: "s2", heading: "Bring waste", text: "Bring waste to the collection point.", unitIds: [], preservedFactIds: [], origin: "user" }] },
+        { id: pageIds[0], title: "Sort", sections: [{ id: "s1", heading: "Sort waste", text, unitIds: ["u0"], preservedFactIds: [], origin: "source" }] },
+        { id: pageIds[1], title: "Bring", sections: [{ id: "s2", heading: "Bring waste", text: "Bring waste to the collection point.", unitIds: [], preservedFactIds: [], origin: "user" }] },
       ],
       requiredUnitIds: ["u0"], omittedUnits: [], repetitions: [], acknowledgments: ["custom_content"],
     }, issues: [] },
@@ -81,7 +83,8 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
     if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: projectId, displayName: "Alex", email: "alex@example.com" } } });
     if (path === projectPath) return route.fulfill({ json: { project: { id: projectId, name: "Recycling", createdAt, updatedAt: createdAt } } });
     if (path === `${projectPath}/artifacts`) return route.fulfill({ json: { items: [{ id: artifactId, projectId, name: "Article", prompt: "", revision: 1, updatedAt: createdAt }] } });
-    if (path === `${projectPath}/artifacts/${outputs[0]}` && method === "GET") return route.fulfill({ json: { artifact: { id: outputs[0], revision: state.revision }, document: {} } });
+    const target = outputs.findIndex(id => path === `${projectPath}/artifacts/${id}`);
+    if (target >= 0 && method === "GET") return route.fulfill({ json: { artifact: { id: outputs[target], revision: revisions[target] }, document: {} } });
     if (assets.some(id => path === `/api/v1/assets/${id}`)) return route.fulfill({ contentType: "image/png", body: pixel });
     const suffix = path.startsWith(planningPath) ? path.slice(planningPath.length) : "";
     if (method === "GET" && suffix in json) return route.fulfill({ json: json[suffix] });
@@ -98,10 +101,11 @@ async function batchFixture(page: Page, initial: Batch | null, providerMode = "m
         };
         return route.fulfill({ status: 202, json: { batch: state.batch } });
       }
-      if (suffix === `/generation-batches/${batchId}/pages/page-1/apply`) {
-        expect(body).toMatchObject({ baseRevision: state.revision });
-        state.revision++;
-        state.batch = { ...state.batch!, pages: state.batch!.pages.map(item => item.pageId === "page-1" ? { ...item, application: "applied", appliedRevision: state.revision } : item) };
+      const index = state.batch?.pages.findIndex(item => suffix === `/generation-batches/${batchId}/pages/${item.pageId}/apply`) ?? -1;
+      if (index >= 0) {
+        expect(body).toMatchObject({ baseRevision: revisions[index] });
+        revisions[index]++;
+        state.batch = { ...state.batch!, pages: state.batch!.pages.map((item, i) => i === index ? { ...item, application: "applied", appliedRevision: revisions[index] } : item) };
         return route.fulfill({ json: { batch: state.batch, document: {} } });
       }
       if (suffix === `/generation-batches/${batchId}/controls` && body.action === "retry_page") {
@@ -125,9 +129,11 @@ test("mobile outline review keeps actions visible and returns keyboard focus", a
     { name: "infocraft_theme", value: "dark", url: baseURL! },
   ]);
   await page.setViewportSize({ width: 390, height: 570 });
-  await batchFixture(page, null, "mock", "draft");
+  const state = await batchFixture(page, null, "mock", "draft");
   await page.goto(routePath);
   const trigger = page.getByRole("button", { name: "Approve outline", exact: true });
+  await expect(trigger).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate 2 images" })).toHaveCount(0);
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Review before approval" });
   const confirm = dialog.getByRole("button", { name: "Confirm approval" });
@@ -138,6 +144,7 @@ test("mobile outline review keeps actions visible and returns keyboard focus", a
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
+  expect(state.posts).toEqual([]);
   await trigger.press("Enter");
   await expect(confirm).toBeDisabled();
 });
@@ -181,6 +188,8 @@ test("an approved outline is generated after confirmation, restored on reload an
   await expect(panel.getByText("Generating image", { exact: true })).toBeVisible();
   expect(state.posts).toHaveLength(1);
 
+  await page.reload();
+  await expect(panel.getByText("Generating image", { exact: true })).toBeVisible();
   // The server finishes the run; the page only reads the batch.
   state.batch = batchOf("completed", [ready(0), ready(1)]);
   await expect(panel.getByText("2 of 2 images generated")).toBeVisible();
@@ -197,7 +206,15 @@ test("an approved outline is generated after confirmation, restored on reload an
   await confirm.getByRole("button", { name: "Save image" }).click();
   await expect(panel.getByText("Saved to design")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Save image to design" })).toHaveCount(1);
-  expect(state.posts.map(post => post.path)).toEqual(["/generation-batches", `/generation-batches/${batchId}/pages/page-1/apply`]);
+  await panel.getByRole("button", { name: "Save image to design" }).click();
+  await expect(confirm).toContainText("Bring waste");
+  await confirm.getByRole("button", { name: "Save image" }).click();
+  await expect(panel.getByText("Saved to design")).toHaveCount(2);
+  expect(state.posts.map(post => post.path)).toEqual([
+    "/generation-batches",
+    `/generation-batches/${batchId}/pages/_page-1/apply`,
+    `/generation-batches/${batchId}/pages/-page-2/apply`,
+  ]);
   expect(state.unhandled).toEqual([]);
 });
 
@@ -228,7 +245,7 @@ test("mobile dark: a failed page is retried and an unknown outcome is ended from
   await retry.focus();
   await page.keyboard.press("Enter");
   await expect(panel.getByText("Đang tạo", { exact: true })).toBeVisible();
-  expect(state.posts.at(-1)).toMatchObject({ body: { action: "retry_page", pageId: "page-2" } });
+  expect(state.posts.at(-1)).toMatchObject({ body: { action: "retry_page", pageId: "-page-2" } });
 
   // The provider outcome of the retried page becomes unknown.
   const unknown = batchPage(1, { state: "unknown", attempt: 2, error: { code: "provider_outcome_unknown", message: "unknown", retryable: false } });

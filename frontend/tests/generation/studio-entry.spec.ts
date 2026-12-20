@@ -1,3 +1,4 @@
+import { expectSampleGrid } from "./sample-grid";
 import { expect, test, type Page } from "../fixtures";
 import sample from "../../../docs/contracts/fixtures/document-example.json";
 
@@ -135,6 +136,7 @@ test("Guided designs use approved content and keep manual choices separate from 
   await page.getByRole("combobox",{name:"Infographic layout"}).selectOption("bento-grid");
   await expect(variant).toHaveCount(0);
   await page.getByRole("button",{name:"Compare 9 samples"}).click({timeout:3000});
+  await expectSampleGrid(page, "Kick-off");
   await page.getByLabel("Sample ratio").selectOption("9:16");
   await page.getByRole("button",{name:"Hub & Spoke · Blueprint"}).click();
   await expect(page.getByRole("combobox",{name:"Infographic layout"})).toHaveValue("hub-spoke");

@@ -1,3 +1,4 @@
+import { expectSampleGrid } from "./sample-grid";
 import { expect, test } from "../fixtures";
 import sample from "../../../docs/contracts/fixtures/document-example.json";
 
@@ -31,22 +32,7 @@ for (const width of [390, 1440]) test("Quick compares local samples without AI a
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   const preview = page.getByRole("region", { name: "Design preview" });
   await preview.getByRole("button", { name: "Compare 9 samples" }).click({ timeout: 15000 });
-  const images = preview.getByRole("img");
-  await expect(images).toHaveCount(9);
-  for (const ratio of ["1:1", "4:5", "9:16", "16:9"]) {
-    await preview.getByLabel("Sample ratio").selectOption(ratio);
-    const dimensions = await images.evaluateAll(nodes => Promise.all(nodes.map(async node => {
-      const image = node as HTMLImageElement;
-      await image.decode();
-      return [image.naturalWidth, image.naturalHeight, image.clientWidth > 0 && image.clientHeight > 0];
-    })));
-    const [w, h] = ratio.split(":").map(Number);
-    for (const [x, y, visible] of dimensions) {
-      expect(visible).toBe(true);
-      expect(Number(x) * h).toBe(Number(y) * w);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  }
+  await expectSampleGrid(page, "Football clubs");
   expect(writes).toEqual([]);
   await preview.getByRole("button", { name: /Process.*Chalkboard/ }).click();
   await expect(page.getByLabel("Infographic layout")).toHaveValue("linear-progression");
