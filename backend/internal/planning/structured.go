@@ -249,9 +249,9 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 	issues := []Issue{}
 	covered := map[string]bool{}
 	locations := map[string]Issue{}
-	facts := map[string][]Fact{}
+	units := map[string]Unit{}
 	for _, u := range a.Units {
-		facts[u.ID] = u.Facts
+		units[u.ID] = u
 	}
 	for _, p := range c.Pages {
 		size := utf8.RuneCountInString(p.Title)
@@ -267,11 +267,15 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 				size += utf8.RuneCountInString(it.Text)
 				if it.Origin != "source" {
 					issues = append(issues, Issue{Code: it.Origin + "_review", Severity: "warning", PageID: p.ID, SectionID: s.ID, Message: "Kiểm tra ý chưa xác minh: " + it.Text})
-					continue
 				}
 				for _, id := range it.UnitIDs {
+					locations[id] = Issue{PageID: p.ID, SectionID: s.ID}
+					u := units[id]
 					ok := len(it.Evidence) > 0
-					for _, f := range facts[id] {
+					if it.Origin != "source" && len(u.Facts) == 0 {
+						ok = ok && u.Text != "" && strings.Contains(it.Text, u.Text)
+					}
+					for _, f := range u.Facts {
 						ok = ok && strings.Contains(it.Text, f.Literal)
 					}
 					if ok {
@@ -306,12 +310,53 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 		}
 		issues = append(issues, issue)
 	}
-	for _, idx := range a.UnmetMustKeepNotes {
-		if idx >= 0 && c.Brief != nil && idx < len(c.Brief.MustKeepNotes) {
-			issues = append(issues, Issue{Code: "missing_source", Severity: "error", Message: "Bổ sung nguồn: " + c.Brief.MustKeepNotes[idx]})
+	if c.Brief != nil {
+		for _, note := range c.Brief.MustKeepNotes {
+			if issue := noteIssue(a, c, note); issue.Code != "" {
+				issues = append(issues, issue)
+			}
 		}
 	}
 	return issues
+}
+
+func noteIssue(a Analysis, c OutlineContent, note string) Issue {
+	contains := func(e Evidence) bool { return strings.Contains(e.Quote, note) }
+	sourced, supplied := false, false
+	for _, u := range a.Units {
+		// Existing mapped notes are checked on the required unit itself.
+		// Indices refer to the original Brief, even after reordering.
+		for _, i := range u.MustKeepIndexes {
+			if a.Evaluation != nil && i >= 0 && i < len(a.Evaluation.Brief.MustKeepNotes) && a.Evaluation.Brief.MustKeepNotes[i] == note {
+				return Issue{}
+			}
+		}
+		sourced = sourced || slices.ContainsFunc(u.Evidence, contains)
+	}
+	issue := Issue{Severity: "error"}
+	for _, p := range c.Pages {
+		for _, s := range p.Sections {
+			for _, it := range sectionItems(s) {
+				printed := strings.Contains(it.Text, note)
+				if slices.ContainsFunc(it.Evidence, contains) {
+					if printed {
+						return Issue{}
+					}
+					sourced = true
+					issue.PageID, issue.SectionID = p.ID, s.ID
+				}
+				supplied = supplied || printed && it.Origin == "user_edited"
+			}
+		}
+	}
+	if sourced {
+		issue.Code, issue.Message = "missing_coverage", "Khôi phục ý bắt buộc: "+note
+		return issue
+	}
+	if supplied && slices.Contains(c.Acknowledgments, "unmet_notes") {
+		return Issue{}
+	}
+	return Issue{Code: "missing_source", Severity: "error", Message: "Bổ sung nguồn: " + note}
 }
 
 // PrintLabels exposes one copy of legacy text without rewriting its snapshot.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/testutil"
+	"slices"
 	"testing"
 )
 
@@ -61,6 +62,29 @@ func TestStructuredLifecycle(t *testing.T) {
 	if len(issues) < 3 || o.Pages[0].Sections[1].TextLabels[0].Origin != "user_edited" || o.Pages[0].Sections[0].Origin != "ai_enriched" {
 		t.Fatal(issues, o)
 	}
+	o.Brief.MustKeepNotes = []string{"Sửa tay"}
+	has := func(code string) bool {
+		return slices.ContainsFunc(issues, func(i Issue) bool { return i.Code == code })
+	}
+	issues = save(content())
+	if !has("missing_source") || !has("missing_coverage") {
+		t.Fatalf("expected separate evidence and coverage blockers: %+v", issues)
+	}
+	confirmed := content()
+	confirmed.Acknowledgments = []string{"unmet_notes"}
+	issues = save(confirmed)
+	if has("missing_source") || !has("user_edited_review") || !has("missing_coverage") {
+		t.Fatalf("confirmation must retain origin warning and coverage blocker: %+v", issues)
+	}
+	o.Pages[0].Sections[1].TextLabels[0].Text = "Sửa tay Real Madrid"
+	confirmed = content()
+	confirmed.Acknowledgments = []string{"unmet_notes"}
+	issues = save(confirmed)
+	if has("missing_coverage") || !has("user_edited_review") {
+		t.Fatalf("restored literal lost its coverage or provenance: %+v", issues)
+	}
+	o.Pages[0].Sections[1].TextLabels[0].Text = "Sửa tay"
+	save(content())
 
 	extra, err := svc.createSource(ctx, sc, newID(), sourceInput{Title: "Sân", Text: "Sân nhà Santiago Bernabéu. Ý khác. Sân nhà Santiago Bernabéu."})
 	if err != nil {
