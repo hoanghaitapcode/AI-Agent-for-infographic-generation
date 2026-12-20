@@ -125,11 +125,13 @@ export type OutlineSection = {
 export type OutlinePage = {
   id: string;
   title: string;
+  titleOrigin?: OutlineSection["origin"];
   sections: OutlineSection[];
 };
 
 export type Outline = Snapshot & StructuredMetadata & {
   status: "draft" | "approved";
+  contentHashVersion?: "v2";
   contentHash: string;
   sourceId: string;
   briefId: string;

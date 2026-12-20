@@ -869,20 +869,44 @@ export function usePlanning(projectId: string, artifactId: string) {
     return succeeded;
   }
 
+  const approvalWrite = useRef<{payload:string; key:string} | null>(null);
+
   async function approveOutline(acknowledgments: string[]): Promise<boolean> {
     const activeId = state.current?.activeOutline?.id;
     if (!activeId || outlineDirty || proposal || error === "workspace_conflict" ||
         state.current?.outlineIssues.some(issue => issue.severity === "error")) return false;
     let succeeded = false;
     await mutate(async (context, current) => {
-      if (!context.activeOutline) return;
-      const res = await api.approveOutline(context.activeOutline.id, {
-        contentHash: context.activeOutline.contentHash,
-        baseWorkspaceVersion: context.workspace.version,
-        acknowledgments,
-        idempotencyKey: crypto.randomUUID(),
+      const outline = context.activeOutline;
+      if (context !== loaded || !outline || outline.status !== "draft" ||
+          context.workspace.outlineId !== activeId || !matchesOutline(outline, activeId, context.workspace)) {
+        setError("workspace_conflict");
+        return;
+      }
+      const body = {contentHash:outline.contentHash, baseWorkspaceVersion:context.workspace.version, acknowledgments};
+      const payload = JSON.stringify([activeId, body]);
+      if (approvalWrite.current?.payload !== payload) {
+        approvalWrite.current = {payload, key:crypto.randomUUID()};
+      }
+      const res = await api.approveOutline(activeId, {
+        ...body, idempotencyKey:approvalWrite.current.key,
+      }).catch(issue => {
+        if (requestRejected(issue)) approvalWrite.current = null;
+        if (issue instanceof APIError && issue.status === 409 && issue.code !== "request_in_progress") {
+          if (current()) setError("workspace_conflict");
+          return null;
+        }
+        throw issue;
       });
-      if (!current()) return;
+      if (!current() || !res) return;
+      approvalWrite.current = null;
+      if (res.workspace.version <= context.workspace.version || res.workspace.outlineId !== activeId ||
+          res.workspace.approvedOutlineId !== activeId || res.outline.status !== "approved" ||
+          res.outline.contentHash !== outline.contentHash || !matchesOutline(res.outline, activeId, context.workspace) ||
+          !matchesOutline(res.outline, activeId, res.workspace)) {
+        setError("workspace_conflict");
+        return;
+      }
       const nextLoaded: Loaded = {
         ...context,
         workspace: res.workspace,
@@ -891,6 +915,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       };
       state.current = nextLoaded;
       setLoaded(nextLoaded);
+      setOutlineDraft(draftContent(res.outline));
       succeeded = true;
     });
     return succeeded;

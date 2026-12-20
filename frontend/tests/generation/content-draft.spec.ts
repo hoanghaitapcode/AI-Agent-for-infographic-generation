@@ -82,7 +82,7 @@ async function contentDraftFixture(page: Page) {
       const edited = body.content.pages[1].sections[2];
       if (edited) edited.origin = "user";
       const saved = {
-        outline: { ...candidate, ...body.content, id: draftId, parentOutlineId: candidateId, contentHash: "hash-2" },
+        outline: { ...candidate, ...body.content, id: draftId, parentOutlineId: candidateId, contentHash: "hash-2", contentHashVersion:"v2" },
         issues: edited
           ? [{ code: "user_origin_review", severity: "warning", pageId: "return", sectionId: "s1", message: "Edited section" }]
           : body.content.pages[0].sections.length === 1
@@ -120,7 +120,7 @@ test("active analysis can become an editable draft without a presentation", asyn
   await expect(second.getByLabel("Section text").nth(2)).toHaveValue("Dry the glass.");
   await second.getByText("Linked source points").nth(2).click();
   await expect(second.getByText("Keep glass dry.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Approve outline" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve outline" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Generate 2 images" })).toHaveCount(0);
   expect(writes).toEqual(["/outline-jobs", "/outline-drafts"]);
 });
@@ -137,7 +137,7 @@ test("a candidate can be saved immediately or edited and saved with incomplete c
   await expect(save).toBeDisabled();
   await page.reload();
   await expect(page.getByText("Missing required unit: Sort paper.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Approve outline" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve outline" })).toBeDisabled();
   expect(writes).toEqual(["/outline-jobs", "/outline-drafts"]);
 });
 

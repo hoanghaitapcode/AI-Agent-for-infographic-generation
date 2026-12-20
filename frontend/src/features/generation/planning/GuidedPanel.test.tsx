@@ -6,7 +6,7 @@ import { APIError } from "@/lib/api/client";
 
 const api = vi.hoisted(() => ({
   workspace: vi.fn(), source: vi.fn(), brief: vi.fn(), analysis: vi.fn(), outline: vi.fn(),
-  saveOutlineDraft: vi.fn(), analyse: vi.fn(), bind: vi.fn(), enqueueOutline: vi.fn(),
+  approveOutline: vi.fn(), saveOutlineDraft: vi.fn(), analyse: vi.fn(), bind: vi.fn(), enqueueOutline: vi.fn(),
   job: vi.fn(), jobs: vi.fn().mockResolvedValue({items:[]}),
 }));
 vi.mock("./api", () => ({planningApi: () => api}));
@@ -27,7 +27,7 @@ const brief = {audience:"Fans", goal:"guide", contentLanguage:"en", mustKeepNote
 const analysis = {...scope, ...refs, id:"analysis", topic:"Sport", mainMessage:"Game", contentInput:{prompt:"Game",sourceId:null,overrides:{}},
   units:[], evaluation:{brief, decision:"enrich", reason:"More details", origins:{topic:"prompt",mainMessage:"inferred",goal:"inferred",audience:"inferred",contentLanguage:"inferred"}}};
 const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFactIds:[]};
-const outline = {...scope,...refs,id:"original",status:"draft",brief:{...brief,topic:"Sport",mainMessage:"Game"},schemaVersion:"structured-v2",pagePlan:{budget:650,pageCount:1,reason:"One page"},
+const outline = {...scope,...refs,id:"original",contentHash:"reviewed",status:"draft",brief:{...brief,topic:"Sport",mainMessage:"Game"},schemaVersion:"structured-v2",pagePlan:{budget:650,pageCount:1,reason:"One page"},
   pages:[{id:"p1", title:"Sport", sections:[{...line,id:"s1",text:"",heading:"",textLabels:[line]}]}]};
 
 it("restores deleted required and supplementary lines and shows covered note locations", async () => {
@@ -77,6 +77,45 @@ it("saves a changed goal alongside the working text without analysing again", as
   }));
   expect(screen.getByDisplayValue("Half time")).toBeTruthy();
   expect(api.analyse).not.toHaveBeenCalled();
+});
+
+it("requires confirmation of edited lines before approving a saved revision without a design", async () => {
+  open();
+  const edited = {...line,origin:"user_edited",text:"Second half"};
+  const saved = {...outline,pages:[{...outline.pages[0],sections:[{...outline.pages[0].sections[0],textLabels:[edited]}]}]};
+  api.outline.mockResolvedValue({outline:saved,issues:[]});
+  api.approveOutline.mockResolvedValue({outline:{...saved,status:"approved",acknowledgments:["custom_content"]},issues:[],
+    workspace:{...workspace,version:3,approvedOutlineId:"original"}});
+  fireEvent.click(await screen.findByRole("button",{name:"Duyệt dàn ý"}));
+  expect(screen.getByRole("dialog").textContent).toContain("Second half");
+  const confirm = screen.getByRole("button",{name:"Xác nhận duyệt"});
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox",{name:/Tôi xác nhận các mục/}));
+  fireEvent.click(confirm);
+  expect(await screen.findByText("Đã duyệt nội dung")).toBeTruthy();
+  expect(api.approveOutline).toHaveBeenCalledWith("original",{
+    baseWorkspaceVersion:2,contentHash:"reviewed",acknowledgments:["custom_content"],idempotencyKey:expect.any(String)
+  });
+  fireEvent.change(screen.getByDisplayValue("Fans"),{target:{value:"Players"}});
+  expect(screen.queryByText("Đã duyệt nội dung")).toBeNull();
+  expect(screen.getByText("Nội dung đã thay đổi. Hãy lưu và duyệt lại.")).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Duyệt dàn ý"}).hasAttribute("disabled")).toBe(true);
+});
+
+it("retries the same approval after a lost response and requires a reload on stale content", async () => {
+  open();
+  api.approveOutline.mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new APIError(409,"content_hash_mismatch","Changed"));
+  fireEvent.click(await screen.findByRole("button",{name:"Duyệt dàn ý"}));
+  fireEvent.click(screen.getByRole("button",{name:"Xác nhận duyệt"}));
+  await screen.findByText(/Chưa duyệt được dàn ý/);
+  fireEvent.click(screen.getByRole("button",{name:"Xác nhận duyệt"}));
+  await waitFor(() => expect(api.approveOutline).toHaveBeenCalledTimes(2));
+  expect(api.approveOutline.mock.calls[1]).toEqual(api.approveOutline.mock.calls[0]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button",{name:"Duyệt dàn ý"}).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"Tải bản đã lưu"}));
+  expect((await screen.findByRole("button",{name:"Duyệt dàn ý"})).hasAttribute("disabled")).toBe(false);
 });
 
 function stageProposal() {

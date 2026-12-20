@@ -160,6 +160,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
     {loaded.active && (p.outlineDraft || (resume && !busy)) && (
       <OutlineEditorPanel
         contentFirst={p.contentFirst}
+        approvalStale={stale || blocked || !!p.proposal}
         outlineDraft={p.outlineDraft}
         activeOutline={loaded.activeOutline}
         candidateOutline={p.candidateOutline}

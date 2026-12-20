@@ -1,7 +1,7 @@
 "use client";
 
 import { EvidenceExcerpt } from "./EvidenceExcerpt";
-import { copySize, reviewCoverage, restoreLine } from "./reviewCoverage";
+import { copySize, reviewCoverage, restoreLine, sectionItems } from "./reviewCoverage";
 import { EvidenceQuotes } from "./EvidenceQuotes";
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -24,6 +24,7 @@ type OutlineEditorPanelProps = {
   source?: Source | null;
   onDraftChange?: (draft: OutlineDraftContent) => void;
   contentFirst?: boolean;
+  approvalStale?: boolean;
   outlineDraft: OutlineDraftContent | null;
   activeOutline: Outline | null;
   candidateOutline: Outline | null;
@@ -52,6 +53,7 @@ const emptyPages: OutlineDraftContent["pages"] = [];
 export function OutlineEditorPanel({
   source, onDraftChange,
   contentFirst = false,
+  approvalStale = false,
   outlineDraft,
   activeOutline,
   candidateOutline,
@@ -85,7 +87,7 @@ export function OutlineEditorPanel({
   const [approvalFailed, setApprovalFailed] = useState(false);
 
   const pages = outlineDraft?.pages ?? emptyPages;
-  const isApproved = activeOutline?.status === "approved" && !outlineDirty;
+  const isApproved = activeOutline?.status === "approved" && !outlineDirty && !approvalStale;
 
   // Analysis lookup
   const factsMap = useMemo(() => {
@@ -107,7 +109,9 @@ export function OutlineEditorPanel({
   }, [analysis, coveredUnits]);
 
   const hasUserOrigin = useMemo(() => {
-    return pages.some(p => p.sections.some(s => s.origin === "user"));
+    const edited = (origin?: string) => origin === "user" || origin === "user_edited";
+    return pages.some(page => edited(page.titleOrigin) || page.sections.some(section =>
+      edited(section.origin) || sectionItems(section).some(item => edited(item.origin))));
   }, [pages]);
 
   const hasAmbiguities = analysis.ambiguities?.length > 0;
@@ -126,7 +130,7 @@ export function OutlineEditorPanel({
     return { total, isOver: total > (outlineDraft?.pagePlan?.budget ?? 1200) };
   });
   const acknowledged = outlineDraft?.acknowledgments?.includes("unmet_notes");
-  const blocked = outlineDirty || outlineIssues.some(issue => issue.severity === "error") ||
+  const blocked = approvalStale || outlineDirty || !activeOutline || isApproved || outlineIssues.some(issue => issue.severity === "error") ||
     pages.some(page => !page.sections.length) || review?.required.some(row => !row.present) ||
     review?.pending.some(row => !row.custom || !acknowledged);
 
@@ -149,7 +153,7 @@ export function OutlineEditorPanel({
     const acks: string[] = [];
     if (hasUserOrigin) acks.push("custom_content");
     if (hasAmbiguities) acks.push("ambiguities");
-    if (hasUnmetNotes) acks.push("unmet_notes");
+    if (hasUnmetNotes || acknowledged) acks.push("unmet_notes");
     const ok = await onApprove(acks);
     if (ok) setShowReview(false);
     else setApprovalFailed(true);
@@ -190,7 +194,7 @@ export function OutlineEditorPanel({
         <div className={styles.statusBadges}>
           <span className={styles.badge} data-status={isApproved ? "approved" : "draft"}>
             {isApproved ? <CheckCircle2 size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
-            {t(isApproved ? "approved" : "draft")}
+            {t(isApproved ? contentFirst ? "contentApproved" : "approved" : "draft")}
           </span>
           <span className={styles.badge}>{t("pageCount", { count: pages.length })}</span>
           <span className={styles.badge}>{t("totalSections", { count: totalSections })}</span>
@@ -502,7 +506,9 @@ export function OutlineEditorPanel({
       {/* Footer action buttons */}
       <footer className={styles.footerActions}>
         <div className="flex items-center gap-2">
-          {outlineDirty && <span className="text-sm text-muted-foreground">{t("unsaved")}</span>}
+          {outlineDirty && <span className="text-sm text-muted-foreground">
+            {t(activeOutline?.status === "approved" ? "needsApproval" : "unsaved")}
+          </span>}
         </div>
         <div className={styles.saveApproveGroup}>
           <Button
@@ -513,11 +519,11 @@ export function OutlineEditorPanel({
           >
             {t(busy ? "saving" : "saveDraft")}
           </Button>
-          {!contentFirst && <Button
+          {(!contentFirst || structured || activeOutline?.contentHashVersion === "v2") && !isApproved && <Button
             ref={approvalButton}
             className={styles.primaryAction}
             type="button"
-            disabled={disabled || busy || blocked || Boolean(missingRequiredUnits.length > 0) || hasOverBudgetPage}
+            disabled={disabled || busy || blocked || (!structured && missingRequiredUnits.length > 0) || hasOverBudgetPage}
             onClick={() => {
               setAckCustom(false);
               setAckAmbiguities(false);
@@ -531,8 +537,8 @@ export function OutlineEditorPanel({
         </div>
       </footer>
 
-      <Modal open={!contentFirst && showReview} onOpenChange={setShowReview} busy={busy}
-        title={t("reviewTitle")} description={t("reviewIntro")} returnFocusRef={approvalButton}
+      <Modal open={showReview && !approvalStale} onOpenChange={setShowReview} busy={busy}
+        title={t("reviewTitle")} description={t(contentFirst ? "contentReviewIntro" : "reviewIntro")} returnFocusRef={approvalButton}
         footer={<div className={styles.dialogActions}>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setShowReview(false)}>{t("cancelReview")}</Button>
           <Button type="button" className={styles.primaryAction} disabled={disabled || !canApprove || busy} onClick={() => void handleConfirmApprove()}>
@@ -540,6 +546,24 @@ export function OutlineEditorPanel({
           </Button>
         </div>}>
         <p className={styles.reviewSummary}>{t("reviewPages", { pages: pages.length, sections: totalSections })}</p>
+        {contentFirst && <div className="grid gap-3 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+          {outlineDraft?.brief && <div>
+            <strong>{outlineDraft.brief.topic}</strong>
+            <p>{outlineDraft.brief.mainMessage}</p>
+            <p>{outlineDraft.brief.audience} · {planning(outlineDraft.brief.goal)} · {outlineDraft.brief.contentLanguage}</p>
+            {!!outlineDraft.brief.mustKeepNotes?.length && <p>{g("notes")} · {outlineDraft.brief.mustKeepNotes.join(", ")}</p>}
+          </div>}
+          {pages.map((page,index) => <div key={page.id}>
+            <strong>{index + 1}. {page.title}</strong>
+            {page.sections.map(section => <div key={section.id}>
+              {section.heading && <b>{section.heading}</b>}
+              {section.text && <p>{section.text}</p>}
+              {sectionItems(section).map(item => <p key={item.id}>
+                {item.text} {item.origin === "ai_enriched" && <small>· {g("ai")}</small>}
+              </p>)}
+            </div>)}
+          </div>)}
+        </div>}
         <div className={styles.checklist}>
           {hasUserOrigin && <label className={styles.checkItem}>
             <input type="checkbox" disabled={busy} checked={ackCustom} onChange={e => setAckCustom(e.target.checked)} />
