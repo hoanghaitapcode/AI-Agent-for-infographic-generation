@@ -244,10 +244,7 @@ func CompileGuidedPrompts(outline ApprovedOutline, design layouts.Selection, asp
 		if summary == "" {
 			summary = title
 		}
-		copyLength := 0
-		for _, line := range lines {
-			copyLength += utf8.RuneCountInString(line)
-		}
+		copyLength := pageCopyLength(page)
 		if plan.Mode == "none" && copyLength != 0 {
 			return nil, invalidOutline("Remove visible copy or choose a text mode before approval.")
 		}

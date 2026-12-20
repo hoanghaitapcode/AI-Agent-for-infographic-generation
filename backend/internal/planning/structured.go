@@ -226,6 +226,18 @@ func distribute(old []OutlinePage, sections []OutlineSection, count int, title s
 }
 
 func sectionItems(s OutlineSection) []PrintItem { return slices.Concat(s.PrintLabels(), s.Dialogues) }
+
+func pageCopyLength(page OutlinePage) int {
+	size := utf8.RuneCountInString(page.Title)
+	for _, section := range page.Sections {
+		size += utf8.RuneCountInString(section.Heading)
+		for _, item := range sectionItems(section) {
+			size += utf8.RuneCountInString(item.Text)
+		}
+	}
+	return size
+}
+
 func structuredIssues(a Analysis, c OutlineContent) []Issue {
 	issues := []Issue{}
 	covered := map[string]bool{}
@@ -235,17 +247,14 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 		units[u.ID] = u
 	}
 	for _, p := range c.Pages {
-		size := utf8.RuneCountInString(p.Title)
 		if len(p.Sections) == 0 {
 			issues = append(issues, Issue{Code: "empty_page", Severity: "error", PageID: p.ID, Message: "Trang còn thiếu nội dung."})
 		}
 		for _, s := range p.Sections {
-			size += utf8.RuneCountInString(s.Heading)
 			for _, id := range s.UnitIDs {
 				locations[id] = Issue{PageID: p.ID, SectionID: s.ID}
 			}
 			for _, it := range sectionItems(s) {
-				size += utf8.RuneCountInString(it.Text)
 				if it.Origin != "source" {
 					issues = append(issues, Issue{Code: it.Origin + "_review", Severity: "warning", PageID: p.ID, SectionID: s.ID, Message: "Kiểm tra ý chưa xác minh: " + it.Text})
 				}
@@ -265,7 +274,7 @@ func structuredIssues(a Analysis, c OutlineContent) []Issue {
 				}
 			}
 		}
-		if size > c.PagePlan.Budget {
+		if pageCopyLength(p) > c.PagePlan.Budget {
 			issues = append(issues, Issue{Code: "copy_limit_exceeded", Severity: "error", PageID: p.ID, Message: "Tăng số trang hoặc giảm lượng chữ."})
 		}
 	}
