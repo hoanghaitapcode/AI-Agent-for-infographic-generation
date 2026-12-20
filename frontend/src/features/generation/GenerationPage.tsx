@@ -11,6 +11,7 @@ import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
+import { DesignPreview } from "./DesignPreview";
 import { useDesignSuggestions } from "./useDesignSuggestions";
 import { useQuickSettings } from "./quickSettings";
 import { GuidedPanel } from "./planning/GuidedPanel";
@@ -440,6 +441,14 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   <LayoutPicker suggestions={suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
                   <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
                     disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
+
+                  {capability.layouts?.length && capability.styles?.length ? <DesignPreview
+                    key={aspectRatio} ratio={aspectRatio} value={generation.imageDraft} disabled={locked}
+                    layouts={capability.layouts} styles={capability.styles}
+                    onChange={choice => {
+                      suggestions.cancelPending();
+                      generation.setImageDraft({ prompt: generation.prompt, ...choice });
+                    }} /> : null}
 
                   <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 
