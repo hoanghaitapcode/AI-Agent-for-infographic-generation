@@ -646,6 +646,11 @@
     "noProjectsDesc": "Bắt đầu tạo infographic đầu tiên của bạn ngay hôm nay!"
   },
   "generation": {
+    "quick": {
+      "generate": "Tạo 1 ảnh",
+      "again": "Tạo lại 1 ảnh",
+      "providerFee": "{provider} tính phí"
+    },
     "guided": {
       "dirty": "Bản nháp chưa lưu",
       "discard": "Bỏ đề xuất",

@@ -48,6 +48,9 @@ export function useDesignSuggestions(context: Context) {
     open: request?.open ?? false,
     pending: request !== null && request.review === undefined,
     review: request?.review,
+    cancelPending() {
+      if (request && request.review === undefined) setRequest(null);
+    },
     toggle,
   };
 }

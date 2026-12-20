@@ -51,13 +51,13 @@ test("sends the prompt and image options and applies the result after confirmati
   await expect(page.getByRole("heading", { name: "Image Studio" })).toBeVisible();
   await expect(page.getByLabel("Aspect ratio").locator("option:checked")).toHaveText("1:1 (Square)");
   await expect(page.getByRole("button", { name: /^Standard/, pressed: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Generate illustration", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Generate 1 image", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Minimal", exact: true })).toHaveCount(0);
   const prompt = "A calm illustration of a greener city, soft green colors";
   await page.getByLabel("What would you like to create?").fill(prompt);
   await page.screenshot({ path: info.outputPath("studio-desktop.png"), fullPage: true });
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
   expect(api.requests).toHaveLength(1);
   expect(api.requests[0]).toMatchObject({ prompt, locale: "en", size: "1024x1024", quality: "low" });
@@ -83,7 +83,7 @@ test("Vietnamese studio fits mobile and examples fill the editable prompt", asyn
   await page.getByRole("button", { name: "Thành phố xanh", exact: true }).click();
   await expect(page.getByLabel("Bạn muốn tạo hình ảnh gì?")).toHaveValue(/Một thành phố xanh/);
   await page.getByLabel("Bạn muốn tạo hình ảnh gì?").fill("Một thành phố xanh bên bờ biển");
-  await expect(page.getByRole("button", { name: "Tạo hình minh họa", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Tạo 1 ảnh", exact: true })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("studio-mobile.png"), fullPage: true });
 });
@@ -93,7 +93,7 @@ test("an uncertain request survives reload and retries without changing the prom
   const api = await mockAPI(page, true);
   await page.goto(`/projects/${projectId}/generate`);
   await page.getByLabel("What would you like to create?").fill("An illustrated garden");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry same request", exact: true })).toBeEnabled();
   await page.reload();
   await expect(page.getByLabel("What would you like to create?")).toHaveValue("An illustrated garden");
@@ -117,7 +117,7 @@ test("refinement is explicit, undoable, and the entire 10000-character prompt re
   await expect(input).toHaveValue("An illustrated garden");
   const prompt = "a".repeat(10000);
   await input.fill(prompt);
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
   expect(api.requests[0].prompt).toBe(prompt);
 });

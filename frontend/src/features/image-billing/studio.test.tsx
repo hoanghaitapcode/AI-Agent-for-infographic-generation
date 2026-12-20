@@ -91,7 +91,7 @@ async function loadStudio({
 const tick = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const promptInput = () => screen.getByLabelText<HTMLTextAreaElement>("Bạn muốn tạo hình ảnh gì?");
 const source = () => screen.getByRole<HTMLSelectElement>("combobox", { name: labels.source });
-const submit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Tạo hình minh họa" });
+const submit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Tạo 1 ảnh" });
 const fillPrompt = () => fireEvent.change(promptInput(), { target: { value: "Minh họa vùng biển" } });
 const selectPersonal = () => {
   fireEvent.change(source(), { target: { value: "openai" } });
@@ -211,6 +211,8 @@ it("allows a configured OpenAI key when platform is off and sends no GPTi2 optio
   expect(screen.getByLabelText<HTMLInputElement>("Tải ảnh nguồn").disabled).toBe(true);
   expect(screen.getByText(/Dùng khóa “Cá nhân”. Chi phí do OpenAI API tính./)).toBeTruthy();
   expect(submit().textContent).not.toContain("₫");
+  expect(submit().getAttribute("aria-describedby")).toBeTruthy();
+  expect(document.getElementById(submit().getAttribute("aria-describedby")!)?.textContent).toContain("OpenAI API tính phí");
   fireEvent.click(submit());
   await tick();
 
@@ -296,6 +298,28 @@ it("detaches a completed analysis on edits without clearing the user's choices",
   await tick();
   expect(view.posts[0]).toMatchObject({ prompt, locale: "vi", layoutId: "linear-progression", variantId: "process", styleId: "chalkboard" });
   expect(view.posts[0]).not.toHaveProperty("analysisId");
+});
+
+it("submits the current design once and dismisses pending suggestions on Generate", async () => {
+  let finish!: (value: Response) => void;
+  const view = await loadStudio({ analyze: () => new Promise(resolve => { finish = resolve; }) });
+  await tick();
+  fillPrompt();
+  fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
+  await tick();
+  fireEvent.change(screen.getByLabelText("Bố cục infographic"), { target: { value: "bento-grid" } });
+  fireEvent.blur(promptInput());
+  const button = submit();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await tick();
+  expect(view.posts).toHaveLength(1);
+  expect(view.drafts).toHaveLength(1);
+  expect(view.posts[0]).toMatchObject({ prompt: "Minh họa vùng biển", layoutId: "bento-grid" });
+  expect(view.posts[0]).not.toHaveProperty("analysisId");
+  finish(review());
+  await tick();
+  expect(screen.queryByText("Có thứ tự.")).toBeNull();
 });
 
 it("fences a late design response as soon as the prompt changes", async () => {

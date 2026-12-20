@@ -203,6 +203,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const visibleVersion = openedEditAsset ? history.items.find(version => version.versionId === editedJob?.versionId) : selectedVersion;
   const target = images.find(image => image.id === generation.targetId);
   const currentSize = getImageDimensions(aspectRatio, resolution);
+  const frozen = waiting || unresolved ? attempt : null;
+  const estimate = showEstimate
+    ? formatPriceVnd(getImagePriceVnd(frozen?.size ?? currentSize, QUALITY_OPTIONS.find(option => option.id === frozen?.quality)?.id ?? quality))
+    : null;
+  const fee = displayedBilling.source === "user"
+    ? t("quick.providerFee", { provider: labels.providers[displayedBilling.provider] })
+    : estimate;
+  const submitLabel = busy === "generate" ? t("submitting") : waiting ? s("creating")
+    : unresolved ? t("retryRequest") : job ? t("quick.again") : t("quick.generate");
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const fallbackAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const editFallback = !job || job.status !== "succeeded" ? editedJob?.resultAssetId : undefined;
@@ -405,6 +414,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 <form onSubmit={event => {
                   event.preventDefault();
                   if (guided || !canGenerate) return;
+                  suggestions.cancelPending();
                   if (unresolved) {
                     retryGeneration();
                     return;
@@ -512,7 +522,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                         <span>{t("estimatedPrice")}</span>
                       </div>
                       <span className={styles.priceEstimateValue}>
-                        {formatPriceVnd(getImagePriceVnd(currentSize, quality))}
+                        {estimate}
                       </span>
                     </div>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
@@ -520,15 +530,17 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
                   <div className={styles.submitArea}>
+                    {displayedBilling.source === "user" && <p id="quick-fee" className={styles.fieldHelp}>{fee}</p>}
                     <Button
                       type="submit"
                       disabled={!canGenerate}
                       className={styles.generateButton}
-                      aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}
+                      aria-label={submitLabel}
+                      aria-describedby={fee ? "quick-fee" : undefined}
                     >
                       {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
-                      <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</span>
-                      {showEstimate && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>}
+                      <span>{submitLabel}</span>
+                      {estimate && <span id="quick-fee" className={styles.buttonPriceBadge}>· {estimate}</span>}
                     </Button>
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>

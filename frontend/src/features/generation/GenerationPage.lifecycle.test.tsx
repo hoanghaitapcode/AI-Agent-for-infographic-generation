@@ -46,6 +46,28 @@ const promptInput = () => screen.getByLabelText("Bạn muốn tạo hình ảnh 
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
+it.each([true, false])("studio: generates the visible prompt after Enhance (undo=%s)", async undo => {
+  const originalPrompt = "Bóng đá";
+  const enhancedPrompt = "Bóng đá trên sân cỏ";
+  const view = await setup(async req => {
+    if (req.path.endsWith("/images/enhance-prompt")) return Response.json({ originalPrompt, enhancedPrompt });
+    if (req.path.endsWith("/images/generate")) return new Promise<Response>(() => {});
+    return new Response(null, { status: 404 });
+  });
+  fireEvent.change(promptInput(), { target: { value: originalPrompt } });
+  fireEvent.click(screen.getByRole("button", { name: /Tinh chỉnh bằng AI/ }));
+  await tick(0);
+  expect(promptInput().value).toBe(enhancedPrompt);
+  if (undo) fireEvent.click(screen.getByRole("button", { name: "Hoàn tác tinh chỉnh" }));
+  const prompt = undo ? originalPrompt : enhancedPrompt;
+  expect(promptInput().value).toBe(prompt);
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
+  await tick(0);
+  const posts = view.calls.filter(req => req.method === "POST");
+  expect(posts.map(req => req.path.split("/").at(-1))).toEqual(["enhance-prompt", "generate"]);
+  expect(posts[1].body).toMatchObject({ prompt });
+});
+
 it("studio: a hung prompt enhancement releases controls at 15s and preserves the idea", async () => {
   await setup(() => new Promise(() => {}));
   fireEvent.change(promptInput(), { target: { value: "Keep my coastal town" } });
@@ -60,7 +82,7 @@ it("studio: a hung prompt enhancement releases controls at 15s and preserves the
 it("studio: uncertain enqueue times out at 15s and retries the identical request without another document write", async () => {
   const view = await setup(() => new Promise(() => {}));
   fireEvent.change(promptInput(), { target: { value: "A coastal illustration" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   await tick(15000);
   const retry = screen.getByRole("button", { name: "Thử lại yêu cầu cũ" }) as HTMLButtonElement;
@@ -85,7 +107,7 @@ it("studio: a hung status read stops at 10s and recovery only reads the known jo
     return new Response("", { status: 404 });
   });
   fireEvent.change(promptInput(), { target: { value: "A coastal illustration" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   await tick(10000);
   fireEvent.click(screen.getByRole("button", { name: "Kiểm tra trạng thái" }));
@@ -106,7 +128,7 @@ it("studio: logout fences a late job response while retaining the entered prompt
     return new Response("", { status: 404 });
   });
   fireEvent.change(promptInput(), { target: { value: "Keep this idea" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   await act(async () => { await logout(); release(Response.json({ ...accepted, status: "succeeded", resultAssetId: assetId })); });
   expect(screen.queryByRole("button", { name: "Áp dụng vào tài liệu" })).toBeNull();
@@ -125,7 +147,7 @@ it.each([
     return new Response("", { status: 404 });
   });
   fireEvent.change(promptInput(), { target: { value: "Coastal town" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   expect(Boolean(screen.queryByText("Đây là ảnh mẫu từ dịch vụ mô phỏng, không phải kết quả từ AI thật."))).toBe(expectedMock);
 });
@@ -138,7 +160,7 @@ it.each(["artifactId", "idempotencyKey"] as const)("studio: status with a mismat
     return new Response("", { status: 404 });
   });
   fireEvent.change(promptInput(), { target: { value: "Only this artifact" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   expect(screen.queryByRole("button", { name: "Áp dụng vào tài liệu" })).toBeNull();
   expect(screen.getByRole("button", { name: "Kiểm tra trạng thái" })).toBeTruthy();
@@ -162,7 +184,7 @@ it.each([
   });
   const prompt = "Quy trình tái chế nhựa";
   fireEvent.change(promptInput(), { target: { value: prompt } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   await tick(5000);
   expect(screen.getAllByText(title)).toHaveLength(2);
@@ -173,7 +195,7 @@ it.each([
   expect(screen.queryByText(/PRIVATE ANALYZER/)).toBeNull();
   expect(promptInput().value).toBe(prompt);
   expect(promptInput().disabled).toBe(false);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Tạo lại hình ảnh" }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Tạo lại 1 ảnh" }).disabled).toBe(false);
   expect(view.calls.filter(req => req.path.endsWith("/images/generate"))).toHaveLength(1);
 });
 
@@ -195,12 +217,12 @@ it.each([0, 9000])("studio: retry after %d ms does not replay the previous analy
   });
   const notifications = within(screen.getByRole("region", { name: "Thông báo kết quả thao tác" }));
   fireEvent.change(promptInput(), { target: { value: "Câu lạc bộ Barcelona" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   await tick(3000);
   expect(notifications.getByRole("alert").textContent).toContain("Chưa phân tích được nội dung");
   await tick(delay);
-  fireEvent.click(screen.getByRole("button", { name: "Tạo lại hình ảnh" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo lại 1 ảnh" }));
   await tick(0);
   expect(submissions).toBe(2);
   expect(notifications.queryByRole("alert")).toBeNull();
@@ -212,7 +234,7 @@ it("studio: a rejected prompt stays editable instead of entering uncertain repla
     ? Response.json({ error: { code: "design_content_invalid", message: "PRIVATE REJECTION" } }, { status: 400 })
     : new Response(null, { status: 404 }));
   fireEvent.change(promptInput(), { target: { value: "..." } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   expect(screen.getByText(/Hãy mô tả rõ chủ đề/, { selector: '[role="alert"]' })).toBeTruthy();
   expect(screen.queryByText(/PRIVATE REJECTION/)).toBeNull();
@@ -220,7 +242,7 @@ it("studio: a rejected prompt stays editable instead of entering uncertain repla
   expect(promptInput().value).toBe("...");
   expect(promptInput().disabled).toBe(false);
   fireEvent.change(promptInput(), { target: { value: "Quy trình tái chế giấy" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo hình minh họa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
   await tick(0);
   const submissions = view.calls.filter(req => req.path.endsWith("/images/generate"));
   expect(submissions).toHaveLength(2);

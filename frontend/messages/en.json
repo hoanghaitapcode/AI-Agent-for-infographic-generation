@@ -646,6 +646,11 @@
     "noProjectsDesc": "Start creating your first infographic today!"
   },
   "generation": {
+    "quick": {
+      "generate": "Generate 1 image",
+      "again": "Regenerate 1 image",
+      "providerFee": "Billed by {provider}"
+    },
     "guided": {
       "dirty": "Unsaved draft",
       "discard": "Discard proposal",

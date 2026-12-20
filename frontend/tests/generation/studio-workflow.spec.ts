@@ -157,7 +157,7 @@ test("Style gallery preserves the draft and only submits on Generate", async ({ 
   await page.reload();
   await expect(page.getByRole("button", { name: "Chalkboard" })).toHaveAttribute("aria-pressed", "true");
   expect(state.submissions).toHaveLength(0);
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect.poll(() => state.submissions[0]?.styleId).toBe("chalkboard");
 });
 
@@ -198,7 +198,7 @@ for (const [width, theme] of [[390, "dark"], [390, "light"], [1440, "dark"]] as 
     await checkLayout();
     await expect(page.getByRole("button", { name: theme === "dark" ? "Switch to light mode" : "Switch to dark mode" })).toBeVisible();
     await page.getByLabel("What would you like to create?").fill("A coastal city map with cycle paths and a short title");
-    await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+    await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
     const version = (number: number) => page.getByRole("button", { name: `Version ${number}`, exact: true });
     await expect(version(1)).toHaveAttribute("aria-pressed", "true");
     const resultHeading = page.getByRole("heading", { name: "Your illustration", exact: true });
@@ -254,15 +254,15 @@ test("studio: pin an older image during generation, reload history, and apply an
   state.versioned = true;
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   await page.getByLabel("What would you like to create?").fill("Three views of the coast");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   const version = (number: number) => page.getByRole("button", { name: `Version ${number}`, exact: true });
   await expect(version(1)).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await page.getByRole("button", { name: "Regenerate 1 image", exact: true }).click();
   await expect(version(2)).toHaveAttribute("aria-pressed", "true");
 
   const result = Promise.withResolvers<void>();
   state.releaseResult = result.promise;
-  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await page.getByRole("button", { name: "Regenerate 1 image", exact: true }).click();
   await version(2).focus();
   await page.keyboard.press("ArrowLeft");
   await expect(version(1)).toBeFocused();
@@ -301,7 +301,7 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   await expect(prompt).toHaveValue("A refined illustration of a coastal town");
   await page.getByRole("button", { name: "Undo refinement", exact: true }).click();
   await expect(prompt).toHaveValue("An illustrated coastal town");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   const apply = page.getByRole("button", { name: "Apply to document", exact: true });
   await expect(apply).toBeEnabled();
   const downloadEvent = page.waitForEvent("download");
@@ -334,7 +334,7 @@ test("S2: only the explicitly applied image version is marked when jobs share an
   state.sharedAsset = true;
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   const prompt = page.getByLabel("What would you like to create?");
-  const generate = page.getByRole("button", { name: "Generate illustration", exact: true });
+  const generate = page.getByRole("button", { name: "Generate 1 image", exact: true });
   const apply = page.getByRole("button", { name: "Apply to document", exact: true });
   const applied = page.getByText("Applied", { exact: true });
   const version = (n: number) => page.getByRole("button", { name: `Version ${n}`, exact: true });
@@ -353,7 +353,7 @@ test("S2: only the explicitly applied image version is marked when jobs share an
   await expect(applied).toBeVisible();
 
   await prompt.fill("2025: 150 households and 3 collection points");
-  await page.getByRole("button", { name: "Generate again", exact: true }).click();
+  await page.getByRole("button", { name: "Regenerate 1 image", exact: true }).click();
   await expect(version(2)).toHaveAttribute("aria-pressed", "true");
   expect(state.job?.jobId).not.toBe(firstJobId);
   expect(state.versions[0].assetId).toBe(state.versions[1].assetId);
@@ -380,12 +380,12 @@ test("studio: choosing a new frame after generation keeps the result and allows 
   const state = await studioAPI(page);
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   await page.getByLabel("What would you like to create?").fill("An illustrated coastal town");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   const apply = page.getByRole("button", { name: "Apply to document", exact: true });
   await expect(apply).toBeEnabled();
   const target = page.getByLabel("Add illustration to", { exact: true });
   const originalFrame = await target.inputValue();
-  const generateAgain = page.getByRole("button", { name: "Generate again", exact: true });
+  const generateAgain = page.getByRole("button", { name: "Regenerate 1 image", exact: true });
   const completedJobReads = state.statusReads;
   await target.selectOption("");
   await expect(target).toBeEnabled();
@@ -415,7 +415,7 @@ test("studio: apply conflict preserves prompt and preview without automatic repl
   const state = await studioAPI(page);
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   await page.getByLabel("What would you like to create?").fill("Keep this idea");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
   state.applyStatus = 409;
   await page.getByRole("button", { name: "Apply to document", exact: true }).click();
@@ -434,7 +434,7 @@ test("studio: interrupted polling recovers with GET only and keeps the original 
   const state = await studioAPI(page); state.statusCode = 503;
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   await page.getByLabel("What would you like to create?").fill("A coastal illustration");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Check status", exact: true })).toBeVisible();
   state.statusCode = 200;
   await page.getByRole("button", { name: "Check status", exact: true }).click();
@@ -818,7 +818,7 @@ for (const [width, theme, locale] of [[390, "dark", "vi"], [1440, "light", "en"]
     await page.getByRole("button", { name: vi ? "Ẩn gợi ý" : "Hide suggestions" }).click();
     expect(state.submissions).toHaveLength(0);
     expect(state.writeAttempts).toBe(0);
-    await page.getByRole("button", { name: vi ? "Tạo hình minh họa" : "Generate illustration", exact: true }).click();
+    await page.getByRole("button", { name: vi ? "Tạo 1 ảnh" : "Generate 1 image", exact: true }).click();
     await expect.poll(() => state.submissions.length).toBe(1);
     expect(state.submissions[0]).not.toHaveProperty("analysisId");
     expect(state.submissions[0]).toMatchObject({ prompt, locale, layoutId: "linear-progression", variantId: "timeline", styleId: "origami" });

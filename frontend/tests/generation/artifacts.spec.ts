@@ -187,7 +187,7 @@ test("project workspace manages independent artifacts and restores a generated r
   await expect(page).toHaveURL(new RegExp(`/artifacts/${secondId}$`));
   await expect(prompt).toHaveValue("");
   await prompt.fill("A green city beside the sea");
-  await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
+  await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
   expect(state.generationRequests[0]).toMatchObject({ artifactId: secondId, prompt: "A green city beside the sea" });
   await page.getByRole("button", { name: "Apply to document", exact: true }).click();
