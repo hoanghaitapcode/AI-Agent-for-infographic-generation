@@ -229,6 +229,15 @@ func (s *Service) ApprovedOutline(ctx context.Context, db dbgen.DBTX, projectID,
 	if err := json.Unmarshal(data, &stored.ApprovedOutline); err != nil {
 		return ApprovedOutline{}, err
 	}
+	if stored.SchemaVersion == structuredVersion {
+		var full Outline
+		if err := json.Unmarshal(data, &full); err != nil {
+			return ApprovedOutline{}, err
+		}
+		if full.draftHash() != full.ContentHash {
+			return ApprovedOutline{}, errApprovalStale
+		}
+	}
 	return stored.ApprovedOutline, nil
 }
 

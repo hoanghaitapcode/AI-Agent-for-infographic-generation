@@ -29,7 +29,7 @@ func batchID(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 }
 
 func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc scope) {
-	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling", "styleId")
+	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling", "styleId", "design", "settings")
 	input := batchInput{OutlineID: f.uuid("approvedOutlineId", false), Version: f.version()}
 	f.read("contentHash", &input.ContentHash, false)
 	if _, ok := f.values["styleId"]; ok {
@@ -39,6 +39,22 @@ func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc s
 		var selection imagebilling.Selection
 		f.read("imageBilling", &selection, false)
 		input.ImageBilling = &selection
+	}
+	if f.err == nil && (f.values["design"] != nil || f.values["settings"] != nil) {
+		if f.values["styleId"] != nil || f.values["imageBilling"] == nil {
+			f.err = invalidRequest("Use design.styleId and explicit imageBilling for Guided generation.")
+		}
+		if f.err == nil {
+			f.err = parseFields(f.values["design"], "layoutId", "variantId", "styleId").err
+		}
+		if f.err == nil {
+			f.err = parseFields(f.values["settings"], "aspectRatio", "resolution", "quality").err
+		}
+		f.read("design", &input.Design, false)
+		f.read("settings", &input.Settings, false)
+		if f.err == nil {
+			input.StyleID = input.Design.StyleID
+		}
 	}
 	key := f.uuid("idempotencyKey", false)
 	if f.err == nil && (input.ContentHash == "" || utf8.RuneCountInString(input.ContentHash) > 128) {

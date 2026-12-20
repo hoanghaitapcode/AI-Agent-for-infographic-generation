@@ -120,7 +120,12 @@ func ValidGuidedDesign(pages []OutlinePage, choice layouts.Selection) bool {
 }
 
 func (c guidedContent) accepts(choice layouts.Selection) bool {
-	return c.sections > 0 && choice.LayoutID != "" && choice.StyleID != "" && choice.Valid() && (choice.VariantID != "timeline" || c.dated)
+	return choice.StyleID != "" && c.validGenerationDesign(choice)
+}
+
+// Manual generation can omit style while keeping the same layout constraints.
+func (c guidedContent) validGenerationDesign(choice layouts.Selection) bool {
+	return c.sections > 0 && choice.LayoutID != "" && choice.Valid() && (choice.VariantID != "timeline" || c.dated)
 }
 
 // SuggestGuidedDesigns ranks one shared design for all pages.

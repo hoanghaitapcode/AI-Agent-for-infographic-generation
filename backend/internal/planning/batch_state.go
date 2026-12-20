@@ -36,6 +36,7 @@ const (
 
 // GenerationBatch is the public view of a batch and its page mapping.
 type GenerationBatch struct {
+	guidedChoices
 	StyleID              string                  `json:"styleId,omitempty"`
 	ImageBilling         *imagebilling.Selection `json:"imageBilling,omitempty"`
 	ID                   string                  `json:"id"`
@@ -112,6 +113,14 @@ func batchFromRows(row dbgen.GenerationBatch, pages []dbgen.GenerationBatchPage)
 		ProviderMode: row.ProviderMode, Status: row.Status, IdempotencyKey: row.IdempotencyKey.String(),
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(),
 		Pages: make([]BatchPage, 0, len(pages)),
+	}
+	if len(pages) > 0 && len(pages[0].DesignSnapshot) > 0 {
+		if err := json.Unmarshal(pages[0].DesignSnapshot, &batch.guidedChoices); err != nil {
+			return GenerationBatch{}, err
+		}
+	}
+	if batch.Design != nil && batch.ImageBilling == nil {
+		batch.ImageBilling = &imagebilling.Selection{Source: imagebilling.Platform}
 	}
 	for _, p := range pages {
 		page := BatchPage{

@@ -51,6 +51,7 @@ func (s *Service) SetBatchBYOKEnabled(enabled bool) { s.batchBYOKEnabled = enabl
 func (s *Service) SetBatchStylesEnabled(enabled bool) { s.batchStylesDisabled = !enabled }
 
 type batchCapability struct {
+	GuidedEnabled   bool                    `json:"guidedEnabled"`
 	Styles          []layouts.Style         `json:"styles,omitempty"`
 	BYOKProviders   []imagebilling.Provider `json:"byokProviders,omitempty"`
 	Enabled         bool                    `json:"enabled"`
@@ -72,10 +73,12 @@ func (s *Service) batchCapability() batchCapability {
 	if !s.batchStylesDisabled {
 		styles = layouts.Styles()
 	}
+	enabled := s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != "unavailable" || len(providers) > 0)
 	return batchCapability{
+		GuidedEnabled: enabled,
 		BYOKProviders: providers,
 		Styles:        styles,
-		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != "unavailable" || len(providers) > 0),
+		Enabled:       enabled,
 		ProviderMode:  mode, MaxPages: batchMaxPages, CompilerVersion: BatchCompilerVersion,
 	}
 }
@@ -90,6 +93,7 @@ var (
 )
 
 type batchInput struct {
+	guidedChoices
 	StyleID      string `json:"styleId,omitempty"`
 	OutlineID    pgtype.UUID
 	ContentHash  string
@@ -187,6 +191,20 @@ func (s *Service) compileApproved(ctx context.Context, tx pgx.Tx, q *dbgen.Queri
 	}
 	if outline.ContentHash != input.ContentHash {
 		return nil, errApprovalStale
+	}
+	if input.Design != nil {
+		if current.OutlineID != input.OutlineID || outline.SourceID != current.SourceID.String() ||
+			outline.BriefID != current.BriefID.String() || outline.AnalysisID != current.AnalysisID.String() ||
+			current.DirectionID.Valid || current.DirectionSetID.Valid || outline.DirectionID != "" || outline.DirectionSetID != "" {
+			return nil, errApprovalStale
+		}
+		if input.Settings == nil || !describeGuidedContent(outline.Pages).validGenerationDesign(*input.Design) {
+			return nil, invalidRequest("Invalid Guided design.")
+		}
+		if _, _, err := input.Settings.options(input.ImageBilling, len(outline.Pages) > 1); err != nil {
+			return nil, err
+		}
+		return CompileGuidedPrompts(outline, *input.Design, input.Settings.AspectRatio)
 	}
 	if !current.DirectionID.Valid || outline.SourceID != current.SourceID.String() || outline.BriefID != current.BriefID.String() ||
 		outline.AnalysisID != current.AnalysisID.String() || outline.DirectionSetID != current.DirectionSetID.String() ||
@@ -335,7 +353,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if err := json.Unmarshal(saved, &prepared); err != nil {
 			return GenerationBatch{}, err
 		}
-		snapshot, err := json.Marshal(page.DesignSnapshot)
+		snapshot, err := json.Marshal(pageSnapshot{page.DesignSnapshot, input.guidedChoices})
 		if err != nil {
 			return GenerationBatch{}, err
 		}

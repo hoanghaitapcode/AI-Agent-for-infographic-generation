@@ -12,9 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 const batchPoll = time.Second
@@ -203,9 +203,20 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection, styleID string) error {
 	var snapshot *promptpipeline.PromptDesign
 	var submitErr error
+	selection := layouts.Selection{StyleID: styleID, LayoutID: page.LayoutID}
+	var size, quality string
 	if len(page.DesignSnapshot) > 0 {
-		snapshot = &promptpipeline.PromptDesign{}
-		if err := json.Unmarshal(page.DesignSnapshot, snapshot); err != nil {
+		var frozen pageSnapshot
+		snapshot = &frozen.PromptDesign
+		if err := json.Unmarshal(page.DesignSnapshot, &frozen); err != nil {
+			submitErr = promptpipeline.ErrInvalidPromptDesign
+		} else if frozen.Design != nil && frozen.Settings != nil && frozen.FrozenPrompt != "" {
+			selection = *frozen.Design
+			size, quality, err = frozen.Settings.options(billing, false)
+			if err != nil || selection.LayoutID != page.LayoutID || selection.StyleID != styleID {
+				submitErr = promptpipeline.ErrInvalidPromptDesign
+			}
+		} else if frozen.Design != nil || frozen.Settings != nil || frozen.FrozenPrompt != "" {
 			submitErr = promptpipeline.ErrInvalidPromptDesign
 		}
 	}
@@ -214,7 +225,7 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page
 		job, submitErr = s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
 			OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
 			BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
-			ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{StyleID: styleID, LayoutID: page.LayoutID},
+			ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: selection, Size: size, Quality: quality,
 			ApprovedDesign: snapshot,
 		})
 	}
