@@ -88,7 +88,7 @@ export function GenerationBatchPanel({ reviewedHash, guided, projectId, artifact
   const done = batch?.pages.filter(page => page.state === "succeeded").length ?? 0;
   const unknown = batch?.pages.some(page => page.state === "unknown") ?? false;
   const pageCount = approved?.pages.length ?? 0;
-  const mode = batch?.providerMode ?? (pendingStart?.imageBilling?.source === "user"
+  const mode = batch?.providerMode ?? pendingStart?.providerMode ?? (pendingStart?.imageBilling?.source === "user"
     ? "real" : capability.byokProviders?.length ? null : capability.providerMode);
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;

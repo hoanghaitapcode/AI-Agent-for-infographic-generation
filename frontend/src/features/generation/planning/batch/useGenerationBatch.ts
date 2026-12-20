@@ -57,7 +57,10 @@ function readPending(key: string): StartRequest | null {
     }
     const imageBilling = parseImageBilling(value.imageBilling);
     if (value.imageBilling !== undefined && !imageBilling) return null;
+    if (value.providerMode !== undefined && (!guided || imageBilling?.source !== "platform" ||
+        (value.providerMode !== "mock" && value.providerMode !== "real"))) return null;
     return {
+      ...(value.providerMode && { providerMode: value.providerMode }),
       idempotencyKey: value.idempotencyKey, approvedOutlineId: value.approvedOutlineId,
       contentHash: value.contentHash, baseWorkspaceVersion: value.baseWorkspaceVersion,
       ...guided,
@@ -244,11 +247,14 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   const start = (billing?: ImageBilling, styleId?: string, guided?: GuidedGeneration) => {
     if (!canStart || (!pendingStart && !billing)) return Promise.resolve(false);
     // A retry repeats the stored request, so a lost response never allocates twice.
-    const request = pendingStart ?? (approved && {
+    const mode = capability.providerMode;
+    if (!pendingStart && guided && billing?.source === "platform" && mode === "unavailable") return Promise.resolve(false);
+    const request: StartRequest | null = pendingStart ?? (approved && {
       approvedOutlineId: approved.id, contentHash: approved.contentHash,
       baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
       ...(styleId && { styleId }),
       ...guided,
+      ...(guided && billing?.source === "platform" && mode !== "unavailable" && { providerMode: mode }),
       ...(billing && (guided || billing.source === "user") && { imageBilling: immutableImageBilling(billing) }),
     });
     if (!request) return Promise.resolve(false);

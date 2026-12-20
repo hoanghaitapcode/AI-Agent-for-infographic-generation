@@ -29,7 +29,7 @@ func batchID(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 }
 
 func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc scope) {
-	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling", "styleId", "design", "settings")
+	f := readFields(w, r, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "idempotencyKey", "imageBilling", "styleId", "design", "settings", "providerMode")
 	input := batchInput{OutlineID: f.uuid("approvedOutlineId", false), Version: f.version()}
 	f.read("contentHash", &input.ContentHash, false)
 	if _, ok := f.values["styleId"]; ok {
@@ -54,6 +54,12 @@ func (s *Service) startBatchHandler(w http.ResponseWriter, r *http.Request, sc s
 		f.read("settings", &input.Settings, false)
 		if f.err == nil {
 			input.StyleID = input.Design.StyleID
+		}
+	}
+	if _, present := f.values["providerMode"]; present {
+		f.read("providerMode", &input.ProviderMode, false)
+		if f.err == nil && input.Design == nil {
+			f.err = invalidRequest("providerMode requires a Guided design.")
 		}
 	}
 	key := f.uuid("idempotencyKey", false)

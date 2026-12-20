@@ -363,6 +363,6 @@ test("Guided Single binds the approved copy and chosen design to the confirmed s
   await dialog.getByRole("button",{name:"Generate 1 image"}).click();
   await expect(dialog.getByRole("alert")).toContainText("too much text");
   expect(requests).toEqual([{approvedOutlineId:"saved",baseWorkspaceVersion:3,contentHash:"saved-hash",
-    idempotencyKey:expect.any(String),design:{layoutId:"linear-progression",variantId:"process",styleId:"chalkboard"},
+    providerMode:"mock",idempotencyKey:expect.any(String),design:{layoutId:"linear-progression",variantId:"process",styleId:"chalkboard"},
     settings:{aspectRatio:"3:2",resolution:"1k",quality:"high"}, imageBilling:{source:"platform"}}]);
 });

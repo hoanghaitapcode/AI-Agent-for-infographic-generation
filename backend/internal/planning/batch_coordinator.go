@@ -129,10 +129,11 @@ func (s *Service) batchStep(ctx context.Context, sc scope, id pgtype.UUID, chang
 }
 
 type batchAction struct {
-	styleID string
-	billing *imagebilling.Selection
-	page    dbgen.GenerationBatchPage
-	submit  bool
+	styleID      string
+	providerMode string
+	billing      *imagebilling.Selection
+	page         dbgen.GenerationBatchPage
+	submit       bool
 }
 
 func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool, error) {
@@ -147,7 +148,7 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 				if err != nil {
 					return row.Status, false, err
 				}
-				action = &batchAction{page: page, submit: page.State == pageDispatching, billing: billing, styleID: row.StyleID}
+				action = &batchAction{page: page, submit: page.State == pageDispatching, billing: billing, styleID: row.StyleID, providerMode: row.ProviderMode}
 				return row.Status, false, nil
 			}
 		}
@@ -193,18 +194,18 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 		return progressed, err
 	}
 	if action.submit {
-		return true, s.submitPage(ctx, sc, id, action.page, action.billing, action.styleID)
+		return true, s.submitPage(ctx, sc, id, action.page, action.billing, action.styleID, action.providerMode)
 	}
 	return s.followPage(ctx, sc, id, action.page)
 }
 
 // submitPage reserves the image job outside any transaction. The image module
 // replays the stored job for a repeated key, so a lost response is harmless.
-func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection, styleID string) error {
+func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page dbgen.GenerationBatchPage, billing *imagebilling.Selection, styleID, providerMode string) error {
 	var snapshot *promptpipeline.PromptDesign
 	var submitErr error
 	selection := layouts.Selection{StyleID: styleID, LayoutID: page.LayoutID}
-	var size, quality string
+	var size, quality, expectedMode string
 	if len(page.DesignSnapshot) > 0 {
 		var frozen pageSnapshot
 		snapshot = &frozen.PromptDesign
@@ -212,6 +213,7 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page
 			submitErr = promptpipeline.ErrInvalidPromptDesign
 		} else if frozen.Design != nil && frozen.Settings != nil && frozen.FrozenPrompt != "" {
 			selection = *frozen.Design
+			expectedMode = providerMode
 			size, quality, err = frozen.Settings.options(billing, false)
 			if err != nil || selection.LayoutID != page.LayoutID || selection.StyleID != styleID {
 				submitErr = promptpipeline.ErrInvalidPromptDesign
@@ -226,7 +228,7 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, page
 			OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
 			BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
 			ImageBilling: billing, ArtifactID: page.OutputArtifactID.String(), Selection: selection, Size: size, Quality: quality,
-			ApprovedDesign: snapshot,
+			ApprovedDesign: snapshot, ExpectedProviderMode: expectedMode,
 		})
 	}
 	var failure []byte

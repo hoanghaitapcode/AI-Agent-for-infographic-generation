@@ -94,6 +94,7 @@ var (
 
 type batchInput struct {
 	guidedChoices
+	ProviderMode string `json:"providerMode,omitempty"`
 	StyleID      string `json:"styleId,omitempty"`
 	OutlineID    pgtype.UUID
 	ContentHash  string
@@ -305,7 +306,16 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if (s.batchStylesDisabled && input.StyleID != "") || !layouts.ValidStyle(input.StyleID) {
 		return GenerationBatch{}, invalidRequest("Invalid styleId.")
 	}
-	params, err := s.batchCapability().admit(ctx, q, sc.owner, input.ImageBilling)
+	capability := s.batchCapability()
+	if input.Design != nil {
+		if input.ImageBilling == nil || (input.ImageBilling.Source == imagebilling.User && input.ProviderMode != "") {
+			return GenerationBatch{}, invalidRequest("Invalid Guided billing selection.")
+		}
+		if input.ImageBilling.Source != imagebilling.User && (input.ProviderMode == "" || input.ProviderMode != capability.ProviderMode || capability.ProviderMode == "unavailable") {
+			return GenerationBatch{}, batchConflict("generation_unavailable", "Platform provider changed. Reload and confirm generation again.")
+		}
+	}
+	params, err := capability.admit(ctx, q, sc.owner, input.ImageBilling)
 	if err != nil {
 		return GenerationBatch{}, err
 	}

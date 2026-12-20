@@ -59,6 +59,7 @@ export type GenerationBatch = Scope & {
   pages: BatchPage[];
 };
 export type StartRequest = {
+  providerMode?: "mock" | "real";
   design?: GuidedDesign;
   settings?: GuidedSettings;
   imageBilling?: ImageBilling;
@@ -149,6 +150,7 @@ export function batchApi({ projectId, artifactId }: Scope) {
       if (body.design) {
         const { batch } = response;
         if (batch.idempotencyKey !== body.idempotencyKey || batch.approvedOutlineId !== body.approvedOutlineId ||
+            (body.providerMode !== undefined && batch.providerMode !== body.providerMode) ||
             batch.contentHash !== body.contentHash || batch.baseWorkspaceVersion !== body.baseWorkspaceVersion ||
             batch.design?.layoutId !== body.design.layoutId || batch.design?.variantId !== body.design.variantId ||
             batch.design?.styleId !== body.design.styleId || batch.settings?.aspectRatio !== body.settings?.aspectRatio ||

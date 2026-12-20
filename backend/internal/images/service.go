@@ -174,6 +174,8 @@ type GenerateImageParams struct {
 	DesignLocale     string
 	OutputLanguage   string
 	ApprovedDesign   *promptpipeline.PromptDesign
+	// Guided requests pin the provider at confirmation. Existing jobs still replay.
+	ExpectedProviderMode string
 }
 
 type ProviderInfo struct {
@@ -2245,6 +2247,10 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 	if billing.Source == imagebilling.User {
 		providerInfo = ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
+	}
+
+	if params.ExpectedProviderMode != "" && params.ExpectedProviderMode != providerInfo.ProviderMode {
+		return nil, ErrProviderUnavailable
 	}
 
 	res, err := s.repo.ReserveGeneration(ctx, scope, input, providerInfo)

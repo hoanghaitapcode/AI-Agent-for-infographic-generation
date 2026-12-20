@@ -296,7 +296,9 @@ func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req Genera
 			}
 			return w.service.executeBYOK(ctx, job, req, nil, "")
 		}
-		if w.executor == nil {
+		// A queued Guided job may outlive a change of platform adapter.
+		guided := job.design != nil && job.design.Approved != nil && job.design.Approved.FrozenPrompt != ""
+		if w.executor == nil || (guided && (w.service == nil || w.service.ProviderMode() != job.ProviderMode)) {
 			return ImageResult{}, safeBYOKFailure("provider_unavailable")
 		}
 		return w.executor.Execute(ctx, req, job.ProviderRequestKey)

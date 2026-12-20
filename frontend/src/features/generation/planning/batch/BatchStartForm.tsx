@@ -45,7 +45,7 @@ export function BatchStartForm({
   const billing = pending ? pending.imageBilling ?? { source: "platform" as const }
     : unavailable || credentialRejected ? null : resolution.billing;
   const displayed = pending ? billing : choice;
-  const live = displayed?.source === "user" || capability.providerMode === "real";
+  const live = displayed?.source === "user" || (pending?.providerMode ?? capability.providerMode) === "real";
   const g = useTranslations("generation");
   const [single, setSingle] = useState<Extract<GuidedSettings, {resolution:"1k"}>>({
     aspectRatio:"1:1", resolution:"1k", quality:"low",

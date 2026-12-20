@@ -58,6 +58,9 @@ func TestGuidedGeneration(t *testing.T) {
 	b.restart(true, true)
 	o, ws := guidedDraft(t, b, 1)
 	b.requestBody = map[string]any{"approvedOutlineId": o.ID, "contentHash": o.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(), "design": map[string]string{"layoutId": "bento-grid"}, "settings": map[string]string{"aspectRatio": "1:1", "resolution": "1k", "quality": "high"}, "imageBilling": imagebilling.Selection{Source: imagebilling.Platform}}
+	b.requestBody["providerMode"] = "real"
+	assertPlanningError(t, b.post(), 409, "generation_unavailable")
+	b.requestBody["providerMode"] = "mock"
 	assertPlanningError(t, b.post(), 422, "outline_not_approved")
 	_, ws, _ = decodeOutlineMutationResponse(t, b.request(b.sc, "POST", "/outlines/"+o.ID+"/approve", map[string]any{"contentHash": o.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(), "acknowledgments": []string{"custom_content"}}), 200)
 	assertPlanningError(t, b.post(), 409, "workspace_conflict")
@@ -70,6 +73,11 @@ func TestGuidedGeneration(t *testing.T) {
 	assertPlanningError(t, b.post(), 400, "invalid_request")
 	settings["resolution"] = "1k"
 	batch := b.decode(b.post(), 202)
+	b.images.SetProviderMode("real")
+	if b.decode(b.post(), 202).ID != batch.ID {
+		t.Fatal("provider drift must not block replay")
+	}
+	b.images.SetProviderMode("mock")
 	b.requestBody["imageBilling"] = b.billing
 	assertPlanningError(t, b.post(), 409, "idempotency_conflict")
 	b.advance(b.service, batch.ID)
@@ -119,6 +127,9 @@ func TestGuidedProviderAndPageMapping(t *testing.T) {
 				"approvedOutlineId": o.ID, "contentHash": o.ContentHash, "baseWorkspaceVersion": ws.Version,
 				"idempotencyKey": newID(), "imageBilling": billing, "settings": settings,
 				"design": map[string]string{"layoutId": "bento-grid", "styleId": "chalkboard"},
+			}
+			if tc.provider == "" {
+				b.requestBody["providerMode"] = "mock"
 			}
 			batch := b.decode(b.post(), 202)
 			if len(batch.Pages) != tc.pages || b.decode(b.post(), 202).ID != batch.ID {
