@@ -1,3 +1,4 @@
+import { sectionItems } from "./reviewCoverage";
 import { EvidenceQuotes } from "./EvidenceQuotes";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -23,8 +24,7 @@ function PageSummary({draft, title}: {draft: OutlineDraftContent; title: string}
       <strong>{index + 1}. {page.title}</strong>
       <p className="text-xs">{t("usage", {used:copySize(page), limit:draft.pagePlan?.budget ?? 1200})}</p>
       {page.sections.map(section => <p key={section.id}>
-        {[section.heading, ...section.textLabels?.map(item => item.text) ?? [],
-          ...section.dialogues?.map(item => item.text) ?? [], section.visualDescription].filter(Boolean).join(" · ")}
+        {[section.heading, ...sectionItems(section).map(item => item.text), section.visualDescription].filter(Boolean).join(" · ")}
       </p>)}
     </div>)}
   </div>;
@@ -32,7 +32,7 @@ function PageSummary({draft, title}: {draft: OutlineDraftContent; title: string}
 
 function replacedSuggestions(before: OutlineDraftContent, after: OutlineDraftContent) {
   const lines = (draft: OutlineDraftContent) => draft.pages.flatMap(page =>
-    page.sections.flatMap(section => [...section.textLabels ?? [], ...section.dialogues ?? []]));
+    page.sections.flatMap(section => sectionItems(section)));
   const retained = new Set(lines(after).map(line => line.id));
   return lines(before).filter(line => line.origin === "ai_enriched" && !retained.has(line.id));
 }

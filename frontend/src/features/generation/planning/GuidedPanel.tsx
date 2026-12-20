@@ -1,3 +1,4 @@
+import { sectionItems } from "./reviewCoverage";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
@@ -146,7 +147,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         <strong>{i+1}. {page.title}</strong>
         {page.sections.map(section => <div key={section.id}>
           <p>{section.heading}</p>
-          {[...section.textLabels ?? [], ...section.dialogues ?? []].map(item => <p key={item.id}>{item.text}</p>)}
+          {sectionItems(section).map(item => <p key={item.id}>{item.text}</p>)}
         </div>)}
       </div>)}
       <Button disabled={busy || blocked} onClick={() => void p.proposal?.accept()}>{g("accept")}</Button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { EvidenceExcerpt } from "./EvidenceExcerpt";
-import { copySize, reviewCoverage } from "./reviewCoverage";
+import { copySize, reviewCoverage, restoreLine } from "./reviewCoverage";
 import { EvidenceQuotes } from "./EvidenceQuotes";
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -135,7 +135,7 @@ export function OutlineEditorPanel({
     issue.code === "optional_unit_omitted" || issue.code === "repetition_undeclared");
 
   const canApprove = !blocked &&
-    missingRequiredUnits.length === 0 &&
+    (structured || missingRequiredUnits.length === 0) &&
     !hasOverBudgetPage &&
     pages.length >= 1 &&
     pages.length <= 5 &&
@@ -200,32 +200,34 @@ export function OutlineEditorPanel({
       {outlineDraft?.pagePlan && <p className="text-sm">{outlineDraft.pagePlan.reason}</p>}
       {outlineDraft?.pagePlan && !outlineDirty && outlineIssues.map((issue, index) =>
         <p key={index} className="text-sm" role="status">{issue.message}</p>)}
-      {review && outlineDraft && (review.required.length > 0 || review.pending.length > 0) &&
+      {review && outlineDraft && (review.required.length > 0 || review.notes.length > 0) &&
         <div className={styles.coverage} aria-live="polite">
           <strong>{t("coverage")}</strong>
-          {review.required.map(({unit, locations, present}) => (
-            <div key={unit.id}>
-              <p className={present ? "" : "text-destructive"}>
-                {!unit.evidence?.length ? t("missingSource", {text:unit.text}) :
-                  present ? unit.text : t("warnings.missingRequired", {unitId:unit.text})}
+          {[...review.required.map(({unit, locations, present}) => ({
+            note:unit.text, evidence:unit.evidence, locations, present, custom:false,
+            restore:review.deleted.find(item => item.unitIds.includes(unit.id)),
+          })), ...review.notes].map(({note, evidence, locations, present, custom, restore}, index) => (
+            <div key={index}>
+              <p className={present || custom && acknowledged ? "" : "text-destructive"}>
+                {present ? note : custom && acknowledged ? note + " · " + t("unverified") :
+                  evidence?.length ? t("warnings.missingRequired", {unitId:note}) : t("missingSource", {text:note})}
               </p>
               {locations.map(({page, section, position}) =>
                 <a key={section.id} href={`#section-${section.id}`} className="mr-3 underline">
                   {t("location", {page, section: section.heading || position})}
                 </a>)}
-              {!!unit.evidence?.length && <details>
+              {!!evidence?.length && <details>
                 <summary>{t("evidence")}</summary>
-                {unit.evidence.map((ev, i) => source && source.id === ev.sourceId ?
+                {evidence.map((ev, i) => source && source.id === ev.sourceId ?
                   <EvidenceExcerpt key={i} evidence={ev} source={source} points={points} /> :
                   <blockquote key={i}>{ev.quote} · {ev.sourceId} [{ev.start}–{ev.end})</blockquote>)}
               </details>}
+              {!present && restore && onDraftChange && <button type="button" className="underline"
+                disabled={disabled || busy} onClick={() => onDraftChange(restoreLine(outlineDraft, restore))}>
+                {t("restoreSource", {text:note})}
+              </button>}
             </div>
           ))}
-          {review.pending.map(({note, sourced, custom}, index) =>
-            <p key={index} className={custom && acknowledged ? "" : "text-destructive"}>
-              {custom && acknowledged ? note + " · " + t("unverified") :
-                sourced ? t("warnings.missingRequired", {unitId:note}) : t("missingSource", {text:note})}
-            </p>)}
           {onDraftChange && review.pending.some(row => row.custom) && <label>
             <input type="checkbox" disabled={disabled || busy} checked={!!acknowledged}
               onChange={event => {

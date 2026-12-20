@@ -30,6 +30,25 @@ const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFact
 const outline = {...scope,...refs,id:"original",status:"draft",brief:{...brief,topic:"Sport",mainMessage:"Game"},schemaVersion:"structured-v2",pagePlan:{budget:650,pageCount:1,reason:"One page"},
   pages:[{id:"p1", title:"Sport", sections:[{...line,id:"s1",text:"",heading:"",textLabels:[line]}]}]};
 
+it("restores deleted required and supplementary lines and shows covered note locations", async () => {
+  const item = (id:string,text:string) => ({...line,id,text,unitIds:[id],
+    evidence:[{sourceId:id,quote:text,start:0,end:text.length}]});
+  const required = item("unit","Madrid");
+  const extra = item("extra","Santiago Bernabéu");
+  open();
+  api.analysis.mockResolvedValue({analysis:{...analysis,units:[{id:"unit",text:"Madrid",priority:"required",facts:[],evidence:required.evidence}]}});
+  api.outline.mockResolvedValue({outline:{...outline,sourceItems:[required,extra],
+    brief:{...outline.brief,mustKeepNotes:["Bernabéu"]}},issues:[]});
+  expect(await screen.findByText("Thiếu ý bắt buộc: Bernabéu")).toBeTruthy();
+  for (const text of ["Madrid","Bernabéu"]) {
+    fireEvent.click(screen.getByRole("button",{name:"Khôi phục từ nguồn · "+text}));
+  }
+  const row = screen.getByText("Bernabéu",{selector:"p"}).parentElement!;
+  expect(row.querySelector("a")?.textContent).toMatch(/Ảnh 1 · 3/);
+  expect(row.querySelector("details")?.textContent).toContain("Santiago Bernabéu");
+  expect(screen.getByDisplayValue("Madrid")).toBeTruthy();
+});
+
 function open() {
   api.workspace.mockResolvedValue({workspace,articlePlanning:{enabled:true,schemaVersion:1}});
   api.source.mockResolvedValue({source:{...scope,id:"s",text:"Game"}});

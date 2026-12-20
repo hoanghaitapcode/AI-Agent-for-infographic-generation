@@ -98,6 +98,7 @@ export type ResolvedBrief = Omit<BriefContent, "contentLanguage"> & {
 type StructuredMetadata = {
   schemaVersion?: "structured-v2";
   brief?: ResolvedBrief;
+  sourceItems?: PrintItem[];
   pagePlan?: { suggestedPageCount:number; pageCount:number; budget:number; textMode:"standard"|"minimal"|"none"; reason:string };
 };
 export type PrintItem = {

@@ -1181,6 +1181,7 @@
     "moveSectionDown": "Đưa mục xuống",
     "linkedPoints": "Ý liên quan từ nguồn",
     "coverage": "Ý bắt buộc",
+    "restoreSource": "Khôi phục từ nguồn · {text}",
     "missingSource": "Chưa có nguồn cho yêu cầu “{text}”",
     "missingLiteral": "Thiếu dữ kiện “{text}”",
     "location": "Ảnh {page} · {section}",

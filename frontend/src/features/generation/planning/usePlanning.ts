@@ -147,8 +147,8 @@ async function userId() {
 }
 
 function draftContent(outline: Outline): OutlineDraftContent {
-  const { schemaVersion, pagePlan, brief, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments } = outline;
-  return { schemaVersion, pagePlan, brief, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments };
+  const { schemaVersion, pagePlan, brief, sourceItems, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments } = outline;
+  return { schemaVersion, pagePlan, brief, sourceItems, pages, requiredUnitIds, omittedUnits, repetitions, acknowledgments };
 }
 
 export function usePlanning(projectId: string, artifactId: string) {
@@ -839,7 +839,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       }
       const res = await api.saveOutlineDraft({
         parentOutlineId: parentId,
-        content: outlineDraft,
+        content: {...outlineDraft, sourceItems:undefined},
         baseWorkspaceVersion: context.workspace.version,
         idempotencyKey: draftWrite.current.key,
       });

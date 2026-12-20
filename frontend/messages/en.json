@@ -1181,6 +1181,7 @@
     "moveSectionDown": "Move section down",
     "linkedPoints": "Linked source points",
     "coverage": "Must-keep coverage",
+    "restoreSource": "Restore from source · {text}",
     "missingSource": "No evidence for “{text}”",
     "missingLiteral": "Missing fact “{text}”",
     "location": "Page {page} · {section}",
