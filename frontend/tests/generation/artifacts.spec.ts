@@ -235,7 +235,6 @@ for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" },
     await page.goto(artifactPath);
     const suggestion = page.getByRole("button", { name: example, exact: true });
     const prompt = page.getByRole("textbox", { name: "Bạn muốn tạo hình ảnh gì?" });
-    const status = page.getByRole("status").filter({ hasText: "Vui lòng chờ thao tác hiện tại hoàn tất." });
     const promptPosition = () => prompt.evaluate(node => ({
       top: node.getBoundingClientRect().top + window.scrollY,
       scrollY: window.scrollY,
@@ -244,14 +243,20 @@ for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" },
     await suggestion.scrollIntoViewIfNeeded();
     const before = await promptPosition();
 
+    const pending = page.waitForRequest(request =>
+      request.method() === "PATCH" && new URL(request.url()).pathname === "/api/v1" + artifactPath);
+    const ack = pending.then(request => request.response());
     try {
       await suggestion.click();
-      await expect(status).toBeVisible();
+      const request = await pending;
+      expect(request.postDataJSON().prompt).toBe(await prompt.inputValue());
+      expect(state.items[0].prompt).toBe("");
+      await expect(prompt).toBeEditable();
       expect(await promptPosition()).toEqual(before);
     } finally {
       save.resolve();
     }
-    await expect(status).toBeHidden();
+    expect((await ack)?.ok()).toBe(true);
     expect(await promptPosition()).toEqual(before);
     expect(state.items[0].prompt).toBe(await prompt.inputValue());
     expect(state.items[0].prompt).not.toBe("");
@@ -269,6 +274,76 @@ test("Vietnamese mobile workspace exposes the artifact sidebar without overflow"
   await expect(page.getByRole("button", { name: "Tạo thiết kế", exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("artifact-sidebar-mobile.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("Undo during PATCH restores the acknowledged prompt before Generate", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await workspaceAPI(page);
+  state.items[0].prompt = "Garden";
+  const path = `/projects/${projectId}/artifacts/${firstId}`;
+  const release = Promise.withResolvers<void>();
+  const events: string[] = [];
+  await page.route(`**/api/v1${path}`, async route => {
+    if (route.request().method() === "PATCH") {
+      events.push("PATCH " + route.request().postDataJSON().prompt);
+      await release.promise;
+    }
+    await route.fallback();
+  });
+  page.on("response", response => {
+    if (response.request().method() === "PATCH") events.push("ACK " + response.status());
+  });
+  page.on("request", request => {
+    if (request.url().endsWith("/images/generate")) events.push("Generate " + request.postDataJSON().prompt);
+  });
+  await page.goto(path);
+  const input = page.getByLabel("What would you like to create?");
+  await expect(input).toHaveValue("Garden");
+  try {
+    await input.press("End");
+    await input.press("s");
+    await input.blur();
+    await expect.poll(() => events).toEqual(["PATCH Gardens"]);
+    await input.press("Control+z");
+    await expect(input).toHaveValue("Garden");
+    await input.blur();
+    await page.getByRole("button", { name: "Generate 1 image", exact: true }).click({ timeout: 5000 });
+    expect(events).toEqual(["PATCH Gardens"]);
+  } finally {
+    release.resolve();
+  }
+  await expect.poll(() => state.generationRequests.length).toBe(1);
+  expect(events).toEqual(["PATCH Gardens", "ACK 200", "PATCH Garden", "ACK 200", "Generate Garden"]);
+  expect(state.items[0].prompt).toBe("Garden");
+  await expect(input).toHaveValue("Garden");
+});
+
+test("Generate retries an unacknowledged prompt after a network failure", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
+  const state = await workspaceAPI(page);
+  const path = `/projects/${projectId}/artifacts/${firstId}`;
+  const saves: string[] = [];
+  await page.route(`**/api/v1${path}`, route => {
+    if (route.request().method() === "PATCH") {
+      saves.push(route.request().postDataJSON().prompt);
+      if (saves.length === 1) return route.abort("failed");
+    }
+    return route.fallback();
+  });
+  await page.goto(path);
+  const input = page.getByLabel("What would you like to create?");
+  await input.fill("Garden");
+  await input.blur();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not save your prompt draft." })).toBeVisible();
+  await expect(input).toHaveValue("Garden");
+  expect(state.generationRequests).toEqual([]);
+  const generate = page.getByRole("button", { name: "Generate 1 image", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.click();
+  await expect.poll(() => state.generationRequests.length).toBe(1);
+  expect(state.generationRequests[0].prompt).toBe("Garden");
+  expect(state.items[0].prompt).toBe("Garden");
+  expect(saves).toEqual(["Garden", "Garden"]);
 });
 
 test("switching artifacts asks before discarding an unsaved illustration prompt", async ({ page, context, baseURL }) => {
