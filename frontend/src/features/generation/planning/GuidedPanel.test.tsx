@@ -56,3 +56,40 @@ it("saves a changed goal alongside the working text without analysing again", as
   expect(screen.getByDisplayValue("Half time")).toBeTruthy();
   expect(api.analyse).not.toHaveBeenCalled();
 });
+
+function stageProposal() {
+  const job = { ...scope,baseWorkspaceVersion:2,status:"succeeded" };
+  api.analyse.mockResolvedValue({job:{id:"j1"}});
+  api.job.mockResolvedValueOnce({job:{...job,id:"j1",kind:"analysis",result:{resourceType:"analysis",id:"analysis"}}})
+    .mockResolvedValueOnce({job:{...job,id:"j2",kind:"outline",inputRefs:refs,result:{resourceType:"outline",id:"proposal"}}});
+  api.enqueueOutline.mockResolvedValue({job:{id:"j2"}});
+  api.outline.mockResolvedValue({outline:{...outline,id:"proposal"},issues:[]});
+  fireEvent.click(screen.getByRole("button",{name:"Phân tích lại"}));
+}
+
+it("keeps the manual text and audience when a new suggestion is discarded", async () => {
+  open();
+  fireEvent.change(await screen.findByDisplayValue("Kick-off"),{target:{value:"Half time"}});
+  fireEvent.change(screen.getByLabelText("Đối tượng"),{target:{value:"Players"}});
+  stageProposal();
+  fireEvent.click(await screen.findByRole("button",{name:"Bỏ đề xuất"}));
+  expect(screen.getByDisplayValue("Players")).toBeTruthy();
+  expect(screen.getByDisplayValue("Half time")).toBeTruthy();
+  expect(api.analyse).toHaveBeenCalledWith(expect.objectContaining({overrides:{audience:"Players"}}));
+  expect(api.bind).not.toHaveBeenCalled();
+});
+
+it("ignores a proposal if the prompt changes while its analysis is in flight", async () => {
+  const {rerender,onState} = open();
+  await screen.findByDisplayValue("Kick-off");
+  const deferred = Promise.withResolvers<{job:{id:string}}>();
+  api.analyse.mockImplementationOnce(() => deferred.promise);
+  stageProposal();
+  await waitFor(() => expect(api.analyse).toHaveBeenCalled());
+  rerender(<GuidedPanel {...scope} locale="vi" prompt="Other" flush={async () => true} locked={false} onState={onState}/>);
+  deferred.resolve({job:{id:"j1"}});
+  await waitFor(() => expect(onState).toHaveBeenLastCalledWith({dirty:false,busy:false}));
+  expect(screen.queryByRole("button",{name:"Nhận đề xuất"})).toBeNull();
+  expect(api.enqueueOutline).not.toHaveBeenCalled();
+  expect(api.bind).not.toHaveBeenCalled();
+});

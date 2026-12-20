@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
@@ -32,12 +32,21 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   const text = source ?? baseline;
   const strict = sourceOnly ?? input?.sourceOnly ?? false;
   const changed = text !== baseline || strict !== (input?.sourceOnly ?? false);
-  const dirty = p.outlineDirty || changed;
+  const dirty = Boolean(p.outlineDirty || changed || p.candidateOutline || p.proposal);
   const busy = submitting || p.busy;
   const stale = Boolean(input && (input.prompt !== prompt || changed));
   const blocked = Boolean(p.pendingAttempt || p.pendingSave || p.waiting || p.directionsPending || error === "workspace_conflict");
+  const revision = useRef(0);
+  const { discardProposal } = p;
+  useLayoutEffect(() => {
+    ++revision.current;
+    return () => { ++revision.current; };
+  }, [prompt, locale, text, strict]);
+  useEffect(() => {
+    if (p.proposal && !p.proposal.isCurrent()) discardProposal();
+  }, [p.proposal, prompt, locale, text, strict, discardProposal]);
   const length = promptLength(text);
-  const canAnalyse = !locked && !busy && !blocked && loaded?.canAnalyse && !p.outlineDirty &&
+  const canAnalyse = !locked && !busy && !blocked && loaded?.canAnalyse && !p.proposal &&
     length <= 50000 && promptLength(prompt) <= PROMPT_MAX_LENGTH && Boolean(prompt.trim() || text.trim());
 
   useEffect(() => {
@@ -47,10 +56,12 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
 
   async function analyse() {
     if (!canAnalyse) return;
-    if ((p.outlineDraft || loaded?.workspace.approvedOutlineId) && !window.confirm(g("replace"))) return;
+
+    const base = revision.current;
+    const isCurrent = () => base === revision.current;
     setSubmitting(true);
     try {
-      if (await flush()) await p.analyse({prompt, locale, sourceOnly:strict}, text);
+      if (await flush() && isCurrent()) await p.analyse({prompt, locale, sourceOnly:strict}, text, isCurrent);
     } finally { setSubmitting(false); }
   }
 
@@ -79,7 +90,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
       {loaded.canAnalyse ? <p className={styles.fieldHelp}>{t("providerNotice")}</p> :
         <p role="status">{t("errors.text_provider_unavailable")}</p>}
       {stale && <p role="status" className={styles.notice}>{g("stale")}</p>}
-      {p.outlineDirty && <p className={styles.notice}>{g("saveFirst")}</p>}
+      {dirty && <p className={styles.notice}>{g("dirty")}</p>}
       <Button className={styles.generateButton} disabled={!canAnalyse} onClick={() => void analyse()}>
         {busy ? p.outlineWaiting ? g("outlining") : submitting ? g("analysing") : g("saving") :
           loaded.active || p.question ? t("analyzeAgain") : t("analyze")}
@@ -119,9 +130,23 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         </fieldset>}
       </>}
     </div>}
-    {loaded.enabled && !blocked && p.outlineDraft?.pagePlan &&
+    {p.proposal && <section className="grid gap-2 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]">
+      <strong>{g("proposal")} · {p.proposal.analysis.topic}</strong>
+      <p>{p.proposal.analysis.mainMessage}</p>
+      {p.proposal.outline.brief && <p>{p.proposal.outline.brief.audience} · {t(p.proposal.outline.brief.goal)} · {p.proposal.outline.brief.contentLanguage}</p>}
+      {p.proposal.outline.pages.map((page,i) => <div key={page.id}>
+        <strong>{i+1}. {page.title}</strong>
+        {page.sections.map(section => <div key={section.id}>
+          <p>{section.heading}</p>
+          {[...section.textLabels ?? [], ...section.dialogues ?? []].map(item => <p key={item.id}>{item.text}</p>)}
+        </div>)}
+      </div>)}
+      <Button disabled={busy || blocked} onClick={() => void p.proposal?.accept()}>{g("accept")}</Button>
+      <Button variant="outline" disabled={busy} onClick={p.discardProposal}>{g("discard")}</Button>
+    </section>}
+    {loaded.enabled && !blocked && !p.proposal && p.outlineDraft?.pagePlan &&
       (!loaded.activeOutline || p.outlineDirty ? <p className={styles.fieldHelp}>{g("previewSave")}</p> :
-      <PreviewChanges key={loaded.activeOutline.id}
+      <PreviewChanges key={loaded.activeOutline.id} current={p.outlineDraft}
         count={p.outlineDraft.pages.length} preview={p.preview} apply={p.updateOutlineDraft} busy={busy} />)}
     {loaded.active && (p.outlineDraft || (resume && !busy)) && (
       <OutlineEditorPanel
@@ -133,7 +158,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         analysis={loaded.active}
         source={loaded.source}
         onDraftChange={p.updateOutlineDraft}
-        disabled={!loaded.enabled || blocked}
+        disabled={!loaded.enabled || blocked || !!p.proposal}
         busy={busy}
         outlineWaiting={p.outlineWaiting}
         outlineInterrupted={p.outlineInterrupted}

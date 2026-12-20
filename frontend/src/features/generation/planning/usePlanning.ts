@@ -175,6 +175,13 @@ export function usePlanning(projectId: string, artifactId: string) {
   const scopeEpoch = useRef(0);
   const writing = useRef(false);
   const [question, setQuestion] = useState("");
+  const [proposal, setProposal] = useState<{
+    outline: Outline;
+    analysis: Analysis;
+    isCurrent: () => boolean;
+    accept: () => Promise<void>;
+  } | null>(null);
+  function discardProposal() { setProposal(null); }
   const attemptRef = useRef<{ signature: string; source: string; analyse: string; outline: string; bind: string } | null>(null);
 
   useEffect(() => {
@@ -188,6 +195,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       });
       ++scopeEpoch.current;
       setQuestion("");
+      discardProposal();
       attemptRef.current = null;
       state.current = null;
       writing.current = false;
@@ -619,6 +627,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   }
 
   function reload() {
+    discardProposal();
     const current = state.current;
     if (current) saveBackup(storageKey(current.userId, projectId, artifactId), {
       drafts: changedDrafts(drafts, savedDrafts(current.source, current.brief)), save: undefined, attempt: undefined,
@@ -651,6 +660,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     selectedDirectionId !== loaded.workspace.directionId));
 
   function updateOutlineDraft(next: OutlineDraftContent) {
+    discardProposal();
     if (next.pagePlan) next = {...next, pagePlan:{...next.pagePlan, pageCount:next.pages.length}};
     setOutlineDraft(next);
     const current = state.current;
@@ -807,7 +817,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   }
 
   async function saveOutlineDraft(): Promise<boolean> {
-    if (!outlineDraft) return false;
+    if (!outlineDraft || proposal || error === "workspace_conflict") return false;
     let succeeded = false;
     await mutate(async (context, current) => {
       const parentId = context.activeOutline?.id ?? candidateOutline?.id ?? null;
@@ -838,7 +848,8 @@ export function usePlanning(projectId: string, artifactId: string) {
 
   async function approveOutline(acknowledgments: string[]): Promise<boolean> {
     const activeId = state.current?.activeOutline?.id;
-    if (!activeId) return false;
+    if (!activeId || outlineDirty || proposal || error === "workspace_conflict" ||
+        state.current?.outlineIssues.some(issue => issue.severity === "error")) return false;
     let succeeded = false;
     await mutate(async (context, current) => {
       if (!context.activeOutline) return;
@@ -900,9 +911,13 @@ export function usePlanning(projectId: string, artifactId: string) {
     if (current()) setError("unconfirmed");
   }
 
-  function analyse(changes: Omit<ContentInput, "sourceId" | "overrides" | "outputLanguage"> & Partial<Pick<ContentInput, "overrides" | "outputLanguage">>, text: string) {
-    return mutate(async (context, current) => {
-      if (!context.canAnalyse || context !== loaded || outlineDirty || pendingSave || pendingAttempt || waiting) return;
+  function analyse(
+    changes: Omit<ContentInput, "sourceId" | "overrides" | "outputLanguage"> & Partial<Pick<ContentInput, "overrides" | "outputLanguage">>,
+    text: string, isCurrent: () => boolean = () => true,
+  ) {
+    return mutate(async (context, inScope) => {
+      const current = () => inScope() && isCurrent();
+      if (!context.canAnalyse || context !== loaded || proposal || pendingSave || pendingAttempt || waiting) return;
       const previous = context.active?.contentInput;
       const briefSettings = context.brief;
       // Legacy briefs were entered manually. For evaluated briefs only carry
@@ -912,9 +927,19 @@ export function usePlanning(projectId: string, artifactId: string) {
         contentLanguage: briefSettings.contentLanguage, desiredPageCount: briefSettings.desiredPageCount,
         mustKeepNotes: briefSettings.mustKeepNotes,
       } : {});
+      const edited = outlineDraft?.brief;
+      const original = context.active?.evaluation?.brief;
+      const manual = edited && original ? {
+        ...(edited.topic !== undefined && {topic:edited.topic}),
+        ...(edited.mainMessage !== undefined && {mainMessage:edited.mainMessage}),
+        ...(edited.audience !== original.audience && {audience:edited.audience}),
+        ...(edited.goal !== original.goal && {goal:edited.goal}),
+        ...(edited.contentLanguage !== original.contentLanguage && {contentLanguage:edited.contentLanguage}),
+        ...(JSON.stringify(edited.mustKeepNotes) !== JSON.stringify(original.mustKeepNotes) && {mustKeepNotes:edited.mustKeepNotes}),
+      } : {};
       const input = {
-        ...changes, overrides:{...overrides, ...changes.overrides},
-        outputLanguage: changes.outputLanguage ?? previous?.outputLanguage ?? briefSettings?.contentLanguage ?? changes.locale,
+        ...changes, overrides:{...overrides, ...manual, ...changes.overrides},
+        outputLanguage: changes.outputLanguage ?? manual.contentLanguage ?? previous?.outputLanguage ?? briefSettings?.contentLanguage ?? changes.locale,
       };
       setQuestion("");
       const baseWorkspaceVersion = context.workspace.version;
@@ -955,22 +980,28 @@ export function usePlanning(projectId: string, artifactId: string) {
         workspace:{...context.workspace, ...request, outlineId:null, approvedOutlineId:null}};
       // Stage replacements against the saved version. Retrying the same input
       // replays the outline key after a timeout without publishing it early.
-      const replacing = Boolean(context.workspace.outlineId || context.workspace.approvedOutlineId);
+      const replacing = Boolean(outlineDraft || context.workspace.outlineId || context.workspace.approvedOutlineId);
       const staged = replacing ? await loadOutline(next, current, null, keys.outline) : undefined;
-      if (!current() || (replacing && !staged)) return;
-      const {workspace} = await api.bind(request);
       if (!current()) return;
-      if (!bindCommitted(workspace, request) || workspace.projectId !== projectId || workspace.artifactId !== artifactId) {
-        setError("workspace_conflict");
-        return;
+      async function publish(base: Loaded, valid: () => boolean) {
+        if (base !== context || !isCurrent()) return;
+        const {workspace} = await api.bind(request);
+        if (!valid()) return;
+        if (!bindCommitted(workspace, request) || workspace.projectId !== projectId || workspace.artifactId !== artifactId) {
+          setError("workspace_conflict");
+          return;
+        }
+        discardProposal();
+        applyBinding({...next, workspace});
+        setDrafts(savedDrafts(source, brief));
+        setDirectionDraft(null);
+        attemptRef.current = null;
+        if (!state.current) return;
+        if (staged) showOutline(state.current, staged);
+        else await generateOutline(state.current, valid, null);
       }
-      applyBinding({...next, workspace});
-      setDrafts(savedDrafts(source, brief));
-      setDirectionDraft(null);
-      attemptRef.current = null;
-      if (!state.current) return;
-      if (staged) showOutline(state.current, staged);
-      else await generateOutline(state.current, current, null);
+      if (staged) setProposal({outline:staged.outline, analysis, isCurrent, accept:() => mutate(publish)});
+      else if (!replacing) await publish(context, current);
     });
   }
 
@@ -989,6 +1020,7 @@ export function usePlanning(projectId: string, artifactId: string) {
   async function loadOutline(context: Loaded, current: () => boolean, resume: string | null, stagedKey?: string) {
     const inputs = outlineInputs(context);
     if (!context.enabled || !inputs) return;
+    const epoch = scopeEpoch.current;
     setOutlineWaiting(true);
     try {
       const id = resume ?? (await api.enqueueOutline({ ...inputs, idempotencyKey: stagedKey ?? crypto.randomUUID() })).job.id;
@@ -1005,7 +1037,7 @@ export function usePlanning(projectId: string, artifactId: string) {
       setOutlineJobId(null);
       return {outline, issues};
     } finally {
-      if (current()) setOutlineWaiting(false);
+      if (scopeEpoch.current === epoch) setOutlineWaiting(false);
     }
   }
 
@@ -1026,7 +1058,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     JSON.stringify(outlineDraft) !== JSON.stringify(draftContent(outlineBaseline)));
 
   return {
-    preview, analyse, question, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
+    preview, analyse, question, proposal, discardProposal, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),
