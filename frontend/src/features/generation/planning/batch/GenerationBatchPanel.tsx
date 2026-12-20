@@ -32,7 +32,8 @@ const closed = (batch: GenerationBatch) => batch.status === "completed" || batch
 
 type Dialog = { kind: "start" } | { kind: "abandon" } | { kind: "apply"; page: BatchPage } | null;
 
-export function GenerationBatchPanel({ guided, projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, disabled, onArtifactsChanged, onBusyChange }: {
+export function GenerationBatchPanel({ reviewedHash, guided, projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, disabled, onArtifactsChanged, onBusyChange }: {
+  reviewedHash?: string;
   guided?: GuidedDesign | null;
   projectId: string;
   artifactId: string;
@@ -91,9 +92,11 @@ export function GenerationBatchPanel({ guided, projectId, artifactId, userId, ca
     ? "real" : capability.byokProviders?.length ? null : capability.providerMode);
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
-  const eligible = guided === undefined || (guided && capability.guidedEnabled && pageCount <= capability.maxPages);
+  const eligible = guided === undefined || (guided && capability.guidedEnabled &&
+    reviewedHash && approved?.contentHash === reviewedHash && pageCount <= capability.maxPages);
   const canStart = !!(pendingStart || eligible) && b.canStart && !active && !disabled && !busy;
-  const stale = batch !== null && batch.approvedOutlineId !== approvedOutlineId;
+  const stale = batch !== null && (batch.approvedOutlineId !== approvedOutlineId ||
+    (guided !== undefined && batch.contentHash !== reviewedHash));
 
   return <section className={styles.section} aria-labelledby="batch-heading">
     <header className={styles.header}>
@@ -135,6 +138,10 @@ export function GenerationBatchPanel({ guided, projectId, artifactId, userId, ca
         <div>
           <p role="status" aria-live="polite" className={styles.progress}>{t("progress", { done, total: batch.pages.length })}</p>
           <p className={styles.state} data-status={batch.status}>{t(`status.${batch.status}`)}</p>
+          {batch.design && batch.settings && <p className={styles.note}>
+            {[batch.design.layoutId, batch.design.variantId, batch.settings.aspectRatio,
+              batch.settings.resolution, batch.settings.quality].filter(Boolean).join(" / ")}
+          </p>}
           {batch.styleId && <p className={styles.note}>{capability.styles?.find(style => style.id === batch.styleId)?.[locale === "vi" ? "vi" : "en"] ?? batch.styleId}</p>}
           {batch.providerMode === "real" && <p className={styles.note}>{t("lockedSource", { source: billingLabel(batch.imageBilling) })}</p>}
           {stale && <p className={styles.note}>{t("staleOutline")}</p>}
@@ -185,6 +192,8 @@ export function GenerationBatchPanel({ guided, projectId, artifactId, userId, ca
                 ? <span className={styles.saved}><Check size={16} aria-hidden="true" />{t("saved")}</span>
                 : <Button type="button" size="sm" disabled={busy} onClick={event => open({ kind: "apply", page }, event)}>
                   <Save aria-hidden="true" />{t("apply")}</Button>)}
+              {page.state === "succeeded" && page.assetId &&
+                <a className={styles.link} href={assetUrl(page.assetId)} download={`infocraft-${page.pageId}.png`}>{t("download")}</a>}
               <Link className={styles.link} href={artifactRoute(projectId, page.outputArtifactId)}>{t("openArtifact")}</Link>
             </div>
           </li>;

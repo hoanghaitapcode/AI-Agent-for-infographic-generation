@@ -146,6 +146,16 @@ export function batchApi({ projectId, artifactId }: Scope) {
     start: (body: StartRequest) => request(batches, value => {
       const response = readOne(value);
       const expected = body.imageBilling;
+      if (body.design) {
+        const { batch } = response;
+        if (batch.idempotencyKey !== body.idempotencyKey || batch.approvedOutlineId !== body.approvedOutlineId ||
+            batch.contentHash !== body.contentHash || batch.baseWorkspaceVersion !== body.baseWorkspaceVersion ||
+            batch.design?.layoutId !== body.design.layoutId || batch.design?.variantId !== body.design.variantId ||
+            batch.design?.styleId !== body.design.styleId || batch.settings?.aspectRatio !== body.settings?.aspectRatio ||
+            batch.settings?.resolution !== body.settings?.resolution || batch.settings?.quality !== body.settings?.quality) {
+          throw new TypeError("Inconsistent guided generation response.");
+        }
+      }
       if ((body.design?.styleId ?? body.styleId) !== response.batch.styleId) throw new TypeError("Unexpected batch style.");
       const actual = response.batch.imageBilling;
       if (expected?.source === "user" ? actual?.source !== "user" ||

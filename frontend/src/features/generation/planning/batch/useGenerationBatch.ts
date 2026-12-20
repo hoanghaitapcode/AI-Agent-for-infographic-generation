@@ -39,15 +39,28 @@ function readPending(key: string): StartRequest | null {
         !Number.isInteger(value.baseWorkspaceVersion)) return null;
     // Whitelist replay fields. A malformed personal binding is never a platform retry.
     if (value.styleId !== undefined && typeof value.styleId !== "string") return null;
-    if (value.design || value.settings) {
-      if (!value.design || typeof value.design.layoutId !== "string" || !value.settings || !value.imageBilling) return null;
+    let guided: GuidedGeneration | undefined;
+    if (value.design !== undefined || value.settings !== undefined) {
+      if (!value.design || !value.settings || !value.imageBilling || value.styleId !== undefined) return null;
+      const { layoutId, variantId, styleId } = value.design;
+      const { aspectRatio, resolution, quality } = value.settings;
+      if (typeof layoutId !== "string" || !layoutId ||
+          (variantId !== undefined && typeof variantId !== "string") ||
+          (styleId !== undefined && typeof styleId !== "string")) return null;
+      const design = { layoutId, variantId, styleId };
+      if (resolution === "auto" && aspectRatio === "2:3" && quality === "auto") {
+        guided = { design, settings: { aspectRatio, resolution, quality } };
+      } else if (resolution === "1k" && ["1:1","2:3","3:2"].includes(aspectRatio) &&
+                 ["low","medium","high"].includes(quality)) {
+        guided = { design, settings: { aspectRatio, resolution, quality } };
+      } else return null;
     }
     const imageBilling = parseImageBilling(value.imageBilling);
     if (value.imageBilling !== undefined && !imageBilling) return null;
     return {
       idempotencyKey: value.idempotencyKey, approvedOutlineId: value.approvedOutlineId,
       contentHash: value.contentHash, baseWorkspaceVersion: value.baseWorkspaceVersion,
-      ...(value.design && { design: value.design, settings: value.settings }),
+      ...guided,
       ...(imageBilling && { imageBilling }),
       ...(value.styleId && { styleId: value.styleId }),
     };
@@ -234,14 +247,28 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
       approvedOutlineId: approved.id, contentHash: approved.contentHash,
       baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
       ...(styleId && { styleId }),
-      ...(guided ?? {}),
+      ...guided,
       ...(billing && (guided || billing.source === "user") && { imageBilling: immutableImageBilling(billing) }),
     });
     if (!request) return Promise.resolve(false);
     return run(async read => {
       writePending(storage, request);
       setPendingStart(request);
+      let reconciling = !!pendingStart?.design;
       try {
+        if (reconciling) {
+          // Resolve a lost start response by key before explicitly replaying the same request.
+          const latest = (await api.latest()).items[0];
+          if (!isCurrent(read)) return;
+          if (latest?.idempotencyKey === request.idempotencyKey) {
+            writePending(storage, null);
+            setPendingStart(null);
+            await acceptMutation(latest, read);
+            onArtifactsChanged?.();
+            return;
+          }
+        }
+        reconciling = false;
         const response = await api.start(request);
         if (!isCurrent(read)) return;
         writePending(storage, null);
@@ -252,7 +279,7 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
         // This specific admission error precedes allocation. Never unlock an uncertain replay on a 5xx.
         const unavailable = !pendingStart && error instanceof APIError &&
           error.status === 503 && error.code === "generation_unavailable";
-        if ((rejected(error) || unavailable) && isCurrent(read)) {
+        if (!reconciling && (rejected(error) || unavailable) && isCurrent(read)) {
           writePending(storage, null);
           setPendingStart(null);
         }

@@ -143,6 +143,29 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const canManage = credentials.visible && (hasPrivateProviders || editProviders.length > 0);
   const managerProvider = manager && manager.scope === accountScope && canManage ? manager.provider : null;
   const [reviewScope, setReviewScope] = useState<{scope: string; active: boolean}>();
+  const reviewKey = generation.sessionReady && generation.sessionOwnerId && artifactId
+    ? `infocraft:guided:${generation.sessionOwnerId}:${projectId}:${artifactId}` : null;
+  useEffect(() => {
+    if (!accountScope || !reviewKey) return;
+    let current = true;
+    queueMicrotask(() => {
+      try {
+        if (current && sessionStorage.getItem(reviewKey) === "active") {
+          setReviewScope({scope:accountScope, active:true});
+        }
+      } catch { /* The review can still be opened manually without browser storage. */ }
+    });
+    return () => { current = false; };
+  }, [accountScope, reviewKey]);
+  function switchReview(active: boolean) {
+    if (!accountScope) return;
+    setReviewScope({scope:accountScope, active});
+    if (!reviewKey) return;
+    try {
+      if (active) sessionStorage.setItem(reviewKey, "active");
+      else sessionStorage.removeItem(reviewKey);
+    } catch { /* Keep the selection in memory. */ }
+  }
   const [guidedState, setGuidedState] = useState<NavigationState>({dirty:false, busy:false});
   const hasGuided = Boolean(artifactId && accountScope && reviewScope?.scope === accountScope);
   const guided = hasGuided && reviewScope?.active;
@@ -409,8 +432,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               <section ref={promptPanel} tabIndex={-1} className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <h2 id="prompt-heading" className={styles.panelHeading}>{s("promptHeading")}</h2>
                 {artifactId && accountScope && <div className={posterStyles.switcher + " mb-4"} role="group" aria-label={s("promptHeading")}>
-                  <button type="button" aria-pressed={!guided} onClick={() => setReviewScope({scope:accountScope, active:false})}>{t("guided.quick")}</button>
-                  <button type="button" aria-pressed={Boolean(guided)} onClick={() => setReviewScope({scope:accountScope, active:true})}>{t("guided.review")}</button>
+                  <button type="button" aria-pressed={!guided} onClick={() => switchReview(false)}>{t("guided.quick")}</button>
+                  <button type="button" aria-pressed={Boolean(guided)} onClick={() => switchReview(true)}>{t("guided.review")}</button>
                 </div>}
                 <form onSubmit={event => {
                   event.preventDefault();

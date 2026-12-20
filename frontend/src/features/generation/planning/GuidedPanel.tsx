@@ -201,6 +201,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
     {loaded.batch && <GenerationBatchPanel key={loaded.workspace.approvedOutlineId}
       projectId={projectId} artifactId={artifactId} userId={loaded.userId} capability={loaded.batch}
       approvedOutlineId={loaded.workspace.approvedOutlineId} workspaceVersion={loaded.workspace.version}
+      reviewedHash={approved?.contentHash}
       guided={ready && design.layoutId ? {layoutId:design.layoutId, variantId:design.variantId, styleId:design.styleId} : null}
       disabled={locked || busy || !ready} />}
   </div>;
