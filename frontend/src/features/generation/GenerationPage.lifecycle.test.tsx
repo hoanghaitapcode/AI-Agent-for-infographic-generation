@@ -16,7 +16,7 @@ const assetId = "33333333-3333-4333-8333-333333333333";
 const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" };
 type Incoming = { path: string; method: string; body: unknown; signal?: AbortSignal | null };
 
-async function setup(handle: (request: Incoming) => Promise<Response>) {
+async function setup(handle: (request: Incoming) => Promise<Response>, afterPatch?: (prompt: string) => Promise<void>) {
   const calls: Incoming[] = [];
   let document = { ...fixture(), documentId: artifactId };
   let prompt = "";
@@ -31,7 +31,10 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
       return Response.json(document);
     }
     if (req.path.endsWith(`/artifacts/${artifactId}`)) {
-      if (req.method === "PATCH") prompt = (req.body as { prompt: string }).prompt;
+      if (req.method === "PATCH") {
+        prompt = (req.body as { prompt: string }).prompt;
+        await afterPatch?.(prompt);
+      }
       return Response.json({ artifact: { id: artifactId, projectId, prompt } });
     }
     if (req.path.endsWith("/jobs/latest")) return Response.json({ job: null });
@@ -66,6 +69,38 @@ it.each([true, false])("studio: generates the visible prompt after Enhance (undo
   const posts = view.calls.filter(req => req.method === "POST");
   expect(posts.map(req => req.path.split("/").at(-1))).toEqual(["enhance-prompt", "generate"]);
   expect(posts[1].body).toMatchObject({ prompt });
+});
+
+it("studio: retries an undo before Generate if the previous PATCH committed but lost its ACK", async () => {
+  const events: string[] = [];
+  let loseAck!: () => void;
+  const view = await setup(async req => {
+    if (req.path.endsWith("/images/generate")) events.push("Generate");
+    return new Promise<Response>(() => {});
+  }, async prompt => {
+    events.push("PATCH " + prompt);
+    if (prompt === "B") await new Promise<void>((_, reject) => {
+      loseAck = () => reject(new TypeError("offline"));
+    });
+    events.push("ACK " + prompt);
+  });
+  const edit = (value: string) => fireEvent.change(promptInput(), { target: { value } });
+  const generate = () => fireEvent.click(screen.getByRole("button", { name: "Tạo 1 ảnh" }));
+  edit("A");
+  await tick(2000);
+  edit("B");
+  await tick(2000);
+  edit("A");
+  fireEvent.blur(promptInput());
+  generate();
+  await act(async () => loseAck());
+  expect(events).toEqual(["PATCH A", "ACK A", "PATCH B"]);
+  expect(promptInput().disabled).toBe(false);
+  expect(promptInput().value).toBe("A");
+  generate();
+  await tick(0);
+  expect(events).toEqual(["PATCH A", "ACK A", "PATCH B", "PATCH A", "ACK A", "Generate"]);
+  expect(view.calls.find(req => req.path.endsWith("/images/generate"))?.body).toMatchObject({ prompt: "A" });
 });
 
 it("studio: a hung prompt enhancement releases controls at 15s and preserves the idea", async () => {
