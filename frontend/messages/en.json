@@ -646,6 +646,16 @@
     "noProjectsDesc": "Start creating your first infographic today!"
   },
   "generation": {
+    "designPreview": {
+      "title": "Design preview",
+      "note": "Local SVG sample independent of your prompt. AI results may differ.",
+      "ratio": "Sample ratio",
+      "compare": "Compare {count} samples",
+      "close": "Close comparison",
+      "empty": "Choose a layout and style to see a sample.",
+      "missing": "No SVG sample available. You can still use this design.",
+      "topic": "The water cycle"
+    },
     "quick": {
       "generate": "Generate 1 image",
       "again": "Regenerate 1 image",

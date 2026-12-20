@@ -646,6 +646,16 @@
     "noProjectsDesc": "Bắt đầu tạo infographic đầu tiên của bạn ngay hôm nay!"
   },
   "generation": {
+    "designPreview": {
+      "title": "Xem trước thiết kế",
+      "note": "Mẫu SVG có sẵn trên thiết bị, không dùng prompt. Ảnh AI thực tế có thể khác mẫu.",
+      "ratio": "Tỉ lệ mẫu",
+      "compare": "So sánh {count} mẫu",
+      "close": "Đóng bảng so sánh",
+      "empty": "Chọn bố cục và phong cách để xem mẫu.",
+      "missing": "Chưa có mẫu SVG cho lựa chọn này. Bạn vẫn có thể dùng thiết kế đã chọn.",
+      "topic": "Vòng tuần hoàn nước"
+    },
     "quick": {
       "generate": "Tạo 1 ảnh",
       "again": "Tạo lại 1 ảnh",
