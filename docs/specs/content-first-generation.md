@@ -1,6 +1,6 @@
 # InfoCraft · Content-first Generation
 
-**Trạng thái** · Spec v2 · Review kiến trúc Quick và Guided
+**Trạng thái** · Spec v2 · Đã triển khai Quick và Guided trên `codex/guided08` tại `0db1428`. [Ma trận Task 10](../implementation/content-first-regression-matrix.md) chưa chạy.
 
 **Phạm vi** · Studio trên web, Artifact trong Project, 10 Task của backlog Content-first Generation
 **Baseline** · `main` tại `35c4e69` (PR #88). [Prototype tích hợp](../implementation/content-analysis-prototype.html) dùng fixture cục bộ.
@@ -92,7 +92,12 @@ flowchart TD
   K --> B[Single hoặc Batch → Apply riêng]
 ```
 
-Task 02–04 đã có Analyse, Evaluation, candidate, Save/Load và Studio. Khi thay Draft, chỉ bind kết quả mới sau khi chuẩn bị candidate thành công. Các bước hoàn thiện Review, Approve trước Design, Suggest theo Snapshot và Generate từ Snapshot thuộc Task 05–08. Sơ đồ thể hiện cả đích đến của các ticket này. Refactor Quick giữ nguyên contract Guided hiện hành. Trong kiến trúc mục tiêu, Generate từ Snapshot không chạy lại Analysis.
+**Hiện trạng tại `0db1428`** · Task 02–04 cung cấp Analyse, Evaluation, candidate và Save/Load. Khi thay Draft, Studio chỉ gắn candidate mới sau khi chuẩn bị thành công. Task 05–07 đã có Review, Approve trước Design và Suggest theo Snapshot. Người dùng cũng có thể chọn Design thủ công.
+
+Task 08 dùng chung [route generation-batches](../../frontend/src/features/generation/planning/batch/api.ts) cho Guided Single và Batch. Một trang tạo một job trong Batch. Studio gửi ID bản duyệt, hash, version, Design, settings và payer tường minh. Compiler lấy chữ theo Page ID từ Snapshot, không chạy lại Analysis. Studio khôi phục polling và cho Apply từng trang.
+
+- [Form tạo ảnh](../../frontend/src/features/generation/planning/batch/BatchStartForm.tsx) cho chọn 1:1, 3:2 hoặc 2:3 với Single hỗ trợ chỉnh tay, resolution 1k và quality low, medium hoặc high. Nhiều trang khóa ở 2:3, 1k, low. Riêng Gemini dùng 2:3 với resolution và quality do provider quản lý (`auto`) cho cả hai trường hợp. Tỉ lệ 4:5 chỉ dùng cho SVG Preview trong Guided.
+- Điều kiện kiểm tra `providerMode` của Guided còn chờ review. Chưa có kết quả hồi quy cho trường hợp này.
 
 ## Solution
 
@@ -179,7 +184,7 @@ Với prompt Real Madrid, AI có thể đề xuất Audience là người mới 
 
 #### Auto Save và chuyển mode
 
-- Auto Save hiện tại dùng debounce 600 ms cho Prompt, Layout, Variant và Style. Mục tiêu refactor đề xuất debounce 2 giây, flush khi blur, chuyển Artifact hoặc Generate. Không gọi Analysis hay image provider khi gõ. Các thay đổi liên tiếp chỉ ghi bản mới nhất.
+- Baseline dùng debounce 600 ms cho Prompt, Layout, Variant và Style. [Auto Save của Studio v2](../../frontend/src/features/generation/useStudioSave.ts) dùng 2 giây. Yêu cầu flush khi blur, chuyển Artifact hoặc Generate. Không gọi Analysis hay image provider khi gõ. Các thay đổi liên tiếp chỉ ghi bản mới nhất.
 - Tách state theo owner, Project, Artifact và mode. Lưu Settings hợp lệ riêng cho Quick. Không lưu API key vào Draft. Khi khôi phục phải kiểm tra lại capability và billing. Chuyển mode không xóa Draft, không tự đổi payer.
 - Serialize các lần ghi và so sánh với bản server đã xác nhận. Nếu Undo về A trong lúc ghi B, sau khi B thành công phải đưa server về A. Nếu đã lưu đúng version thì Generate không gửi PATCH trùng. Bỏ trạng thái busy sau lỗi, giữ thay đổi để retry và cảnh báo khi rời màn hình.
 - Save Draft là thao tác lưu Outline có version riêng. Auto Save không thay thế Approve. Không đưa bản chưa lưu hoặc khác hash vào Guided Generate.
@@ -349,7 +354,7 @@ Dùng lại hai điểm kiểm tra chính. Studio dùng Playwright với HTTP fi
 
 ### Cách triển khai
 
-Bắt đầu bằng Task 01 để gỡ phụ thuộc Direction. Sau khi thống nhất Content Draft contract, Task 04 có thể dùng fixture trong lúc triển khai Task 02–03. Task 09 chỉ phụ thuộc Task 04. Kiểm tra tích hợp SVG với Task 07 tại Task 10. Viết regression cùng từng thay đổi và tổng hợp kết quả ở Task 10.
+Task 01 cung cấp contract Content Draft cho Studio. Task 09 dùng Studio của Task 04 và giữ luồng Quick độc lập với Evaluation của Guided. Task 10 còn cần đối chiếu SVG ở cả hai mode và tổng hợp bằng chứng từ từng lớp theo [ma trận hồi quy](../implementation/content-first-regression-matrix.md).
 
 Dùng capability để mở Guided Generate theo từng môi trường. Trước khi bật, xác nhận có thể đọc Outline cũ, khôi phục Batch đang chạy và chuyển về Quick Generate khi Planning không khả dụng. Nếu cần đổi schema, giữ đường đọc dữ liệu cũ khi tắt flow mới.
 
