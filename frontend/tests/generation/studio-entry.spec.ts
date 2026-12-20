@@ -9,8 +9,8 @@ const project = { id:projectId, name:"Project", createdAt:"2026-10-25T00:00:00Z"
 const guidedStyles = ["chalkboard","craft-handmade","technical-schematic","kawaii"].map(id =>
   ({id,en:id,vi:id,instruction:id,group:1,recommendedLayout:"bento-grid"}));
 
-async function mockStudio(page: Page, existing: boolean | "approved" = false, pageCount = 1) {
-  const artifact = {...project, id:artifactId, projectId, prompt:existing ? "Football clubs" : "Football", revision:1};
+async function mockStudio(page: Page, existing: boolean | "approved" = false, pageCount = 1, prompt = existing ? "Football clubs" : "Football") {
+  const artifact = {...project, id:artifactId, projectId, prompt, revision:1};
   const writes:string[] = [];
   const scope = {projectId, artifactId};
   const base = "/api/v1/projects/" + projectId;
@@ -397,3 +397,101 @@ for (const { count, status } of [{ count: 1, status: 422 }, { count: 1, status: 
       settings, imageBilling:{source:"platform"}}]);
   });
 }
+
+const clubPrompt = "Câu lạc bộ Real Madrid";
+const club = {id:"club", text:clubPrompt, origin:"source", unitIds:["club"], preservedFactIds:[],
+  evidence:[{sourceId:"source",quote:clubPrompt,start:0,end:clubPrompt.length}]};
+const ai = {id:"ai", text:"Sân nhà tại Madrid", origin:"ai_enriched", unitIds:[], preservedFactIds:[]};
+const briefRM = {audience:"Fans",goal:"guide",contentLanguage:"vi",detail:"standard",desiredPageCount:"auto",mustKeepNotes:[]};
+function madridDraft(textLabels: object[]) {
+  return {schemaVersion:"structured-v2",brief:briefRM,pagePlan:{budget:650,pageCount:1,reason:"One page"},
+    pages:[{id:"p1",title:"Real Madrid",sections:[{id:"s1",heading:"",text:"",origin:"source",unitIds:["club"],preservedFactIds:[],textLabels}]}]};
+}
+
+async function madridStudio(page: Page, existing: boolean) {
+  await mockStudio(page, existing, 1, clubPrompt);
+  const scope = {projectId,artifactId};
+  const refs = {...scope,analysisId:"analysis",sourceId:"source",briefId:"brief",directionId:null,directionSetId:null};
+  const posts: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.startsWith("/api/v1/")) posts.push(path.split("/").pop()!);
+  });
+  let sourceOnly = false;
+  await page.route("**/planning/content-analysis-jobs", route => {
+    sourceOnly = route.request().postDataJSON().sourceOnly;
+    return route.fulfill({json:{job:{...scope,kind:"analysis",id:"analysis-job",baseWorkspaceVersion:0,status:"succeeded",result:{resourceType:"analysis",id:"analysis"}}}});
+  });
+  await page.route("**/planning/sources/source", route => route.fulfill({json:{source:{...scope,id:"source",text:clubPrompt}}}));
+  await page.route("**/planning/briefs/brief", route => route.fulfill({json:{brief:{...scope,id:"brief",...briefRM}}}));
+  await page.route("**/planning/analyses/analysis", route => route.fulfill({json:{analysis:{
+    ...refs,id:"analysis",topic:clubPrompt,mainMessage:clubPrompt,contentInput:{prompt:clubPrompt,sourceId:null,sourceOnly},
+    units:[{id:"club",text:clubPrompt,priority:"required",facts:[],evidence:club.evidence}],
+    evaluation:{decision:sourceOnly?"source-only":"enrich",reason:"Short topic",brief:briefRM,
+      origins:{topic:"prompt",mainMessage:"inferred",goal:"inferred",audience:"inferred",contentLanguage:"inferred"}},
+  }}}));
+  await page.route("**/planning/outlines/outline", route => route.fulfill({json:{issues:[],outline:{
+    ...refs,id:"outline",status:"draft",contentHash:"reviewed",...madridDraft(sourceOnly?[club]:[club,ai]),
+  }}}));
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  await page.getByRole("button",{name:"Review content first"}).click();
+  return posts;
+}
+
+test("RM-01 Auto labels removable AI copy while Source-only keeps the short source", async ({ page, context, baseURL }) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  for (const sourceOnly of [false,true]) {
+    const tab = sourceOnly ? await context.newPage() : page;
+    const posts = await madridStudio(tab,false);
+    if (sourceOnly) await tab.getByLabel("Use only the supplied information").check();
+    const analysis = tab.waitForRequest("**/planning/content-analysis-jobs");
+    await tab.getByRole("button",{name:/analy[sz]e content/i}).click();
+    expect((await analysis).postDataJSON()).toMatchObject({prompt:clubPrompt,sourceOnly});
+    const labels = tab.getByRole("textbox",{name:/Text label/});
+    await expect(labels).toHaveCount(sourceOnly ? 1 : 2);
+    if (!sourceOnly) {
+      await expect(tab.getByRole("textbox",{name:/AI suggestion/})).toHaveValue(ai.text);
+      await tab.getByRole("button",{name:"Remove label 2"}).click();
+    }
+    await expect(labels).toHaveCount(1);
+    await expect(labels).toHaveValue(clubPrompt);
+    expect(posts).toEqual(["content-analysis-jobs","outline-jobs"]);
+  }
+});
+
+test("RM-06 Select the stadium only and save its source without duplicate or AI labels", async ({page,context,baseURL}) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  const posts = await madridStudio(page,true);
+  const stadium = {...club,id:"stadium",text:"Santiago Bernabéu",unitIds:["stadium"],
+    evidence:[{sourceId:"extra",quote:"Santiago Bernabéu",start:0,end:17}]};
+  const other = {...club,id:"other",text:"Áo trắng",unitIds:["other"],
+    evidence:[{sourceId:"extra",quote:"Áo trắng",start:19,end:27}]};
+  const text = [stadium.text,other.text,clubPrompt].join(". ");
+  const supplement = {sourceId:"extra",selectedUnitIds:["stadium"]};
+  await page.route("**/planning/sources", route => {
+    expect(route.request().postDataJSON().text).toBe(text);
+    return route.fulfill({json:{source:{projectId,artifactId,id:"extra",text}}});
+  });
+  await page.route("**/planning/outlines/outline/preview", route => {
+    const body = route.request().postDataJSON();
+    const selected = body.selectedUnitIds.length > 0;
+    if (selected) expect(body).toEqual({pageCount:1,...supplement});
+    return route.fulfill({json:{issues:[],suggestions:[stadium,other],duplicates:[clubPrompt],
+      content:selected ? {...madridDraft([club,stadium]),supplement} : madridDraft([club,ai])}});
+  });
+  await page.getByText("Adjust pages or add source material").click();
+  await page.getByLabel(/Additional source/).fill(text);
+  await page.getByRole("button",{name:"Preview",exact:true}).click();
+  await expect(page.getByText(/Skipped duplicate.*Real Madrid/)).toBeVisible();
+  await expect(page.getByRole("checkbox",{name:/Câu lạc bộ/})).toHaveCount(0);
+  await page.getByRole("checkbox",{name:/Santiago Bernabéu/}).check();
+  await expect(page.getByText(/replaces AI suggestion.*Sân nhà/)).toBeVisible();
+  await expect(page.getByRole("checkbox",{name:/Áo trắng/})).not.toBeChecked();
+  await page.getByRole("button",{name:"Apply to draft"}).click();
+  const saved = page.waitForRequest("**/planning/outline-drafts");
+  await page.getByRole("button",{name:"Save draft"}).click();
+  const content = (await saved).postDataJSON().content;
+  expect(content.supplement).toEqual(supplement);
+  expect(content.pages).toEqual([expect.objectContaining({sections:[expect.objectContaining({textLabels:[club,stadium]})]})]);
+  expect(posts).toEqual(["sources","preview","preview","outline-drafts"]);
+});
