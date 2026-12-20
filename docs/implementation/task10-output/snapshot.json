@@ -1,0 +1,222 @@
+{
+  "sourceItems": [
+    {
+      "id": "base",
+      "text": "Madrid, Tây Ban Nha",
+      "origin": "source",
+      "unitIds": [
+        "u-base"
+      ],
+      "preservedFactIds": null,
+      "evidence": [
+        {
+          "sourceId": "rm03-source",
+          "start": 8,
+          "end": 27,
+          "quote": "Madrid, Tây Ban Nha"
+        }
+      ]
+    },
+    {
+      "id": "stadium",
+      "text": "Santiago Bernabéu",
+      "origin": "source",
+      "unitIds": [
+        "u-stadium"
+      ],
+      "preservedFactIds": [
+        "fact-stadium"
+      ],
+      "evidence": [
+        {
+          "sourceId": "rm03-source",
+          "start": 37,
+          "end": 54,
+          "quote": "Santiago Bernabéu"
+        }
+      ]
+    },
+    {
+      "id": "founded",
+      "text": "Năm 1902",
+      "origin": "source",
+      "unitIds": [
+        "u-founded"
+      ],
+      "preservedFactIds": [
+        "fact-founded"
+      ],
+      "evidence": [
+        {
+          "sourceId": "rm03-source",
+          "start": 66,
+          "end": 74,
+          "quote": "Năm 1902"
+        }
+      ]
+    },
+    {
+      "id": "shirt",
+      "text": "Trắng",
+      "origin": "source",
+      "unitIds": [
+        "u-shirt"
+      ],
+      "preservedFactIds": null,
+      "evidence": [
+        {
+          "sourceId": "rm03-source",
+          "start": 83,
+          "end": 88,
+          "quote": "Trắng"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": "structured-v2",
+  "pagePlan": {
+    "suggestedPageCount": 1,
+    "pageCount": 1,
+    "reason": "",
+    "textMode": "standard",
+    "budget": 900
+  },
+  "brief": {
+    "goal": "",
+    "audience": "",
+    "detail": "",
+    "contentLanguage": "vi",
+    "desiredPageCount": null,
+    "mustKeepNotes": null
+  },
+  "id": "rm03-snapshot-v1",
+  "status": "approved",
+  "contentHash": "111fbb10ffb49fbc18704ea51a53a3fb100271d6a0ead94e33bb33dce83b48ee",
+  "sourceId": "rm03-source",
+  "briefId": "rm03-brief",
+  "analysisId": "rm03-analysis",
+  "directionSetId": "",
+  "directionId": "",
+  "style": "",
+  "palette": "",
+  "pages": [
+    {
+      "id": "_page-1",
+      "title": "Real Madrid",
+      "sections": [
+        {
+          "textLabels": [
+            {
+              "id": "base",
+              "text": "Madrid, Tây Ban Nha",
+              "origin": "source",
+              "unitIds": [
+                "u-base"
+              ],
+              "preservedFactIds": null,
+              "evidence": [
+                {
+                  "sourceId": "rm03-source",
+                  "start": 8,
+                  "end": 27,
+                  "quote": "Madrid, Tây Ban Nha"
+                }
+              ]
+            }
+          ],
+          "id": "s-base",
+          "heading": "Trụ sở",
+          "text": "",
+          "unitIds": null,
+          "preservedFactIds": null,
+          "origin": ""
+        },
+        {
+          "textLabels": [
+            {
+              "id": "stadium",
+              "text": "Santiago Bernabéu",
+              "origin": "source",
+              "unitIds": [
+                "u-stadium"
+              ],
+              "preservedFactIds": [
+                "fact-stadium"
+              ],
+              "evidence": [
+                {
+                  "sourceId": "rm03-source",
+                  "start": 37,
+                  "end": 54,
+                  "quote": "Santiago Bernabéu"
+                }
+              ]
+            }
+          ],
+          "id": "s-stadium",
+          "heading": "Sân nhà",
+          "text": "",
+          "unitIds": null,
+          "preservedFactIds": null,
+          "origin": ""
+        },
+        {
+          "textLabels": [
+            {
+              "id": "founded",
+              "text": "Năm 1902",
+              "origin": "source",
+              "unitIds": [
+                "u-founded"
+              ],
+              "preservedFactIds": [
+                "fact-founded"
+              ],
+              "evidence": [
+                {
+                  "sourceId": "rm03-source",
+                  "start": 66,
+                  "end": 74,
+                  "quote": "Năm 1902"
+                }
+              ]
+            }
+          ],
+          "id": "s-founded",
+          "heading": "Thành lập",
+          "text": "",
+          "unitIds": null,
+          "preservedFactIds": null,
+          "origin": ""
+        },
+        {
+          "textLabels": [
+            {
+              "id": "shirt",
+              "text": "Trắng",
+              "origin": "source",
+              "unitIds": [
+                "u-shirt"
+              ],
+              "preservedFactIds": null,
+              "evidence": [
+                {
+                  "sourceId": "rm03-source",
+                  "start": 83,
+                  "end": 88,
+                  "quote": "Trắng"
+                }
+              ]
+            }
+          ],
+          "id": "s-shirt",
+          "heading": "Màu áo",
+          "text": "",
+          "unitIds": null,
+          "preservedFactIds": null,
+          "origin": ""
+        }
+      ]
+    }
+  ]
+}
