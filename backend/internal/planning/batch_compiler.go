@@ -219,6 +219,9 @@ func CompileGuidedPrompts(outline ApprovedOutline, design layouts.Selection, asp
 			for _, item := range section.PrintLabels() {
 				s.TextLabels = append(s.TextLabels, item.Text)
 			}
+			if plan.Mode == "minimal" && len(section.Dialogues) != 0 {
+				return nil, invalidOutline("Use standard text mode for dialogue.")
+			}
 			for _, item := range section.Dialogues {
 				s.Dialogues = append(s.Dialogues, item.Text)
 			}
@@ -244,6 +247,9 @@ func CompileGuidedPrompts(outline ApprovedOutline, design layouts.Selection, asp
 		copyLength := 0
 		for _, line := range lines {
 			copyLength += utf8.RuneCountInString(line)
+		}
+		if plan.Mode == "none" && copyLength != 0 {
+			return nil, invalidOutline("Remove visible copy or choose a text mode before approval.")
 		}
 		if copyLength > plan.Budget || utf8.RuneCountInString(summary) > batchPromptBudget || !images.FitsGuidedPrompt(prompt) {
 			failure := problem(http.StatusUnprocessableEntity, "prompt_budget_exceeded", "Choose another layout or style, or shorten the reviewed page.", false)

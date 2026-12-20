@@ -70,3 +70,57 @@ func TestGuidedRejectsOverBudgetPageBeforeReturningAnyPrompts(t *testing.T) {
 		}
 	}
 }
+
+func TestGuidedHonorsReviewedTextMode(t *testing.T) {
+	choice := layouts.Selection{LayoutID: "bento-grid"}
+	o := guidedCopyFixture()
+	o.Pages = o.Pages[:1]
+	o.PagePlan.Count = 1
+	o.PagePlan.Mode = "none"
+	if _, err := CompileGuidedPrompts(o, choice, "4:5"); err == nil {
+		t.Fatal("silently dropped approved text")
+	}
+	o.Pages[0].Title = ""
+	o.Pages[0].Sections = []OutlineSection{{ID: "v", VisualDescription: "draw stadium"}}
+	got, err := CompileGuidedPrompts(o, choice, "4:5")
+	if err != nil || !strings.HasSuffix(got[0].DesignSnapshot.FrozenPrompt, "## TEXT LABELS\nNone.") || !strings.Contains(got[0].DesignSnapshot.FrozenPrompt, "draw stadium") {
+		t.Fatalf("text-free mode: %v", err)
+	}
+	o.PagePlan.Mode = "minimal"
+	o.Brief.ContentLanguage = "vi"
+	o.Pages[0].Sections[0].TextLabels = []PrintItem{{Text: "Sân nhà"}}
+	got, err = CompileGuidedPrompts(o, choice, "4:5")
+	if err != nil || !strings.Contains(got[0].DesignSnapshot.FrozenPrompt, "Language: vi\nText mode: minimal") || !strings.Contains(got[0].DesignSnapshot.FrozenPrompt, "Sân nhà") {
+		t.Fatalf("minimal mode: %v", err)
+	}
+	o.Pages[0].Sections[0].Dialogues = []PrintItem{{Text: "Chào!"}}
+	if _, err := CompileGuidedPrompts(o, choice, "4:5"); err == nil {
+		t.Fatal("minimal prompt would suppress approved dialogue")
+	}
+}
+
+func TestGuidedCatalogPreservesReviewedPage(t *testing.T) {
+	o := guidedCopyFixture()
+	o.Pages = o.Pages[:1]
+	o.PagePlan.Count = 1
+	for _, layout := range layouts.Options() {
+		for _, variant := range append([]layouts.Variant{{}}, layout.Variants...) {
+			for _, style := range layouts.Styles() {
+				choice := layouts.Selection{LayoutID: layout.ID, VariantID: variant.ID, StyleID: style.ID}
+				pages, err := CompileGuidedPrompts(o, choice, "2:3")
+				if err != nil {
+					t.Fatalf("%+v: %v", choice, err)
+				}
+				p := pages[0].DesignSnapshot.FrozenPrompt
+				for _, part := range []string{"Text Placement:\n", "Layout: " + layout.ID, "Style: " + style.ID, "Santiago  Bernabéu", "Welcome!"} {
+					if !strings.Contains(p, part) {
+						t.Fatalf("%+v: missing %q", choice, part)
+					}
+				}
+				if variant.ID != "" && !strings.Contains(p, "Variant: "+variant.ID) {
+					t.Fatalf("%+v: missing variant", choice)
+				}
+			}
+		}
+	}
+}
