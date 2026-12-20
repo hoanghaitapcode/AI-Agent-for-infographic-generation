@@ -16,6 +16,7 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
     status:"succeeded", result:{resourceType:"analysis",id:"clarify"}};
   const refs = {analysisId:"analysis", sourceId:"source", briefId:"brief", directionId:null, directionSetId:null};
   const bound = {...scope,...refs, version:1, outlineId:null, approvedOutlineId:null};
+  let version = 0;
   const analysisJob = {...job,id:"analysis-job",result:{resourceType:"analysis",id:"analysis"}};
   const outlineJob = {...job,id:"outline-job",kind:"outline",inputRefs:refs,baseWorkspaceVersion:1,result:{resourceType:"outline",id:"outline"}};
   const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFactIds:[]};
@@ -40,8 +41,11 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
     if (path.endsWith("/document")) return send({...sample, documentId:artifactId, elements:[]});
     if (path.endsWith("/jobs/latest")) return send({job:null});
     if (path.endsWith("/image-versions")) return send({items:[]});
-    if (path.endsWith("/workspace") && request.method() === "PUT") return send({workspace:bound});
-    if (path.endsWith("/jobs/analysis-job") || (path.endsWith("/content-analysis-jobs") && artifact.prompt === "Football clubs")) return send({job:analysisJob});
+    if (path.endsWith("/workspace") && request.method() === "PUT") {
+      version = bound.version;
+      return send({workspace:bound});
+    }
+    if (path.endsWith("/jobs/analysis-job") || (path.endsWith("/content-analysis-jobs") && artifact.prompt === "Football clubs")) return send({job:{...analysisJob,baseWorkspaceVersion:version}});
     if (path.endsWith("/analyses/analysis")) return send({analysis:{...scope,...refs,id:"analysis",contentInput:{prompt:artifact.prompt, sourceId:null},
       units:[], ambiguities:[], unmetMustKeepNotes:[], topic:"Football clubs", mainMessage:"Team sports",
       evaluation:{decision:"enrich",reason:"Few details",origins:{topic:"prompt",mainMessage:"inferred",goal:"inferred",audience:"inferred",contentLanguage:"inferred"},
@@ -89,16 +93,24 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
   await label.fill("Edited line");
   const goal = page.getByRole("combobox",{name:"Purpose"});
   await goal.selectOption("summarize");
+  const audience = page.getByRole("textbox", {name:"Audience"});
+  await audience.fill("Coaches");
+  await page.getByRole("button", {name:/analy[sz]e again/i}).click();
+  await expect(page.getByText("Kick-off", {exact:true})).toBeVisible();
+  await page.getByRole("button", {name:"Discard proposal"}).click();
+  await expect(page.getByRole("button", {name:"Accept proposal"})).toHaveCount(0);
+  await expect(audience).toHaveValue("Coaches");
   await quick.click();
   await review.click();
   await expect(label).toHaveValue("Edited line");
   await page.getByRole("button",{name:"Save draft"}).click();
-  await expect.poll(() => writes).toEqual(["content-analysis-jobs",artifactId,"content-analysis-jobs","workspace","outline-jobs","outline-drafts"]);
+  await expect.poll(() => writes).toEqual(["content-analysis-jobs",artifactId,"content-analysis-jobs","workspace","outline-jobs","content-analysis-jobs","outline-jobs","outline-drafts"]);
   await expect(page.getByRole("button",{name:"Save draft"})).toBeDisabled();
   await page.reload();
   await review.click();
   await expect(label).toHaveValue("Edited line");
   await expect(goal).toHaveValue("summarize");
-  expect(writes).toHaveLength(6);
+  await expect(audience).toHaveValue("Coaches");
+  expect(writes).toHaveLength(8);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
