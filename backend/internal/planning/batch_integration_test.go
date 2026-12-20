@@ -32,18 +32,20 @@ import (
 // scriptedImages is the controlled image provider. It runs behind the real
 // image service and repository, so batches exercise real image jobs and assets.
 type scriptedImages struct {
-	mu      sync.Mutex
-	prompts []string
-	keys    []string
-	done    map[string]bool
-	fail    map[int]bool // 1-based submit numbers whose result is a failure
-	hold    bool
-	maxOpen int
+	mu       sync.Mutex
+	requests []images.GenerateRequest
+	prompts  []string
+	keys     []string
+	done     map[string]bool
+	fail     map[int]bool // 1-based submit numbers whose result is a failure
+	hold     bool
+	maxOpen  int
 }
 
 func (a *scriptedImages) Submit(_ context.Context, request images.GenerateRequest) (images.GenerateResult, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.requests = append(a.requests, request)
 	a.prompts, a.keys = append(a.prompts, request.Prompt), append(a.keys, request.IdempotencyKey)
 	a.maxOpen = max(a.maxOpen, len(a.prompts)-len(a.done))
 	return images.GenerateResult{ProviderJobID: fmt.Sprintf("scripted-%d", len(a.prompts)), Status: "queued"}, nil
