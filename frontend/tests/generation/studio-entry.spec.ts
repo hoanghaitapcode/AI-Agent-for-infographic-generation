@@ -1,14 +1,12 @@
-import { expect, test } from "../fixtures";
+import { expect, test, type Page } from "../fixtures";
 import sample from "../../../docs/contracts/fixtures/document-example.json";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
 const project = { id:projectId, name:"Project", createdAt:"2026-10-25T00:00:00Z", updatedAt:"2026-10-25T00:00:00Z" };
 
-for (const width of [1366, 390]) test("Studio shares input and keeps Guided state at " + width, async ({page, context, baseURL}) => {
-  await page.setViewportSize({width, height:844});
-  await context.addCookies([{name:"infocraft_locale", value:"en", url:baseURL!}]);
-  const artifact = {...project, id:artifactId, projectId, prompt:"Football", revision:1};
+async function mockStudio(page: Page, existing = false) {
+  const artifact = {...project, id:artifactId, projectId, prompt:existing ? "Football clubs" : "Football", revision:1};
   const writes:string[] = [];
   const scope = {projectId, artifactId};
   const base = "/api/v1/projects/" + projectId;
@@ -16,7 +14,7 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
     status:"succeeded", result:{resourceType:"analysis",id:"clarify"}};
   const refs = {analysisId:"analysis", sourceId:"source", briefId:"brief", directionId:null, directionSetId:null};
   const bound = {...scope,...refs, version:1, outlineId:null, approvedOutlineId:null};
-  let version = 0;
+  let version = existing ? 1 : 0;
   const analysisJob = {...job,id:"analysis-job",result:{resourceType:"analysis",id:"analysis"}};
   const outlineJob = {...job,id:"outline-job",kind:"outline",inputRefs:refs,baseWorkspaceVersion:1,result:{resourceType:"outline",id:"outline"}};
   const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFactIds:[]};
@@ -25,6 +23,10 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
   const savedWorkspace = {...bound,version:2,outlineId:"saved"};
   const content = {schemaVersion:"structured-v2",brief,pagePlan:{budget:650,pageCount:1,reason:"One page"},
     pages:[{id:"p1", title:"Sport", sections:[{...line,id:"s1",text:"",heading:"",textLabels:[line]}]}]};
+  const history = { ...line, id:"history", text:"Founded in 1901", origin:"ai_enriched" };
+  const first = content.pages[0];
+  const second = {id:"p2", title:"History", sections:[{...history,id:"s2",heading:"",text:"",textLabels:[history]}]};
+  const original = existing ? {...content, pages:[{...first,sections:[...first.sections,...second.sections]}]} : content;
   await page.route("**/api/v1/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -53,19 +55,30 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
     if (path.endsWith("/sources/source")) return send({source:{...scope,id:"source",text:artifact.prompt}});
     if (path.endsWith("/briefs/brief")) return send({brief:{...scope,id:"brief",mustKeepNotes:[]}});
     if (path.endsWith("/outline-jobs") || path.endsWith("/jobs/outline-job")) return send({job:outlineJob});
-    if (path.endsWith("/outlines/outline")) return send({outline:{...scope,...refs,...content,id:"outline",status:"draft"},issues:[]});
+    if (path.endsWith("/outlines/outline")) return send({outline:{...scope,...refs,...original,id:"outline",status:"draft"},issues:[]});
+    if (path.endsWith("/outlines/outline/preview") && request.postDataJSON().pageCount === 2) {
+      return send({suggestions:[], issues:[], content:{...content, pages:[first,second],
+        pagePlan:{...content.pagePlan,pageCount:2,reason:"Separate the history"}}});
+    }
     if (path.endsWith("/outline-drafts")) {
       saved = {...scope,...refs,...request.postDataJSON().content,id:"saved",status:"draft"};
       return send({outline:saved,workspace:savedWorkspace,issues:[]});
     }
     if (path.endsWith("/outlines/saved")) return send({outline:saved,issues:[]});
     if (path.endsWith("/jobs")) return send({items:[]});
-    if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}});
+    if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : existing ? {...bound,outlineId:"outline"} : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}});
     if (path.endsWith("/content-analysis-jobs") || path.endsWith("/jobs/job")) return send({job});
     if (path.endsWith("/analyses/clarify")) return send({analysis:{...scope,id:"clarify", contentInput:{prompt:"Football",sourceId:null},
       evaluation:{decision:"clarify",reason:"Which team?"}}});
     return route.fallback();
   });
+  return writes;
+}
+
+for (const width of [1366, 390]) test("Studio shares input and keeps Guided state at " + width, async ({page, context, baseURL}) => {
+  await page.setViewportSize({width, height:844});
+  await context.addCookies([{name:"infocraft_locale", value:"en", url:baseURL!}]);
+  const writes = await mockStudio(page);
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   const review = page.getByRole("button",{name:"Review content first"});
   const quick = page.getByRole("button",{name:"Quick Generate"});
@@ -113,4 +126,41 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
   await expect(audience).toHaveValue("Coaches");
   expect(writes).toHaveLength(8);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});
+
+test("Cancel a split, then apply it and save the keyboard page order", async ({page,context,baseURL}) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  const writes = await mockStudio(page, true);
+  await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
+  const review = page.getByRole("button",{name:"Review content first"});
+  await review.click();
+  await page.getByText("Adjust pages or add source material").click();
+  const pages = page.getByRole("combobox",{name:"Pages"});
+  const preview = page.getByRole("button",{name:"Preview",exact:true});
+  const titles = page.getByRole("textbox",{name:"Image title"});
+  await pages.selectOption("2");
+  await preview.click();
+  await expect(page.getByText("2. History")).toBeVisible();
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(titles).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Save draft"})).toBeDisabled();
+
+  await pages.selectOption("2");
+  await preview.click();
+  await page.getByRole("button",{name:"Apply to draft"}).click();
+  await page.getByRole("button",{name:"Up History"}).press("Enter");
+  await expect(titles.first()).toHaveValue("History");
+  const request = page.waitForRequest("**/outline-drafts");
+  const save = page.getByRole("button",{name:"Save draft"});
+  await save.click();
+  expect((await request).postDataJSON()).toMatchObject({
+    parentOutlineId:"outline",baseWorkspaceVersion:1,
+    content:{pages:[{id:"p2",sections:[{id:"s2"}]},{id:"p1",sections:[{id:"s1"}]}]},
+  });
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await review.click();
+  await expect(titles.first()).toHaveValue("History");
+  await expect(titles.nth(1)).toHaveValue("Sport");
+  expect(writes).toEqual(["preview","preview","outline-drafts"]);
 });
