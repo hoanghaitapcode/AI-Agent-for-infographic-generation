@@ -1097,6 +1097,8 @@
     "reload": "Load saved version",
     "errors": {
       "pending_expired": "The pending request is over seven days old. Load the saved version before requesting new suggestions.",
+      "approval_blocked": "Correct the outline issues and save your changes before approving.",
+      "acknowledgment_required": "Confirm the outline warnings before approving.",
       "workspace_conflict": "The workspace changed. Load the saved version to compare it with your edits.",
       "unconfirmed": "The request outcome is unconfirmed. Check the status or retry the pending operation.",
       "unauthenticated": "Your session has expired. Sign in again to continue.",
@@ -1213,6 +1215,9 @@
     "totalSections": "Total sections: {count} / 30",
     "moveSectionToPage": "Move to image…",
     "reviewTitle": "Review before approval",
+    "needsApproval": "Content changed. Save and approve it again.",
+    "contentApproved": "Content approved",
+    "contentReviewIntro": "Review the saved version. Any later content edits will need approval again.",
     "reviewIntro": "Approving this outline makes it available for image generation.",
     "reviewPages": "The outline has {pages} images and {sections} sections total.",
     "ackUserContent": "I reviewed the sections I added or edited.",

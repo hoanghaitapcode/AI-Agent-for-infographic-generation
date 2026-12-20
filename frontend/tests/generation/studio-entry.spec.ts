@@ -21,8 +21,8 @@ async function mockStudio(page: Page, existing = false) {
   const unit = {id:"event",text:"Opening event",priority:"required",evidence,facts:[{id:"fact",literal:"Kick-off"}]};
   const line = {id:"line",text:"Kick-off",origin:"source",unitIds:["event"],preservedFactIds:["fact"],evidence};
   const brief = {audience:"Fans",goal:"guide",contentLanguage:"en",detail:"standard",desiredPageCount:"auto",mustKeepNotes:[]};
-  let saved: unknown;
-  const savedWorkspace = {...bound,version:2,outlineId:"saved"};
+  let saved: typeof content & {status:string; acknowledgments:string[]} | undefined;
+  const savedWorkspace = {...bound,version:2,outlineId:"saved",approvedOutlineId:null as string | null};
   const initialLine = existing ? line : {...line,unitIds:[],preservedFactIds:[],evidence:[]};
   const content = {schemaVersion:"structured-v2",brief,pagePlan:{budget:650,pageCount:1,reason:"One page"},
     pages:[{id:"p1", title:"Sport", sections:[{...initialLine,id:"s1",text:"",heading:"",textLabels:[initialLine]}]}]};
@@ -64,7 +64,14 @@ async function mockStudio(page: Page, existing = false) {
         pagePlan:{...content.pagePlan,pageCount:2,reason:"Separate the history"}}});
     }
     if (path.endsWith("/outline-drafts")) {
-      saved = {...scope,...refs,...request.postDataJSON().content,id:"saved",status:"draft"};
+      saved = {...scope,...refs,...request.postDataJSON().content,id:"saved",status:"draft",contentHash:"saved-hash",contentHashVersion:"v2"};
+      return send({outline:saved,workspace:savedWorkspace,issues:[]});
+    }
+    if (saved && path.endsWith("/outlines/saved/approve")) {
+      saved.status = "approved";
+      saved.acknowledgments = request.postDataJSON().acknowledgments;
+      savedWorkspace.version++;
+      savedWorkspace.approvedOutlineId = "saved";
       return send({outline:saved,workspace:savedWorkspace,issues:[]});
     }
     if (path.endsWith("/outlines/saved")) return send({outline:saved,issues:[]});
@@ -128,6 +135,22 @@ for (const width of [1366, 390]) test("Studio shares input and keeps Guided stat
   await expect(goal).toHaveValue("summarize");
   await expect(audience).toHaveValue("Coaches");
   expect(writes).toHaveLength(8);
+  await page.getByRole("button",{name:"Approve outline"}).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Edited line");
+  await dialog.getByRole("checkbox").check();
+  const approval = page.waitForRequest("**/outlines/saved/approve");
+  await dialog.getByRole("button",{name:"Confirm approval"}).click();
+  expect((await approval).postDataJSON()).toEqual({contentHash:"saved-hash",baseWorkspaceVersion:2,
+    acknowledgments:["custom_content"],idempotencyKey:expect.any(String)});
+  await expect(page.getByText("Content approved",{exact:true})).toBeVisible();
+  await page.reload();
+  await review.click();
+  await expect(page.getByText("Content approved",{exact:true})).toBeVisible();
+  await audience.fill("Fans");
+  await expect(page.getByText("Content approved",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Approve outline"})).toBeDisabled();
+  expect(writes.slice(8)).toEqual(["approve"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
 

@@ -29,25 +29,26 @@ const (
 
 type Outline struct {
 	StructuredMetadata
-	ID              string           `json:"id"`
-	ParentOutlineID string           `json:"parentOutlineId,omitempty"`
-	ProjectID       string           `json:"projectId"`
-	ArtifactID      string           `json:"artifactId"`
-	CreatedAt       time.Time        `json:"createdAt"`
-	Status          string           `json:"status"`
-	ContentHash     string           `json:"contentHash"`
-	SourceID        string           `json:"sourceId"`
-	BriefID         string           `json:"briefId"`
-	AnalysisID      string           `json:"analysisId"`
-	DirectionSetID  string           `json:"directionSetId,omitempty"`
-	DirectionID     string           `json:"directionId,omitempty"`
-	Style           string           `json:"style,omitempty"`
-	Palette         string           `json:"palette,omitempty"`
-	Pages           []OutlinePage    `json:"pages"`
-	RequiredUnitIDs []string         `json:"requiredUnitIds"`
-	OmittedUnits    []OmittedUnit    `json:"omittedUnits"`
-	Repetitions     []RepetitionUnit `json:"repetitions"`
-	Acknowledgments []string         `json:"acknowledgments"`
+	ID                 string           `json:"id"`
+	ParentOutlineID    string           `json:"parentOutlineId,omitempty"`
+	ProjectID          string           `json:"projectId"`
+	ArtifactID         string           `json:"artifactId"`
+	CreatedAt          time.Time        `json:"createdAt"`
+	Status             string           `json:"status"`
+	ContentHashVersion string           `json:"contentHashVersion,omitempty"`
+	ContentHash        string           `json:"contentHash"`
+	SourceID           string           `json:"sourceId"`
+	BriefID            string           `json:"briefId"`
+	AnalysisID         string           `json:"analysisId"`
+	DirectionSetID     string           `json:"directionSetId,omitempty"`
+	DirectionID        string           `json:"directionId,omitempty"`
+	Style              string           `json:"style,omitempty"`
+	Palette            string           `json:"palette,omitempty"`
+	Pages              []OutlinePage    `json:"pages"`
+	RequiredUnitIDs    []string         `json:"requiredUnitIds"`
+	OmittedUnits       []OmittedUnit    `json:"omittedUnits"`
+	Repetitions        []RepetitionUnit `json:"repetitions"`
+	Acknowledgments    []string         `json:"acknowledgments"`
 }
 
 type OmittedUnit struct {
@@ -176,7 +177,26 @@ func requiredUnitsTotalCodePoints(analysis Analysis) int {
 	return total
 }
 
-func (c OutlineContent) draftHash() string {
+const contentHashV2 = "v2"
+
+func (o *Outline) setDraftHash(contentFirst bool) {
+	if contentFirst {
+		o.ContentHashVersion = contentHashV2
+	}
+	o.ContentHash = o.draftHash()
+}
+
+func (c Outline) draftHash() string {
+	if c.ContentHashVersion == contentHashV2 {
+		data, _ := json.Marshal(struct {
+			Version string
+			StructuredMetadata
+			Pages []OutlinePage
+		}{contentHashV2, c.StructuredMetadata, c.Pages})
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+	// Preserve the original hash contract for existing structured drafts.
 	if c.SchemaVersion != structuredVersion {
 		return computeOutlineContentHash(c.Pages)
 	}

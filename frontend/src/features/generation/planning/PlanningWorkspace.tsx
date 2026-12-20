@@ -215,6 +215,7 @@ export function PlanningWorkspace({ projectId, artifactId, onNavigationStateChan
         {hasOutlineStep && loaded.active && (
           <OutlineEditorPanel
             contentFirst={p.contentFirst}
+            approvalStale={error === "workspace_conflict"}
             outlineDraft={p.outlineDraft}
             activeOutline={loaded.activeOutline}
             candidateOutline={p.candidateOutline}

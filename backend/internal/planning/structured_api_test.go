@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/testutil"
+	"net/http/httptest"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -144,6 +147,38 @@ func TestStructuredLifecycle(t *testing.T) {
 	if has("missing_coverage") || has("missing_source") || o.Pages[0].Sections[0].TextLabels[0].Origin != "source" {
 		t.Fatal(issues)
 	}
+	approve := func(id, hash string, version int64, key string, acks ...string) *httptest.ResponseRecorder {
+		return planningTestRequest(t, ctx, r, sc, "POST", "/outlines/"+id+"/approve", map[string]any{"contentHash": hash, "baseWorkspaceVersion": version, "idempotencyKey": key, "acknowledgments": acks})
+	}
+	o.Pages[0].Sections[0].TextLabels[0].Text = strings.Repeat("a", 901) + " Real Madrid"
+	save(content())
+	assertPlanningError(t, approve(o.ID, o.ContentHash, ws.Version, newID().String(), "custom_content"), 422, "approval_blocked")
+	o.Pages[0].Sections[0].TextLabels[0].Text = "Sửa tay Real Madrid"
+	save(content())
+	key := newID().String()
+	assertPlanningError(t, approve(o.ID, o.ContentHash, ws.Version, key), 422, "acknowledgment_required")
+	if load(o.ID).Status != "draft" {
+		t.Fatal("failed approval mutated draft")
+	}
+	key = newID().String()
+	version := ws.Version
+	approved, appWS, _ := decodeOutlineMutationResponse(t, approve(o.ID, o.ContentHash, version, key, "custom_content"), 200)
+	if approved.Status != "approved" || appWS.ApprovedOutlineID.String() != o.ID || !reflect.DeepEqual(approved.Pages, o.Pages) || !reflect.DeepEqual(approved, load(o.ID)) {
+		t.Fatal("approval changed reviewed lines or evidence")
+	}
+	_, replay, _ := decodeOutlineMutationResponse(t, approve(o.ID, o.ContentHash, version, key, "custom_content"), 200)
+	if replay.Version != version+1 {
+		t.Fatal("replay advanced version")
+	}
+	assertPlanningError(t, approve(oid, o.ContentHash, version, key, "custom_content"), 409, "idempotency_conflict")
+	assertPlanningError(t, approve(o.ID, o.ContentHash, version, newID().String(), "custom_content"), 409, "workspace_conflict")
+	ws = appWS
+	o.Brief.Audience = "New audience"
+	save(content())
+	if ws.ApprovedOutlineID.Valid || approved.ContentHash == o.ContentHash || !reflect.DeepEqual(load(approved.ID), approved) {
+		t.Fatal("brief change did not preserve the approved revision")
+	}
+	assertPlanningError(t, approve(o.ID, approved.ContentHash, ws.Version, newID().String(), "custom_content"), 409, "content_hash_mismatch")
 	o.Pages[0].Sections[1].TextLabels[0].Evidence[0].Quote = "fake"
 	bad := planningTestRequest(t, ctx, r, sc, "POST", "/outline-drafts", map[string]any{"parentOutlineId": o.ID, "content": content(), "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
 	if bad.Code < 400 || bad.Code >= 500 {

@@ -283,15 +283,41 @@ func TestIntegrationContentDraftLifecycle(t *testing.T) {
 	assertPlanningError(t, planningTestRequest(t, ctx, router, foreignScope, http.MethodPost, "/outline-drafts", foreignSave),
 		http.StatusUnprocessableEntity, "invalid_references")
 
-	// Even a complete, acknowledged draft cannot be approved or batched yet.
-	assertPlanningError(t, post("/outlines/"+saved.ID+"/approve", map[string]any{
-		"contentHash": saved.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
-		"acknowledgments": []string{"custom_content"},
-	}), http.StatusUnprocessableEntity, "approval_blocked")
 	assertPlanningError(t, post("/generation-batches", map[string]any{
 		"approvedOutlineId": saved.ID, "contentHash": saved.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
 	}), http.StatusUnprocessableEntity, "outline_not_approved")
 
+	approve := map[string]any{
+		"contentHash": saved.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
+		"acknowledgments": []string{"custom_content"},
+	}
+	path := "/outlines/" + saved.ID + "/approve"
+	// Block the workspace update after the snapshot write. Cancellation must
+	// roll back both writes and leave the same request key retryable.
+	blocker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback(context.Background())
+	if _, err = blocker.Exec(ctx, "SELECT 1 FROM planning_workspaces WHERE project_id=$1 AND artifact_id=$2 FOR UPDATE", sc.project, sc.artifact); err != nil {
+		t.Fatal(err)
+	}
+	timeout, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	failed := planningTestRequest(t, timeout, router, sc, http.MethodPost, path, approve)
+	cancel()
+	if err = blocker.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	unapproved, _ := decodeOutlineGetResponse(t, get("/outlines/"+saved.ID))
+	if failed.Code < 400 || unapproved.Status != "draft" || !reflect.DeepEqual(ws, decodeWorkspaceResponse(t, get("/workspace"))) {
+		t.Fatal("cancelled approval persisted partial changes")
+	}
+	approved, approvedWS, _ := decodeOutlineMutationResponse(t, post(path, approve), http.StatusOK)
+	if approved.Status != "approved" || approvedWS.ApprovedOutlineID.String() != saved.ID || approvedWS.Version != ws.Version+1 || approved.ContentHash != saved.ContentHash || !reflect.DeepEqual(approved.Pages, saved.Pages) {
+		t.Fatal("approval changed reviewed content")
+	}
+	assertPlanningError(t, planningTestRequest(t, ctx, router, other, http.MethodGet, "/outlines/"+saved.ID, nil), http.StatusNotFound, "not_found")
+	ws = approvedWS
 	// Save a second revision, this time removing one required fact.
 	pages[1].Sections = pages[1].Sections[1:]
 	next, nextWS, missing := decodeOutlineMutationResponse(t, post("/outline-drafts", map[string]any{
@@ -304,11 +330,21 @@ func TestIntegrationContentDraftLifecycle(t *testing.T) {
 	}) {
 		t.Fatalf("missing coverage was lost on reload: %+v", restored)
 	}
+	// A retained unit ID cannot stand in for a fact removed from the copy.
+	stripped := approved.Pages
+	stripped[1].Sections[2].Text = "Không còn số liệu"
+	stripped[1].Sections[2].PreservedFactIDs = nil
+	broken, brokenWS, _ := decodeOutlineMutationResponse(t, post("/outline-drafts", map[string]any{
+		"parentOutlineId": next.ID, "content": OutlineContent{Pages: stripped}, "baseWorkspaceVersion": nextWS.Version, "idempotencyKey": newID(),
+	}), http.StatusCreated)
+	assertPlanningError(t, post("/outlines/"+broken.ID+"/approve", map[string]any{
+		"contentHash": broken.ContentHash, "baseWorkspaceVersion": brokenWS.Version, "idempotencyKey": newID(), "acknowledgments": []string{"custom_content"},
+	}), http.StatusUnprocessableEntity, "approval_blocked")
 	var clean bool
 	err = pool.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM jobs WHERE project_id=$1)
 		AND NOT EXISTS (SELECT FROM generation_batches WHERE project_id=$1)
 		AND NOT EXISTS (SELECT FROM planning_direction_sets WHERE project_id=$1)
-		AND (SELECT count(*) FROM planning_outlines WHERE project_id=$1 AND direction_set_id IS NULL AND direction_id IS NULL) = 3
+		AND (SELECT count(*) FROM planning_outlines WHERE project_id=$1 AND direction_set_id IS NULL AND direction_id IS NULL) = 4
 		AND NOT EXISTS (SELECT FROM planning_outlines WHERE project_id=$2)`, sc.project, foreignScope.project).Scan(&clean)
 	if err != nil || !clean || adapter.submits() != 0 || before != document() {
 		t.Fatalf("unexpected document, design, revision, batch or image write: %v", err)
