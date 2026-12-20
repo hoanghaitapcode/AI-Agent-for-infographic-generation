@@ -41,6 +41,8 @@ type source struct {
 }
 
 type briefContent struct {
+	Topic            string          `json:"topic,omitempty"`
+	MainMessage      string          `json:"mainMessage,omitempty"`
 	Goal             string          `json:"goal"`
 	Audience         string          `json:"audience"`
 	Detail           string          `json:"detail"`

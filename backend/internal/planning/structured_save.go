@@ -12,7 +12,21 @@ func validateStructured(parent *Outline, c *OutlineContent) error {
 	if parent.PagePlan == nil || len(c.Pages) < 1 || len(c.Pages) > 5 || c.SchemaVersion != "" && c.SchemaVersion != structuredVersion {
 		return errReferences
 	}
+	review := c.Brief
 	c.StructuredMetadata = parent.StructuredMetadata
+	if review != nil {
+		if parent.Brief == nil || !validGoal(review.Goal) || !validLanguage(review.ContentLanguage) || !validBriefText(strings.TrimSpace(review.Audience)) {
+			return invalidRequest("Invalid reviewed brief.")
+		}
+		options := ContentOptions{Locale: "vi", OutputLanguage: review.ContentLanguage, Overrides: ContentOverrides{
+			Topic: review.Topic, MainMessage: review.MainMessage, MustKeepNotes: review.MustKeepNotes,
+		}}
+		if err := options.validate(); err != nil {
+			return err
+		}
+		review.Detail, review.DesiredPageCount = parent.Brief.Detail, parent.Brief.DesiredPageCount
+		c.Brief = review
+	}
 	plan := *parent.PagePlan
 	plan.Count = len(c.Pages)
 	c.PagePlan = &plan

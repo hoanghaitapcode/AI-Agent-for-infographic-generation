@@ -47,6 +47,13 @@ func TestStructuredLifecycle(t *testing.T) {
 	if o.SchemaVersion != structuredVersion || o.Pages[0].Sections[1].TextLabels[0].Origin != "ai_enriched" {
 		t.Fatal(o)
 	}
+	before := o.ContentHash
+	o.Brief.Goal, o.Brief.Audience = "guide", "Fans"
+	o.Brief.Topic, o.Brief.MainMessage = "Madrid", "Fans unite"
+	save(content())
+	if o.Brief.Goal != "guide" || o.Brief.Audience != "Fans" || o.Brief.Topic != "Madrid" || o.Brief.MainMessage != "Fans unite" || o.ContentHash == before {
+		t.Fatalf("reviewed brief was lost or unhashed: %+v", o.Brief)
+	}
 	s := o.Pages[0].Sections
 	s[0].TextLabels[0].Text = "Sửa tay"
 	s[0], s[1] = s[1], s[0]

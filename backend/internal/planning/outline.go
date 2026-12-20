@@ -176,6 +176,18 @@ func requiredUnitsTotalCodePoints(analysis Analysis) int {
 	return total
 }
 
+func (c OutlineContent) draftHash() string {
+	if c.SchemaVersion != structuredVersion {
+		return computeOutlineContentHash(c.Pages)
+	}
+	data, _ := json.Marshal(struct {
+		Brief *briefContent
+		Pages []OutlinePage
+	}{c.Brief, c.Pages})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 func computeOutlineContentHash(pages []OutlinePage) string {
 	data, _ := json.Marshal(pages)
 	sum := sha256.Sum256(data)

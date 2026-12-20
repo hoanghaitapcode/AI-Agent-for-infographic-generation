@@ -171,6 +171,7 @@ func assembleStructured(in OutlineInput, ai []PrintItem) (OutlineContent, []Issu
 
 		c.Pages[0].TitleOrigin = "user_edited"
 	}
+	c.Brief.Topic, c.Brief.MainMessage = in.Analysis.Topic, in.Analysis.MainMessage
 	return c, structuredIssues(in.Analysis, c)
 }
 

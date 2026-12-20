@@ -316,7 +316,7 @@ func (s *Service) processOutline(ctx context.Context, row dbgen.PlanningJob) err
 		ArtifactID:         row.ArtifactID.String(),
 		CreatedAt:          time.Now().UTC(),
 		Status:             "draft",
-		ContentHash:        computeOutlineContentHash(content.Pages),
+		ContentHash:        content.draftHash(),
 		SourceID:           input.SourceID,
 		BriefID:            input.BriefID,
 		AnalysisID:         input.AnalysisID,

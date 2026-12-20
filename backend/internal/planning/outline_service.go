@@ -351,7 +351,7 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 		}
 
 		newIDVal := newID()
-		contentHash := computeOutlineContentHash(input.Content.Pages)
+		contentHash := input.Content.draftHash()
 
 		outline := Outline{
 			StructuredMetadata: input.Content.StructuredMetadata,
