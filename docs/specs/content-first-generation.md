@@ -1,6 +1,6 @@
 # InfoCraft · Content-first Generation
 
-**Trạng thái** · Spec v2 · Quick và Guided đã được tích hợp cục bộ vào `feat/content-analysis` tại `6365346`. Task 08 chờ xác minh. [Ma trận Task 10](../implementation/content-first-regression-matrix.md) chưa chạy.
+**Trạng thái** · Spec v2 · Quick và Guided đã được tích hợp cục bộ vào `feat/content-analysis` tại `6365346`. [Ma trận Task 10](../implementation/content-first-regression-matrix.md) đã ghi kết quả Studio, API, compiler và cặp ảnh thật RM-03. Một số ca còn thiếu bằng chứng theo từng lớp.
 
 **Phạm vi** · Studio trên web, Artifact trong Project, 10 Task của backlog Content-first Generation
 **Baseline** · `main` tại `35c4e69` (PR #88). [Prototype tích hợp](../implementation/content-analysis-prototype.html) dùng fixture cục bộ.
@@ -354,7 +354,7 @@ Dùng lại hai điểm kiểm tra chính. Studio dùng Playwright với HTTP fi
 
 ### Cách triển khai
 
-Task 01 cung cấp contract Content Draft cho Studio. Task 09 dùng Studio của Task 04 và giữ luồng Quick độc lập với Evaluation của Guided. Task 10 còn cần đối chiếu SVG ở cả hai mode và tổng hợp bằng chứng từ từng lớp theo [ma trận hồi quy](../implementation/content-first-regression-matrix.md).
+Task 01 cung cấp contract Content Draft cho Studio. Task 09 dùng Studio của Task 04 và giữ luồng Quick độc lập với Evaluation của Guided. Task 10 đã đối chiếu 9 mẫu SVG ở 4 tỉ lệ trong cả hai mode và tổng hợp bằng chứng từ từng lớp theo [ma trận hồi quy](../implementation/content-first-regression-matrix.md).
 
 Dùng capability để mở Guided Generate theo từng môi trường. Trước khi bật, xác nhận có thể đọc Outline cũ, khôi phục Batch đang chạy và chuyển về Quick Generate khi Planning không khả dụng. Nếu cần đổi schema, giữ đường đọc dữ liệu cũ khi tắt flow mới.
 

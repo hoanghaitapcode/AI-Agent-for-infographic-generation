@@ -4,7 +4,7 @@
 
 ## Dữ liệu đối chứng
 
-Mốc mã nguồn `ff67f949ff83389f3becf003c8c988cf7177e26b`. Hai lượt Guided Single dùng `CompileGuidedPrompts` với cùng [nguồn](task10-output/source.txt) và [Snapshot giả lập đã duyệt](task10-output/snapshot.json) `rm03-snapshot-v1`, trang duy nhất `_page-1`, tiếng Việt, `standard`. Page ID thuộc Snapshot, không xuất hiện trong payload gửi model.
+Mốc compiler `20c7cd1`. Task 10 không thay đổi compiler. Hai lượt Guided Single dùng `CompileGuidedPrompts` với cùng [nguồn](task10-output/source.txt) và [Snapshot giả lập đã duyệt](task10-output/snapshot.json) `rm03-snapshot-v1`, trang duy nhất `_page-1`, tiếng Việt, `standard`. Page ID thuộc Snapshot, không xuất hiện trong payload gửi model.
 
 Cấu hình chung gồm `gpt-image-2`, `bento-grid`, không chọn Variant, 1:1, 1024 × 1024 px, `low`, nền `opaque`, một ảnh mỗi request. Sau khi bỏ dòng `Style: craft-handmade` ở bản Paper Cut và nội dung khối `STYLE GUIDELINES` ở hai bản, hai JSON request bằng nhau, kể cả Text Placement và thứ tự section.
 
