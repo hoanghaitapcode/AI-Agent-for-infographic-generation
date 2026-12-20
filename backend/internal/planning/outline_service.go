@@ -654,12 +654,14 @@ func (s *Service) saveOutlineDraftHandler(w http.ResponseWriter, r *http.Request
 }
 
 type approveOutlineInput struct {
+	OutlineID       string   `json:"outlineId"`
 	ContentHash     string   `json:"contentHash"`
 	Version         int64    `json:"baseWorkspaceVersion"`
 	Acknowledgments []string `json:"acknowledgments"`
 }
 
 func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype.UUID, key pgtype.UUID, input approveOutlineInput) (outlineMutationResult, error) {
+	input.OutlineID = outlineID.String()
 	return mutate(ctx, s, sc, "approve_outline", key, input, func(q *dbgen.Queries) (outlineMutationResult, error) {
 		current, err := getWorkspace(ctx, q, sc)
 		if err != nil {
@@ -689,15 +691,33 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 			return outlineMutationResult{}, err
 		}
 
-		if stored.Outline.ContentHash != input.ContentHash {
-			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "The outline content has changed since you reviewed it.", false)
-		}
-		if current.DirectionSetID.Valid != current.DirectionID.Valid || stored.DirectionSetID != current.DirectionSetID.String() || stored.DirectionID != current.DirectionID.String ||
-			!current.DirectionSetID.Valid && (stored.ContentHashVersion != contentHashV2 || stored.Brief == nil || stored.ParentOutlineID == "") {
+		if stored.Status != "draft" || stored.ID != outlineID.String() || stored.ProjectID != sc.project.String() || stored.ArtifactID != sc.artifact.String() ||
+			stored.SourceID != current.SourceID.String() || stored.BriefID != current.BriefID.String() || stored.AnalysisID != current.AnalysisID.String() {
 			return outlineMutationResult{}, errInconsistent
 		}
-		if stored.draftHash() != input.ContentHash {
-			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "Reload the saved draft.", false)
+		if stored.Outline.ContentHash != input.ContentHash || stored.draftHash() != input.ContentHash {
+			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "The outline content has changed since you reviewed it.", false)
+		}
+		structured := stored.SchemaVersion == structuredVersion
+		if current.DirectionSetID.Valid != current.DirectionID.Valid || stored.DirectionSetID != current.DirectionSetID.String() || stored.DirectionID != current.DirectionID.String ||
+			!current.DirectionSetID.Valid && (!structured && stored.ContentHashVersion != contentHashV2 || stored.Brief == nil || stored.ParentOutlineID == "") {
+			return outlineMutationResult{}, errInconsistent
+		}
+		if stored.ParentOutlineID != "" {
+			parentID, ok := parseID(stored.ParentOutlineID)
+			if !ok || parentID == outlineID {
+				return outlineMutationResult{}, errInconsistent
+			}
+			parent, err := snapshot[Outline](q.GetPlanningOutline(ctx, dbgen.GetPlanningOutlineParams{
+				ProjectID: sc.project, ArtifactID: sc.artifact, ID: parentID,
+			}))
+			if err != nil {
+				return outlineMutationResult{}, err
+			}
+			if parent.ID != stored.ParentOutlineID || parent.SourceID != stored.SourceID || parent.BriefID != stored.BriefID || parent.AnalysisID != stored.AnalysisID ||
+				parent.SchemaVersion != stored.SchemaVersion || parent.DirectionSetID != stored.DirectionSetID || parent.DirectionID != stored.DirectionID {
+				return outlineMutationResult{}, errInconsistent
+			}
 		}
 
 		analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{
@@ -711,61 +731,22 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 			return outlineMutationResult{}, err
 		}
 
-		// Blocker-free check: all required units covered!
-		coveredUnits := make(map[string]bool)
-		for _, p := range stored.Outline.Pages {
-			for _, s := range p.Sections {
-				for _, uID := range s.UnitIDs {
-					coveredUnits[uID] = true
+		if analysis.SourceID != stored.SourceID || analysis.BriefID != stored.BriefID || analysis.ID != stored.AnalysisID {
+			return outlineMutationResult{}, errInconsistent
+		}
+		content := OutlineContent{StructuredMetadata: stored.StructuredMetadata, Pages: stored.Pages, Acknowledgments: input.Acknowledgments}
+		if structured {
+			if content.PagePlan == nil || content.Brief == nil || content.PagePlan.Count != len(content.Pages) || content.PagePlan.Budget > MaxCopyPerPage {
+				return outlineMutationResult{}, errInconsistent
+			}
+			stored.Issues = structuredIssues(analysis, content)
+			for _, issue := range stored.Issues {
+				if issue.Severity == "error" {
+					return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", issue.Message, false)
 				}
 			}
-		}
-		for _, u := range analysis.Units {
-			if u.Priority == "required" && !coveredUnits[u.ID] {
-				return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked",
-					fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào dàn ý.", u.ID), false)
-			}
-		}
-
-		// Fact literal preservation
-		analysisFacts := make(map[string]Fact)
-		for _, u := range analysis.Units {
-			for _, f := range u.Facts {
-				analysisFacts[f.ID] = f
-			}
-		}
-		for _, p := range stored.Outline.Pages {
-			for _, s := range p.Sections {
-				combined := s.Heading + " " + s.Text
-				for _, fID := range s.PreservedFactIDs {
-					if f, ok := analysisFacts[fID]; ok {
-						if !strings.Contains(combined, f.Literal) {
-							return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked",
-								fmt.Sprintf("Số liệu bắt buộc '%s' không xuất hiện nguyên văn trong mục '%s'.", f.Literal, s.ID), false)
-						}
-					}
-				}
-			}
-		}
-
-		// Limits check
-		if len(stored.Outline.Pages) < 1 || len(stored.Outline.Pages) > 5 {
-			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Dàn ý phải có từ 1 đến 5 trang.", false)
-		}
-		totalSections := 0
-		for _, p := range stored.Outline.Pages {
-			totalSections += len(p.Sections)
-			pageCopy := utf8.RuneCountInString(p.Title)
-			for _, s := range p.Sections {
-				pageCopy += utf8.RuneCountInString(s.Heading) + utf8.RuneCountInString(s.Text)
-			}
-			if pageCopy > MaxCopyPerPage {
-				return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked",
-					fmt.Sprintf("Trang '%s' vượt quá 1200 ký tự.", p.ID), false)
-			}
-		}
-		if totalSections > MaxSectionsTotal {
-			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Tổng số mục vượt quá 30.", false)
+		} else if err := validateLegacyApproval(analysis, content); err != nil {
+			return outlineMutationResult{}, err
 		}
 
 		// Check required acknowledgments
@@ -773,16 +754,15 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 		for _, a := range input.Acknowledgments {
 			ackSet[a] = true
 		}
+		isUser := func(origin string) bool { return origin == "user" || origin == "user_edited" }
 		hasUserOrigin := false
-		for _, p := range stored.Outline.Pages {
+		for _, p := range stored.Pages {
+			hasUserOrigin = hasUserOrigin || isUser(p.TitleOrigin)
 			for _, s := range p.Sections {
-				if s.Origin == "user" {
-					hasUserOrigin = true
-					break
+				hasUserOrigin = hasUserOrigin || isUser(s.Origin)
+				for _, item := range sectionItems(s) {
+					hasUserOrigin = hasUserOrigin || isUser(item.Origin)
 				}
-			}
-			if hasUserOrigin {
-				break
 			}
 		}
 		if hasUserOrigin && !ackSet["custom_content"] && !ackSet["user_origin"] {
@@ -835,6 +815,26 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 			Issues:    stored.Issues,
 		}, nil
 	})
+}
+
+func validateLegacyApproval(analysis Analysis, content OutlineContent) error {
+	if err := validateOutlineDraftStructure(analysis, content); err != nil {
+		return problem(http.StatusUnprocessableEntity, "approval_blocked", "Check the outline structure, references and copy limits.", false)
+	}
+	covered := map[string]bool{}
+	for _, p := range content.Pages {
+		for _, s := range p.Sections {
+			for _, id := range s.UnitIDs {
+				covered[id] = true
+			}
+		}
+	}
+	for _, u := range analysis.Units {
+		if u.Priority == "required" && !covered[u.ID] {
+			return problem(http.StatusUnprocessableEntity, "approval_blocked", fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào dàn ý.", u.ID), false)
+		}
+	}
+	return nil
 }
 
 func (s *Service) approveOutlineHandler(w http.ResponseWriter, r *http.Request, sc scope) {
