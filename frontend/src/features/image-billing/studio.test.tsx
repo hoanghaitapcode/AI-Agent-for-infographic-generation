@@ -73,7 +73,7 @@ async function loadStudio({
     if (path.endsWith("/document")) return Response.json({ ...fixture(), documentId: artifactId });
     if (path.endsWith(`/artifacts/${artifactId}`)) {
       if (method === "PATCH") { prompt = body.prompt; drafts.push(body); }
-      return Response.json({ artifact: { id: artifactId, prompt } });
+      return Response.json({ artifact: { id: artifactId, projectId, prompt, ...drafts.at(-1) } });
     }
     if (path.endsWith("/jobs/latest")) return Response.json({ job: null });
     if (path.endsWith(`/projects/${projectId}/images/suggest-designs`) && analyze) return analyze(body);
@@ -98,7 +98,7 @@ const selectPersonal = () => {
   fireEvent.change(screen.getByRole("combobox", { name: labels.credential }), { target: { value: keyId } });
 };
 
-beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
+beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); localStorage.clear(); });
 afterEach(() => { cleanup(); sessionIdentity.end(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("offers three designs without creating a job, changing the prompt, or sending billing details", async () => {
@@ -236,7 +236,7 @@ it("recovers a lost response after reload with the exact personal binding, even 
   await tick();
   await tick(15000);
   expect(first.posts).toHaveLength(1);
-  expect(first.posts[0]).toMatchObject({ imageBilling, analysisId, locale: "vi", layoutId: "hub-spoke", styleId: "craft-handmade" });
+  expect(first.posts[0]).toMatchObject({ imageBilling, locale: "vi", layoutId: "hub-spoke", styleId: "craft-handmade" });
 
   cleanup();
   const afterReload = await loadStudio({ providers: ["openai"], platform: "unavailable", keyStatus: "revoked",
@@ -254,7 +254,7 @@ it("recovers a lost response after reload with the exact personal binding, even 
   expect(promptInput().value).toBe("Minh họa vùng biển");
 });
 
-it("keeps the analysis when the user adjusts a design or closes the panel", async () => {
+it("keeps the chosen design when the user adjusts a design or closes the panel", async () => {
   const analyze = vi.fn(review);
   const view = await loadStudio({ analyze });
   await tick();
@@ -278,7 +278,8 @@ it("keeps the analysis when the user adjusts a design or closes the panel", asyn
   await tick();
   const draft = { prompt: "Tái chế nhựa", layoutId: "linear-progression", variantId: "timeline", styleId: "origami" };
   expect(view.drafts.at(-1)).toEqual(draft);
-  expect(view.posts[0]).toMatchObject({ ...draft, analysisId, locale: "vi" });
+  expect(view.posts[0]).toMatchObject({ ...draft, locale: "vi" });
+  expect(view.posts[0]).not.toHaveProperty("analysisId");
 });
 
 it("detaches a completed analysis on edits without clearing the user's choices", async () => {
@@ -304,7 +305,7 @@ it("fences a late design response as soon as the prompt changes", async () => {
   fillPrompt();
   fireEvent.click(screen.getByRole("button", { name: "Gợi ý thiết kế" }));
   await tick();
-  expect(submit().disabled).toBe(true);
+  expect(submit().disabled).toBe(false);
   fireEvent.change(promptInput(), { target: { value: "Bảo vệ rừng" } });
   finish(review());
   await tick();
@@ -326,7 +327,7 @@ it.each([undefined, analysisId])("labels rule-based designs independently of the
   fireEvent.click(submit());
   await tick();
   expect(view.posts[0]).toMatchObject({ layoutId: "bento-grid", styleId: "origami" });
-  expect(view.posts[0].analysisId).toBe(id);
+  expect(view.posts[0]).not.toHaveProperty("analysisId");
 });
 
 it("saves and generates a full Unicode prompt independently of layout and variant", async () => {
@@ -336,7 +337,12 @@ it("saves and generates a full Unicode prompt independently of layout and varian
   fireEvent.change(promptInput(), { target: { value: prompt + "x" } });
   fireEvent.change(screen.getByLabelText("Bố cục infographic"), { target: { value: "linear-progression" } });
   fireEvent.change(screen.getByLabelText("Biến thể bố cục"), { target: { value: "process" } });
-  await tick(650);
+  await tick(2000);
+  expect(promptInput().value).toBe(prompt + "x");
+  expect(submit().disabled).toBe(true);
+  expect(view.drafts).toHaveLength(0);
+  fireEvent.change(promptInput(), { target: { value: prompt } });
+  await tick(2000);
   const draft = { prompt, layoutId: "linear-progression", variantId: "process" };
   expect(promptInput().value).toBe(prompt);
   expect(view.drafts.at(-1)).toEqual(draft);
@@ -357,5 +363,5 @@ it("waits through the server's 25-second analysis window before falling back", a
   expect(view.posts).toHaveLength(0);
   fireEvent.click(submit());
   await tick();
-  expect(view.posts[0]).toMatchObject({ analysisId, locale: "vi" });
+  expect(view.posts[0]).toMatchObject({ locale: "vi" });
 });

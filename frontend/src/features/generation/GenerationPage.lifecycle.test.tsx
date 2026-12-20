@@ -23,6 +23,7 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
   const request: typeof fetch = async (url, options) => {
     const req = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body, signal: options?.signal };
     calls.push(req);
+    if (req.path.endsWith("/capabilities")) return Response.json({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" } });
     if (req.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
     if (req.path.endsWith(`/projects/${projectId}`)) return Response.json({ project });
     if (req.path.endsWith("/document")) {
@@ -31,7 +32,7 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
     }
     if (req.path.endsWith(`/artifacts/${artifactId}`)) {
       if (req.method === "PATCH") prompt = (req.body as { prompt: string }).prompt;
-      return Response.json({ artifact: { id: artifactId, prompt } });
+      return Response.json({ artifact: { id: artifactId, projectId, prompt } });
     }
     if (req.path.endsWith("/jobs/latest")) return Response.json({ job: null });
     return handle(req);

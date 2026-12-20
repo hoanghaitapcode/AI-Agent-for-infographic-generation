@@ -162,7 +162,7 @@ it("protects a local upload and keeps a rejected Edit draft until an attempt is 
   rejectEdit = false;
   submit();
   await tick();
-  expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false });
+  expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false, flush: expect.any(Function) });
   const edits = calls.filter(request => request.path === `${path}/images/edit`);
   expect(edits).toHaveLength(2);
   for (const request of edits) {
@@ -238,7 +238,7 @@ it("reuses the same uploaded source and key after a timeout and resumes an accep
   submit();
   await tick(15000);
   expect(posts).toBe(1);
-  expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false });
+  expect(navigation).toHaveBeenLastCalledWith({ dirty: false, busy: false, flush: expect.any(Function) });
   mounted.unmount();
   const resumed = await mount();
   fireEvent.click(screen.getByRole("button", { name: "Thử lại yêu cầu chỉnh cũ" }));
