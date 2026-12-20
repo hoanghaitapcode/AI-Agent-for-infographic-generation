@@ -953,8 +953,8 @@ export function usePlanning(projectId: string, artifactId: string) {
       const edited = outlineDraft?.brief;
       const original = context.active?.evaluation?.brief;
       const manual = edited && original ? {
-        ...(edited.topic !== undefined && {topic:edited.topic}),
-        ...(edited.mainMessage !== undefined && {mainMessage:edited.mainMessage}),
+        ...(edited.topic !== undefined && edited.topic !== context.active?.topic && {topic:edited.topic}),
+        ...(edited.mainMessage !== undefined && edited.mainMessage !== context.active?.mainMessage && {mainMessage:edited.mainMessage}),
         ...(edited.audience !== original.audience && {audience:edited.audience}),
         ...(edited.goal !== original.goal && {goal:edited.goal}),
         ...(edited.contentLanguage !== original.contentLanguage && {contentLanguage:edited.contentLanguage}),

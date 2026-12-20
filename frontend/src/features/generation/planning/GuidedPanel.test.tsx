@@ -27,7 +27,7 @@ const brief = {audience:"Fans", goal:"guide", contentLanguage:"en", mustKeepNote
 const analysis = {...scope, ...refs, id:"analysis", topic:"Sport", mainMessage:"Game", contentInput:{prompt:"Game",sourceId:null,overrides:{}},
   units:[], evaluation:{brief, decision:"enrich", reason:"More details", origins:{topic:"prompt",mainMessage:"inferred",goal:"inferred",audience:"inferred",contentLanguage:"inferred"}}};
 const line = {id:"line",text:"Kick-off",origin:"source",unitIds:[],preservedFactIds:[]};
-const outline = {...scope,...refs,id:"original",status:"draft",brief,schemaVersion:"structured-v2",pagePlan:{budget:650,pageCount:1,reason:"One page"},
+const outline = {...scope,...refs,id:"original",status:"draft",brief:{...brief,topic:"Sport",mainMessage:"Game"},schemaVersion:"structured-v2",pagePlan:{budget:650,pageCount:1,reason:"One page"},
   pages:[{id:"p1", title:"Sport", sections:[{...line,id:"s1",text:"",heading:"",textLabels:[line]}]}]};
 
 function open() {
@@ -54,7 +54,7 @@ it("saves a changed goal alongside the working text without analysing again", as
   await waitFor(() => expect(onState).toHaveBeenLastCalledWith({dirty:false,busy:false}));
   expect(api.saveOutlineDraft).toHaveBeenCalledWith(expect.objectContaining({
     baseWorkspaceVersion:2,parentOutlineId:"original",idempotencyKey:expect.any(String),
-    content:expect.objectContaining({brief:{...brief,goal:"summarize"}})
+    content:expect.objectContaining({brief:{...outline.brief,goal:"summarize"}})
   }));
   expect(screen.getByDisplayValue("Half time")).toBeTruthy();
   expect(api.analyse).not.toHaveBeenCalled();
