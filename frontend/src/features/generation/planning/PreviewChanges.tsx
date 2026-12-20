@@ -3,17 +3,42 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { promptLength } from "@/lib/constants/generation";
-import type { OutlinePreview } from "./api";
+import { copySize } from "./reviewCoverage";
+import type { OutlineDraftContent, OutlinePreview } from "./api";
 import type { usePlanning } from "./usePlanning";
 
 type Props = {
+  current: OutlineDraftContent;
   count: number;
   preview: ReturnType<typeof usePlanning>["preview"];
   apply: ReturnType<typeof usePlanning>["updateOutlineDraft"];
   busy: boolean;
 };
 
-export function PreviewChanges({count, preview, apply, busy}: Props) {
+function PageSummary({draft, title}: {draft: OutlineDraftContent; title: string}) {
+  const t = useTranslations("outline");
+  return <div className="min-w-0 space-y-2 break-words rounded border p-2">
+    <h4 className="font-semibold">{title}</h4>
+    {draft.pages.map((page,index) => <div key={page.id}>
+      <strong>{index + 1}. {page.title}</strong>
+      <p className="text-xs">{t("usage", {used:copySize(page), limit:draft.pagePlan?.budget ?? 1200})}</p>
+      {page.sections.map(section => <p key={section.id}>
+        {[section.heading, ...section.textLabels?.map(item => item.text) ?? [],
+          ...section.dialogues?.map(item => item.text) ?? [], section.visualDescription].filter(Boolean).join(" · ")}
+      </p>)}
+    </div>)}
+  </div>;
+}
+
+function replacedSuggestions(before: OutlineDraftContent, after: OutlineDraftContent) {
+  const lines = (draft: OutlineDraftContent) => draft.pages.flatMap(page =>
+    page.sections.flatMap(section => [...section.textLabels ?? [], ...section.dialogues ?? []]));
+  const retained = new Set(lines(after).map(line => line.id));
+  return lines(before).filter(line => line.origin === "ai_enriched" && !retained.has(line.id));
+}
+
+export function PreviewChanges({current, count, preview, apply, busy}: Props) {
+  const outline = useTranslations("outline");
   const t = useTranslations("generation.guided");
   const [pages, setPages] = useState(count);
   const [text, setText] = useState("");
@@ -51,6 +76,8 @@ export function PreviewChanges({count, preview, apply, busy}: Props) {
       {!result && <Button variant="outline" disabled={tooLong || (pages === count && !text.trim())}
         onClick={() => void refresh([])}>{t("preview")}</Button>}
       {result && <>
+        {result.duplicates?.map((text, index) =>
+          <p key={index}>{outline("duplicate", {text})}</p>)}
         {result.suggestions.length === 0 && text.trim() && <p>{t("noChanges")}</p>}
         {result.suggestions.map(item => <label className="flex items-start gap-2" key={item.id}>
           <input type="checkbox" checked={item.unitIds.every(id => selected.includes(id))}
@@ -58,12 +85,12 @@ export function PreviewChanges({count, preview, apply, busy}: Props) {
               selected.filter(id => !item.unitIds.includes(id)))} />
           <span>{item.text}<EvidenceQuotes item={item} /></span>
         </label>)}
-        {result.content.pages.map((page,index) => <div key={page.id}>
-          <strong>{index + 1}. {page.title}</strong>
-          {page.sections.map(section => <p key={section.id}>
-            {[section.heading, ...section.textLabels?.map(item => item.text) ?? [], ...section.dialogues?.map(item => item.text) ?? []].filter(Boolean).join(" · ")}
-          </p>)}
-        </div>)}
+        {replacedSuggestions(current, result.content).map(item =>
+          <p role="status" key={item.id}>{outline("replaceAI", {text:item.text})}</p>)}
+        <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
+          <PageSummary draft={current} title={outline("currentDraft")} />
+          <PageSummary draft={result.content} title={t("proposal")} />
+        </div>
         {result.issues?.map((issue,index) => <p role="status" key={index}>{issue.message}</p>)}
         <Button disabled={pages === count && selected.length === 0} onClick={() => apply(result.content)}>{t("apply")}</Button>
       </>}
