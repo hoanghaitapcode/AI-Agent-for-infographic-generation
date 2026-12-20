@@ -145,9 +145,10 @@ test("mobile outline review keeps actions visible and returns keyboard focus", a
 test("batch bootstrap retry returns keyboard focus to the heading", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   await batchFixture(page, null);
-  let attempts = 0;
+  // Development builds can mount twice. Keep bootstrap unavailable until the user retries.
+  let unavailable = true;
   await page.route(url => url.pathname === `${planningPath}/generation-batches` && url.searchParams.has("limit"), route => {
-    if (++attempts === 1) {
+    if (unavailable) {
       return route.fulfill({ status: 503, json: { error: { code: "planning_unavailable", message: "Unavailable" } } });
     }
     return route.fallback();
@@ -156,6 +157,7 @@ test("batch bootstrap retry returns keyboard focus to the heading", async ({ pag
   const panel = page.locator('section[aria-labelledby="batch-heading"]');
   const retry = panel.getByRole("button", { name: "Retry loading" });
   await retry.focus();
+  unavailable = false;
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("heading", { level: 3 })).toBeFocused();
   await expect(panel.getByRole("button", { name: "Generate 2 images" })).toBeEnabled();
