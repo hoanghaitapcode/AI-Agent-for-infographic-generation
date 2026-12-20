@@ -25,6 +25,7 @@ type previewResult struct {
 	Content     OutlineContent `json:"content"`
 	Issues      []Issue        `json:"issues"`
 	Suggestions []PrintItem    `json:"suggestions"`
+	Duplicates  []string       `json:"duplicates,omitempty"`
 }
 
 func (s *Service) previewHandler(w http.ResponseWriter, r *http.Request, sc scope) {
@@ -76,7 +77,7 @@ func (s *Service) preview(ctx context.Context, sc scope, id string, in previewIn
 		return out, err
 	}
 	if in.SourceID != "" {
-		out.Suggestions, err = applySupplement(ctx, s.queries, sc, &o, in.Supplement)
+		out.Suggestions, out.Duplicates, err = applySupplement(ctx, s.queries, sc, &o, in.Supplement)
 		if err != nil {
 			return out, err
 		}
@@ -107,18 +108,18 @@ func (s *Service) preview(ctx context.Context, sc scope, id string, in previewIn
 
 // Both preview and Save rebuild the selection from a scoped, immutable source.
 // Supplied evidence is compared against this trusted copy by validateStructured.
-func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline, in Supplement) ([]PrintItem, error) {
+func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline, in Supplement) ([]PrintItem, []string, error) {
 	id, ok := parseID(in.SourceID)
 	if !ok {
-		return nil, errReferences
+		return nil, nil, errReferences
 	}
 	raw, err := q.GetPlanningSource(ctx, dbgen.GetPlanningSourceParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
 	if err != nil {
-		return nil, referenceError(err)
+		return nil, nil, referenceError(err)
 	}
 	var src source
 	if err = json.Unmarshal(raw, &src); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	selected := map[string]bool{}
 	for _, id := range in.Selected {
@@ -141,6 +142,8 @@ func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline
 		}
 	}
 	suggestions := []PrintItem{}
+	var duplicates []string
+	reported := map[string]bool{}
 	text := []rune(src.Text)
 	start := 0
 	for i, ch := range text {
@@ -158,6 +161,10 @@ func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline
 		quote := string(text[lo:hi])
 		k := keyText(quote)
 		if k == "" || seen[k] {
+			if k != "" && !reported[k] {
+				duplicates = append(duplicates, quote)
+				reported[k] = true
+			}
 			continue
 		}
 		seen[k] = true
@@ -169,7 +176,7 @@ func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline
 		}
 		delete(selected, uid)
 		if hi-lo > 2000 || total >= MaxSectionsTotal {
-			return nil, invalidRequest("Split the supplementary text into shorter sections.")
+			return nil, nil, invalidRequest("Split the supplementary text into shorter sections.")
 		}
 		s := itemSection(it)
 		if o.PagePlan.Mode == "none" {
@@ -190,7 +197,7 @@ func applySupplement(ctx context.Context, q *dbgen.Queries, sc scope, o *Outline
 		total++
 	}
 	if len(selected) > 0 {
-		return nil, errReferences
+		return nil, nil, errReferences
 	}
-	return suggestions, nil
+	return suggestions, duplicates, nil
 }

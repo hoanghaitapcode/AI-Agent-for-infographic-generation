@@ -95,9 +95,13 @@ func TestStructuredLifecycle(t *testing.T) {
 		var data struct {
 			Content     OutlineContent
 			Suggestions []PrintItem
+			Duplicates  []string
 		}
 		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &data) != nil {
 			t.Fatal(resp.Code, resp.Body.String())
+		}
+		if !slices.Contains(data.Duplicates, "Sân nhà Santiago Bernabéu.") {
+			t.Fatalf("suppressed duplicates were not reported: %v", data.Duplicates)
 		}
 		return data.Content, data.Suggestions
 	}
