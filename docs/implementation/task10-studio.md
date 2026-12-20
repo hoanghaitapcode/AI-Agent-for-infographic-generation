@@ -1,5 +1,7 @@
 # Task 10 · Studio với Vitest
 
+**Kết quả cuối tại `1d44a4f` · 495/495 lượt qua trong 65 tệp** với `npm test -- --maxWorkers=2 --testTimeout=30000 --reporter=verbose`. So với bản sửa WF-04, đã mở rộng một test FG-01 và thêm sáu lượt cho FG-04, FG-06 và QG-02. ESLint qua trên hai tệp test bổ sung và `tsc --noEmit` qua trong worktree sau khi cập nhật fixture Playwright.
+
 Chạy trong `frontend` trên Windows với Node 24.18.0, npm 11.16.0, Vitest 5.0.1 và jsdom. Bản gốc `20c7cd1` qua 488/488 lượt trong 65 tệp với `npm test -- --maxWorkers=2`. Bản sửa `0822ec0` bổ sung một lượt WF-04.
 
 Sau sửa, `npm test -- --maxWorkers=2 --testTimeout=30000 --reporter=verbose` qua **489/489 lượt trong 65 tệp**. Một lần chạy trước đó với 3 worker có 3 timeout ở 5 giây và 2 lỗi tiếp theo trong GenerationPage.lifecycle. Cả 5 đều qua khi chạy lại. Không sửa cấu hình timeout của dự án.
@@ -30,7 +32,11 @@ Các tên dưới đây chỉ xác nhận từng hành vi trong [mã kiểm th�
 | WF-04 | useStudioSave · `debounces edits, follows a delayed ACK with the latest undo and deduplicates flush`, `releases the queue after a network error and retries the newest edit` | ACK chậm chỉ ghi B rồi A. Sau lỗi khi ghi B, retry lưu C nếu đã sửa thành C. |
 | WF-02 | DesignPreview · `compares nine local water-cycle samples at every preview ratio without changing the design` | 9 SVG khác nhau ở mỗi tỉ lệ 1:1, 4:5, 9:16 và 16:9, đúng viewBox, không chứa prompt. 36 phép kiểm trên component dùng chung. |
 | QG-03 | GenerationPage.lifecycle · `studio: generates the visible prompt after Enhance (undo=true)` và `(undo=false)` | Mỗi nhánh có 1 POST Enhance rồi 1 POST Generate. Undo gửi “Bóng đá”, giữ bản mới gửi “Bóng đá trên sân cỏ”. |
-| FG-01 | GuidedPanel · `keeps the manual text and audience when a new suggestion is discarded`, `ignores a proposal if the prompt changes while its analysis is in flight` | Bỏ đề xuất giữ chữ và Audience. Đổi prompt khi đang phân tích khiến phản hồi cũ bị bỏ qua. Hai fixture riêng. |
+| RM-01, RM-06 | PreviewChanges · `compares proposed pages, reports repeated source text and never applies a cancelled proposal` | Preview báo thay ý AI “Sân cũ”, bỏ trùng “Hà Nội”. Chọn “Sân mới” chỉ gửi ID `stadium` để xem trước. Hủy không áp dụng. Chưa chứng minh thao tác xóa AI trực tiếp hoặc dữ liệu sau Generate. |
+| RM-06 | GuidedPanel · `restores deleted required and supplementary lines and shows covered note locations` | Khôi phục Madrid và Santiago Bernabéu từ nguồn, thấy tên sân trong trích dẫn và dòng chữ. |
+| FG-01 | GuidedPanel · `keeps audience, goal and edited text when an older prompt's analysis returns late` | Từ “Bóng đá cho học sinh”, request ghi đúng hai override “chuyên gia” và `summarize`. Sau khi đổi prompt, phản hồi cũ không sinh Outline hay bind. Hai trường và “Hiệp hai” vẫn còn. |
+| FG-04, FG-06 | GenerationPage.lifecycle · `studio: Quick preserves a legacy Guided draft (Planning=true)` và `(Planning=false)` | Outline cũ đọc được ở cả hai chế độ. Khi bật, Analyse trả 503, giữ prompt, nguồn và tiêu đề sửa tay, chưa POST ảnh. Khi tắt, không POST Analyse. Sau khi chuyển sang Quick, mỗi nhánh POST Generate một lần, không POST Approve hoặc Batch. Quay lại Guided vẫn thấy tiêu đề tương ứng. Polling Batch kiểm tra riêng. |
+| QG-02 | GenerationPage.lifecycle · `studio: Quick freezes manual layout despite Suggest (%s)` với `late`, `timeout`, `invalid`, `reopen` | Mỗi nhánh POST Suggest một lần với “Bóng đá”. Chọn tay Bento Grid rồi Generate giữ prompt, không có analysisId hoặc reason. Nhánh muộn gửi Generate trước khi trả Suggest. Sau 15 giây không có ACK, retry gửi cùng payload và key. Mở lại dùng kết quả UI, chưa suy ra cache máy chủ. |
 | FG-05 | GenerationBatchPanel · `replays an unconfirmed page retry with the original control payload`, `keeps a newer batch result if a retry finishes with an older snapshot` | Gửi lại đúng dữ liệu điều khiển trang. Snapshot cũ trả muộn không thay thế Batch mới. |
 
 Các lượt Vitest không chứng minh dữ liệu PostgreSQL, phí, số lần gửi tới nhà cung cấp, hay chất lượng chữ trên ảnh thật.
