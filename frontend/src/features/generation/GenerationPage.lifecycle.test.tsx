@@ -101,20 +101,27 @@ it.each([true, false])("studio: Quick preserves a legacy Guided draft (Planning=
   expect(calls.find(req => req.path.endsWith("/images/generate"))?.body).toMatchObject({prompt});
 });
 
-it.each(["late", "timeout", "invalid", "reopen"])("studio: Quick freezes manual layout despite Suggest (%s)", async scenario => {
+it.each(["late", "timeout", "invalid", "reopen"])("studio: Quick freezes manual layout and style despite Suggest (%s)", async scenario => {
   const pending = Promise.withResolvers<Response>();
   const prompt = "Bóng đá";
   const catalog = {
-    layouts:[{id:"bento-grid",vi:"Lưới thẻ",en:"Bento grid",instruction:"Cards"}],
-    styles:["chalkboard","origami","bold-graphic"].map((id,i) => ({id,vi:id,en:id,group:i+1,recommendedLayout:"bento-grid"})),
+    layouts:[{id:"bento-grid",vi:"Lưới thẻ",en:"Bento grid",instruction:"Cards"},
+      {id:"hub-spoke",vi:"Sơ đồ trung tâm",en:"Hub and spoke",instruction:"Spokes"}],
+    styles:["chalkboard","origami","bold-graphic","technical-schematic"].map((id,i) => ({
+      id,vi:id,en:id,group:i+1,recommendedLayout:id === "technical-schematic" ? "hub-spoke" : "bento-grid"
+    })),
   };
-  const review = () => Response.json({analysisId:assetId,recommendations:catalog.styles.map(style => ({
+  const review = () => Response.json({analysisId:assetId,recommendations:catalog.styles.slice(0,3).map(style => ({
     layoutId:"bento-grid",styleId:style.id,reason:"Đề xuất "+style.id
   }))});
   const {calls} = await setup(async req => {
     if (req.path.endsWith("/suggest-designs")) {
       if (scenario === "invalid") return Response.json({recommendations:[]});
       if (scenario === "reopen") return review();
+      // Only the late-response case simulates a transport that ignores cancellation.
+      if (scenario === "timeout") req.signal?.addEventListener("abort", () => {
+        pending.reject(new DOMException("Aborted", "AbortError"));
+      }, {once:true});
       return pending.promise;
     }
     return new Promise<Response>(() => {});
@@ -122,23 +129,31 @@ it.each(["late", "timeout", "invalid", "reopen"])("studio: Quick freezes manual 
   fireEvent.change(promptInput(),{target:{value:prompt}});
   const click = (name:string) => fireEvent.click(screen.getByRole("button",{name}));
   click("Gợi ý thiết kế");
-  await tick(scenario === "timeout" ? 30000 : 0);
+  await tick(0);
+  if (scenario === "timeout") {
+    await tick(29999);
+    expect(screen.getByText("Đang phân tích nội dung…")).toBeTruthy();
+    await tick(1);
+    expect(calls.find(req => req.path.endsWith("/suggest-designs"))?.signal?.reason).toBe("timeout");
+    expect(screen.queryByText("Đang phân tích nội dung…")).toBeNull();
+  }
   if (scenario === "reopen") {
     click("Ẩn gợi ý");
     click("Gợi ý thiết kế");
     expect(screen.getByText("Đề xuất chalkboard")).toBeTruthy();
   }
-  fireEvent.change(screen.getByLabelText("Bố cục infographic"),{target:{value:"bento-grid"}});
+  fireEvent.change(screen.getByLabelText("Bố cục infographic"),{target:{value:"hub-spoke"}});
+  click("technical-schematic");
   click("Tạo 1 ảnh");
   await tick(0);
   const posts = () => calls.filter(req => req.method === "POST");
   expect(posts().map(req => req.path.split("/").at(-1))).toEqual(["suggest-designs","generate"]);
   expect(posts()[0].body).toEqual({prompt,locale:"vi"});
   const frozen = posts()[1].body;
-  expect(frozen).toMatchObject({prompt,layoutId:"bento-grid",idempotencyKey:expect.any(String)});
+  expect(frozen).toMatchObject({prompt,layoutId:"hub-spoke",styleId:"technical-schematic",idempotencyKey:expect.any(String)});
   expect(frozen).not.toHaveProperty("analysisId");
   expect(frozen).not.toHaveProperty("reason");
-  await act(async () => pending.resolve(review()));
+  if (scenario === "late") await act(async () => pending.resolve(review()));
   await tick(15000);
   click("Thử lại yêu cầu cũ");
   await tick(0);
