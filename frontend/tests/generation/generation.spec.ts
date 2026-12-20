@@ -88,19 +88,34 @@ test("Vietnamese studio fits mobile and examples fill the editable prompt", asyn
   await page.screenshot({ path: info.outputPath("studio-mobile.png"), fullPage: true });
 });
 
-test("an uncertain request survives reload and retries without changing the prompt or request key", async ({ page, context, baseURL }) => {
+for (const choice of ["undo", "keep"]) test(`an uncertain request survives reload and retries with the same prompt and key after Enhance (${choice})`, async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const api = await mockAPI(page, true);
   await page.goto(`/projects/${projectId}/generate`);
-  await page.getByLabel("What would you like to create?").fill("An illustrated garden");
+  const posts: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.startsWith("/api/v1/")) posts.push(path.split("/").pop()!);
+  });
+  const input = page.getByLabel("What would you like to create?");
+  const original = "An illustrated garden";
+  const enhanced = "A vibrant illustrated garden with soft light";
+  const selected = choice === "undo" ? original : enhanced;
+  await input.fill(original);
+  await page.getByRole("button", { name: "Refine with AI", exact: true }).click();
+  await expect(input).toHaveValue(enhanced);
+  if (choice === "undo") await page.getByRole("button", { name: "Undo refinement", exact: true }).click();
+  await expect(input).toHaveValue(selected);
   await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry same request", exact: true })).toBeEnabled();
   await page.reload();
-  await expect(page.getByLabel("What would you like to create?")).toHaveValue("An illustrated garden");
+  await expect(input).toHaveValue(selected);
   await expect(page.getByLabel("What would you like to create?")).toBeDisabled();
   await page.getByRole("button", { name: "Retry same request", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
+  expect(posts).toEqual(["enhance-prompt", "generate", "generate"]);
   expect(api.requests).toHaveLength(2);
+  expect(api.requests[0]).toMatchObject({ prompt: selected, idempotencyKey: expect.any(String) });
   expect(api.requests[1]).toEqual(api.requests[0]);
   expect(api.saves).toHaveLength(1);
 });
@@ -116,6 +131,9 @@ test("refinement is explicit, undoable, and the entire 10000-character prompt re
   await page.getByRole("button", { name: "Undo refinement", exact: true }).click();
   await expect(input).toHaveValue("An illustrated garden");
   const prompt = "a".repeat(10000);
+  await input.fill(prompt + "b");
+  await expect(page.getByRole("button", { name: "Generate 1 image", exact: true })).toBeDisabled();
+  expect(api.requests).toEqual([]);
   await input.fill(prompt);
   await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   await expect(page.getByRole("button", { name: "Apply to document", exact: true })).toBeEnabled();
