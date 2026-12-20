@@ -86,8 +86,8 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 		return job{}, errInconsistent
 	}
 	// A replacement may be prepared before binding, but only for the latest
-	// content analysis based on the still-active draft's workspace version.
-	if current.AnalysisID != input.AnalysisID && current.OutlineID.Valid && analysis.Evaluation != nil &&
+	// content analysis based on the current workspace, including before first save.
+	if current.AnalysisID != input.AnalysisID && current.AnalysisID.Valid && analysis.Evaluation != nil &&
 		!input.DirectionSetID.Valid && !input.DirectionID.Valid {
 		sourceID, ok := parseID(analysis.SourceID)
 		if !ok {

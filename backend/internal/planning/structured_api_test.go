@@ -135,6 +135,11 @@ func (failedEnrichment) Complete(context.Context, OutlineRequest) (OutlineRespon
 }
 
 func TestStageContentReplacement(t *testing.T) {
+	t.Run("saved draft", func(t *testing.T) { stageReplacement(t, true) })
+	t.Run("unsaved candidate", func(t *testing.T) { stageReplacement(t, false) })
+}
+
+func stageReplacement(t *testing.T, saved bool) {
 	ctx := t.Context()
 	pool := testutil.Database(t)
 	sc := newDirectionScope(t, ctx, pool, testutil.Owner(t, pool))
@@ -170,7 +175,9 @@ func TestStageContentReplacement(t *testing.T) {
 	}
 	content := func() OutlineContent { return OutlineContent{StructuredMetadata: o.StructuredMetadata, Pages: o.Pages} }
 
-	save(content())
+	if saved {
+		save(content())
+	}
 	old := ws
 	nextID := run("/content-analysis-jobs", map[string]any{"prompt": "Câu lạc bộ Real Madrid", "sourceId": nil, "locale": "vi", "outputLanguage": "vi", "sourceOnly": false, "overrides": map[string]any{}, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID()})
 	if err := json.Unmarshal(planningTestRequest(t, ctx, r, sc, "GET", "/analyses/"+nextID, nil).Body.Bytes(), &a); err != nil {
