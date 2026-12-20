@@ -16,14 +16,14 @@ const assetId = "33333333-3333-4333-8333-333333333333";
 const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" };
 type Incoming = { path: string; method: string; body: unknown; signal?: AbortSignal | null };
 
-async function setup(handle: (request: Incoming) => Promise<Response>, afterPatch?: (prompt: string) => Promise<void>) {
+async function setup(handle: (request: Incoming) => Promise<Response>, afterPatch?: (prompt: string) => Promise<void>, catalog = {}) {
   const calls: Incoming[] = [];
   let document = { ...fixture(), documentId: artifactId };
   let prompt = "";
   const request: typeof fetch = async (url, options) => {
     const req = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body, signal: options?.signal };
     calls.push(req);
-    if (req.path.endsWith("/capabilities")) return Response.json({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" } });
+    if (req.path.endsWith("/capabilities")) return Response.json({ providerMode: "real", imageGeneration: { available: true, providerMode: "real", ...catalog } });
     if (req.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
     if (req.path.endsWith(`/projects/${projectId}`)) return Response.json({ project });
     if (req.path.endsWith("/document")) {
@@ -35,7 +35,7 @@ async function setup(handle: (request: Incoming) => Promise<Response>, afterPatc
         prompt = (req.body as { prompt: string }).prompt;
         await afterPatch?.(prompt);
       }
-      return Response.json({ artifact: { id: artifactId, projectId, prompt } });
+      return Response.json({ artifact: { id: artifactId, projectId, prompt, ...(req.method === "PATCH" && req.body as object) } });
     }
     if (req.path.endsWith("/jobs/latest")) return Response.json({ job: null });
     return handle(req);
@@ -48,6 +48,103 @@ const tick = async (ms: number) => { await act(async () => { await vi.advanceTim
 const promptInput = () => screen.getByLabelText("Bạn muốn tạo hình ảnh gì?") as HTMLTextAreaElement;
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it.each([true, false])("studio: Quick preserves a legacy Guided draft (Planning=%s)", async enabled => {
+  const scope = {projectId, artifactId};
+  const refs = {sourceId:"s", briefId:"b", analysisId:"analysis"};
+  const text = "Giữ chai thủy tinh khô";
+  const section = {id:"one",heading:"Bước một",text,unitIds:["unit"],preservedFactIds:[],origin:"source"};
+  const reads: Record<string,unknown> = {
+    workspace: {workspace:{...scope,...refs,version:3,outlineId:"draft",approvedOutlineId:null},
+      articlePlanning:{enabled,schemaVersion:1,textProviderMode:enabled ? "mock" : "none"}},
+    jobs: {items:[]},
+    "sources/s": {source:{...scope,id:"s",text}},
+    "briefs/b": {brief:{...scope,id:"b",goal:"guide",audience:"Fans",detail:"standard",
+      contentLanguage:"vi",desiredPageCount:1,mustKeepNotes:[]}},
+    "analyses/analysis": {analysis:{...scope,...refs,id:"analysis",topic:"Tái chế",mainMessage:"Tái chế tại nhà",
+      units:[{id:"unit",text,priority:"required",facts:[],evidence:[]}],ambiguities:[],unmetMustKeepNotes:[]}},
+    "outlines/draft": {outline:{...scope,...refs,id:"draft",status:"draft",contentHash:"original",
+      pages:[{id:"p1",title:"Tái chế",sections:[section]}],requiredUnitIds:["unit"],omittedUnits:[],repetitions:[],acknowledgments:[]},issues:[]},
+  };
+  const {calls} = await setup(async req => {
+    const key = req.path.split("/planning/")[1]?.split("?")[0];
+    if (req.method === "GET" && key && key in reads) return Response.json(reads[key]);
+    if (req.path.endsWith("/content-analysis-jobs")) return Response.json({
+      error:{code:"text_provider_unavailable",message:"offline"}},{status:503});
+    if (req.path.endsWith("/images/generate")) return Response.json({...req.body as object,...scope,jobId,status:"queued"});
+    return new Response(null,{status:404});
+  });
+  const clickButton = async (name:string) => {
+    fireEvent.click(screen.getByRole("button",{name}));
+    await tick(0);
+  };
+  const prompt = "Bóng đá";
+  fireEvent.change(promptInput(), {target:{value:prompt}});
+  await clickButton("Duyệt nội dung trước");
+  const title = screen.getByDisplayValue("Tái chế");
+  if (enabled) {
+    fireEvent.change(title,{target:{value:"Tiêu đề chưa lưu"}});
+    await clickButton("Phân tích lại");
+    expect(screen.getByText(/Dịch vụ phân tích đang tạm ngừng/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/Bài viết nguồn/).value).toBe(text);
+    expect(promptInput().value).toBe(prompt);
+  } else {
+    expect(screen.getByText(/Tính năng phân tích hiện chưa mở/)).toBeTruthy();
+  }
+  expect(calls.some(req => req.path.endsWith("/images/generate"))).toBe(false);
+  await clickButton("Tạo nhanh");
+  await clickButton("Tạo 1 ảnh");
+  await clickButton("Duyệt nội dung trước");
+  expect(screen.getByDisplayValue(enabled ? "Tiêu đề chưa lưu" : "Tái chế")).toBeTruthy();
+  expect(calls.filter(req => req.method === "POST").map(req => req.path.split("/").at(-1)))
+    .toEqual(enabled ? ["content-analysis-jobs","generate"] : ["generate"]);
+  expect(calls.find(req => req.path.endsWith("/images/generate"))?.body).toMatchObject({prompt});
+});
+
+it.each(["late", "timeout", "invalid", "reopen"])("studio: Quick freezes manual layout despite Suggest (%s)", async scenario => {
+  const pending = Promise.withResolvers<Response>();
+  const prompt = "Bóng đá";
+  const catalog = {
+    layouts:[{id:"bento-grid",vi:"Lưới thẻ",en:"Bento grid",instruction:"Cards"}],
+    styles:["chalkboard","origami","bold-graphic"].map((id,i) => ({id,vi:id,en:id,group:i+1,recommendedLayout:"bento-grid"})),
+  };
+  const review = () => Response.json({analysisId:assetId,recommendations:catalog.styles.map(style => ({
+    layoutId:"bento-grid",styleId:style.id,reason:"Đề xuất "+style.id
+  }))});
+  const {calls} = await setup(async req => {
+    if (req.path.endsWith("/suggest-designs")) {
+      if (scenario === "invalid") return Response.json({recommendations:[]});
+      if (scenario === "reopen") return review();
+      return pending.promise;
+    }
+    return new Promise<Response>(() => {});
+  }, undefined, catalog);
+  fireEvent.change(promptInput(),{target:{value:prompt}});
+  const click = (name:string) => fireEvent.click(screen.getByRole("button",{name}));
+  click("Gợi ý thiết kế");
+  await tick(scenario === "timeout" ? 30000 : 0);
+  if (scenario === "reopen") {
+    click("Ẩn gợi ý");
+    click("Gợi ý thiết kế");
+    expect(screen.getByText("Đề xuất chalkboard")).toBeTruthy();
+  }
+  fireEvent.change(screen.getByLabelText("Bố cục infographic"),{target:{value:"bento-grid"}});
+  click("Tạo 1 ảnh");
+  await tick(0);
+  const posts = () => calls.filter(req => req.method === "POST");
+  expect(posts().map(req => req.path.split("/").at(-1))).toEqual(["suggest-designs","generate"]);
+  expect(posts()[0].body).toEqual({prompt,locale:"vi"});
+  const frozen = posts()[1].body;
+  expect(frozen).toMatchObject({prompt,layoutId:"bento-grid",idempotencyKey:expect.any(String)});
+  expect(frozen).not.toHaveProperty("analysisId");
+  expect(frozen).not.toHaveProperty("reason");
+  await act(async () => pending.resolve(review()));
+  await tick(15000);
+  click("Thử lại yêu cầu cũ");
+  await tick(0);
+  expect(posts()).toHaveLength(3);
+  expect(posts()[2].body).toEqual(frozen);
+});
 
 it.each([true, false])("studio: generates the visible prompt after Enhance (undo=%s)", async undo => {
   const originalPrompt = "Bóng đá";

@@ -49,14 +49,14 @@ it("restores deleted required and supplementary lines and shows covered note loc
   expect(screen.getByDisplayValue("Madrid")).toBeTruthy();
 });
 
-function open() {
+function open(prompt = "Game") {
   api.workspace.mockResolvedValue({workspace,articlePlanning:{enabled:true,schemaVersion:1}});
   api.source.mockResolvedValue({source:{...scope,id:"s",text:"Game"}});
   api.brief.mockResolvedValue({brief:{...brief,...scope,id:"b"}});
   api.analysis.mockResolvedValue({analysis});
   api.outline.mockResolvedValue({outline,issues:[]});
   const onState = vi.fn();
-  const view = render(<GuidedPanel {...scope} locale="vi" prompt="Game" flush={async () => true} locked={false} onState={onState}/>);
+  const view = render(<GuidedPanel {...scope} locale="vi" prompt={prompt} flush={async () => true} locked={false} onState={onState}/>);
   return {...view,onState};
 }
 
@@ -140,16 +140,27 @@ it("keeps the manual text and audience when a new suggestion is discarded", asyn
   expect(api.bind).not.toHaveBeenCalled();
 });
 
-it("ignores a proposal if the prompt changes while its analysis is in flight", async () => {
-  const {rerender,onState} = open();
-  await screen.findByDisplayValue("Kick-off");
+it("keeps audience, goal and edited text when an older prompt's analysis returns late", async () => {
+  const prompt = "Bóng đá cho học sinh";
+  const {rerender,onState} = open(prompt);
+  api.analysis.mockResolvedValue({analysis:{...analysis,contentInput:{...analysis.contentInput,prompt},
+    evaluation:{...analysis.evaluation,brief:{...brief,audience:"học sinh"},origins:{...analysis.evaluation.origins,audience:"prompt"}}}});
+  api.outline.mockResolvedValue({outline:{...outline,brief:{...outline.brief,audience:"học sinh"}},issues:[]});
+  fireEvent.change(await screen.findByDisplayValue("học sinh"),{target:{value:"chuyên gia"}});
+  fireEvent.change(screen.getByLabelText("Mục đích"),{target:{value:"summarize"}});
+  fireEvent.change(screen.getByDisplayValue("Kick-off"),{target:{value:"Hiệp hai"}});
   const deferred = Promise.withResolvers<{job:{id:string}}>();
   api.analyse.mockImplementationOnce(() => deferred.promise);
   stageProposal();
-  await waitFor(() => expect(api.analyse).toHaveBeenCalled());
+  await waitFor(() => expect(api.analyse).toHaveBeenCalledWith(expect.objectContaining({
+    prompt, overrides:{audience:"chuyên gia",goal:"summarize"}
+  })));
   rerender(<GuidedPanel {...scope} locale="vi" prompt="Other" flush={async () => true} locked={false} onState={onState}/>);
   deferred.resolve({job:{id:"j1"}});
-  await waitFor(() => expect(onState).toHaveBeenLastCalledWith({dirty:false,busy:false}));
+  await waitFor(() => expect(onState).toHaveBeenLastCalledWith({dirty:true,busy:false}));
+  expect(screen.getByLabelText<HTMLInputElement>("Đối tượng").value).toBe("chuyên gia");
+  expect(screen.getByLabelText<HTMLSelectElement>("Mục đích").value).toBe("summarize");
+  expect(screen.getByDisplayValue("Hiệp hai")).toBeTruthy();
   expect(screen.queryByRole("button",{name:"Nhận đề xuất"})).toBeNull();
   expect(api.enqueueOutline).not.toHaveBeenCalled();
   expect(api.bind).not.toHaveBeenCalled();
