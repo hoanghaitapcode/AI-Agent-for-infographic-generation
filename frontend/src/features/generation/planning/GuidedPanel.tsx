@@ -39,8 +39,8 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   const revision = useRef(0);
   const { discardProposal } = p;
   useLayoutEffect(() => {
-    ++revision.current;
-    return () => { ++revision.current; };
+    const current = ++revision.current;
+    return () => { revision.current = current + 1; };
   }, [prompt, locale, text, strict]);
   useEffect(() => {
     if (p.proposal && !p.proposal.isCurrent()) discardProposal();

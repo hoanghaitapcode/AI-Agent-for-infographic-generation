@@ -112,3 +112,17 @@ it("retains unsaved text after a workspace conflict until reload is confirmed", 
   expect(await screen.findByDisplayValue("Kick-off")).toBeTruthy();
   expect(onState).toHaveBeenLastCalledWith({dirty:false,busy:false});
 });
+
+it("retries the same draft write after a lost response without creating a second revision", async () => {
+  const {onState} = open();
+  fireEvent.change(await screen.findByDisplayValue("Kick-off"),{target:{value:"Half time"}});
+  api.saveOutlineDraft.mockRejectedValueOnce(new APIError(0,"network","Disconnected"))
+    .mockImplementationOnce(async ({content}) => ({
+      workspace:{...workspace,version:3,outlineId:"saved"},outline:{...outline,...content,id:"saved"},issues:[]
+    }));
+  fireEvent.click(screen.getByRole("button",{name:"Lưu bản nháp"}));
+  await screen.findByRole("button",{name:"Tải bản đã lưu"});
+  fireEvent.click(screen.getByRole("button",{name:"Lưu bản nháp"}));
+  await waitFor(() => expect(onState).toHaveBeenLastCalledWith({dirty:false,busy:false}));
+  expect(api.saveOutlineDraft.mock.calls[1][0]).toEqual(api.saveOutlineDraft.mock.calls[0][0]);
+});

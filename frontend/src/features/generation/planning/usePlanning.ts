@@ -822,18 +822,35 @@ export function usePlanning(projectId: string, artifactId: string) {
     return result;
   }
 
+  const draftWrite = useRef<{
+    context: Loaded;
+    content: OutlineDraftContent;
+    key: string;
+  } | null>(null);
+
   async function saveOutlineDraft(): Promise<boolean> {
     if (!outlineDraft || proposal || error === "workspace_conflict") return false;
     let succeeded = false;
     await mutate(async (context, current) => {
+      if (context !== loaded) return;
       const parentId = context.activeOutline?.id ?? candidateOutline?.id ?? null;
+      if (draftWrite.current?.context !== context || draftWrite.current.content !== outlineDraft) {
+        draftWrite.current = {context, content:outlineDraft, key:crypto.randomUUID()};
+      }
       const res = await api.saveOutlineDraft({
         parentOutlineId: parentId,
         content: outlineDraft,
         baseWorkspaceVersion: context.workspace.version,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: draftWrite.current.key,
       });
       if (!current()) return;
+      draftWrite.current = null;
+      if (res.workspace.version <= context.workspace.version || !res.workspace.outlineId ||
+          !matchesOutline(res.outline, res.workspace.outlineId, res.workspace) ||
+          res.workspace.projectId !== projectId || res.workspace.artifactId !== artifactId) {
+        setError("workspace_conflict");
+        return;
+      }
       const nextLoaded: Loaded = {
         ...context,
         workspace: res.workspace,
