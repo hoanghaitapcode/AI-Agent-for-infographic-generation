@@ -626,6 +626,12 @@ export function usePlanning(projectId: string, artifactId: string) {
     return bindAnalysis();
   }
 
+  function discardAndReload() {
+    const current = state.current;
+    if (current) saveBackup(storageKey(current.userId, projectId, artifactId), {outline:undefined});
+    reload();
+  }
+
   function reload() {
     discardProposal();
     const current = state.current;
@@ -1058,7 +1064,7 @@ export function usePlanning(projectId: string, artifactId: string) {
     JSON.stringify(outlineDraft) !== JSON.stringify(draftContent(outlineBaseline)));
 
   return {
-    preview, analyse, question, proposal, discardProposal, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
+    preview, analyse, question, proposal, discardProposal, discardAndReload, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
     selectedDirectionId, directionDirty, directionsPending: Boolean(directionDraft?.request),
     sourceDirty: Boolean(changes?.source),
     briefDirty: Boolean(changes?.brief),

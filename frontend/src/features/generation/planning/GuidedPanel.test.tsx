@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
 import { GuidedPanel } from "./GuidedPanel";
+import { APIError } from "@/lib/api/client";
 
 const api = vi.hoisted(() => ({
   workspace: vi.fn(), source: vi.fn(), brief: vi.fn(), analysis: vi.fn(), outline: vi.fn(),
@@ -14,7 +15,9 @@ vi.mock("@/features/auth/api", () => ({getMe: async () => ({id:"owner"})}));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
+  api.jobs.mockResolvedValue({items:[]});
 });
 
 const scope = {projectId:"p", artifactId:"a"};
@@ -92,4 +95,20 @@ it("ignores a proposal if the prompt changes while its analysis is in flight", a
   expect(screen.queryByRole("button",{name:"Nhận đề xuất"})).toBeNull();
   expect(api.enqueueOutline).not.toHaveBeenCalled();
   expect(api.bind).not.toHaveBeenCalled();
+});
+
+it("retains unsaved text after a workspace conflict until reload is confirmed", async () => {
+  const {onState} = open();
+  fireEvent.change(await screen.findByDisplayValue("Kick-off"),{target:{value:"Half time"}});
+  api.saveOutlineDraft.mockRejectedValueOnce(new APIError(409,"workspace_conflict","Changed"));
+  fireEvent.click(screen.getByRole("button",{name:"Lưu bản nháp"}));
+  const reload = await screen.findByRole("button",{name:"Tải bản đã lưu"});
+  const confirm = vi.spyOn(window,"confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fireEvent.click(reload);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue("Half time")).toBeTruthy();
+  expect(onState).toHaveBeenLastCalledWith({dirty:true,busy:false});
+  fireEvent.click(reload);
+  expect(await screen.findByDisplayValue("Kick-off")).toBeTruthy();
+  expect(onState).toHaveBeenLastCalledWith({dirty:false,busy:false});
 });

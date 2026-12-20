@@ -65,6 +65,13 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
     } finally { setSubmitting(false); }
   }
 
+  function reload() {
+    if (dirty && !window.confirm(g("discardReload"))) return;
+    setSource(undefined);
+    setSourceOnly(undefined);
+    p.discardAndReload();
+  }
+
   if (loading) return <p role="status">{t("loading")}</p>;
   if (!loaded) return <div role="alert">{t("errors.generic")} <Button variant="outline" onClick={p.reload}>{t("reload")}</Button></div>;
   const evaluation = loaded.active?.evaluation;
@@ -98,10 +105,11 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
       {p.question && <p role="status" className={styles.notice}>{p.question}</p>}
     </>}
     {(error || blocked || (!busy && p.outlineInterrupted)) && <div role="alert" className={styles.error}>
-      <p>{error && t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.generic")}</p>
-      <Button variant="outline" disabled={busy} onClick={p.reload}>{t("reload")}</Button>
+      <p>{error === "workspace_conflict" ? g("conflict") :
+        error && t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.generic")}</p>
+      <Button variant="outline" disabled={busy} onClick={reload}>{t("reload")}</Button>
     </div>}
-    {loaded.active && !busy && <div className="grid gap-1">
+    {loaded.active && <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
       {!evaluation?.brief && <><h3 className="font-semibold">{loaded.active.topic}</h3><p>{loaded.active.mainMessage}</p></>}
       {loaded.active.provider && <span className="text-xs">{t(loaded.active.provider.mode)}</span>}
       {evaluation && <>
