@@ -352,7 +352,6 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 		}
 
 		newIDVal := newID()
-		contentHash := input.Content.draftHash()
 
 		outline := Outline{
 			StructuredMetadata: input.Content.StructuredMetadata,
@@ -362,7 +361,6 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			ArtifactID:         sc.artifact.String(),
 			CreatedAt:          time.Now().UTC(),
 			Status:             "draft",
-			ContentHash:        contentHash,
 			SourceID:           current.SourceID.String(),
 			BriefID:            current.BriefID.String(),
 			AnalysisID:         current.AnalysisID.String(),
@@ -376,6 +374,14 @@ func (s *Service) saveOutlineDraft(ctx context.Context, sc scope, key pgtype.UUI
 			Repetitions:        input.Content.Repetitions,
 			Acknowledgments:    input.Content.Acknowledgments,
 		}
+		if !current.DirectionSetID.Valid && outline.Brief == nil {
+			b, err := snapshot[brief](q.GetPlanningBrief(ctx, dbgen.GetPlanningBriefParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: current.BriefID}))
+			if err != nil {
+				return outlineMutationResult{}, err
+			}
+			outline.Brief = &b.briefContent
+		}
+		outline.setDraftHash(!current.DirectionSetID.Valid)
 		if outline.OmittedUnits == nil {
 			outline.OmittedUnits = []OmittedUnit{}
 		}
@@ -686,8 +692,12 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 		if stored.Outline.ContentHash != input.ContentHash {
 			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "The outline content has changed since you reviewed it.", false)
 		}
-		if !current.DirectionSetID.Valid || !current.DirectionID.Valid || stored.DirectionSetID == "" || stored.DirectionID == "" {
-			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Content-first drafts cannot be approved yet.", false)
+		if current.DirectionSetID.Valid != current.DirectionID.Valid || stored.DirectionSetID != current.DirectionSetID.String() || stored.DirectionID != current.DirectionID.String ||
+			!current.DirectionSetID.Valid && (stored.ContentHashVersion != contentHashV2 || stored.Brief == nil || stored.ParentOutlineID == "") {
+			return outlineMutationResult{}, errInconsistent
+		}
+		if stored.draftHash() != input.ContentHash {
+			return outlineMutationResult{}, problem(http.StatusConflict, "content_hash_mismatch", "Reload the saved draft.", false)
 		}
 
 		analysisData, err := q.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{

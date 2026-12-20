@@ -283,15 +283,20 @@ func TestIntegrationContentDraftLifecycle(t *testing.T) {
 	assertPlanningError(t, planningTestRequest(t, ctx, router, foreignScope, http.MethodPost, "/outline-drafts", foreignSave),
 		http.StatusUnprocessableEntity, "invalid_references")
 
-	// Even a complete, acknowledged draft cannot be approved or batched yet.
-	assertPlanningError(t, post("/outlines/"+saved.ID+"/approve", map[string]any{
-		"contentHash": saved.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
-		"acknowledgments": []string{"custom_content"},
-	}), http.StatusUnprocessableEntity, "approval_blocked")
 	assertPlanningError(t, post("/generation-batches", map[string]any{
 		"approvedOutlineId": saved.ID, "contentHash": saved.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
 	}), http.StatusUnprocessableEntity, "outline_not_approved")
 
+	approve := map[string]any{
+		"contentHash": saved.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
+		"acknowledgments": []string{"custom_content"},
+	}
+	path := "/outlines/" + saved.ID + "/approve"
+	approved, approvedWS, _ := decodeOutlineMutationResponse(t, post(path, approve), http.StatusOK)
+	if approved.Status != "approved" || approvedWS.ApprovedOutlineID.String() != saved.ID || approvedWS.Version != ws.Version+1 || approved.ContentHash != saved.ContentHash || !reflect.DeepEqual(approved.Pages, saved.Pages) {
+		t.Fatal("approval changed reviewed content")
+	}
+	ws = approvedWS
 	// Save a second revision, this time removing one required fact.
 	pages[1].Sections = pages[1].Sections[1:]
 	next, nextWS, missing := decodeOutlineMutationResponse(t, post("/outline-drafts", map[string]any{

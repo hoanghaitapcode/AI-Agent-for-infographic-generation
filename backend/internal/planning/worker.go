@@ -316,7 +316,6 @@ func (s *Service) processOutline(ctx context.Context, row dbgen.PlanningJob) err
 		ArtifactID:         row.ArtifactID.String(),
 		CreatedAt:          time.Now().UTC(),
 		Status:             "draft",
-		ContentHash:        content.draftHash(),
 		SourceID:           input.SourceID,
 		BriefID:            input.BriefID,
 		AnalysisID:         input.AnalysisID,
@@ -330,6 +329,10 @@ func (s *Service) processOutline(ctx context.Context, row dbgen.PlanningJob) err
 		Repetitions:        content.Repetitions,
 		Acknowledgments:    content.Acknowledgments,
 	}
+	if input.DirectionSetID == "" && outline.Brief == nil {
+		outline.Brief = &input.Brief
+	}
+	outline.setDraftHash(input.DirectionSetID == "")
 	stored := struct {
 		Outline
 		Issues []Issue `json:"issues"`
