@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"infocraft.local/api/internal/images"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/testutil"
 )
 
@@ -318,12 +319,44 @@ func TestIntegrationContentDraftLifecycle(t *testing.T) {
 	}
 	assertPlanningError(t, planningTestRequest(t, ctx, router, other, http.MethodGet, "/outlines/"+saved.ID, nil), http.StatusNotFound, "not_found")
 	ws = approvedWS
+	suggestPath := "/outlines/" + saved.ID + "/suggest-designs"
+	request := map[string]any{"baseWorkspaceVersion": ws.Version, "contentHash": saved.ContentHash, "locale": "vi", "catalogVersion": "guided-v1"}
+	response := post(suggestPath, request)
+	var designs struct {
+		ApprovedOutlineID    string
+		ContentHash          string
+		BaseWorkspaceVersion int64
+		CatalogVersion       string
+		Locale               string
+		Recommendations      []struct{ LayoutID, VariantID, StyleID, Reason string }
+	}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &designs) != nil || designs.ApprovedOutlineID != saved.ID || designs.ContentHash != saved.ContentHash || designs.BaseWorkspaceVersion != ws.Version || designs.CatalogVersion != "guided-v1" || designs.Locale != "vi" || len(designs.Recommendations) != 3 {
+		t.Fatalf("unexpected recommendations %d: %s", response.Code, response.Body.String())
+	}
+	seen := map[layouts.Selection]bool{}
+	for _, rec := range designs.Recommendations {
+		sel := layouts.Selection{LayoutID: rec.LayoutID, VariantID: rec.VariantID, StyleID: rec.StyleID}
+		if seen[sel] || !sel.Valid() || sel.VariantID == "timeline" || !strings.Contains(rec.Reason, "2 trang") {
+			t.Fatalf("bad suggestion %+v", rec)
+		}
+		seen[sel] = true
+	}
+	assertPlanningError(t, planningTestRequest(t, ctx, router, other, http.MethodPost, suggestPath, request), http.StatusNotFound, "not_found")
+	for field, code := range map[string]string{"contentHash": "content_hash_mismatch", "catalogVersion": "catalog_conflict"} {
+		bad := maps.Clone(request)
+		bad[field] = "stale"
+		assertPlanningError(t, post(suggestPath, bad), http.StatusConflict, code)
+	}
 	// Save a second revision, this time removing one required fact.
 	pages[1].Sections = pages[1].Sections[1:]
 	next, nextWS, missing := decodeOutlineMutationResponse(t, post("/outline-drafts", map[string]any{
 		"parentOutlineId": saved.ID, "content": OutlineContent{Pages: pages}, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
 	}), http.StatusCreated)
 	incomplete, restored := decodeOutlineGetResponse(t, get("/outlines/"+next.ID))
+	assertPlanningError(t, post(suggestPath, request), http.StatusConflict, "workspace_conflict")
+	request["baseWorkspaceVersion"] = nextWS.Version
+	assertPlanningError(t, post(suggestPath, request), http.StatusConflict, "approval_stale")
+	assertPlanningError(t, post("/outlines/"+next.ID+"/suggest-designs", request), http.StatusUnprocessableEntity, "outline_not_approved")
 	if nextWS.Version != ws.Version+1 || nextWS.ApprovedOutlineID.Valid || nextWS.OutlineID.String() != next.ID ||
 		incomplete.ParentOutlineID != saved.ID || incomplete.Status != "draft" || !reflect.DeepEqual(missing, restored) || !slices.ContainsFunc(restored, func(i Issue) bool {
 		return i.Code == "required_unit_missing" && i.UnitID == "sites"
