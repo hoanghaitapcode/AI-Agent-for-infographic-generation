@@ -1,5 +1,7 @@
 "use client";
 
+import { EvidenceExcerpt } from "./EvidenceExcerpt";
+import { copySize, reviewCoverage } from "./reviewCoverage";
 import { EvidenceQuotes } from "./EvidenceQuotes";
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -15,10 +17,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
-import type { Analysis, Outline, OutlineDraftContent, OutlineIssue, OutlineSection } from "./api";
+import type { Analysis, Outline, OutlineDraftContent, OutlineIssue, OutlineSection, Source } from "./api";
 import styles from "./outline.module.css";
 
 type OutlineEditorPanelProps = {
+  source?: Source | null;
+  onDraftChange?: (draft: OutlineDraftContent) => void;
   contentFirst?: boolean;
   outlineDraft: OutlineDraftContent | null;
   activeOutline: Outline | null;
@@ -46,6 +50,7 @@ type OutlineEditorPanelProps = {
 const emptyPages: OutlineDraftContent["pages"] = [];
 
 export function OutlineEditorPanel({
+  source, onDraftChange,
   contentFirst = false,
   outlineDraft,
   activeOutline,
@@ -112,24 +117,24 @@ export function OutlineEditorPanel({
     return pages.reduce((acc, p) => acc + p.sections.length, 0);
   }, [pages]);
 
-  const pageBudgets = useMemo(() => {
-    return pages.map(p => {
-      const titleLen = Array.from(p.title).length;
-      const sectionsLen = p.sections.reduce(
-        (acc, s) => acc + Array.from(s.heading).length + Array.from(s.text || "").length +
-          [...s.textLabels ?? [], ...s.dialogues ?? []].reduce((sum, item) => sum + Array.from(item.text).length, 0),
-        0
-      );
-      const total = titleLen + sectionsLen;
-      return { total, isOver: total > (outlineDraft?.pagePlan?.budget ?? 1200) };
-    });
-  }, [pages, outlineDraft?.pagePlan?.budget]);
+  const structured = outlineDraft?.schemaVersion === "structured-v2";
+  const review = useMemo(() => structured && outlineDraft ? reviewCoverage(analysis, outlineDraft) : null,
+    [analysis, structured, outlineDraft]);
+  const points = useMemo(() => Array.from(source?.text ?? ""), [source]);
+  const pageBudgets = pages.map(page => {
+    const total = copySize(page);
+    return { total, isOver: total > (outlineDraft?.pagePlan?.budget ?? 1200) };
+  });
+  const acknowledged = outlineDraft?.acknowledgments?.includes("unmet_notes");
+  const blocked = outlineDirty || outlineIssues.some(issue => issue.severity === "error") ||
+    pages.some(page => !page.sections.length) || review?.required.some(row => !row.present) ||
+    review?.pending.some(row => !row.custom || !acknowledged);
 
   const hasOverBudgetPage = pageBudgets.some(b => b.isOver);
   const storedWarnings = outlineDirty ? [] : outlineIssues.filter(issue =>
     issue.code === "optional_unit_omitted" || issue.code === "repetition_undeclared");
 
-  const canApprove =
+  const canApprove = !blocked &&
     missingRequiredUnits.length === 0 &&
     !hasOverBudgetPage &&
     pages.length >= 1 &&
@@ -195,10 +200,44 @@ export function OutlineEditorPanel({
       {outlineDraft?.pagePlan && <p className="text-sm">{outlineDraft.pagePlan.reason}</p>}
       {outlineDraft?.pagePlan && !outlineDirty && outlineIssues.map((issue, index) =>
         <p key={index} className="text-sm" role="status">{issue.message}</p>)}
+      {review && outlineDraft && (review.required.length > 0 || review.pending.length > 0) &&
+        <div className={styles.coverage} aria-live="polite">
+          <strong>{t("coverage")}</strong>
+          {review.required.map(({unit, locations, present}) => (
+            <div key={unit.id}>
+              <p className={present ? "" : "text-destructive"}>
+                {!unit.evidence?.length ? t("missingSource", {text:unit.text}) :
+                  present ? unit.text : t("warnings.missingRequired", {unitId:unit.text})}
+              </p>
+              {locations.map(({page, section, position}) =>
+                <a key={section.id} href={`#section-${section.id}`} className="mr-3 underline">
+                  {t("location", {page, section: section.heading || position})}
+                </a>)}
+              {!!unit.evidence?.length && <details>
+                <summary>{t("evidence")}</summary>
+                {unit.evidence.map((ev, i) => source && source.id === ev.sourceId ?
+                  <EvidenceExcerpt key={i} evidence={ev} source={source} points={points} /> :
+                  <blockquote key={i}>{ev.quote} · {ev.sourceId} [{ev.start}–{ev.end})</blockquote>)}
+              </details>}
+            </div>
+          ))}
+          {review.pending.map(({note, sourced, custom}, index) =>
+            <p key={index} className={custom && acknowledged ? "" : "text-destructive"}>
+              {custom && acknowledged ? note + " · " + t("unverified") :
+                sourced ? t("warnings.missingRequired", {unitId:note}) : t("missingSource", {text:note})}
+            </p>)}
+          {onDraftChange && review.pending.some(row => row.custom) && <label>
+            <input type="checkbox" disabled={disabled || busy} checked={!!acknowledged}
+              onChange={event => {
+                const rest = (outlineDraft.acknowledgments ?? []).filter(key => key !== "unmet_notes");
+                onDraftChange({...outlineDraft, acknowledgments:event.target.checked ? [...rest,"unmet_notes"] : rest});
+              }} /> {t("ackUnmetNotes")}
+          </label>}
+        </div>}
       {/* Issues and warnings banner */}
-      {(missingRequiredUnits.length > 0 || hasOverBudgetPage || storedWarnings.length > 0) && (
+      {((!structured && missingRequiredUnits.length > 0) || hasOverBudgetPage || storedWarnings.length > 0) && (
         <div className={styles.issuesBanner} role="alert">
-          {missingRequiredUnits.map(u => (
+          {!structured && missingRequiredUnits.map(u => (
             <div key={u.id} className={styles.warningItem}>
               <AlertTriangle size={15} aria-hidden="true" />
               <span>{t("warnings.missingRequired", { unitId: u.text })}</span>
@@ -277,10 +316,13 @@ export function OutlineEditorPanel({
                 </div>
               </div>
 
-              {/* Sections list inside page */}
+              {!page.sections.length && <p role="alert">{t("emptyPage")}</p>}
               <div className={styles.sectionsList}>
                 {page.sections.map((section, secIdx) => (
-                  <div key={section.id} className={styles.sectionCard}>
+                  <div key={section.id} id={`section-${section.id}`} tabIndex={-1} className={styles.sectionCard}>
+                    {review?.required.filter(row => row.locations.some(loc => loc.section.id === section.id))
+                      .flatMap(row => row.missing).map(fact =>
+                        <p key={fact.id} role="alert" className="text-destructive">{t("missingLiteral", {text:fact.literal})}</p>)}
                     <div className={styles.sectionHeader}>
                       <input
                         className={styles.headingInput}
@@ -433,7 +475,7 @@ export function OutlineEditorPanel({
             ref={approvalButton}
             className={styles.primaryAction}
             type="button"
-            disabled={disabled || busy || Boolean(missingRequiredUnits.length > 0) || hasOverBudgetPage}
+            disabled={disabled || busy || blocked || Boolean(missingRequiredUnits.length > 0) || hasOverBudgetPage}
             onClick={() => {
               setAckCustom(false);
               setAckAmbiguities(false);

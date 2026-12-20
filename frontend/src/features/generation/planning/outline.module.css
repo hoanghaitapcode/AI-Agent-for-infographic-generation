@@ -148,3 +148,15 @@
 @media (max-width: 400px) {
   .dialogActions > button { flex: 1 1 100%; min-height: 2.75rem; }
 }
+
+.coverage {
+  display: grid;
+  gap: 0.65rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.coverage summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+}

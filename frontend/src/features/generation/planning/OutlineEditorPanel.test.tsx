@@ -268,3 +268,34 @@ it("shows the supplemental quote and source ID on a saved section", () => {
   expect(screen.getByText("Original quote")).toBeDefined();
   expect(screen.getByText(/extra-source/)).toBeDefined();
 });
+
+function reviewDraft() {
+  const analysis = structuredClone(sampleAnalysis);
+  analysis.units[0].evidence = [analysis.units[0].facts[0].evidence];
+  const draft = structuredClone(sampleDraft);
+  draft.schemaVersion = "structured-v2";
+  const [first, second] = draft.pages[0].sections;
+  draft.pages[0].sections = [second];
+  draft.pages.push({ id: "p2", title: "Kết quả", sections: [first] });
+  first.textLabels = [{
+    id: "l1", origin: "user_edited", text: "Số hộ", evidence: analysis.units[0].evidence,
+    unitIds: ["u-sort"], preservedFactIds: ["f-120"],
+  }];
+  first.text = "";
+  const onUpdateSection = vi.fn();
+  render(<OutlineEditorPanel contentFirst analysis={analysis} outlineDraft={draft} activeOutline={sampleOutline}
+    candidateOutline={null} outlineIssues={[]} disabled={false} busy={false} outlineDirty outlineWaiting={false}
+    onGenerateOutline={vi.fn()} onSaveDraft={vi.fn()} onApprove={vi.fn()} onUpdateTitle={vi.fn()}
+    onAddPage={vi.fn()} onRemovePage={vi.fn()} onMovePage={vi.fn()} onAddSection={vi.fn()}
+    onRemoveSection={vi.fn()} onMoveSection={vi.fn()} onUpdateSection={onUpdateSection} />);
+  return onUpdateSection;
+}
+
+it("locates a lost literal on the moved section and distinguishes a requirement without evidence", () => {
+  reviewDraft();
+  const page = within(screen.getByRole("article", { name: "Ảnh 2" }));
+  expect(page.getByText(/Thiếu dữ kiện.*120 hộ/)).toBeDefined();
+  expect(screen.getByText(/Chưa có nguồn.*Mang rác/)).toBeDefined();
+  expect(screen.getByText(/Ảnh 2 · Bước 1/)).toBeDefined();
+  expect(screen.getByText("Lưu bản nháp").closest("button")?.disabled).toBe(false);
+});
