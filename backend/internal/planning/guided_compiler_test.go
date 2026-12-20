@@ -53,3 +53,20 @@ func TestGuidedReviewedCopyAcrossStyles(t *testing.T) {
 		placement = part
 	}
 }
+
+func TestGuidedRejectsOverBudgetPageBeforeReturningAnyPrompts(t *testing.T) {
+	for _, overflow := range []string{"copy", "provider"} {
+		o := guidedCopyFixture()
+		s := &o.Pages[1].Sections[0]
+		if overflow == "copy" {
+			s.TextLabels[0].Text = strings.Repeat("文", 901)
+		} else {
+			s.VisualDescription = strings.Repeat("x", 32001)
+		}
+		got, err := CompileGuidedPrompts(o, layouts.Selection{LayoutID: "bento-grid"}, "1:1")
+		failure, ok := err.(*requestError)
+		if got != nil || !ok || failure.Code != "prompt_budget_exceeded" || failure.details["pageId"] != "-page-2" {
+			t.Fatalf("%s overflow was not rejected: %v", overflow, err)
+		}
+	}
+}

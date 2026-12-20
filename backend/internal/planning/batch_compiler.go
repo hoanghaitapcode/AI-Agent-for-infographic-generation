@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/promptpipeline"
 )
@@ -239,6 +240,15 @@ func CompileGuidedPrompts(outline ApprovedOutline, design layouts.Selection, asp
 		summary := strings.TrimSpace(strings.Join(lines, "\n"))
 		if summary == "" {
 			summary = title
+		}
+		copyLength := 0
+		for _, line := range lines {
+			copyLength += utf8.RuneCountInString(line)
+		}
+		if copyLength > plan.Budget || utf8.RuneCountInString(summary) > batchPromptBudget || !images.FitsGuidedPrompt(prompt) {
+			failure := problem(http.StatusUnprocessableEntity, "prompt_budget_exceeded", "Choose another layout or style, or shorten the reviewed page.", false)
+			failure.details = map[string]any{"pageId": page.ID}
+			return nil, failure
 		}
 		sum := sha256.Sum256([]byte(summary))
 		compiled = append(compiled, CompiledPage{LayoutID: design.LayoutID, PageID: page.ID, Title: title, Prompt: summary, PromptHash: hex.EncodeToString(sum[:]), DesignSnapshot: snapshot})

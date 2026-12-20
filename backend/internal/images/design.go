@@ -85,11 +85,16 @@ func prepareImageRequest(job *Job) (GenerateRequest, error) {
 	return req, nil
 }
 
-func compiledPromptError(job *Job, prompt string) string {
+// FitsGuidedPrompt checks the common limit across supported image providers.
+func FitsGuidedPrompt(prompt string) bool {
 	const openAIImagePromptMax = 32_000
+	return utf8.RuneCountInString(prompt) <= openAIImagePromptMax && len(prompt) <= byokprovider.MaxPromptBytes
+}
+
+func compiledPromptError(job *Job, prompt string) string {
 	switch job.billing.Provider {
 	case imagebilling.OpenAI:
-		if utf8.RuneCountInString(prompt) > openAIImagePromptMax || len(prompt) > byokprovider.MaxPromptBytes {
+		if !FitsGuidedPrompt(prompt) {
 			return "design_prompt_too_long"
 		}
 	case imagebilling.Gemini:
