@@ -6,6 +6,7 @@ import type { NavigationState } from "@/types/navigation";
 import { PreviewChanges } from "./PreviewChanges";
 import { OutlineEditorPanel } from "./OutlineEditorPanel";
 import { usePlanning } from "./usePlanning";
+import type { ResolvedBrief } from "./api";
 import styles from "../generation.module.css";
 
 type Props = {
@@ -56,6 +57,11 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   if (loading) return <p role="status">{t("loading")}</p>;
   if (!loaded) return <div role="alert">{t("errors.generic")} <Button variant="outline" onClick={p.reload}>{t("reload")}</Button></div>;
   const evaluation = loaded.active?.evaluation;
+  const draft = p.outlineDraft;
+  const brief = draft?.brief ?? evaluation?.brief;
+  function updateBrief(patch: Partial<ResolvedBrief>) {
+    if (draft && brief) p.updateOutlineDraft({...draft, brief:{...brief,...patch}, ...(patch.mustKeepNotes && {acknowledgments:[]})});
+  }
   const resume = loaded.canAnalyse && !stale && !p.outlineDraft && p.contentFirst && input;
   return <div className="grid min-w-0 gap-4">
     {!loaded.enabled ? <p role="status">{t("disabled")}</p> : <>
@@ -91,14 +97,26 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         <strong>{g(evaluation.decision)}</strong>
         <p className={styles.fieldHelp}>{evaluation.reason}</p>
         {!!evaluation.missingAspects?.length && <p>{g("missing")} · {evaluation.missingAspects.join(", ")}</p>}
-        {evaluation.brief && <dl className="grid gap-1 text-sm">
-          {(["topic", "mainMessage", "audience", "goal", "contentLanguage"] as const).map(key =>
-            <div key={key}>
-              <dt className="inline font-semibold">{g(key)} · {g(evaluation.origins[key])}</dt>
-              <dd>{key === "topic" || key === "mainMessage" ? loaded.active?.[key] :
-                key === "goal" ? t(evaluation.brief.goal) : evaluation.brief[key]}</dd>
-            </div>)}
-        </dl>}
+        {brief && <fieldset disabled={!draft?.pagePlan || blocked || !loaded.enabled || busy}
+          className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
+          {(["topic", "mainMessage", "audience", "goal", "contentLanguage"] as const).map(key => {
+            const original = key === "topic" || key === "mainMessage" ? loaded.active?.[key] : evaluation.brief[key];
+            const value = brief[key] ?? original ?? "";
+            const props = {"aria-label":g(key),value,className:"min-w-0 rounded-md border bg-background p-2"};
+            return <label key={key} className="grid min-w-0 gap-1">
+              <span>{g(key)} · {g(value === original ? evaluation.origins[key] : "edited")}</span>
+              {key === "goal" ? <select {...props} onChange={e => updateBrief({goal:e.target.value as ResolvedBrief["goal"]})}>
+                {(["summarize","communicate","guide"] as const).map(goal => <option key={goal} value={goal}>{t(goal)}</option>)}
+              </select> : key === "contentLanguage" ? <select {...props} onChange={e => updateBrief({contentLanguage:e.target.value as "vi"|"en"})}>
+                <option value="vi">Tiếng Việt</option><option value="en">English</option>
+              </select> : <input {...props} onChange={e => updateBrief({[key]:e.target.value})}/>}
+            </label>;
+          })}
+          <label className="grid min-w-0 gap-1">{g("notes")}
+            <textarea className="rounded-md border p-2" value={(brief.mustKeepNotes ?? []).join("\n")}
+              onChange={e => updateBrief({mustKeepNotes:e.target.value ? e.target.value.split("\n") : []})}/>
+          </label>
+        </fieldset>}
       </>}
     </div>}
     {loaded.enabled && !blocked && p.outlineDraft?.pagePlan &&
@@ -113,6 +131,8 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         candidateOutline={p.candidateOutline}
         outlineIssues={loaded.outlineIssues}
         analysis={loaded.active}
+        source={loaded.source}
+        onDraftChange={p.updateOutlineDraft}
         disabled={!loaded.enabled || blocked}
         busy={busy}
         outlineWaiting={p.outlineWaiting}

@@ -23,7 +23,7 @@ export type ContentInput = {
   sourceOnly: boolean;
   locale: "vi" | "en";
   outputLanguage: "vi" | "en";
-  overrides: Partial<BriefContent>;
+  overrides: Partial<ResolvedBrief>;
 };
 export type Analysis = Snapshot & {
   contentInput?: ContentInput;
@@ -43,6 +43,7 @@ export type Analysis = Snapshot & {
     text: string;
     kind: "fact" | "instruction" | "event" | "comparison" | "explanation";
     priority: "required" | "optional";
+    mustKeepIndexes?: number[];
     evidence: Evidence[];
     facts: { id: string; literal: string; evidence: Evidence }[];
   }[];
@@ -89,7 +90,11 @@ export type Workspace = Scope & {
   outlineId: string | null;
   approvedOutlineId: string | null;
 };
-type ResolvedBrief = Omit<BriefContent, "contentLanguage"> & {contentLanguage: "vi" | "en"};
+export type ResolvedBrief = Omit<BriefContent, "contentLanguage"> & {
+  topic?: string;
+  mainMessage?: string;
+  contentLanguage: "vi" | "en";
+};
 type StructuredMetadata = {
   schemaVersion?: "structured-v2";
   brief?: ResolvedBrief;
@@ -150,7 +155,7 @@ export type OutlineIssue = {
 };
 
 type Supplement = { sourceId: string; selectedUnitIds: string[] };
-export type OutlinePreview = { content: OutlineDraftContent; issues: OutlineIssue[] | null; suggestions: PrintItem[] };
+export type OutlinePreview = { content: OutlineDraftContent; issues: OutlineIssue[] | null; suggestions: PrintItem[]; duplicates?: string[] };
 export type OutlineDraftContent = StructuredMetadata & {
   supplement?: Supplement;
   pages: OutlinePage[];

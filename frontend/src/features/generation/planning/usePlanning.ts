@@ -1021,11 +1021,9 @@ export function usePlanning(projectId: string, artifactId: string) {
     setLoaded(next);
   }
 
-  const outlineBaseline = loaded?.activeOutline?.pages ?? candidateOutline?.pages ?? null;
-  const outlineDirty = Boolean(
-    outlineDraft && outlineBaseline &&
-    JSON.stringify(outlineDraft.pages) !== JSON.stringify(outlineBaseline)
-  );
+  const outlineBaseline = loaded?.activeOutline ?? candidateOutline;
+  const outlineDirty = Boolean(outlineDraft && outlineBaseline &&
+    JSON.stringify(outlineDraft) !== JSON.stringify(draftContent(outlineBaseline)));
 
   return {
     preview, analyse, question, loaded, drafts, candidate, job, pendingAttempt, pendingSave, waiting, busy, error, loading, pollInterrupted,
