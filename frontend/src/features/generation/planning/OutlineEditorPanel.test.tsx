@@ -299,3 +299,15 @@ it("locates a lost literal on the moved section and distinguishes a requirement 
   expect(screen.getByText(/Ảnh 2 · Bước 1/)).toBeDefined();
   expect(screen.getByText("Lưu bản nháp").closest("button")?.disabled).toBe(false);
 });
+
+it("removes a line independently and adds an unverified dialogue with no source links", () => {
+  const update = reviewDraft();
+  const page = within(screen.getByRole("article", { name: "Ảnh 2" }));
+  expect(page.getAllByText(/Chưa xác minh/).length).toBeGreaterThan(0);
+  fireEvent.click(page.getByRole("button", { name: "Xóa nhãn chữ 1" }));
+  expect(update).toHaveBeenCalledWith("p2", "s1", expect.objectContaining({ textLabels: [] }));
+  fireEvent.click(page.getByRole("button", { name: "Thêm lời thoại" }));
+  expect(update).toHaveBeenCalledWith("p2", "s1", expect.objectContaining({
+    dialogues: [{ id: expect.any(String), text: "", origin: "user_edited", unitIds: [], preservedFactIds: [] }],
+  }));
+});

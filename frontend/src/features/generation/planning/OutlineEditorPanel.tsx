@@ -231,7 +231,7 @@ export function OutlineEditorPanel({
               onChange={event => {
                 const rest = (outlineDraft.acknowledgments ?? []).filter(key => key !== "unmet_notes");
                 onDraftChange({...outlineDraft, acknowledgments:event.target.checked ? [...rest,"unmet_notes"] : rest});
-              }} /> {t("ackUnmetNotes")}
+              }} /> {t("customNote")}
           </label>}
         </div>}
       {/* Issues and warnings banner */}
@@ -330,11 +330,11 @@ export function OutlineEditorPanel({
                         placeholder={t("sectionHeading")}
                         value={section.heading}
                         disabled={disabled || busy}
-                        onChange={e => onUpdateSection(page.id, section.id, { heading: e.target.value })}
+                        onChange={e => onUpdateSection(page.id, section.id, { heading: e.target.value, ...(structured && {origin:"user_edited"}) })}
                       />
                       <div className={styles.sectionControls}>
                         <span className={styles.originBadge} data-origin={section.origin}>
-                          {section.origin === "ai_enriched" ? g("ai") : t(section.origin === "source" ? "originSource" : "originUser")}
+                          {section.origin === "user_edited" ? t("unverified") : section.origin === "ai_enriched" ? g("ai") : t(section.origin === "source" ? "originSource" : "originUser")}
                         </span>
                         <Button
                           type="button"
@@ -378,7 +378,7 @@ export function OutlineEditorPanel({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          disabled={disabled || busy || page.sections.length <= 1}
+                          disabled={disabled || busy || (!structured && page.sections.length <= 1)}
                           onClick={() => onRemoveSection(page.id, section.id)}
                           aria-label={t("deleteSection")}
                         >
@@ -388,15 +388,55 @@ export function OutlineEditorPanel({
                     </div>
 
                     {outlineDraft?.schemaVersion === "structured-v2" ? <>
-                      {(["textLabels", "dialogues"] as const).map(field => section[field]?.map(item =>
-                        <label className="grid gap-1 text-xs" key={item.id}>
-                          {g(field)} · {item.origin === "ai_enriched" ? g("ai") : t(item.origin === "source" ? "originSource" : "originUser")}
-                          <textarea className={styles.sectionTextarea} value={item.text} rows={2} disabled={disabled || busy}
-                            onChange={e => onUpdateSection(page.id, section.id, {
-                              [field]:section[field]?.map(value => value.id === item.id ? {...value, text:e.target.value, origin:"user_edited"} : value),
-                            })} />
-                          <EvidenceQuotes item={item} />
-                        </label>))}
+                      {(["textLabels", "dialogues"] as const).map(field => {
+                        const items = section[field] ?? [];
+                        return items.map((item, index) => (
+                          <div className="grid min-w-0 gap-1 text-xs" key={item.id}>
+                            <div className="flex items-center justify-between gap-2">
+                              <label htmlFor={`line-${item.id}`}>
+                                {g(field)} · {item.origin === "ai_enriched" ? g("ai") :
+                                  t(item.origin === "source" ? "originSource" : "unverified")}
+                              </label>
+                              <Button type="button" variant="ghost" size="sm" disabled={disabled || busy}
+                                aria-label={t(field === "textLabels" ? "removeLabel" : "removeDialogue", {index:index + 1})}
+                                onClick={() => {
+                                  if (items.length === 1 && !section.heading && !section.visualDescription &&
+                                    !section[field === "textLabels" ? "dialogues" : "textLabels"]?.length) {
+                                    onRemoveSection(page.id, section.id);
+                                  } else {
+                                    onUpdateSection(page.id, section.id, {[field]:items.filter(row => row.id !== item.id)});
+                                  }
+                                }}>
+                                <Trash2 size={13} aria-hidden="true" />
+                              </Button>
+                            </div>
+                            <textarea id={`line-${item.id}`} className={styles.sectionTextarea} value={item.text}
+                              rows={2} disabled={disabled || busy} aria-invalid={!item.text.trim()}
+                              onChange={e => onUpdateSection(page.id, section.id, {
+                                origin:"user_edited",
+                                [field]:items.map(value => value.id === item.id ? {...value, text:e.target.value, origin:"user_edited"} : value),
+                              })} />
+                            {!item.text.trim() && <p className="text-destructive">{t("blank")}</p>}
+                            {!!item.evidence?.length && <details>
+                              <summary className="cursor-pointer">{t(item.origin === "source" ? "evidence" : "original")}</summary>
+                              <EvidenceQuotes item={item} />
+                            </details>}
+                          </div>
+                        ));
+                      })}
+                      {outlineDraft.pagePlan?.textMode !== "none" && <div className="flex flex-wrap gap-1">
+                        {(["textLabels", "dialogues"] as const).map(field =>
+                          <Button type="button" variant="ghost" size="sm" key={field} disabled={disabled || busy}
+                            onClick={() => onUpdateSection(page.id, section.id, {
+                              origin:"user_edited",
+                              [field]:[...section[field] ?? [], {
+                                id:"line-" + crypto.randomUUID(), origin:"user_edited", text:"", unitIds:[], preservedFactIds:[],
+                              }],
+                            })}>
+                            <Plus size={13} aria-hidden="true" />
+                            {t(field === "textLabels" ? "addLabel" : "addDialogue")}
+                          </Button>)}
+                      </div>}
                       {section.visualDescription && <p className="text-sm">{g("visual")} · {section.visualDescription}</p>}
                     </> : <textarea
                       className={styles.sectionTextarea}
@@ -408,7 +448,7 @@ export function OutlineEditorPanel({
                       onChange={e => onUpdateSection(page.id, section.id, { text: e.target.value })}
                     />}
 
-                    {section.preservedFactIds.length > 0 && (
+                    {!structured && section.preservedFactIds.length > 0 && (
                       <div className={styles.tagsRow}>
                         {section.preservedFactIds.filter(fId => factsMap.has(fId)).map(fId => (
                           <span key={fId} className={styles.factTag}>
