@@ -93,6 +93,7 @@ export function GenerationBatchPanel({ reviewedHash, guided, projectId, artifact
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
   const eligible = guided === undefined || (guided && capability.guidedEnabled &&
+    (!guided.styleId || capability.styles?.some(style => style.id === guided.styleId)) &&
     reviewedHash && approved?.contentHash === reviewedHash && pageCount <= capability.maxPages);
   const canStart = !!(pendingStart || eligible) && b.canStart && !active && !disabled && !busy;
   const stale = batch !== null && (batch.approvedOutlineId !== approvedOutlineId ||

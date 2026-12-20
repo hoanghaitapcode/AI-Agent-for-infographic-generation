@@ -78,7 +78,8 @@ function writePending(key: string, value: StartRequest | null) {
 
 export function needsPolling(batch: GenerationBatch | null) {
   return batch !== null && (batch.status === "running" ||
-    batch.pages.some(page => page.state === "dispatching" || page.state === "generating"));
+    batch.pages.some(page => page.state === "dispatching" || page.state === "generating" ||
+      (page.state === "unknown" && (batch.status === "needs_attention" || batch.status === "paused"))));
 }
 
 /**

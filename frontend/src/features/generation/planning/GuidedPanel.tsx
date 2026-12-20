@@ -197,6 +197,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
     )}
     {ready && approved &&
       <GuidedDesigns key={snapshot} draft={design} select={draft => setSelection({snapshot, draft})}
+        guidedStyles={loaded.batch?.guidedEnabled ? loaded.batch.styles ?? null : undefined}
         outline={approved} version={loaded.workspace.version} locale={locale} disabled={locked || busy} />}
     {loaded.batch && <GenerationBatchPanel key={loaded.workspace.approvedOutlineId}
       projectId={projectId} artifactId={artifactId} userId={loaded.userId} capability={loaded.batch}

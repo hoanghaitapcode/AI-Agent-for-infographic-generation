@@ -12,7 +12,9 @@ import { validDesigns, type DesignReview } from "../designSuggestions";
 import { planningApi, type Outline } from "./api";
 import { sectionItems } from "./reviewCoverage";
 
-type Props = {draft: ImageDraft; select: (draft:ImageDraft) => void; outline: Outline; version: number; locale: "en" | "vi"; disabled: boolean};
+const noStyles: VisualStyle[] = [];
+
+type Props = {guidedStyles?: VisualStyle[] | null; draft: ImageDraft; select: (draft:ImageDraft) => void; outline: Outline; version: number; locale: "en" | "vi"; disabled: boolean};
 
 function eligibleLayouts(outline: Outline, layouts: ImageLayout[]) {
   const copy = outline.pages.flatMap(page => [page.title, ...page.sections.flatMap(section =>
@@ -25,11 +27,11 @@ export function GuidedDesigns(props: Props) {
   const t = useTranslations("outline");
   const {layouts, styles, status, retry} = useCapability();
   if (status === "loading") return <p role="status">{t("loadingDesigns")}</p>;
-  if (!layouts?.length || !styles?.length) return <div role="alert">
+  if (!layouts?.length || (props.guidedStyles === undefined && !styles?.length)) return <div role="alert">
     <p>{t("catalogError")}</p>
     <Button variant="outline" onClick={retry}>{t("reloadCatalog")}</Button>
   </div>;
-  return <Chooser {...props} catalog={layouts} styles={styles} />;
+  return <Chooser {...props} catalog={layouts} styles={(props.guidedStyles === undefined ? styles : props.guidedStyles) ?? noStyles} />;
 }
 
 function Chooser({draft, select, outline, version, locale, disabled, catalog, styles}: Props & {catalog: ImageLayout[]; styles: VisualStyle[]}) {

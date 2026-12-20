@@ -5,6 +5,9 @@ const projectId = "11111111-1111-4111-8111-111111111111";
 const artifactId = "44444444-4444-4444-8444-444444444444";
 const project = { id:projectId, name:"Project", createdAt:"2026-10-25T00:00:00Z", updatedAt:"2026-10-25T00:00:00Z" };
 
+const guidedStyles = ["chalkboard","craft-handmade","technical-schematic","kawaii"].map(id =>
+  ({id,en:id,vi:id,instruction:id,group:1,recommendedLayout:"bento-grid"}));
+
 async function mockStudio(page: Page, existing: boolean | "approved" = false) {
   const artifact = {...project, id:artifactId, projectId, prompt:existing ? "Football clubs" : "Football", revision:1};
   const writes:string[] = [];
@@ -89,7 +92,7 @@ async function mockStudio(page: Page, existing: boolean | "approved" = false) {
     if (path.endsWith("/outlines/"+savedWorkspace.outlineId)) return send({outline:saved,issues:[]});
     if (path.endsWith("/generation-batches") && request.method() === "GET") return send({items:[]});
     if (path.endsWith("/jobs")) return send({items:[]});
-    if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : existing ? {...bound,outlineId:"outline"} : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}, generationBatch:existing === 'approved' ? {enabled:true,guidedEnabled:true,providerMode:'mock',maxPages:5,compilerVersion:'test'} : undefined});
+    if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : existing ? {...bound,outlineId:"outline"} : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}, generationBatch:existing === 'approved' ? {enabled:true,guidedEnabled:true,styles:guidedStyles,providerMode:'mock',maxPages:5,compilerVersion:'test'} : undefined});
     if (path.endsWith("/content-analysis-jobs") || path.endsWith("/jobs/job")) return send({job});
     if (path.endsWith("/analyses/clarify")) return send({analysis:{...scope,id:"clarify", contentInput:{prompt:"Football",sourceId:null},
       evaluation:{decision:"clarify",reason:"Which team?"}}});
@@ -108,7 +111,7 @@ async function approvedStudio(page: Page) {
   const writes = await mockStudio(page, "approved");
   const preset = (id:string) => ({id,en:id,vi:id,instruction:id});
   const layouts = [{...preset("linear-progression"),variants:["process","timeline"].map(preset)},preset("bento-grid"),preset("hub-spoke")];
-  const styles = ["chalkboard","craft-handmade","technical-schematic","kawaii"].map(id => ({...preset(id),group:1,recommendedLayout:"bento-grid"}));
+  const styles = guidedStyles;
   await page.route("**/capabilities", route => route.fulfill({json:{providerMode:"mock",imageGeneration:{available:true,providerMode:"mock",layouts,styles}}}));
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   await page.getByRole("button",{name:"Review content first"}).click();
