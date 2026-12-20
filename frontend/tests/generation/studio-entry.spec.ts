@@ -9,7 +9,7 @@ const project = { id:projectId, name:"Project", createdAt:"2026-10-25T00:00:00Z"
 const guidedStyles = ["chalkboard","craft-handmade","technical-schematic","kawaii"].map(id =>
   ({id,en:id,vi:id,instruction:id,group:1,recommendedLayout:"bento-grid"}));
 
-async function mockStudio(page: Page, existing: boolean | "approved" = false) {
+async function mockStudio(page: Page, existing: boolean | "approved" = false, pageCount = 1) {
   const artifact = {...project, id:artifactId, projectId, prompt:existing ? "Football clubs" : "Football", revision:1};
   const writes:string[] = [];
   const scope = {projectId, artifactId};
@@ -30,12 +30,12 @@ async function mockStudio(page: Page, existing: boolean | "approved" = false) {
   const initialLine = existing ? line : {...line,unitIds:[],preservedFactIds:[],evidence:[]};
   const content = {schemaVersion:"structured-v2",brief,pagePlan:{budget:650,pageCount:1,reason:"One page"},
     pages:[{id:"p1", title:"Sport", sections:[{...initialLine,id:"s1",text:"",heading:"",textLabels:[initialLine]}]}]};
-  const history = { unitIds:[],preservedFactIds:[], id:"history", text:"Founded in 1901", origin:"ai_enriched" };
+  const history = { evidence:[],unitIds:[],preservedFactIds:[], id:"history", text:"Founded in 1901", origin:"ai_enriched" };
   const first = content.pages[0];
   const second = {id:"p2", title:"History", sections:[{...history,id:"s2",heading:"",text:"",textLabels:[history]}]};
   const original = existing ? {...content, pages:[{...first,sections:[...first.sections,...second.sections]}]} : content;
   if (existing === "approved") {
-    const approved = {...scope,...refs,...content,id:"saved",status:"approved",acknowledgments:[],contentHash:"saved-hash",contentHashVersion:"v2"};
+    const approved = {...scope,...refs,...content, ...(pageCount === 2 && {pages:[first,second],pagePlan:{...content.pagePlan,pageCount}}),id:"saved",status:"approved",acknowledgments:[],contentHash:"saved-hash",contentHashVersion:"v2"};
     saved = approved;
     savedWorkspace.approvedOutlineId = "saved";
     savedWorkspace.version = 3;
@@ -108,8 +108,8 @@ const recommendations = [
   {layoutId:"hub-spoke",styleId:"technical-schematic",reason:"Group related ideas"},
 ];
 
-async function approvedStudio(page: Page) {
-  const writes = await mockStudio(page, "approved");
+async function approvedStudio(page: Page, pageCount = 1) {
+  const writes = await mockStudio(page, "approved", pageCount);
   const preset = (id:string) => ({id,en:id,vi:id,instruction:id});
   const layouts = [{...preset("linear-progression"),variants:["process","timeline"].map(preset)},preset("bento-grid"),preset("hub-spoke")];
   const styles = guidedStyles;
@@ -346,25 +346,54 @@ test("A missing fact follows its section while an unsourced note has a separate 
 });
 
 
-test("Guided Single binds the approved copy and chosen design to the confirmed settings", async ({page,context,baseURL}) => {
-  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
-  await page.route("**/planning/outlines/saved/suggest-designs", route =>
-    route.fulfill({json:{...route.request().postDataJSON(),approvedOutlineId:"saved",recommendations}}));
-  const requests:unknown[] = [];
-  await approvedStudio(page);
-  await page.route("**/planning/generation-batches", route => {
-    requests.push(route.request().postDataJSON());
-    return route.fulfill({status:422,json:{error:{code:"prompt_budget_exceeded",message:"Too long"}}});
+for (const { count, status } of [{ count: 1, status: 422 }, { count: 1, status: 202 }, { count: 2, status: 202 }]) {
+  test(`Guided ${count === 1 ? "Single" : "Batch"} binds approved content and confirmed settings (${status})`, async ({page,context,baseURL}) => {
+    await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+    await page.route("**/planning/outlines/saved/suggest-designs", route =>
+      route.fulfill({json:{...route.request().postDataJSON(),approvedOutlineId:"saved",recommendations}}));
+    const requests:unknown[] = [];
+    const writes = await approvedStudio(page, count);
+    const action = count === 1 ? "Generate 1 image" : "Generate 2 images";
+    const batchId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const pages = ["Sport", "History"].slice(0, count).map((title, index) => ({
+      pageId: "p" + (index + 1), title, index, state: "pending", outputArtifactId: "output-" + index,
+      targetId: "page-image", baseRevision: 2, prompt: "sample", promptHash: "0".repeat(64),
+      attempt: 0, maxAttempts: 3, application: "none", appliedRevision: null,
+      idempotencyKey: null, imageJobId: null, assetId: null, error: null,
+    }));
+    await page.route("**/planning/generation-batches", async route => {
+      const request = route.request().postDataJSON();
+      requests.push(request);
+      if (status === 422) return route.fulfill({status,json:{error:{code:"prompt_budget_exceeded",message:"Too long"}}});
+      const batch = {...request, projectId, artifactId, id:batchId, status:"running", pages,
+        createdAt:project.createdAt, updatedAt:project.updatedAt, compilerVersion:"test", styleId:"chalkboard"};
+      await page.route("**/planning/generation-batches/" + batchId, get => get.fulfill({json:{batch}}));
+      return route.fulfill({status,json:{batch}});
+    });
+    await page.getByText("Show each step").click();
+    await page.getByRole("button",{name:action,exact:true}).click({timeout:5000});
+    const dialog = page.getByRole("dialog");
+    const settings = count === 1
+      ? {aspectRatio:"3:2",resolution:"1k",quality:"high"}
+      : {aspectRatio:"2:3",resolution:"1k",quality:"low"};
+    if (count === 1) {
+      await dialog.getByLabel("Aspect ratio").selectOption("3:2");
+      await dialog.getByLabel("Quality").selectOption("high");
+    } else {
+      await expect(dialog.getByLabel("Aspect ratio")).toBeDisabled();
+      await expect(dialog.getByLabel("Quality")).toBeDisabled();
+    }
+    await expect(dialog.getByText(count === 1 ? /1536x1024/ : /1024x1536/)).toBeVisible();
+    await dialog.getByRole("button",{name:action}).click();
+    if (status === 422) await expect(dialog.getByRole("alert")).toContainText("too much text");
+    else {
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText(["linear-progression","process",settings.aspectRatio,"1k",settings.quality].join(" / "))).toBeVisible();
+      for (const item of pages) await expect(page.getByRole("heading", { name:item.title, exact:true, level:4 })).toBeVisible();
+    }
+    expect(writes).toEqual(["suggest-designs"]);
+    expect(requests).toEqual([{approvedOutlineId:"saved",baseWorkspaceVersion:3,contentHash:"saved-hash",
+      providerMode:"mock",idempotencyKey:expect.any(String),design:{layoutId:"linear-progression",variantId:"process",styleId:"chalkboard"},
+      settings, imageBilling:{source:"platform"}}]);
   });
-  await page.getByText("Show each step").click();
-  await page.getByRole("button",{name:"Generate 1 image",exact:true}).click({timeout:5000});
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Aspect ratio").selectOption("3:2");
-  await dialog.getByLabel("Quality").selectOption("high");
-  await expect(dialog.getByText(/1536x1024/)).toBeVisible();
-  await dialog.getByRole("button",{name:"Generate 1 image"}).click();
-  await expect(dialog.getByRole("alert")).toContainText("too much text");
-  expect(requests).toEqual([{approvedOutlineId:"saved",baseWorkspaceVersion:3,contentHash:"saved-hash",
-    providerMode:"mock",idempotencyKey:expect.any(String),design:{layoutId:"linear-progression",variantId:"process",styleId:"chalkboard"},
-    settings:{aspectRatio:"3:2",resolution:"1k",quality:"high"}, imageBilling:{source:"platform"}}]);
-});
+}
