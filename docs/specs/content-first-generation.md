@@ -1,6 +1,6 @@
 # InfoCraft · Content-first Generation
 
-**Trạng thái** · Spec v2 · Đã triển khai Quick và Guided trên `codex/guided08` tại `0db1428`. [Ma trận Task 10](../implementation/content-first-regression-matrix.md) chưa chạy.
+**Trạng thái** · Spec v2 · Quick và Guided đã được tích hợp cục bộ vào `feat/content-analysis` tại `6365346`. Task 08 chờ xác minh. [Ma trận Task 10](../implementation/content-first-regression-matrix.md) chưa chạy.
 
 **Phạm vi** · Studio trên web, Artifact trong Project, 10 Task của backlog Content-first Generation
 **Baseline** · `main` tại `35c4e69` (PR #88). [Prototype tích hợp](../implementation/content-analysis-prototype.html) dùng fixture cục bộ.
@@ -97,7 +97,7 @@ flowchart TD
 Task 08 dùng chung [route generation-batches](../../frontend/src/features/generation/planning/batch/api.ts) cho Guided Single và Batch. Một trang tạo một job trong Batch. Studio gửi ID bản duyệt, hash, version, Design, settings và payer tường minh. Compiler lấy chữ theo Page ID từ Snapshot, không chạy lại Analysis. Studio khôi phục polling và cho Apply từng trang.
 
 - [Form tạo ảnh](../../frontend/src/features/generation/planning/batch/BatchStartForm.tsx) cho chọn 1:1, 3:2 hoặc 2:3 với Single hỗ trợ chỉnh tay, resolution 1k và quality low, medium hoặc high. Nhiều trang khóa ở 2:3, 1k, low. Riêng Gemini dùng 2:3 với resolution và quality do provider quản lý (`auto`) cho cả hai trường hợp. Tỉ lệ 4:5 chỉ dùng cho SVG Preview trong Guided.
-- Điều kiện kiểm tra `providerMode` của Guided còn chờ review. Chưa có kết quả hồi quy cho trường hợp này.
+- Với nguồn phí platform, Guided giữ nguyên `providerMode` khi xử lý lại yêu cầu, giữ chỗ và gửi job. Khi triển khai, cập nhật worker và coordinator trước API. Hành vi này chưa được kiểm thử hồi quy.
 
 ## Solution
 

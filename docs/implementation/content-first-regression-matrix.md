@@ -1,6 +1,6 @@
 # Task 10 · Ma trận hồi quy Content-first Generation
 
-Mốc đọc mã là `0db1428` trên `codex/guided08`, theo [đặc tả v2, bảng A và B](../specs/content-first-generation.md). Chỉ đọc mã theo yêu cầu. Mỗi lớp có 22 case, 0 Pass, 0 Fail, 22 NOT RUN. Số lần lặp theo cấu hình được tính riêng.
+Ma trận dựa trên mã tại `0db1428`, theo [đặc tả v2, bảng A và B](../specs/content-first-generation.md). Bản tích hợp `6365346` trên `feat/content-analysis` bổ sung việc giữ nguyên `providerMode` cho platform và dùng chung cách tính độ dài nội dung khi duyệt và biên dịch Guided. Các thay đổi này chờ xác minh. Mỗi lớp có 22 case, 0 Pass, 0 Fail, 22 NOT RUN. Số lần lặp theo cấu hình được tính riêng.
 
 ### Test hiện có và fixture còn cần bổ sung
 
