@@ -70,17 +70,23 @@ async function mockStudio(page: Page, existing: boolean | "approved" = false) {
         pagePlan:{...content.pagePlan,pageCount:2,reason:"Separate the history"}}});
     }
     if (path.endsWith("/outline-drafts")) {
-      saved = {...scope,...refs,...request.postDataJSON().content,id:"saved",status:"draft",contentHash:"saved-hash",contentHashVersion:"v2"};
+      if (existing === "approved") {
+        savedWorkspace.outlineId = "revised";
+        savedWorkspace.approvedOutlineId = null;
+        savedWorkspace.version++;
+      }
+      const id = savedWorkspace.outlineId;
+      saved = {...scope,...refs,...request.postDataJSON().content,id,status:"draft",contentHash:id+"-hash",contentHashVersion:"v2"};
       return send({outline:saved,workspace:savedWorkspace,issues:[]});
     }
-    if (saved && path.endsWith("/outlines/saved/approve")) {
+    if (saved && path.endsWith("/outlines/"+savedWorkspace.outlineId+"/approve")) {
       saved.status = "approved";
       saved.acknowledgments = request.postDataJSON().acknowledgments;
       savedWorkspace.version++;
-      savedWorkspace.approvedOutlineId = "saved";
+      savedWorkspace.approvedOutlineId = savedWorkspace.outlineId;
       return send({outline:saved,workspace:savedWorkspace,issues:[]});
     }
-    if (path.endsWith("/outlines/saved")) return send({outline:saved,issues:[]});
+    if (path.endsWith("/outlines/"+savedWorkspace.outlineId)) return send({outline:saved,issues:[]});
     if (path.endsWith("/jobs")) return send({items:[]});
     if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : existing ? {...bound,outlineId:"outline"} : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}});
     if (path.endsWith("/content-analysis-jobs") || path.endsWith("/jobs/job")) return send({job});
@@ -93,7 +99,7 @@ async function mockStudio(page: Page, existing: boolean | "approved" = false) {
 
 const recommendations = [
   {layoutId:"linear-progression",variantId:"process",styleId:"chalkboard",reason:"Show each step"},
-  {layoutId:"bento-grid",styleId:"origami",reason:"Separate the topics"},
+  {layoutId:"bento-grid",styleId:"craft-handmade",reason:"Separate the topics"},
   {layoutId:"hub-spoke",styleId:"technical-schematic",reason:"Group related ideas"},
 ];
 
@@ -101,7 +107,7 @@ async function approvedStudio(page: Page) {
   const writes = await mockStudio(page, "approved");
   const preset = (id:string) => ({id,en:id,vi:id,instruction:id});
   const layouts = [{...preset("linear-progression"),variants:["process","timeline"].map(preset)},preset("bento-grid"),preset("hub-spoke")];
-  const styles = ["chalkboard","origami","technical-schematic","kawaii"].map(id => ({...preset(id),group:1,recommendedLayout:"bento-grid"}));
+  const styles = ["chalkboard","craft-handmade","technical-schematic","kawaii"].map(id => ({...preset(id),group:1,recommendedLayout:"bento-grid"}));
   await page.route("**/capabilities", route => route.fulfill({json:{providerMode:"mock",imageGeneration:{available:true,providerMode:"mock",layouts,styles}}}));
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   await page.getByRole("button",{name:"Review content first"}).click();
@@ -124,8 +130,41 @@ test("Guided designs use approved content and keep manual choices separate from 
   await expect(variant.locator("option[value=timeline]")).toHaveCount(0);
   await page.getByRole("combobox",{name:"Infographic layout"}).selectOption("bento-grid");
   await expect(variant).toHaveCount(0);
+  await page.getByRole("button",{name:"Compare 9 samples"}).click({timeout:3000});
+  await page.getByLabel("Sample ratio").selectOption("9:16");
+  await page.getByRole("button",{name:"Hub & Spoke · Blueprint"}).click();
+  await expect(page.getByRole("combobox",{name:"Infographic layout"})).toHaveValue("hub-spoke");
+  await expect(page.getByRole("button",{name:/Group related ideas/})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByLabel("Sample ratio")).toHaveValue("9:16");
   await expect(page.getByRole("textbox",{name:/Text label/})).toHaveValue("Kick-off");
   expect(writes).toEqual(["suggest-designs"]);
+});
+
+test("Guided designs ignore an earlier approval arriving after a revised approval", async ({page,context,baseURL}) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {release = resolve;});
+  await page.route("**/planning/outlines/*/suggest-designs", async route => {
+    const request = route.request();
+    const approvedOutlineId = request.url().split("/").at(-2);
+    if (approvedOutlineId === "saved") await pending;
+    return route.fulfill({json:{...request.postDataJSON(),approvedOutlineId,
+      recommendations:approvedOutlineId === "saved" ? recommendations : recommendations.slice(1)}});
+  });
+  const writes = await approvedStudio(page);
+  await expect.poll(() => writes).toEqual(["suggest-designs"]);
+  await page.getByRole("textbox",{name:"Audience"}).fill("Coaches");
+  await page.getByRole("button",{name:"Save draft"}).click();
+  await page.getByRole("button",{name:"Approve outline"}).click();
+  await page.getByRole("button",{name:"Confirm approval"}).click();
+  await expect(page.getByText("2 matching designs")).toBeVisible();
+  await page.getByText("Separate the topics").click();
+  const old = page.waitForResponse("**/outlines/saved/suggest-designs");
+  release();
+  await (await old).finished();
+  await expect(page.getByText("2 matching designs")).toBeVisible();
+  await expect(page.getByRole("button",{name:/Separate the topics/})).toHaveAttribute("aria-pressed","true");
+  expect(writes).toEqual(["suggest-designs","outline-drafts","approve","suggest-designs"]);
 });
 
 test("Guided designs keep manual selection through timeout, empty, stale and partial replies", async ({page,context,baseURL}) => {

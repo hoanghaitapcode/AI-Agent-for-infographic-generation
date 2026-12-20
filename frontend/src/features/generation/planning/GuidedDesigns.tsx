@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useCapability } from "@/features/images/useCapability";
 import type { ImageLayout, VisualStyle } from "@/features/images/api";
 import { DesignCards } from "../DesignCards";
+import { DesignPreview } from "../DesignPreview";
 import { LayoutPicker } from "../LayoutPicker";
 import { StylePicker } from "../StylePicker";
 import type { ImageDraft } from "../layoutPrompt";
@@ -68,5 +69,7 @@ function Chooser({outline, version, locale, disabled, catalog, styles}: Props & 
     <LayoutPicker layouts={layouts} draft={draft} disabled={disabled} onChange={select} />
     <StylePicker options={styles} layout={draft.layoutId} value={draft.styleId} disabled={disabled}
       onChange={styleId => select({...draft,styleId})} />
+    <DesignPreview layouts={layouts} styles={styles} value={draft} disabled={disabled}
+      onChange={choice => select({prompt:"", ...choice})} />
   </section>;
 }
