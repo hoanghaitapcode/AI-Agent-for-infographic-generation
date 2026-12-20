@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/go-chi/chi/v5"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/testutil"
 	"net/http/httptest"
 	"reflect"
@@ -14,11 +15,15 @@ import (
 
 func TestStructuredLifecycle(t *testing.T) {
 	ctx := t.Context()
-	pool := testutil.Database(t)
-	sc := newDirectionScope(t, ctx, pool, testutil.Owner(t, pool))
+	b := newPersonalBatch(t, imagebilling.OpenAI)
+	b.restart(true, true)
+	pool := b.pool
+	sc := newDirectionScope(t, ctx, pool, b.sc.owner)
 	svc := NewService(pool, true, MockAnalysisProvider{})
+	svc.EnableGenerationBatches(b.images, svc)
 	r := chi.NewRouter()
 	svc.Routes(r)
+	b.sc, b.service, b.router = sc, svc, r
 	run := func(path string, payload map[string]any) string {
 		j := decodeOutlineJobResponse(t, planningTestRequest(t, ctx, r, sc, "POST", path, payload))
 		done := runDraftJob(t, svc, r, sc, j.ID)
@@ -67,7 +72,7 @@ func TestStructuredLifecycle(t *testing.T) {
 	if len(issues) < 3 || o.Pages[0].Sections[1].TextLabels[0].Origin != "user_edited" || o.Pages[0].Sections[0].Origin != "ai_enriched" {
 		t.Fatal(issues, o)
 	}
-	o.Brief.MustKeepNotes = []string{"Sửa tay"}
+	o.Brief.MustKeepNotes = []string{"99 danh hiệu"}
 	has := func(code string) bool {
 		return slices.ContainsFunc(issues, func(i Issue) bool { return i.Code == code })
 	}
@@ -75,7 +80,17 @@ func TestStructuredLifecycle(t *testing.T) {
 	if !has("missing_source") || !has("missing_coverage") {
 		t.Fatalf("expected separate evidence and coverage blockers: %+v", issues)
 	}
+	assertPlanningError(t, planningTestRequest(t, ctx, r, sc, "POST", "/outlines/"+o.ID+"/approve", map[string]any{
+		"contentHash": o.ContentHash, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(), "acknowledgments": []string{"custom_content"},
+	}), 422, "approval_blocked")
 	confirmed := content()
+	confirmed.Acknowledgments = []string{"unmet_notes"}
+	issues = save(confirmed)
+	if !has("missing_source") || !has("missing_coverage") {
+		t.Fatal("confirmation fabricated support for absent number")
+	}
+	o.Brief.MustKeepNotes = []string{"Sửa tay"}
+	confirmed = content()
 	confirmed.Acknowledgments = []string{"unmet_notes"}
 	issues = save(confirmed)
 	if has("missing_source") || !has("user_edited_review") || !has("missing_coverage") {
@@ -172,6 +187,20 @@ func TestStructuredLifecycle(t *testing.T) {
 	}
 	assertPlanningError(t, approve(oid, o.ContentHash, version, key, "custom_content"), 409, "idempotency_conflict")
 	assertPlanningError(t, approve(o.ID, o.ContentHash, version, newID().String(), "custom_content"), 409, "workspace_conflict")
+	b.requestBody = map[string]any{
+		"approvedOutlineId": approved.ID, "contentHash": approved.ContentHash, "baseWorkspaceVersion": appWS.Version,
+		"idempotencyKey": newID(), "imageBilling": imagebilling.Selection{Source: imagebilling.Platform},
+		"providerMode": "mock", "settings": guidedSettings{"1:1", "1k", "low"},
+		"design": map[string]string{"layoutId": "bento-grid"},
+	}
+	batch := b.decode(b.post(), 202)
+	b.advance(svc, batch.ID)
+	b.runOne()
+	b.expect(b.advance(svc, batch.ID), "completed:succeeded")
+	_, labels, _ := strings.Cut(b.adapter.requests[0].Prompt, "## TEXT LABELS\n")
+	if strings.Count(labels, "Santiago Bernabéu") != 1 || strings.Contains(b.adapter.requests[0].Prompt, "Ý khác") {
+		t.Fatal("unexpected selected copy", labels)
+	}
 	ws = appWS
 	o.Brief.Audience = "New audience"
 	save(content())

@@ -348,6 +348,10 @@ func TestIntegrationContentDraftLifecycle(t *testing.T) {
 		assertPlanningError(t, post(suggestPath, bad), http.StatusConflict, code)
 	}
 	// Save a second revision, this time removing one required fact.
+	var imageJobs int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE project_id=$1", sc.project).Scan(&imageJobs); err != nil || imageJobs != 0 {
+		t.Fatalf("Analyse/Suggest jobs=%d err=%v", imageJobs, err)
+	}
 	pages[1].Sections = pages[1].Sections[1:]
 	next, nextWS, missing := decodeOutlineMutationResponse(t, post("/outline-drafts", map[string]any{
 		"parentOutlineId": saved.ID, "content": OutlineContent{Pages: pages}, "baseWorkspaceVersion": ws.Version, "idempotencyKey": newID(),
