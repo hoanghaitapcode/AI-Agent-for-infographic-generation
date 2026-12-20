@@ -745,8 +745,8 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 					return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", issue.Message, false)
 				}
 			}
-		} else if err := validateLegacyApproval(analysis, content); err != nil {
-			return outlineMutationResult{}, err
+		} else if err := validateOutlineDraftStructure(analysis, content); err != nil {
+			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "approval_blocked", "Check the outline structure, references and copy limits.", false)
 		}
 
 		// Check required acknowledgments
@@ -768,6 +768,11 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 		if hasUserOrigin && !ackSet["custom_content"] && !ackSet["user_origin"] {
 			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "acknowledgment_required",
 				"Vui lòng xác nhận các nội dung do người dùng tự thêm hoặc chỉnh sửa.", false)
+		}
+		if !structured {
+			if err := validateLegacyCoverage(analysis, content); err != nil {
+				return outlineMutationResult{}, err
+			}
 		}
 		if len(analysis.Ambiguities) > 0 && !ackSet["ambiguities"] {
 			return outlineMutationResult{}, problem(http.StatusUnprocessableEntity, "acknowledgment_required",
@@ -817,21 +822,33 @@ func (s *Service) approveOutline(ctx context.Context, sc scope, outlineID pgtype
 	})
 }
 
-func validateLegacyApproval(analysis Analysis, content OutlineContent) error {
-	if err := validateOutlineDraftStructure(analysis, content); err != nil {
-		return problem(http.StatusUnprocessableEntity, "approval_blocked", "Check the outline structure, references and copy limits.", false)
-	}
-	covered := map[string]bool{}
+func validateLegacyCoverage(analysis Analysis, content OutlineContent) error {
+	copyByUnit := map[string][]string{}
 	for _, p := range content.Pages {
 		for _, s := range p.Sections {
 			for _, id := range s.UnitIDs {
-				covered[id] = true
+				copyByUnit[id] = append(copyByUnit[id], s.Heading, s.Text)
 			}
 		}
 	}
 	for _, u := range analysis.Units {
-		if u.Priority == "required" && !covered[u.ID] {
+		if u.Priority != "required" {
+			continue
+		}
+		if len(copyByUnit[u.ID]) == 0 {
 			return problem(http.StatusUnprocessableEntity, "approval_blocked", fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào dàn ý.", u.ID), false)
+		}
+		for _, fact := range u.Facts {
+			found := false
+			for _, line := range copyByUnit[u.ID] {
+				if strings.Contains(line, fact.Literal) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return problem(http.StatusUnprocessableEntity, "approval_blocked", fmt.Sprintf("Khôi phục dữ kiện bắt buộc: %s", fact.Literal), false)
+			}
 		}
 	}
 	return nil
