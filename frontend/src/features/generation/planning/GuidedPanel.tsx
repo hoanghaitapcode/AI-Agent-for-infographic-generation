@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import type { NavigationState } from "@/types/navigation";
 import { PreviewChanges } from "./PreviewChanges";
+import { GenerationBatchPanel } from "./batch/GenerationBatchPanel";
+import type { ImageDraft } from "../layoutPrompt";
 import { GuidedDesigns } from "./GuidedDesigns";
 import { OutlineEditorPanel } from "./OutlineEditorPanel";
 import { usePlanning } from "./usePlanning";
@@ -29,6 +31,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   const [source, setSource] = useState<string>();
   const [sourceOnly, setSourceOnly] = useState<boolean>();
   const [submitting, setSubmitting] = useState(false);
+  const [selection, setSelection] = useState<{snapshot: string; draft: ImageDraft}>();
   const input = loaded?.active?.contentInput;
   const baseline = input?.sourceId === null ? "" : loaded?.source?.text ?? "";
   const text = source ?? baseline;
@@ -79,6 +82,10 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
   const evaluation = loaded.active?.evaluation;
   const draft = p.outlineDraft;
   const approved = loaded.activeOutline;
+  const snapshot = JSON.stringify([approved?.id, approved?.contentHash, loaded.workspace.version, locale]);
+  const design = selection?.snapshot === snapshot ? selection.draft : {prompt:""};
+  const ready = loaded.enabled && p.contentFirst && !dirty && !blocked && !stale && approved?.status === "approved" &&
+    approved.id === loaded.workspace.approvedOutlineId && approved.contentHash;
   const brief = draft?.brief ?? evaluation?.brief;
   function updateBrief(patch: Partial<ResolvedBrief>) {
     if (draft && brief) p.updateOutlineDraft({...draft, brief:{...brief,...patch}, ...(patch.mustKeepNotes && {acknowledgments:[]})});
@@ -188,9 +195,13 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
         onUpdateSection={p.updateSection}
       />
     )}
-    {loaded.enabled && p.contentFirst && !dirty && !blocked && !stale && approved?.status === "approved" &&
-      approved.id === loaded.workspace.approvedOutlineId && approved.contentHash &&
-      <GuidedDesigns key={JSON.stringify([approved.id, approved.contentHash, loaded.workspace.version, locale])}
+    {ready && approved &&
+      <GuidedDesigns key={snapshot} draft={design} select={draft => setSelection({snapshot, draft})}
         outline={approved} version={loaded.workspace.version} locale={locale} disabled={locked || busy} />}
+    {loaded.batch && <GenerationBatchPanel key={loaded.workspace.approvedOutlineId}
+      projectId={projectId} artifactId={artifactId} userId={loaded.userId} capability={loaded.batch}
+      approvedOutlineId={loaded.workspace.approvedOutlineId} workspaceVersion={loaded.workspace.version}
+      guided={ready && design.layoutId ? {layoutId:design.layoutId, variantId:design.variantId, styleId:design.styleId} : null}
+      disabled={locked || busy || !ready} />}
   </div>;
 }

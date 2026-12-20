@@ -3,7 +3,7 @@ import { sessionIdentity } from "@/features/auth/session-identity";
 import type { ImageBilling } from "@/features/image-billing";
 import { imageBillingSessionScope, immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
-import { batchApi, type ApprovedOutline, type BatchAction, type BatchApplyRequest, type BatchCapability, type BatchControlRequest, type GenerationBatch, type StartRequest } from "./api";
+import { batchApi, type ApprovedOutline, type BatchAction, type BatchApplyRequest, type BatchCapability, type BatchControlRequest, type GenerationBatch, type GuidedGeneration, type StartRequest } from "./api";
 
 const POLL_MS = 2_000;
 
@@ -39,11 +39,15 @@ function readPending(key: string): StartRequest | null {
         !Number.isInteger(value.baseWorkspaceVersion)) return null;
     // Whitelist replay fields. A malformed personal binding is never a platform retry.
     if (value.styleId !== undefined && typeof value.styleId !== "string") return null;
+    if (value.design || value.settings) {
+      if (!value.design || typeof value.design.layoutId !== "string" || !value.settings || !value.imageBilling) return null;
+    }
     const imageBilling = parseImageBilling(value.imageBilling);
     if (value.imageBilling !== undefined && !imageBilling) return null;
     return {
       idempotencyKey: value.idempotencyKey, approvedOutlineId: value.approvedOutlineId,
       contentHash: value.contentHash, baseWorkspaceVersion: value.baseWorkspaceVersion,
+      ...(value.design && { design: value.design, settings: value.settings }),
       ...(imageBilling && { imageBilling }),
       ...(value.styleId && { styleId: value.styleId }),
     };
@@ -223,14 +227,15 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   const canStart = sessionReady && !loading && bootstrapError !== "unauthenticated" &&
     (pendingStart !== null || (capability.enabled && !bootstrapError && approved !== null));
 
-  const start = (billing?: ImageBilling, styleId?: string) => {
+  const start = (billing?: ImageBilling, styleId?: string, guided?: GuidedGeneration) => {
     if (!canStart || (!pendingStart && !billing)) return Promise.resolve(false);
     // A retry repeats the stored request, so a lost response never allocates twice.
     const request = pendingStart ?? (approved && {
       approvedOutlineId: approved.id, contentHash: approved.contentHash,
       baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
       ...(styleId && { styleId }),
-      ...(billing?.source === "user" && { imageBilling: immutableImageBilling(billing) }),
+      ...(guided ?? {}),
+      ...(billing && (guided || billing.source === "user") && { imageBilling: immutableImageBilling(billing) }),
     });
     if (!request) return Promise.resolve(false);
     return run(async read => {

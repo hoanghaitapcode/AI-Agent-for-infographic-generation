@@ -1327,6 +1327,10 @@
     "retryStart": "Retry the generation request",
     "startTitle": "{count, plural, one {Generate # image from the approved outline?} other {Generate # images from the approved outline?}}",
     "startDescription": "{count, plural, one {# new design will be created in this project, holding one image.} other {# new designs will be created in this project, each holding one image.}}",
+    "quality": {"low":"Standard","medium":"Balanced","high":"Premium","auto":"Auto"},
+    "externalCost": "Your provider sets the price. The total is unknown.",
+    "providerAuto": "2:3 is a prompt preference. Gemini decides size and quality.",
+    "download": "Download",
     "startMode": {
       "mock": "Mock mode: images are samples and nothing is charged.",
       "real": "Live provider: each image may be charged, even if you pause or end the run part-way."

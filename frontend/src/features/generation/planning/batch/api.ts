@@ -5,7 +5,13 @@ import type { HttpMethod } from "@/lib/api/transport";
 
 type Scope = { projectId: string; artifactId: string };
 
+export type GuidedDesign = {layoutId: string; variantId?: string; styleId?: string};
+export type GuidedSettings =
+  | {aspectRatio: "1:1" | "2:3" | "3:2"; resolution: "1k"; quality: "low" | "medium" | "high"}
+  | {aspectRatio: "2:3"; resolution: "auto"; quality: "auto"};
+export type GuidedGeneration = {design: GuidedDesign; settings: GuidedSettings};
 export type BatchCapability = {
+  guidedEnabled?: boolean;
   styles?: import("@/features/images/api").VisualStyle[];
   enabled: boolean;
   /** Provider mode describes the platform only, not personal-key availability. */
@@ -36,6 +42,8 @@ export type BatchPage = {
   appliedRevision: number | null;
 };
 export type GenerationBatch = Scope & {
+  design?: GuidedDesign;
+  settings?: GuidedSettings;
   imageBilling?: ImageBilling;
   styleId?: string;
   id: string;
@@ -51,6 +59,8 @@ export type GenerationBatch = Scope & {
   pages: BatchPage[];
 };
 export type StartRequest = {
+  design?: GuidedDesign;
+  settings?: GuidedSettings;
   imageBilling?: ImageBilling;
   styleId?: string;
   approvedOutlineId: string;
@@ -136,7 +146,7 @@ export function batchApi({ projectId, artifactId }: Scope) {
     start: (body: StartRequest) => request(batches, value => {
       const response = readOne(value);
       const expected = body.imageBilling;
-      if (body.styleId !== response.batch.styleId) throw new TypeError("Unexpected batch style.");
+      if ((body.design?.styleId ?? body.styleId) !== response.batch.styleId) throw new TypeError("Unexpected batch style.");
       const actual = response.batch.imageBilling;
       if (expected?.source === "user" ? actual?.source !== "user" ||
           actual.provider !== expected.provider || actual.credentialId !== expected.credentialId ||

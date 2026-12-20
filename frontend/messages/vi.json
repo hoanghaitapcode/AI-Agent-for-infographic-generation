@@ -1327,6 +1327,10 @@
     "retryStart": "Thử lại yêu cầu tạo ảnh",
     "startTitle": "{count, plural, other {Tạo # ảnh từ dàn ý đã duyệt?}}",
     "startDescription": "{count, plural, other {Hệ thống sẽ tạo # thiết kế mới trong dự án, mỗi thiết kế chứa một ảnh.}}",
+    "quality": {"low":"Tiêu chuẩn","medium":"Cân bằng","high":"Cao cấp","auto":"Tự động"},
+    "externalCost": "Nhà cung cấp tính phí. Chưa rõ tổng chi phí.",
+    "providerAuto": "2:3 chỉ là gợi ý. Gemini quyết định kích thước và chất lượng.",
+    "download": "Tải xuống",
     "startMode": {
       "mock": "Chế độ mô phỏng: ảnh là ảnh mẫu, không phát sinh phí.",
       "real": "Nhà cung cấp thật: mỗi ảnh có thể phát sinh phí, kể cả khi bạn tạm dừng hoặc kết thúc giữa chừng."

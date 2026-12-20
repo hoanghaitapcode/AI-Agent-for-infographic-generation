@@ -12,7 +12,7 @@ import { validDesigns, type DesignReview } from "../designSuggestions";
 import { planningApi, type Outline } from "./api";
 import { sectionItems } from "./reviewCoverage";
 
-type Props = {outline: Outline; version: number; locale: "en" | "vi"; disabled: boolean};
+type Props = {draft: ImageDraft; select: (draft:ImageDraft) => void; outline: Outline; version: number; locale: "en" | "vi"; disabled: boolean};
 
 function eligibleLayouts(outline: Outline, layouts: ImageLayout[]) {
   const copy = outline.pages.flatMap(page => [page.title, ...page.sections.flatMap(section =>
@@ -32,10 +32,9 @@ export function GuidedDesigns(props: Props) {
   return <Chooser {...props} catalog={layouts} styles={styles} />;
 }
 
-function Chooser({outline, version, locale, disabled, catalog, styles}: Props & {catalog: ImageLayout[]; styles: VisualStyle[]}) {
+function Chooser({draft, select, outline, version, locale, disabled, catalog, styles}: Props & {catalog: ImageLayout[]; styles: VisualStyle[]}) {
   const t = useTranslations("outline");
   const layouts = useMemo(() => eligibleLayouts(outline, catalog), [outline, catalog]);
-  const [draft, select] = useState<ImageDraft>({prompt:""});
   const [review, setReview] = useState<DesignReview | null>();
   const [attempt, retry] = useState(0);
   useEffect(() => {

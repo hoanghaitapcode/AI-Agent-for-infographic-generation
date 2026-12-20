@@ -87,8 +87,9 @@ async function mockStudio(page: Page, existing: boolean | "approved" = false) {
       return send({outline:saved,workspace:savedWorkspace,issues:[]});
     }
     if (path.endsWith("/outlines/"+savedWorkspace.outlineId)) return send({outline:saved,issues:[]});
+    if (path.endsWith("/generation-batches") && request.method() === "GET") return send({items:[]});
     if (path.endsWith("/jobs")) return send({items:[]});
-    if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : existing ? {...bound,outlineId:"outline"} : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}});
+    if (path.endsWith("/workspace")) return send({workspace:saved ? savedWorkspace : existing ? {...bound,outlineId:"outline"} : {...scope,version:0}, articlePlanning:{enabled:true,schemaVersion:1}, generationBatch:existing === 'approved' ? {enabled:true,guidedEnabled:true,providerMode:'mock',maxPages:5,compilerVersion:'test'} : undefined});
     if (path.endsWith("/content-analysis-jobs") || path.endsWith("/jobs/job")) return send({job});
     if (path.endsWith("/analyses/clarify")) return send({analysis:{...scope,id:"clarify", contentInput:{prompt:"Football",sourceId:null},
       evaluation:{decision:"clarify",reason:"Which team?"}}});
@@ -337,4 +338,28 @@ test("A missing fact follows its section while an unsourced note has a separate 
   await second.getByRole("textbox",{name:/Text label/}).nth(1).fill("Kick-off");
   await expect(page.getByText(warning)).toHaveCount(0);
   await expect(page.getByText("No evidence for “Stadium”")).toBeVisible();
+});
+
+
+test("Guided Single binds the approved copy and chosen design to the confirmed settings", async ({page,context,baseURL}) => {
+  await context.addCookies([{name:"infocraft_locale",value:"en",url:baseURL!}]);
+  await page.route("**/planning/outlines/saved/suggest-designs", route =>
+    route.fulfill({json:{...route.request().postDataJSON(),approvedOutlineId:"saved",recommendations}}));
+  const requests:unknown[] = [];
+  await approvedStudio(page);
+  await page.route("**/planning/generation-batches", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({status:422,json:{error:{code:"prompt_budget_exceeded",message:"Too long"}}});
+  });
+  await page.getByText("Show each step").click();
+  await page.getByRole("button",{name:"Generate 1 image",exact:true}).click({timeout:5000});
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Aspect ratio").selectOption("3:2");
+  await dialog.getByLabel("Quality").selectOption("high");
+  await expect(dialog.getByText(/1536x1024/)).toBeVisible();
+  await dialog.getByRole("button",{name:"Generate 1 image"}).click();
+  await expect(dialog.getByRole("alert")).toContainText("too much text");
+  expect(requests).toEqual([{approvedOutlineId:"saved",baseWorkspaceVersion:3,contentHash:"saved-hash",
+    idempotencyKey:expect.any(String),design:{layoutId:"linear-progression",variantId:"process",styleId:"chalkboard"},
+    settings:{aspectRatio:"3:2",resolution:"1k",quality:"high"}, imageBilling:{source:"platform"}}]);
 });

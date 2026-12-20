@@ -9,7 +9,7 @@ import { Modal } from "@/components/common/Modal";
 import { artifactRoute } from "@/features/artifacts/types";
 import { imageBillingCopy, type ImageBilling } from "@/features/image-billing";
 import { BatchStartForm } from "./BatchStartForm";
-import { assetUrl, type BatchCapability, type BatchPage, type GenerationBatch } from "./api";
+import { assetUrl, type BatchCapability, type BatchPage, type GenerationBatch, type GuidedDesign } from "./api";
 import { useGenerationBatch } from "./useGenerationBatch";
 import styles from "./batch.module.css";
 
@@ -32,7 +32,8 @@ const closed = (batch: GenerationBatch) => batch.status === "completed" || batch
 
 type Dialog = { kind: "start" } | { kind: "abandon" } | { kind: "apply"; page: BatchPage } | null;
 
-export function GenerationBatchPanel({ projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, disabled, onArtifactsChanged, onBusyChange }: {
+export function GenerationBatchPanel({ guided, projectId, artifactId, userId, capability, approvedOutlineId, workspaceVersion, disabled, onArtifactsChanged, onBusyChange }: {
+  guided?: GuidedDesign | null;
   projectId: string;
   artifactId: string;
   userId: string;
@@ -90,7 +91,8 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
     ? "real" : capability.byokProviders?.length ? null : capability.providerMode);
   const code = knownErrors.find(item => item === error);
   const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
-  const canStart = b.canStart && !active && !disabled && !busy;
+  const eligible = guided === undefined || (guided && capability.guidedEnabled && pageCount <= capability.maxPages);
+  const canStart = !!(pendingStart || eligible) && b.canStart && !active && !disabled && !busy;
   const stale = batch !== null && batch.approvedOutlineId !== approvedOutlineId;
 
   return <section className={styles.section} aria-labelledby="batch-heading">
@@ -190,7 +192,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
       </ol>
     </>}
 
-    {!active && !b.loading && (!b.bootstrapError || pendingStart) && <footer className={styles.footer}>
+    {(guided === undefined || eligible || pendingStart) && !active && !b.loading && (!b.bootstrapError || pendingStart) && <footer className={styles.footer}>
       <p className={styles.note}>
         {pendingStart ? t("pendingStart")
           : !capability.enabled ? t("unavailable")
@@ -208,10 +210,10 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
     <Modal open={dialog?.kind === "start"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
       title={t("startTitle", { count: pageCount })} description={t("startDescription", { count: pageCount })}>
       {dialog?.kind === "start" && <BatchStartForm key={b.accountScope}
-        capability={capability} accountScope={b.accountScope} pending={pendingStart}
+        design={guided} capability={capability} accountScope={b.accountScope} pending={pendingStart}
         count={pageCount} busy={busy} canStart={canStart} message={message} credentialRejected={error === "image_credential_not_found"}
         clearError={b.clearError} onCancel={() => setDialog(null)}
-        onConfirm={(billing, styleId) => void confirm(() => b.start(billing, styleId))} />}
+        onConfirm={(billing, styleId, config) => void confirm(() => b.start(billing, styleId, config))} />}
     </Modal>
 
     <Modal open={dialog?.kind === "abandon"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
