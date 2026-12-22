@@ -248,7 +248,8 @@ explanation), priority (required or optional), evidence (1–5 items), facts (0�
 Each evidence has sourceId, start, end, quote. Use the supplied sourceId. Offsets
 are zero-based [start,end) Unicode code points of the decoded sourceText. Count CR and LF
 separately and never normalize combining accents. Quotes must exactly equal their slice,
-1–1000 code points. Each fact has id, literal, evidence. Literal must occur verbatim in
+1–1000 code points. Each fact has id, literal, evidence. A fact's evidence is one object
+with sourceId, start, end and quote, never a string or an array. Literal must occur verbatim in
 that evidence quote. Each ambiguity has id, message (<=500 code points), unitIds.
 Return at most 20 ambiguities. IDs are unique within each kind and match [a-z][a-z0-9_-]{0,63}.
 Return [] for empty facts, ambiguities, unitIds and unmetMustKeepNotes.

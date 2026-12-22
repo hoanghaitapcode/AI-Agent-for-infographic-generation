@@ -21,6 +21,9 @@ const evaluationFields = `Return evaluation with keys inputType (topic-only, sou
 (array of specific gaps), sourceOnly (boolean, true if requested in prompt or options),
 brief (goal: summarize/communicate/guide, audience: short string, contentLanguage: vi/en),
 origins (topic, mainMessage, goal, audience, contentLanguage each prompt or inferred).
+Each origins value MUST be exactly "prompt" or "inferred", never the field's actual text.
+Example: "origins":{"topic":"prompt","mainMessage":"inferred","goal":"inferred","audience":"inferred","contentLanguage":"inferred"}.
+Return at least one unit quoting the supplied sourceText, even for a topic-only request.
 Assess clarity, coverage, density, goal, audience, available facts and repetition by
 meaning. Proceed with sufficiently concrete ideas, including three short steps. Enrich
 a clear but sparse topic like Real Madrid: list missing aspects only, never add facts.

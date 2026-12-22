@@ -23,6 +23,16 @@ func fixtureInput() AnalysisInput {
 	}
 }
 
+func TestContentAnalysisInstructionSpecifiesEvidenceAndOriginTypes(t *testing.T) {
+	request := AnalysisRequest{Input: AnalysisInput{Content: &ContentOptions{Prompt: "Câu lạc bộ Real Madrid", Locale: "vi", OutputLanguage: "vi"}}}
+	instruction := request.instruction()
+	for _, expected := range []string{"A fact's evidence is one object", `Each origins value MUST be exactly "prompt" or "inferred"`, "Return at least one unit quoting the supplied sourceText"} {
+		if !strings.Contains(instruction, expected) {
+			t.Fatalf("missing instruction %q", expected)
+		}
+	}
+}
+
 type scriptedAnalysisProvider struct {
 	complete func(context.Context, AnalysisRequest) (AnalysisResponse, error)
 	budget   int
