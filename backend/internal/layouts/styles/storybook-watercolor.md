@@ -1,3 +1,21 @@
+---
+{
+  "order": 3,
+  "id": "storybook-watercolor",
+  "vi": "Màu nước",
+  "en": "storybook watercolor",
+  "group": 1,
+  "recommendedLayout": "circular-flow",
+  "planner": {
+    "domains": "nature education",
+    "audiences": "children general",
+    "tones": "calm friendly",
+    "traits": "character",
+    "shapes": "path grid",
+    "legibility": 1
+  }
+}
+---
 # storybook-watercolor
 
 Soft painted scenes that link a narrative through recurring characters and settings.

@@ -1,3 +1,21 @@
+---
+{
+  "order": 16,
+  "id": "ikea-manual",
+  "vi": "Sổ hướng dẫn",
+  "en": "ikea manual",
+  "group": 4,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "technology education",
+    "audiences": "general professionals",
+    "tones": "neutral",
+    "traits": "diagram",
+    "shapes": "path map",
+    "legibility": 3
+  }
+}
+---
 # ikea-manual
 
 An assembly leaflet that explains actions with clear contour drawings.

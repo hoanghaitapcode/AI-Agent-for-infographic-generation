@@ -1,3 +1,21 @@
+---
+{
+  "order": 10,
+  "id": "morandi-journal",
+  "vi": "Nhật ký Morandi",
+  "en": "morandi journal",
+  "group": 1,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "wellness general",
+    "audiences": "general",
+    "tones": "calm",
+    "traits": "editorial",
+    "shapes": "grid columns",
+    "legibility": 2
+  }
+}
+---
 # morandi-journal
 
 A quiet personal journal with muted color blocks, thoughtful spacing and sketched observations.

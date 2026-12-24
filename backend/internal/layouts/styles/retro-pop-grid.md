@@ -1,3 +1,21 @@
+---
+{
+  "order": 21,
+  "id": "retro-pop-grid",
+  "vi": "Retro hình học",
+  "en": "retro pop grid",
+  "group": 5,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "general business",
+    "audiences": "general",
+    "tones": "bold",
+    "traits": "graphic",
+    "shapes": "grid columns",
+    "legibility": 2
+  }
+}
+---
 # retro-pop-grid
 
 A vintage print treatment with thick dividers and rhythmic geometric patterns.

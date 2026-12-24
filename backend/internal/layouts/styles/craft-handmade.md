@@ -1,3 +1,21 @@
+---
+{
+  "order": 1,
+  "id": "craft-handmade",
+  "vi": "Cắt giấy",
+  "en": "craft handmade",
+  "group": 1,
+  "recommendedLayout": "circular-flow",
+  "planner": {
+    "domains": "education general",
+    "audiences": "children general",
+    "tones": "friendly",
+    "traits": "craft",
+    "shapes": "radial grid",
+    "legibility": 2
+  }
+}
+---
 # craft-handmade
 
 A paper craft collage in which layered shapes separate ideas at a glance.

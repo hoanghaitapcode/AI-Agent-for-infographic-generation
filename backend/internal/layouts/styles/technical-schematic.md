@@ -1,3 +1,21 @@
+---
+{
+  "order": 2,
+  "id": "technical-schematic",
+  "vi": "Bản vẽ kỹ thuật",
+  "en": "technical schematic",
+  "group": 4,
+  "recommendedLayout": "dense-modules",
+  "planner": {
+    "domains": "technology science",
+    "audiences": "experts professionals",
+    "tones": "professional formal",
+    "traits": "diagram",
+    "shapes": "map grid columns stack",
+    "legibility": 3
+  }
+}
+---
 # technical-schematic
 
 An engineering drawing with precise outlines and anchored callouts.

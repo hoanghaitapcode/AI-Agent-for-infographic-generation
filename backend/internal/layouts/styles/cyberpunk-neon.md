@@ -1,3 +1,21 @@
+---
+{
+  "order": 19,
+  "id": "cyberpunk-neon",
+  "vi": "Neon",
+  "en": "cyberpunk neon",
+  "group": 5,
+  "recommendedLayout": "dense-modules",
+  "planner": {
+    "domains": "technology gaming",
+    "audiences": "experts students",
+    "tones": "bold",
+    "traits": "graphic",
+    "shapes": "grid map",
+    "legibility": 1
+  }
+}
+---
 # cyberpunk-neon
 
 A dark technical display with controlled, illuminated edges.

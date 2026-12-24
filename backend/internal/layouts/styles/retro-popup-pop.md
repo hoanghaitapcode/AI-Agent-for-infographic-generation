@@ -1,3 +1,21 @@
+---
+{
+  "order": 22,
+  "id": "retro-popup-pop",
+  "vi": "Retro cắt dán",
+  "en": "retro popup pop",
+  "group": 5,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "technology gaming",
+    "audiences": "students",
+    "tones": "playful",
+    "traits": "graphic",
+    "shapes": "grid columns",
+    "legibility": 2
+  }
+}
+---
 # retro-popup-pop
 
 A collage of nostalgic desktop windows that frame the actual information.

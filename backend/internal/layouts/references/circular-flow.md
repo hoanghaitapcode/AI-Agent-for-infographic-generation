@@ -1,3 +1,21 @@
+---
+{
+  "order": 20,
+  "id": "circular-flow",
+  "vi": "Chu trình",
+  "en": "Circular flow",
+  "instruction": "Xếp các giai đoạn quanh vòng tròn, nối theo chiều mũi tên và quay về điểm đầu.",
+  "planner": {
+    "structures": "cycle",
+    "kinds": "process",
+    "shape": "radial",
+    "min": 1,
+    "max": 6,
+    "characters": 450,
+    "hero": false
+  }
+}
+---
 # circular-flow
 
 Cyclic process showing continuous or recurring steps.
@@ -36,6 +54,6 @@ Cyclic process showing continuous or recurring steps.
 
 ## Recommended Pairings
 
-- `cartoon-hand-drawn`: Friendly cycles
+- `hand-drawn-edu`: Friendly cycles
 - `corporate-memphis`: Business processes
 - `subway-map`: Transit-style cycles

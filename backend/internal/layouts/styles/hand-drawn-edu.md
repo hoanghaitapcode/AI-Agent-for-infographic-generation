@@ -1,3 +1,22 @@
+---
+{
+  "order": 7,
+  "id": "hand-drawn-edu",
+  "vi": "Vẽ tay giáo dục",
+  "en": "hand drawn edu",
+  "group": 2,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "education science career",
+    "audiences": "students general",
+    "tones": "friendly",
+    "traits": "sketch character",
+    "shapes": "grid path radial stack",
+    "legibility": 3,
+    "identity": "Use ivory paper #FFFAEB, navy ink #183858, teal #137E80 pointers and one amber #F7BC49 highlight. Maintain a single fine pen weight for icons and lightly rounded hand-drawn frames. No cast shadows.\nUse broad marker titles, underlined headings and upright pen labels in a 2.2 / 1.4 / 1 scale. Keep the same ink texture across all groups."
+  }
+}
+---
 # hand-drawn-edu
 
 A visual notebook that pairs plain-language explanation with hand-sketched examples.

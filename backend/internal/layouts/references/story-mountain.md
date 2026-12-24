@@ -1,3 +1,21 @@
+---
+{
+  "order": 17,
+  "id": "story-mountain",
+  "vi": "Diễn biến câu chuyện",
+  "en": "Story mountain",
+  "instruction": "Sắp các sự kiện trên đường dốc tăng đến cao trào rồi hạ xuống kết thúc.",
+  "planner": {
+    "structures": "narrative",
+    "kinds": "process",
+    "shape": "path",
+    "min": 1,
+    "max": 6,
+    "characters": 510,
+    "hero": false
+  }
+}
+---
 # story-mountain
 
 Plot structure visualization showing rising action, climax, and resolution.
@@ -37,5 +55,5 @@ Plot structure visualization showing rising action, climax, and resolution.
 ## Recommended Pairings
 
 - `storybook-watercolor`: Narrative journeys
-- `cartoon-hand-drawn`: Educational plot diagrams
-- `graphic-novel`: Dramatic story arcs
+- `hand-drawn-edu`: Educational plot diagrams
+- `bold-graphic`: Dramatic story arcs

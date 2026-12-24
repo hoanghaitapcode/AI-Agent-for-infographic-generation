@@ -1,3 +1,21 @@
+---
+{
+  "order": 14,
+  "id": "isometric-map",
+  "vi": "Bản đồ đẳng cự",
+  "en": "Isometric map",
+  "instruction": "Trình bày các khu vực theo phối cảnh đẳng cự, ghi nhãn cạnh từng khu vực.",
+  "planner": {
+    "structures": "spatial",
+    "kinds": "list definition",
+    "shape": "map",
+    "min": 1,
+    "max": 6,
+    "characters": 420,
+    "hero": true
+  }
+}
+---
 # isometric-map
 
 3D-style spatial layout showing locations, relationships, or journey through space.

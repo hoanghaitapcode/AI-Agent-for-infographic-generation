@@ -1,3 +1,21 @@
+---
+{
+  "order": 4,
+  "id": "chalkboard",
+  "vi": "Bảng phấn",
+  "en": "chalkboard",
+  "group": 2,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "education science",
+    "audiences": "students",
+    "tones": "friendly",
+    "traits": "sketch",
+    "shapes": "radial stack path",
+    "legibility": 2
+  }
+}
+---
 # chalkboard
 
 A teacher’s board with chalk sketches and an easy-to-follow explanation.

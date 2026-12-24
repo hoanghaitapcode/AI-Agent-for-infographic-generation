@@ -12,11 +12,11 @@ func TestStyles(t *testing.T) {
 			t.Fatal(style.ID)
 		}
 		seen[style.ID] = true
-		data, err := styleFiles.ReadFile("styles/" + style.ID + ".md")
+		var h styleHeader
+		markdown, err := readRecipe(styleFiles, "styles/"+style.ID+".md", &h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		markdown := strings.TrimSpace(strings.ReplaceAll(string(data), "\r\n", "\n"))
 		if !strings.HasPrefix(markdown, "# "+style.ID) || !strings.Contains(markdown, "## Typography") {
 			t.Fatalf("incomplete Markdown for %s", style.ID)
 		}

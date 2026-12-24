@@ -1,3 +1,21 @@
+---
+{
+  "order": 6,
+  "id": "comparison-matrix",
+  "vi": "Ma trận so sánh",
+  "en": "Comparison matrix",
+  "instruction": "Dùng bảng, mỗi cột một đối tượng, mỗi hàng một tiêu chí. Chỉ điền dữ liệu có trong nguồn.",
+  "planner": {
+    "structures": "comparison",
+    "kinds": "comparison list",
+    "shape": "grid",
+    "min": 1,
+    "max": 6,
+    "characters": 1050,
+    "hero": false
+  }
+}
+---
 # comparison-matrix
 
 Grid-based multi-factor comparison across multiple items.
@@ -38,4 +56,4 @@ Grid-based multi-factor comparison across multiple items.
 
 - `corporate-memphis`: Business tool comparisons
 - `ui-wireframe`: Technical feature matrices
-- `blueprint`: Specification comparisons
+- `technical-schematic`: Specification comparisons

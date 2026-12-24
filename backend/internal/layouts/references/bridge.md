@@ -1,3 +1,21 @@
+---
+{
+  "order": 12,
+  "id": "bridge",
+  "vi": "Cầu nối",
+  "en": "Bridge",
+  "instruction": "Đặt vấn đề và đích đến ở hai đầu, các bước giải quyết trên cầu nối.",
+  "planner": {
+    "structures": "transition",
+    "kinds": "comparison process",
+    "shape": "path",
+    "min": 1,
+    "max": 3,
+    "characters": 520,
+    "hero": false
+  }
+}
+---
 # bridge
 
 Gap-crossing structure connecting problem to solution or current to future state.
@@ -36,6 +54,6 @@ Gap-crossing structure connecting problem to solution or current to future state
 
 ## Recommended Pairings
 
-- `cartoon-hand-drawn`: Friendly journeys
+- `hand-drawn-edu`: Friendly journeys
 - `corporate-memphis`: Business transformations
 - `isometric-3d`: Technical transitions

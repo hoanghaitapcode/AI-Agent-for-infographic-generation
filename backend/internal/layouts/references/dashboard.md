@@ -1,3 +1,21 @@
+---
+{
+  "order": 5,
+  "id": "dashboard",
+  "vi": "Bảng số liệu",
+  "en": "Dashboard",
+  "instruction": "Đặt các số liệu chính trong ô lớn kèm nhãn, đơn vị và ngữ cảnh gốc. Không tự suy ra tỷ lệ.",
+  "planner": {
+    "structures": "metrics",
+    "kinds": "list comparison icon_grid",
+    "shape": "grid",
+    "min": 2,
+    "max": 8,
+    "characters": 720,
+    "hero": false
+  }
+}
+---
 # dashboard
 
 Multi-metric display with charts, numbers, and KPI indicators.

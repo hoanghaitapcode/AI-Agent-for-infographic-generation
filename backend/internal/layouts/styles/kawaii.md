@@ -1,3 +1,21 @@
+---
+{
+  "order": 11,
+  "id": "kawaii",
+  "vi": "Dễ thương",
+  "en": "kawaii",
+  "group": 3,
+  "recommendedLayout": "circular-flow",
+  "planner": {
+    "domains": "education general",
+    "audiences": "children",
+    "tones": "playful",
+    "traits": "character",
+    "shapes": "grid radial",
+    "legibility": 1
+  }
+}
+---
 # kawaii
 
 A bright, friendly illustration built around endearing miniature figures.

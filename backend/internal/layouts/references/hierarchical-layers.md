@@ -1,3 +1,42 @@
+---
+{
+  "order": 7,
+  "id": "hierarchical-layers",
+  "vi": "Phân tầng",
+  "en": "Hierarchical layers",
+  "instruction": "Xếp các cấp thành tầng, cấp cao nhất ở trên, ghi nhãn từng tầng.",
+  "planner": {
+    "structures": "hierarchy",
+    "kinds": "list definition",
+    "shape": "stack",
+    "min": 1,
+    "max": 6,
+    "characters": 570,
+    "hero": false
+  },
+  "variants": {
+    "pyramid": {
+      "vi": "Kim tự tháp",
+      "instruction": "Xếp các tầng thành kim tự tháp thẳng đứng, cấp cao nhất ở đỉnh.",
+      "rules": {
+        "Core/top: most important/central": "Top: most important",
+        "Outer/bottom: decreasing importance": "Bottom: decreasing importance",
+        "Decorative apex/center element": "Decorative apex element",
+        "Multiple layers from core to periphery": "Multiple layers from apex to base"
+      }
+    },
+    "concentric": {
+      "vi": "Vòng đồng tâm",
+      "instruction": "Vẽ các vòng đồng tâm, từ lõi ra ngoài theo mức độ ảnh hưởng.",
+      "rules": {
+        "Core/top: most important/central": "Core: most central",
+        "Outer/bottom: decreasing importance": "Outer rings: decreasing importance",
+        "Decorative apex/center element": "Decorative center element"
+      }
+    }
+  }
+}
+---
 # hierarchical-layers
 
 Nested layers showing levels of importance, influence, or proximity.

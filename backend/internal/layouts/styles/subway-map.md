@@ -1,3 +1,21 @@
+---
+{
+  "order": 15,
+  "id": "subway-map",
+  "vi": "Bản đồ tuyến",
+  "en": "subway map",
+  "group": 4,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "career technology",
+    "audiences": "students professionals",
+    "tones": "neutral",
+    "traits": "diagram",
+    "shapes": "path stack",
+    "legibility": 2
+  }
+}
+---
 # subway-map
 
 A transit-diagram treatment for sequences, shared milestones and branching paths.

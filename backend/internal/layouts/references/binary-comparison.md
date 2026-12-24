@@ -1,3 +1,54 @@
+---
+{
+  "order": 4,
+  "id": "binary-comparison",
+  "vi": "So sánh hai bên",
+  "en": "Side-by-side comparison",
+  "instruction": "Chia hai cột cân đối, đặt mỗi đối tượng một bên và căn các tiêu chí tương ứng cùng hàng.",
+  "planner": {
+    "structures": "comparison",
+    "kinds": "comparison",
+    "shape": "columns",
+    "min": 1,
+    "max": 2,
+    "characters": 720,
+    "hero": false
+  },
+  "variants": {
+    "before-after": {
+      "vi": "Trước và sau",
+      "instruction": "Chia đôi, bên trái là trước, bên phải là sau, dùng mũi tên thể hiện thay đổi.",
+      "rules": {
+        "Left side: Item A / Before / Pro": "Left side: Before",
+        "Right side: Item B / After / Con": "Right side: After",
+        "Side labels (A/B, Before/After)": "Side labels (Before/After)",
+        "VS symbol or divider decoration": "Divider decoration"
+      }
+    },
+    "a-vs-b": {
+      "vi": "A và B",
+      "instruction": "Đặt A bên trái, B bên phải, căn các tiêu chí tương ứng cùng hàng.",
+      "rules": {
+        "Left side: Item A / Before / Pro": "Left side: Item A",
+        "Right side: Item B / After / Con": "Right side: Item B",
+        "Side labels (A/B, Before/After)": "Side labels (A/B)",
+        "Transformation arrow for before-after": ""
+      }
+    },
+    "pro-con": {
+      "vi": "Ưu và nhược điểm",
+      "instruction": "Chia hai cột cân đối, ưu điểm bên trái, nhược điểm bên phải, dùng dấu cộng và trừ.",
+      "rules": {
+        "Left side: Item A / Before / Pro": "Left side: Pro",
+        "Right side: Item B / After / Con": "Right side: Con",
+        "Side labels (A/B, Before/After)": "Side labels (Pros/Cons)",
+        "VS symbol or divider decoration": "Divider decoration",
+        "Transformation arrow for before-after": ""
+      }
+    }
+  }
+}
+---
 # binary-comparison
 
 Side-by-side comparison of two items, states, or concepts.

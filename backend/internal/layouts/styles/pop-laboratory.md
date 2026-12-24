@@ -1,3 +1,21 @@
+---
+{
+  "order": 14,
+  "id": "pop-laboratory",
+  "vi": "Phòng thí nghiệm",
+  "en": "pop laboratory",
+  "group": 4,
+  "recommendedLayout": "dense-modules",
+  "planner": {
+    "domains": "science education",
+    "audiences": "students experts",
+    "tones": "bold",
+    "traits": "diagram",
+    "shapes": "grid columns",
+    "legibility": 2
+  }
+}
+---
 # pop-laboratory
 
 A lively specimen sheet that makes evidence and comparisons easy to inspect.

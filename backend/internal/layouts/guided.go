@@ -1,21 +1,13 @@
 package layouts
 
-import (
-	"embed"
-	"strings"
-)
-
-// Series-specific refinements are kept out of legacy jobs that send entire style files.
-//
-//go:embed guided/*.md
-var identities embed.FS
+import "strings"
 
 func (s Selection) GuidedIdentity() string {
 	if s.StyleID == "" {
 		return "Use one restrained palette, one type family and a consistent icon treatment."
 	}
-	if data, err := identities.ReadFile("guided/" + s.StyleID + ".md"); err == nil {
-		return strings.TrimSpace(string(data)) + "\n" + styles.recipes[s.StyleID].sections["Visual Elements"]
+	if identity := styles.recipes[s.StyleID].rule.Identity; identity != "" {
+		return identity + "\n" + styles.recipes[s.StyleID].sections["Visual Elements"]
 	}
 	return s.StyleGuidance()
 }

@@ -1,2 +1,0 @@
-Use ivory #FFF9F1 as the ground, navy #162849 for type and contours, peach #FFD5BC for lead panels and mint #B8EAD8 for supporting panels. Reserve orange #F36D32 for focal details.
-Flat geometric figures, solid two-tone icons, uniform rounded corners and no drop shadows. Use a heavy humanist sans title, bold sentence headings and regular body type in a 2.4 / 1.4 / 1 scale. Preserve supplied capitalization.

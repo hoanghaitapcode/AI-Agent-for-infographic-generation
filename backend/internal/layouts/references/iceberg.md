@@ -1,3 +1,21 @@
+---
+{
+  "order": 11,
+  "id": "iceberg",
+  "vi": "Tảng băng",
+  "en": "Iceberg",
+  "instruction": "Chia hình thành phần nổi và phần chìm để phân biệt biểu hiện và yếu tố ẩn.",
+  "planner": {
+    "structures": "contrast",
+    "kinds": "comparison definition",
+    "shape": "stack",
+    "min": 1,
+    "max": 2,
+    "characters": 520,
+    "hero": false
+  }
+}
+---
 # iceberg
 
 Surface vs hidden depths, visible vs underlying factors.
@@ -36,6 +54,6 @@ Surface vs hidden depths, visible vs underlying factors.
 
 ## Recommended Pairings
 
-- `cartoon-hand-drawn`: Friendly metaphor
+- `hand-drawn-edu`: Friendly metaphor
 - `storybook-watercolor`: Artistic depth
-- `graphic-novel`: Dramatic revelation
+- `bold-graphic`: Dramatic revelation

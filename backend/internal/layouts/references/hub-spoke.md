@@ -1,3 +1,21 @@
+---
+{
+  "order": 9,
+  "id": "hub-spoke",
+  "vi": "Tỏa nhánh",
+  "en": "Hub and spoke",
+  "instruction": "Đặt chủ đề chính ở giữa, các ý liên quan bao quanh và nối vào tâm.",
+  "planner": {
+    "structures": "overview collection",
+    "kinds": "icon_grid list definition",
+    "shape": "radial",
+    "min": 1,
+    "max": 7,
+    "characters": 650,
+    "hero": true
+  }
+}
+---
 # hub-spoke
 
 Central concept with radiating connections to related items.
@@ -44,6 +62,6 @@ Stretch the ring along the longer canvas axis. Vary node width for longer copy. 
 
 ## Recommended Pairings
 
-- `cartoon-hand-drawn`: Friendly concept maps
+- `hand-drawn-edu`: Friendly concept maps
 - `corporate-memphis`: Business ecosystems
 - `subway-map`: Network-style connections

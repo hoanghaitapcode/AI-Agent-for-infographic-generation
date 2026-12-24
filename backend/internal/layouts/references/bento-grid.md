@@ -1,3 +1,21 @@
+---
+{
+  "order": 1,
+  "id": "bento-grid",
+  "vi": "Lưới thẻ",
+  "en": "Bento grid",
+  "instruction": "Chia nội dung thành các thẻ trên lưới, mỗi nhóm một thẻ, đọc từ trái sang phải rồi xuống dưới.",
+  "planner": {
+    "structures": "overview collection",
+    "kinds": "definition list process icon_grid comparison",
+    "shape": "grid",
+    "min": 1,
+    "max": 7,
+    "characters": 900,
+    "hero": true
+  }
+}
+---
 # bento-grid
 
 Modular grid layout with varied cell sizes, like a bento box.

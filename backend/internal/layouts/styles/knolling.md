@@ -1,3 +1,21 @@
+---
+{
+  "order": 17,
+  "id": "knolling",
+  "vi": "Sắp đặt vật thể",
+  "en": "knolling",
+  "group": 4,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "general technology",
+    "audiences": "general professionals",
+    "tones": "neutral",
+    "traits": "soft_3d",
+    "shapes": "grid map",
+    "legibility": 2
+  }
+}
+---
 # knolling
 
 A top-down collection of real objects arranged with deliberate spacing.

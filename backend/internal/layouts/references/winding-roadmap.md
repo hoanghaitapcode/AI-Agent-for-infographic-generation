@@ -1,3 +1,21 @@
+---
+{
+  "order": 3,
+  "id": "winding-roadmap",
+  "vi": "Lộ trình",
+  "en": "Winding roadmap",
+  "instruction": "Đặt từng mốc theo thứ tự trên một đường uốn lượn, ghi nhãn ngay cạnh mốc.",
+  "planner": {
+    "structures": "sequence timeline",
+    "kinds": "process",
+    "shape": "path",
+    "min": 1,
+    "max": 8,
+    "characters": 480,
+    "hero": true
+  }
+}
+---
 # winding-roadmap
 
 Curved path showing journey with milestones and checkpoints.
@@ -37,5 +55,5 @@ Curved path showing journey with milestones and checkpoints.
 ## Recommended Pairings
 
 - `storybook-watercolor`: Whimsical journeys
-- `cartoon-hand-drawn`: Friendly roadmaps
+- `hand-drawn-edu`: Friendly roadmaps
 - `isometric-3d`: Technical project paths
