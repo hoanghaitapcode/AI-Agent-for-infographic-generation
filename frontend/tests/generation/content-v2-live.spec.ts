@@ -39,6 +39,8 @@ test("API | source, cache, approval, stale tab and isolation",async({page,baseUR
   expect(confirmed.approved).toBe(true);
   const changed = await page.request.put(path,{headers,data:{version:confirmed.version,draft}});
   const current = await changed.json();
+  expect((await post("/plans",{version:confirmed.version})).status()).toBe(409);
+  expect((await post("/plans",{version:current.version})).status()).toBe(409);
   expect(current.approved).toBe(false);
   for (const contentVersion of [confirmed.version,current.version]) {
     const rejected=await page.request.post(path.replace(/content$/, "images/generate"),{headers,data:{
@@ -82,6 +84,10 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await page.getByTestId("content-subtitle").fill("Từ yêu cầu đến triển khai");
   await expect(page.getByTestId("content-saved")).toBeVisible();
   await button(/Duyệt & chọn thiết kế|Approve & choose design/i).click();
+  const cards = page.getByTestId("design-plan");
+  await expect(cards).toHaveCount(3);
+  await cards.first().click();
+  await expect(cards.first()).toHaveAttribute("aria-pressed","true");
   await page.locator("#generation-aspect-ratio").selectOption("16:9");
   await page.getByLabel(/Bố cục infographic|Infographic layout/i).first().selectOption("bento-grid");
   await page.getByTestId("content-generate").click();
@@ -95,6 +101,10 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await expect(prompt).toContainText("Từ yêu cầu đến triển khai");
   await expect(prompt).toContainText("Canvas: 16:9");
   await expect(prompt).toContainText("Layout: bento-grid");
+  await expect(prompt).toContainText("Composition plan");
+  await expect(prompt).not.toContainText("CTA or summary in prominent cell");
+  await expect(prompt).not.toContainText("Minimal text, maximum visual");
+  await expect(prompt).toContainText("Grid of rectangular cells");
   expect(calls.filter(x=>["enhance-prompt","suggest-designs","suggest-layouts"].includes(x))).toHaveLength(0);
   await expect(prompt).not.toContainText(excluded);
   expect(calls.filter(x=>x==="analyze")).toHaveLength(1);
