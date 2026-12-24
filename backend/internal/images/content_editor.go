@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline"
 	"io"
 	"slices"
 	"strings"
@@ -65,7 +66,7 @@ func editorialSchema() map[string]any {
 }
 
 func (in contentInput) valid() bool {
-	return (in.Language == "vi" || in.Language == "en") && (in.Source != "" || in.Prompt != "" && !in.SourceOnly) && utf8.RuneCountInString(in.Prompt) <= layouts.MaxPromptChars && utf8.RuneCountInString(in.Source) <= 24000 && !strings.ContainsRune(in.Prompt+in.Source, 0)
+	return (in.Source == "" || promptpipeline.ValidSource(in.Source)) && (in.Prompt == "" || promptpipeline.ValidSource(in.Prompt)) && (in.Language == "vi" || in.Language == "en") && (in.Source != "" || in.Prompt != "" && !in.SourceOnly) && utf8.RuneCountInString(in.Prompt) <= layouts.MaxPromptChars && utf8.RuneCountInString(in.Source) <= 24000 && !strings.ContainsRune(in.Prompt+in.Source, 0)
 }
 
 func (d contentDraft) valid(in contentInput, final bool) bool {

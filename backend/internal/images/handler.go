@@ -11,14 +11,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"infocraft.local/api/internal/images/imagebilling"
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 type Handler struct {
-	studio studioContent
+	studio        studioContent
 	DisableStyles bool
 	service       *Service
 }
@@ -259,6 +259,8 @@ func (h *Handler) GetAssetHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type GenerateImageReq struct {
+	ContentMode    string `json:"contentMode,omitempty"`
+	ContentVersion int64  `json:"contentVersion,omitempty"`
 	layouts.Selection
 	TargetID        string          `json:"targetId"`
 	TargetElementID string          `json:"targetElementId"`
@@ -350,7 +352,15 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		artifactID = id.String()
 	}
+	var prepared *promptpipeline.PromptDesign
+	if req.ContentMode != "" || req.ContentVersion != 0 {
+		prepared = h.studio.prepare(w, r.Context(), contentScope{ownerID, projUUID.String(), artifactID}, req)
+		if prepared == nil {
+			return
+		}
+	}
 	job, err := h.service.GenerateImageAdvanced(r.Context(), GenerateImageParams{
+		ApprovedDesign: prepared,
 		OwnerID:        ownerID,
 		ProjectID:      projUUID.String(),
 		TargetID:       targetID,
@@ -475,6 +485,9 @@ func jobResponse(job *Job) map[string]any {
 		resp["errorCode"] = *job.ErrorCode
 	}
 
+	if job.design != nil && job.design.Approved != nil && job.design.Approved.StudioPrompt != "" {
+		resp["compiledPrompt"] = job.design.Approved.StudioPrompt
+	}
 	return resp
 }
 

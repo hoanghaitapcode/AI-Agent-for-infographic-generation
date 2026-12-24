@@ -89,6 +89,9 @@ func cleanText(s string, limit int) bool {
 	}) < 0 && !credentialPattern.MatchString(s)
 }
 
+// ValidSource permits numeric excerpts as well as prose.
+func ValidSource(text string) bool { return cleanText(text, 24000) }
+
 func ValidateInput(in Input) error {
 	if (in.Locale != "vi" && in.Locale != "en") || in.OutputLanguage != "" && !languageCode.MatchString(in.OutputLanguage) ||
 		!cleanText(in.Prompt, layouts.MaxPromptChars) || !strings.ContainsFunc(in.Prompt, unicode.IsLetter) {

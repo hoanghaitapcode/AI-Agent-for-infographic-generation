@@ -66,6 +66,13 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 	aspect := imageAspectRatio(job.Size)
 	var prepared promptpipeline.PromptDesign
 	if design.Approved != nil {
+		if prompt := design.Approved.StudioPrompt; prompt != "" {
+			if code := compiledPromptError(job, prompt); code != "" {
+				return GenerateRequest{}, designFailure(code)
+			}
+			req.Prompt, req.Compiled = prompt, true
+			return req, nil
+		}
 		aspect = "2:3"
 		prepared = *design.Approved
 	} else {

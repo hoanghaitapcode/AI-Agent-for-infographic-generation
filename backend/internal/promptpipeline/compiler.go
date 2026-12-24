@@ -17,6 +17,8 @@ const CompilerVersion = 1
 var ErrInvalidPromptDesign = errors.New("invalid prompt design")
 
 type PromptDesign struct {
+	StudioPrompt      string            `json:"studioPrompt,omitempty"`
+	ContentVersion    int64             `json:"contentVersion,omitempty"`
 	StructuredContent StructuredContent `json:"structuredContent"`
 	PreservedFacts    []string          `json:"preservedFacts,omitempty"`
 	DesignContext     string            `json:"designContext,omitempty"`
