@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Eye, FileText, Plus, Trash2 } from "lucide-react";
+import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/ui/button";
 import type { ImageLayout } from "@/features/images/api";
 import type { Review, Draft, Group, Item } from "./useContentReview";
@@ -55,24 +56,48 @@ function Order({ index, length, move, remove, vi }: { index: number; length: num
   </span>;
 }
 
-const kinds = { definition: "Định nghĩa", list: "Danh sách", icon_grid: "Lưới biểu tượng", process: "Quy trình", comparison: "So sánh" };
+const kinds: Record<string, string> = { definition: "Định nghĩa", list: "Danh sách", icon_grid: "Lưới biểu tượng", process: "Quy trình", comparison: "So sánh" };
+
+function included(draft: Draft) {
+  return draft.sections.filter(group => !group.excluded &&
+    (group.items.length ? group.items.some(item => !item.excluded) : group.heading))
+    .map(group => ({ ...group, items: group.items.filter(item => !item.excluded) }));
+}
+
+function MobilePreview({ review }: { review: Review }) {
+  const [open, setOpen] = useState(false);
+  return <div className={css.mobilePreview}>
+    <Button type="button" variant="outline" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Eye />{review.vi ? "Xem trước" : "Preview"}
+    </Button>
+    <Modal open={open} onOpenChange={setOpen} title={review.vi ? "Xem trước nội dung" : "Copy preview"}
+      description={review.vi ? "Chỉ hiển thị các ý bạn đã chọn." : "Only selected content is shown."}>
+      <ContentPreview review={review} mobile />
+    </Modal>
+  </div>;
+}
 
 export function ReviewEditor({ review: r, locked }: Props) {
   const { draft: d, vi, sourceOnly } = r;
+  const [active, setActive] = useState<number | null>(0);
+  const prefix = useId();
   if (!d) return null;
   const change = (patch: Partial<Draft>) => r.update({ ...d, ...patch });
   const sections = (sections: Group[]) => change({ sections });
   const total = d.sections.reduce((n, group) => n + group.items.length, 0);
   const field = (name: "title" | "subtitle" | "hero" | "goal" | "audience", label: string, limit: number) =>
-    <label>{label}<input data-testid={"content-" + name} value={d[name]} maxLength={limit}
-      onChange={e => change({ [name]: e.target.value })} /></label>;
-  return <fieldset className={css.editor} disabled={locked || r.busy === "approve"}>
-    <div className={css.row}>
+    <label>{label}{name === "title"
+      ? <input data-testid="content-title" value={d.title} maxLength={limit} onChange={e => change({ title: e.target.value })} />
+      : <textarea rows={2} data-testid={"content-" + name} value={d[name]} maxLength={limit}
+          onChange={e => change({ [name]: e.target.value })} />}</label>;
+  return <fieldset className={css.editor + " " + css.review} disabled={locked || r.busy === "approve"}>
+    <div className={css.toolbar}>
       <Button type="button" size="sm" variant="outline" disabled={r.dirty || !!r.busy}
         onClick={() => { r.reopen(); r.setStep("describe"); }}>{vi ? "Sửa mô tả" : "Edit brief"}</Button>
-      <small role="status" data-testid={!r.dirty && !r.busy ? "content-saved" : undefined}>
-        {r.error ? "" : r.dirty ? (vi ? "Đang lưu…" : "Saving…") : (vi ? "Đã lưu" : "Saved")}
-      </small>
+      <span role="status" data-testid={!r.error && !r.dirty && !r.busy ? "content-saved" : undefined}>
+        {r.error ? (vi ? "Chưa lưu" : "Not saved") : r.dirty ? (vi ? "Đang lưu…" : "Saving…") :
+          <><Check size={15} />{vi ? "Đã lưu" : "Saved"}</>}
+      </span>
     </div>
     {sourceOnly && <details><summary>{vi ? "Đối chiếu với nguồn" : "Check source"}</summary><p>{r.source}</p></details>}
     {field("title", vi ? "Tiêu đề ảnh" : "Title", 160)}
@@ -82,56 +107,103 @@ export function ReviewEditor({ review: r, locked }: Props) {
       {field("goal", vi ? "Mục tiêu" : "Goal", 400)}
       {field("hero", vi ? "Hình chính" : "Hero illustration", 600)}
     </details>
+    <div className={css.toolbar}>
+      <strong>{vi ? "Nhóm nội dung" : "Content groups"} · {d.sections.length}</strong>
+      <Button type="button" size="sm" variant="ghost" disabled={d.sections.length >= 10} onClick={() => {
+        setActive(d.sections.length);
+        sections([...d.sections, { heading: "", kind: "list", visual: "", items: [] }]);
+        requestAnimationFrame(() => {
+          const heading = document.getElementById(prefix + "-group-" + d.sections.length + "-heading");
+          const settings = heading?.closest("details");
+          if (settings) settings.open = true;
+          heading?.focus();
+        });
+      }}><Plus />{vi ? "Thêm nhóm" : "Add group"}</Button>
+    </div>
     {d.sections.map((g, i) => {
+      const expanded = active === i;
       const patch = (changes: Partial<Group>) => sections(d.sections.map((x, n) => n === i ? { ...x, ...changes } : x));
       const items = (items: Item[]) => patch({ items });
-      return <div key={i} className={css.group}>
-        <div className={css.row}>
-          <input type="checkbox" aria-label={vi ? "Dùng nhóm" : "Include group"} checked={!g.excluded} onChange={() => patch({ excluded: !g.excluded })} />
-          <input placeholder={vi ? "Tên nhóm" : "Heading"} aria-label={vi ? "Tên nhóm" : "Heading"} maxLength={120} value={g.heading} onChange={e => patch({ heading: e.target.value })} />
-          <Order vi={vi} index={i} length={d.sections.length} move={delta => sections(moved(d.sections, i, delta))} remove={() => sections(d.sections.filter(x => x !== g))} />
+      const count = g.excluded ? 0 : g.items.filter(item => !item.excluded).length;
+      const id = prefix + "-group-" + i;
+      return <div key={i} className={css.group} data-open={expanded} data-excluded={!!g.excluded}>
+        <div className={css.head}>
+          <input type="checkbox" aria-label={(vi ? "Dùng nhóm " : "Include group ") + (i+1)} checked={!g.excluded} onChange={() => patch({ excluded: !g.excluded })} />
+          <button type="button" aria-controls={id} aria-expanded={expanded} onClick={event => {
+            setActive(expanded ? null : i);
+            const button = event.currentTarget;
+            requestAnimationFrame(() => button.scrollIntoView({block:"nearest"}));
+          }}>
+            <strong>{g.heading || (vi ? "Nhóm " : "Group ") + (i+1)}</strong>
+            <span>{count}/{g.items.length} {vi ? "ý" : "items"}</span>
+            <ChevronDown size={17} />
+          </button>
         </div>
-        <fieldset disabled={g.excluded}>
-          <details><summary>{vi ? "Cách trình bày" : "Presentation"}</summary>
-            <select aria-label={vi ? "Dạng nội dung" : "Format"} value={g.kind} onChange={e => patch({ kind: e.target.value })}>
-              {Object.entries(kinds).map(([id, text]) => <option key={id} value={id}>{vi ? text : id.replace("_"," ")}</option>)}
-            </select>
-            <input aria-label={vi ? "Minh họa" : "Illustration"} placeholder={vi ? "Minh họa" : "Illustration"} maxLength={400} value={g.visual} onChange={e => patch({ visual: e.target.value })} />
-          </details>
-          {g.items.map((item, j) => {
-            const update = (changes: Partial<Item>) => items(g.items.map((x, n) => n === j ? { ...x, ...changes } : x));
-            const edit = (changes: Partial<Item>) => {
-              const {label,description} = {...item,...changes};
-              const start = r.source.indexOf(label);
-              const end = r.source.indexOf(description, start + label.length);
-              const quote = !sourceOnly ? "" : item.quote.includes(label) && item.quote.includes(description) ? item.quote :
-                start >= 0 && end >= 0 ? r.source.slice(start, end + description.length) : label;
-              update({...changes,origin: sourceOnly ? "source" : "user",quote});
-            };
-            return <div key={j} className={css.item}>
-              <div className={css.row}>
-                <input data-testid="content-include" type="checkbox" aria-label={vi ? "Dùng ý" : "Include item"} checked={!item.excluded} onChange={() => update({ excluded: !item.excluded })} />
-                <small>{item.origin === "ai" ? "AI" : item.origin === "source" ? (vi ? "Nguồn" : "Source") : (vi ? "Bạn" : "You")}</small>
-                <Order vi={vi} index={j} length={g.items.length} move={delta => items(moved(g.items, j, delta))} remove={() => items(g.items.filter(x => x !== item))} />
-              </div>
-              <input data-testid="content-label" aria-label={vi ? "Ý chính" : "Label"} disabled={item.excluded} value={item.label} maxLength={160} onChange={e => edit({label:e.target.value})} />
-              <textarea rows={2} disabled={item.excluded} aria-label={vi ? "Diễn giải" : "Detail"} placeholder={vi ? "Diễn giải (tuỳ chọn)" : "Optional detail"} maxLength={320} value={item.description} onChange={e => edit({description:e.target.value})} />
-              {item.quote && <small>“{item.quote}”</small>}
-            </div>;
-          })}
-          <Button type="button" variant="ghost" size="sm" disabled={total >= 48} onClick={() => items([...g.items, { label: "", description: "", origin: sourceOnly ? "source" : "user", quote: "" }])}><Plus />{vi ? "Thêm ý" : "Add item"}</Button>
-        </fieldset>
+        <div id={id} hidden={!expanded} className={css.body}>
+          <div className={css.settings}>
+            <details>
+              <summary>{vi ? "Tên nhóm và trình bày" : "Heading and format"}</summary>
+              <label>{vi ? "Tên nhóm" : "Heading"}
+                <input id={id + "-heading"} maxLength={120} value={g.heading} onChange={e => patch({ heading: e.target.value })} />
+              </label>
+              <label>{vi ? "Dạng nội dung" : "Format"}
+                <select value={g.kind} onChange={e => patch({ kind: e.target.value })}>
+                  {Object.entries(kinds).map(([id, text]) => <option key={id} value={id}>{vi ? text : id.replace("_"," ")}</option>)}
+                </select>
+              </label>
+              <label>{vi ? "Minh họa" : "Illustration"}
+                <textarea rows={2} maxLength={400} value={g.visual} onChange={e => patch({ visual: e.target.value })} />
+              </label>
+            </details>
+            <Order vi={vi} index={i} length={d.sections.length} move={delta => {
+              setActive(i + delta);
+              sections(moved(d.sections, i, delta));
+            }} remove={() => {
+              setActive(null);
+              sections(d.sections.filter(x => x !== g));
+            }} />
+          </div>
+          <fieldset disabled={g.excluded}>
+            {g.items.map((item, j) => {
+              const update = (changes: Partial<Item>) => items(g.items.map((x, n) => n === j ? { ...x, ...changes } : x));
+              const edit = (changes: Partial<Item>) => {
+                const {label,description} = {...item,...changes};
+                const start = r.source.indexOf(label);
+                const end = r.source.indexOf(description, start + label.length);
+                const quote = !sourceOnly ? "" : item.quote.includes(label) && item.quote.includes(description) ? item.quote :
+                  start >= 0 && end >= 0 ? r.source.slice(start, end + description.length) : label;
+                update({...changes,origin: sourceOnly ? "source" : "user",quote});
+              };
+              return <div key={j} className={css.item} data-excluded={!!item.excluded}>
+                <div className={css.row}>
+                  <input data-testid="content-include" type="checkbox" aria-label={vi ? "Dùng ý" : "Include item"} checked={!item.excluded} onChange={() => update({ excluded: !item.excluded })} />
+                  <input data-testid="content-label" aria-label={vi ? "Ý chính" : "Label"} placeholder={vi ? "Ý chính" : "Label"} disabled={item.excluded} value={item.label} maxLength={160} onChange={e => edit({label:e.target.value})} />
+                  <small className={css.origin}>{item.origin === "ai" ? "AI" : item.origin === "source" ? (vi ? "Nguồn" : "Source") : (vi ? "Bạn" : "You")}</small>
+                  <Order vi={vi} index={j} length={g.items.length} move={delta => items(moved(g.items, j, delta))} remove={() => items(g.items.filter(x => x !== item))} />
+                </div>
+                {!item.excluded && <textarea rows={2} aria-label={vi ? "Diễn giải" : "Detail"} placeholder={vi ? "Diễn giải (tuỳ chọn)" : "Optional detail"} maxLength={320} value={item.description} onChange={e => edit({description:e.target.value})} />}
+                {item.quote && !item.excluded && <details><summary>{vi ? "Trích dẫn" : "Evidence"}</summary><small>“{item.quote}”</small></details>}
+              </div>;
+            })}
+            <Button type="button" variant="ghost" size="sm" disabled={total >= 48} onClick={() => items([...g.items, { label: "", description: "", origin: sourceOnly ? "source" : "user", quote: "" }])}><Plus />{vi ? "Thêm ý" : "Add item"}</Button>
+          </fieldset>
+        </div>
       </div>;
     })}
-    <Button type="button" variant="outline" disabled={d.sections.length >= 10} onClick={() => sections([...d.sections, {heading:"",kind:"list",visual:"",items:[]}])}><Plus />{vi ? "Thêm nhóm" : "Add group"}</Button>
     {!!d.missing.length && <aside>{vi ? "Cần bổ sung, không in" : "Missing, excluded from print"}<ul>{d.missing.map((v,i) => <li key={i}>{v}</li>)}</ul></aside>}
-    {r.error && r.dirty && <Button type="button" variant="outline" onClick={r.retry}>{vi ? "Thử lưu lại" : "Retry save"}</Button>}
-    <Button type="button" disabled={!d.title.trim() || !!r.busy || r.dirty} onClick={() => void r.run("approve")}>{vi ? "Duyệt & chọn thiết kế" : "Approve & choose design"}</Button>
+    <div className={css.actions}>
+      {r.error && <p role="alert">{r.error}</p>}
+      {r.error && r.dirty && <Button type="button" variant="outline" onClick={r.retry}>{vi ? "Thử lưu lại" : "Retry save"}</Button>}
+      <MobilePreview review={r} />
+      <Button type="button" disabled={!d.title.trim() || !!r.busy || r.dirty} onClick={() => void r.run("approve")}>
+        {r.busy === "approve" ? (vi ? "Đang duyệt…" : "Approving…") : (vi ? "Duyệt & chọn thiết kế" : "Approve & choose design")}<ArrowRight />
+      </Button>
+    </div>
   </fieldset>;
 }
 
 export function DesignHint({ review: r, locked, layouts, choose }: Props & { layouts?: ImageLayout[]; choose: (id:string) => void }) {
-  const groups = r.draft?.sections.filter(g => !g.excluded) ?? [];
+  const groups = r.draft ? included(r.draft) : [];
   const id = groups.length === 1 && groups[0].kind === "process" ? "linear-progression" :
     groups.length === 1 && groups[0].kind === "comparison" ? "binary-comparison" : groups.length > 1 ? "bento-grid" : "hub-spoke";
   const layout = layouts?.find(x => x.id === id);
@@ -141,19 +213,27 @@ export function DesignHint({ review: r, locked, layouts, choose }: Props & { lay
   </div>;
 }
 
-export function ContentPreview({ review: r, design }: { review: Review; design: string }) {
+export function ContentPreview({ review: r, design, mobile }: { review: Review; design?: string; mobile?: boolean }) {
   const d = r.draft;
   if (!d) return null;
-  const selected = d.sections.filter(g => !g.excluded && (g.items.length ? g.items.some(item => !item.excluded) : g.heading))
-    .map(g => ({...g, items:g.items.filter(x => !x.excluded)}));
+  const selected = included(d);
   const count = selected.reduce((n,g) => n + g.items.length,0);
-  return <div className={css.preview}>
-    <p>{r.vi ? "Xem trước nội dung" : "Copy preview"} · {count} {r.vi ? "ý" : "items"}</p>
-    {r.step === "design" && <small>{design}</small>}
+  const labels = [d.title, d.subtitle, ...selected.flatMap(g => [g.heading, ...g.items.flatMap(item => [item.label, item.description])])];
+  const length = Array.from(labels.filter(Boolean).join(" ")).length;
+  return <div className={css.preview} data-testid="content-preview">
+    {!mobile && <h3><FileText size={17} />{r.vi ? "Xem trước nội dung" : "Copy preview"}</h3>}
+    <div className={css.stats} aria-live="polite">
+      {selected.length} {r.vi ? "nhóm" : "groups"} · {count} {r.vi ? "ý" : "items"} · {length.toLocaleString(r.vi ? "vi-VN" : "en-US")} {r.vi ? "ký tự" : "characters"}
+    </div>
+    {r.step === "design" && design && <small>{design}</small>}
     <article>
-      <h2>{d.title}</h2><p>{d.subtitle}</p>
-      {selected.map((g,i) => <section key={i}><h3>{g.heading}</h3>
-        {g.items.map((item,j) => <p key={j}><strong>{g.kind === "process" && (j+1)+". "}{item.label}</strong> {item.description}</p>)}
+      <header><h2>{d.title}</h2>{d.subtitle && <p>{d.subtitle}</p>}</header>
+      {selected.map((g,i) => <section key={i}>
+        {g.heading && <h3>{g.heading}</h3>}
+        {g.items.map((item,j) => <div key={j} className={css.line}>
+          {g.kind === "process" && <span>{j+1}</span>}
+          <p><strong>{item.label}</strong>{item.description && <> {item.label && "— "}{item.description}</>}</p>
+        </div>)}
       </section>)}
     </article>
   </div>;

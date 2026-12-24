@@ -101,6 +101,60 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   expect(calls.filter(x=>x==="generate")).toHaveLength(1);
 });
 
+test("Review | long draft keeps the preview and approval accessible on desktop and mobile", async ({page,baseURL})=>{
+  const route = await setup(page,baseURL);
+  const path = "/api/v1"+route+"/content";
+  const headers = {Origin:baseURL!};
+  const input = {prompt:"Software engineer",language:"vi",source:"",sourceOnly:false};
+  const res = await page.request.post(path+"/analyze",{headers,data:{input,version:0}});
+  const {draft,version} = await res.json();
+  const sections = Array.from({length:5},(_,i)=>({
+    heading:"Group "+(i+1), kind:"list", visual:"",
+    items:Array.from({length:4},(_,j)=>({label:"Item "+i+"-"+j,description:"An editable description",origin:"ai",quote:""}))
+  }));
+  const saved = await page.request.put(path,{headers,data:{version,draft:{...draft,sections}}});
+  expect(saved.status()).toBe(200);
+  await page.setViewportSize({width:1440,height:800});
+  await page.goto(route);
+  const button = (name:RegExp)=>page.getByRole("button",{name}).first();
+  await button(/Duyệt nội dung trước|Review content first/i).click();
+  await button(/Mở lại bản nháp|Reopen draft/i).click();
+  const group = button(/Group 5/);
+  await expect(group).toHaveAttribute("aria-expanded","false");
+  await group.click();
+  await expect(group).toHaveAttribute("aria-expanded","true");
+  await expect(button(/Group 1/)).toHaveAttribute("aria-expanded","false");
+  const approve = button(/Duyệt & chọn thiết kế|Approve & choose design/i);
+  const preview = page.getByTestId("content-preview").first();
+  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+  await expect(preview).toBeInViewport();
+  await expect(approve).toBeInViewport();
+  const last = page.getByTestId("content-include").last();
+  await last.uncheck();
+  await expect(preview).not.toContainText("Item 4-3");
+  await expect(approve).toBeEnabled();
+  await button(/Thêm nhóm|Add group/i).click();
+  const heading = page.getByRole("textbox", {name:/Tên nhóm|Heading/i});
+  await expect(heading).toBeFocused();
+  await heading.fill("Notes");
+  await expect(preview).toContainText("Notes");
+  await expect(approve).toBeEnabled();
+  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+  await page.setViewportSize({width:390,height:844});
+  const open = button(/Xem trước|Preview/i);
+  await expect(open).toBeInViewport();
+  await open.click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("Notes");
+  await expect(modal).toContainText("Item 4-2");
+  await expect(modal).not.toContainText("Item 4-3");
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(approve).toBeInViewport();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test("Quick | original brief reaches image job without analysis", async ({page,baseURL})=>{
   const path=await setup(page,baseURL);
   const calls:string[]=[];

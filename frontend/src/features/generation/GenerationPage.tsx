@@ -195,6 +195,14 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const guided = Boolean(artifactId && !poster && review.step !== "quick");
   const showDesign = !guided || review.step === "design" || review.step === "result";
   const showPreview = guided && (review.step === "review" || review.step === "design");
+  useEffect(() => {
+    if (review.step !== "review" && review.step !== "design") return;
+    const panel = promptPanel.current;
+    if (panel && panel.getBoundingClientRect().top < 0) {
+      panel.scrollIntoView?.({ block: "start" });
+      panel.focus({ preventScroll: true });
+    }
+  }, [review.step]);
   const navigationDirty = review.dirty || generation.promptDirty || editDraftDirty || posterState.dirty;
   const navigationBusy = Boolean(review.busy || posterState.busy || busy || generation.savingPrompt || edit.busy === "uploading" || edit.busy === "submitting");
   const editedJob = edit.job?.status === "succeeded" ? edit.job : undefined;
@@ -396,12 +404,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {isMock && <p className={styles.notice}>{t("mockNotice")}</p>}
                 </>} />
             </div>}
-            <div className={styles.body} hidden={poster}>
+            <div className={styles.body} data-review={guided && review.step === "review"} hidden={poster}>
               <section ref={promptPanel} tabIndex={-1} className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <h2 id="prompt-heading" className={styles.panelHeading}>{!guided ? s("promptHeading") : review.step === "describe" ? (review.vi ? "1 · Mô tả" : "1 · Brief") :
                   review.step === "review" ? (review.vi ? "2 · Duyệt nội dung" : "2 · Review content") :
                   review.step === "design" ? (review.vi ? "3 · Chọn thiết kế" : "3 · Choose design") : (review.vi ? "4 · Kết quả" : "4 · Result")}</h2>
-                {artifactId && !poster && <ReviewMode review={review} locked={locked} />}
+                {artifactId && !poster && review.step !== "review" && <ReviewMode review={review} locked={locked} />}
                 <form onSubmit={event => {
                   event.preventDefault();
                   if (!canGenerate || !showDesign || (guided && !review.saved?.approved)) return;
@@ -431,7 +439,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {guided && <SourceInput review={review} locked={locked} />}
                   </>}
                   {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} />}
-                  {guided && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
+                  {guided && review.step !== "review" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
                   {showDesign && <>
                   {guided && <DesignHint review={review} locked={locked} layouts={capability.layouts}
                     choose={layoutId => generation.setImageDraft({ ...generation.imageDraft, layoutId, variantId: undefined })} />}
@@ -548,7 +556,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
 
               </section>
 
-              <section className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>
+              <section className={styles.resultPanel} data-preview={showPreview} aria-label={showPreview ? (review.vi ? "Xem trước nội dung" : "Copy preview") : undefined} aria-labelledby={showPreview ? undefined : "result-heading"} aria-busy={pending && !pollError}>
                 {showPreview && <ContentPreview review={review} design={[generation.imageDraft.layoutId, generation.imageDraft.styleId, useGpti2Settings && aspectRatio].filter(Boolean).join(" · ")} />}
                 <div hidden={showPreview}>
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
