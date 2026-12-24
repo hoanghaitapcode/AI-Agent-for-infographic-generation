@@ -52,6 +52,8 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
     if (!item || item.projectId !== projectId || typeof item.targetId !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.targetId) ||
         typeof item.prompt !== "string" || !item.prompt.trim() || promptLength(item.prompt) > PROMPT_MAX_LENGTH ||
+        (item.contentMode !== undefined && item.contentMode !== "quick" && item.contentMode !== "guided") ||
+        (item.contentMode === "guided" && (!Number.isSafeInteger(item.contentVersion) || item.contentVersion < 1)) ||
         (item.locale !== undefined && item.locale !== "vi" && item.locale !== "en") ||
         (item.analysisId !== undefined && (typeof item.analysisId !== "string" || !UUID_PATTERN.test(item.analysisId))) ||
         !Number.isInteger(item.baseRevision) || item.baseRevision < 1 ||
@@ -62,7 +64,7 @@ function readAttempt(value: string | null, projectId: string): Attempt | null {
     if (imageBilling === null) return null;
     return { projectId, targetId: item.targetId, prompt: item.prompt, ...selectionOf(item), baseRevision: item.baseRevision,
       idempotencyKey: item.idempotencyKey, jobId: item.jobId,
-      locale: item.locale, analysisId: item.analysisId,
+      locale: item.locale, analysisId: item.analysisId, contentMode: item.contentMode, contentVersion: item.contentVersion,
       providerJobId: typeof item.providerJobId === "string" ? item.providerJobId : undefined,
       size: typeof item.size === "string" ? item.size : undefined,
       quality: typeof item.quality === "string" ? item.quality : undefined,
@@ -83,6 +85,7 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
     quality: frozen.quality,
     locale: frozen.locale,
     analysisId: frozen.analysisId,
+    contentMode: frozen.contentMode, contentVersion: frozen.contentVersion,
     ...(frozen.imageBilling ? { imageBilling: frozen.imageBilling } : {}),
   };
 }
@@ -544,6 +547,7 @@ export function useImageGeneration(
           // describe the artwork and intentionally reserve blank space for text.
           locale: options?.background ? undefined : options?.locale,
           analysisId: options?.background ? undefined : options?.analysisId,
+          contentMode: options?.contentMode, contentVersion: options?.contentVersion,
           imageBilling: immutableImageBilling(options?.imageBilling),
         };
         setJob(null);

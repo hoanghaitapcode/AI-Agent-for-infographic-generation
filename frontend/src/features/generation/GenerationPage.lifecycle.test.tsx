@@ -45,15 +45,19 @@ const promptInput = () => screen.getByLabelText("Bạn muốn tạo hình ảnh 
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
-it("studio: a hung prompt enhancement releases controls at 15s and preserves the idea", async () => {
-  await setup(() => new Promise(() => {}));
+it("studio: a hung content analysis releases controls at 45s and preserves the idea", async () => {
+  const view = await setup(async req => req.path.endsWith("/content")
+    ? Response.json({ version: 0, draft: {} }) : new Promise(() => {}));
   fireEvent.change(promptInput(), { target: { value: "Keep my coastal town" } });
-  fireEvent.click(screen.getByRole("button", { name: /Tinh chỉnh bằng AI/ }));
-  await tick(14999);
+  fireEvent.click(screen.getByRole("button", { name: /Duyệt nội dung trước/ }));
+  await tick(0);
+  fireEvent.click(screen.getByRole("button", { name: /Tạo bản nháp/ }));
+  await tick(44999);
   expect(promptInput().disabled).toBe(true);
   await tick(1);
   expect(promptInput().disabled).toBe(false);
   expect(promptInput().value).toBe("Keep my coastal town");
+  expect(view.calls.filter(req => req.path.endsWith("/content/analyze"))).toHaveLength(1);
 });
 
 it("studio: uncertain enqueue times out at 15s and retries the identical request without another document write", async () => {

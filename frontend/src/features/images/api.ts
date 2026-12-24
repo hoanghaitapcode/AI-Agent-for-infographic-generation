@@ -23,6 +23,8 @@ export type GenerateOptions = {
   imageBilling?: ImageBilling;
   locale?: "vi" | "en";
   analysisId?: string;
+  contentMode?: "quick" | "guided";
+  contentVersion?: number;
 };
 
 export type GenerateJobRequest = LayoutSelection & GenerateOptions & {
@@ -91,6 +93,7 @@ export type JobResponse = {
 };
 
 export type JobStatusResponse = {
+  compiledPrompt?: string;
   jobId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   projectId: string;
