@@ -1,0 +1,154 @@
+package images
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"infocraft.local/api/internal/layouts"
+	"io"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+//go:embed content_editor.md
+var editorialInstructions string
+
+type contentInput struct {
+	Prompt     string `json:"prompt"`
+	Source     string `json:"source"`
+	Language   string `json:"language"`
+	SourceOnly bool   `json:"sourceOnly"`
+}
+type contentDraft struct {
+	Title    string           `json:"title"`
+	Subtitle string           `json:"subtitle"`
+	Audience string           `json:"audience"`
+	Goal     string           `json:"goal"`
+	Hero     string           `json:"hero"`
+	Sections []contentSection `json:"sections"`
+	Missing  []string         `json:"missing"`
+}
+type contentSection struct {
+	Heading  string        `json:"heading"`
+	Kind     string        `json:"kind"`
+	Visual   string        `json:"visual"`
+	Excluded bool          `json:"excluded,omitempty"`
+	Items    []contentItem `json:"items"`
+}
+type contentItem struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Origin      string `json:"origin"`
+	Quote       string `json:"quote"`
+	Excluded    bool   `json:"excluded,omitempty"`
+}
+
+var sectionKinds = []string{"definition", "list", "icon_grid", "process", "comparison"}
+
+func editorialSchema() map[string]any {
+	type schema = map[string]any
+	str := schema{"type": "string"}
+	object := func(fields schema) schema {
+		keys := make([]string, 0, len(fields))
+		for k := range fields {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		return schema{"type": "object", "properties": fields, "required": keys}
+	}
+	array := func(item schema) schema { return schema{"type": "array", "items": item} }
+	item := object(schema{"label": str, "description": str, "quote": str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}}})
+	section := object(schema{"heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
+	return object(schema{"title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": array(section), "missing": array(str)})
+}
+
+func (in contentInput) valid() bool {
+	return (in.Language == "vi" || in.Language == "en") && (in.Source != "" || in.Prompt != "" && !in.SourceOnly) && utf8.RuneCountInString(in.Prompt) <= layouts.MaxPromptChars && utf8.RuneCountInString(in.Source) <= 24000 && !strings.ContainsRune(in.Prompt+in.Source, 0)
+}
+
+func (d contentDraft) valid(in contentInput, final bool) bool {
+	fits := func(s string, n int) bool { return !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= n }
+	printable := func(s string, n int) bool { return fits(s, n) && (!in.SourceOnly || strings.Contains(in.Source, s)) }
+	if d.Sections == nil || d.Missing == nil || len(d.Sections) > 10 || len(d.Missing) > 12 || final && strings.TrimSpace(d.Title) == "" || !printable(d.Title, 160) || !printable(d.Subtitle, 240) || !fits(d.Hero, 600) || !fits(d.Goal, 400) || !fits(d.Audience, 240) {
+		return false
+	}
+	for _, s := range d.Missing {
+		if !fits(s, 400) {
+			return false
+		}
+	}
+	count := 0
+	for _, s := range d.Sections {
+		count += len(s.Items)
+		if count > 48 || s.Items == nil || !slices.Contains(sectionKinds, s.Kind) || !fits(s.Visual, 400) || !printable(s.Heading, 120) {
+			return false
+		}
+		for _, i := range s.Items {
+			if !printable(i.Label, 160) || !printable(i.Description, 320) || !fits(i.Quote, 1000) || final && !s.Excluded && !i.Excluded && strings.TrimSpace(i.Label) == "" {
+				return false
+			}
+			if in.SourceOnly && (i.Origin != "source" || !strings.Contains(i.Quote, i.Label) || !strings.Contains(i.Quote, i.Description)) {
+				return false
+			}
+			switch i.Origin {
+			case "source":
+				if strings.TrimSpace(i.Quote) == "" || !strings.Contains(in.Source, i.Quote) {
+					return false
+				}
+			case "user":
+				if i.Quote != "" && !strings.Contains(in.Prompt, i.Quote) {
+					return false
+				}
+			case "ai":
+				if i.Quote != "" {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (contentDraft, error) {
+	input, err := json.Marshal(in)
+	if err != nil {
+		return contentDraft{}, err
+	}
+	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": editorialSchema(), "maxOutputTokens": 8192}
+	if g != nil && strings.HasPrefix(g.cfg.Model, "gemini-3.") {
+		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
+	}
+	raw, err := g.structuredJSON(ctx, editorialInstructions, string(input), config)
+	if err != nil {
+		return contentDraft{}, err
+	}
+	var draft contentDraft
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&draft) != nil || decoder.Decode(new(any)) != io.EOF || !draft.valid(in, true) {
+		return contentDraft{}, errors.New("invalid content draft")
+	}
+	return draft, nil
+}
+
+// Local providers use input excerpts so the review path works without Gemini.
+func mockContent(in contentInput) contentDraft {
+	text, origin := in.Prompt, "user"
+	if in.Source != "" {
+		text, origin = in.Source, "source"
+	}
+	items := []contentItem{}
+	for _, word := range strings.Fields(text) {
+		if len(items) == 8 {
+			break
+		}
+		label := string([]rune(word)[:min(80, utf8.RuneCountInString(word))])
+		items = append(items, contentItem{Label: label, Origin: origin, Quote: label})
+	}
+	title := string([]rune(text)[:min(80, utf8.RuneCountInString(text))])
+	return contentDraft{Title: title, Sections: []contentSection{{Kind: "list", Items: items}}, Missing: []string{}}
+}

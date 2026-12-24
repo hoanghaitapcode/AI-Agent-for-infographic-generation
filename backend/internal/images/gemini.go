@@ -154,13 +154,17 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 // GenerateDesignJSON uses one call to the configured text model. Unlike
 // Enhance, a partial reply or model fallback must never become a design.
 func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input string) (string, error) {
+	return g.structuredJSON(ctx, system, input, map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 8192})
+}
+
+func (g *GeminiEnhancer) structuredJSON(ctx context.Context, system, input string, config map[string]any) (string, error) {
 	if g == nil || strings.TrimSpace(g.cfg.APIKey) == "" {
 		return "", ErrGeminiKeyMissing
 	}
 	result, err := g.request(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: system}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{Text: input}}}},
-		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 8192},
+		Config:   config,
 	})
 	if err != nil {
 		return "", err
