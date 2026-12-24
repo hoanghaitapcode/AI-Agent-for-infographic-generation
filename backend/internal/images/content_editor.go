@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"infocraft.local/api/internal/designplanner"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/promptpipeline"
 )
@@ -24,15 +25,17 @@ type contentInput struct {
 	SourceOnly bool   `json:"sourceOnly"`
 }
 type contentDraft struct {
-	Title    string           `json:"title"`
-	Subtitle string           `json:"subtitle"`
-	Audience string           `json:"audience"`
-	Goal     string           `json:"goal"`
-	Hero     string           `json:"hero"`
-	Sections []contentSection `json:"sections"`
-	Missing  []string         `json:"missing"`
+	Intent   *designplanner.Intent `json:"designIntent,omitempty"`
+	Title    string                `json:"title"`
+	Subtitle string                `json:"subtitle"`
+	Audience string                `json:"audience"`
+	Goal     string                `json:"goal"`
+	Hero     string                `json:"hero"`
+	Sections []contentSection      `json:"sections"`
+	Missing  []string              `json:"missing"`
 }
 type contentSection struct {
+	Priority string        `json:"priority,omitempty"`
 	Heading  string        `json:"heading"`
 	Kind     string        `json:"kind"`
 	Visual   string        `json:"visual"`
@@ -62,8 +65,12 @@ func editorialSchema() map[string]any {
 	}
 	array := func(item schema) schema { return schema{"type": "array", "items": item} }
 	item := object(schema{"label": str, "description": str, "quote": str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}}})
-	section := object(schema{"heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
-	return object(schema{"title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": array(section), "missing": array(str)})
+	intent := schema{}
+	for key, values := range designplanner.Vocabulary {
+		intent[key] = schema{"type": "string", "enum": strings.Fields(values)}
+	}
+	section := object(schema{"priority": schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
+	return object(schema{"designIntent": object(intent), "title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": array(section), "missing": array(str)})
 }
 
 func (in contentInput) valid() bool {
@@ -79,6 +86,9 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 		return s == "" || (promptpipeline.ValidSource(s) && utf8.RuneCountInString(s) <= n)
 	}
 	printable := func(s string, n int) bool { return fits(s, n) && (!in.SourceOnly || strings.Contains(in.Source, s)) }
+	if d.Intent != nil && !d.Intent.Valid() {
+		return false
+	}
 	if d.Sections == nil || d.Missing == nil || len(d.Sections) > 10 || len(d.Missing) > 12 ||
 		final && strings.TrimSpace(d.Title) == "" || !printable(d.Title, 160) || !printable(d.Subtitle, 240) ||
 		!fits(d.Hero, 600) || !fits(d.Goal, 400) || !fits(d.Audience, 240) {
@@ -91,6 +101,9 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 	}
 	count := 0
 	for _, s := range d.Sections {
+		if s.Priority != "" && !slices.Contains([]string{"high", "medium", "low"}, s.Priority) {
+			return false
+		}
 		count += len(s.Items)
 		if count > 48 || s.Items == nil || !slices.Contains(sectionKinds, s.Kind) || !fits(s.Visual, 400) || !printable(s.Heading, 120) {
 			return false
