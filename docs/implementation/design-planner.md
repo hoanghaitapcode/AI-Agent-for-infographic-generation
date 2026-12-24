@@ -1,5 +1,29 @@
 # Design Planner trong Guided
 
+## Kiểm tra độ bao phủ sau Phase 5
+
+Gemini nhận thêm hướng dẫn trong system prompt và trường description của JSON Schema. Mỗi nhãn nên diễn đạt được một ý. Với chủ đề nghề nghiệp tổng quát có đủ thông tin, ưu tiên năm góc nhìn gồm nhiệm vụ, kỹ năng, công cụ, nơi làm việc và lộ trình khả thi. Chỉ bổ sung mô tả khi cần. Số nhóm là hướng dẫn biên tập. Luồng chỉ dùng trích dẫn, nguồn ít thông tin và yêu cầu hẹp vẫn có thể trả về ít nhóm hơn.
+
+Thử cùng 5 chủ đề tiếng Việt ở mức standard, 16:9, Gemini 3.1 Flash Lite. Lượt đầu chỉ chỉnh prompt cho kết quả 4–5 nhóm, bốn nghề thiếu nơi làm việc. Sau khi bổ sung hướng dẫn ngay trong schema, cả 5 nghề có đủ 5 nhóm. Mỗi chủ đề lấy một bản nháp hợp lệ. Lượt Kế toán được thử lại sau HTTP 503. Sản phẩm vẫn dùng một lần gọi cho mỗi yêu cầu phân tích.
+
+| Chủ đề | Ý Phase 5 → mới | Ký tự Phase 5 → mới |
+|---|---:|---:|
+| Software Engineer | 9 → 15 | 789 → 499 |
+| Data Analyst | 7 → 17 | 664 → 552 |
+| Graphic Designer | 9 → 15 | 546 → 662 |
+| Digital Marketing | 8 → 16 | 634 → 547 |
+| Accountant | 6 → 13 | 405 → 764 |
+
+Số ý tính theo item. Một item có thể gộp nhiều thông tin. Hai mẫu vượt mục tiêu mềm 650 ký tự. Mẫu Kế toán có mô tả cho tất cả 13 ý. Cần kiểm tra cả độ cụ thể, sự trùng lặp và nguồn khi duyệt.
+
+### Ma trận ảnh 3 × 3
+
+Chủ đề riêng cho ma trận là quy trình phát triển phần mềm. Cùng một bản tiếng Việt với 5 giai đoạn, 10 ý và 696 ký tự. Khi các giai đoạn có danh sách con, Planner giữ thứ tự sequence hoặc timeline ở cấp trang. Chỉ còn một danh sách thông thường thì không suy diễn nó thành quy trình. TestSequenceAcrossGroups kiểm tra trường hợp này.
+
+Ghép Bento Grid, Hub Spoke, Linear Progression (process) với Corporate Memphis, Hand Drawn Edu và Claymation. Kiểm tra cả chín prompt có cùng TEXT LABELS và không bị chuyển về chế độ chỉ gợi hình thức. Mỗi cặp thử một lần với GPT Image 2 Low, 2560 × 1440. Đối chiếu thứ tự 1–5, nhãn hành động và kết quả, đường dẫn thị giác, khả năng đọc và mức độ giữ phong cách. Đây là thử nghiệm một chủ đề, chưa đo mức dao động giữa các lượt cùng cặp. Báo cáo và ảnh gốc ở `output/coverage-matrix/index.html` ngoài Git.
+
+Chín ảnh hoàn tất ở giá 50đ mỗi ảnh, tổng 450đ. GPTi2 xác nhận lượt lỗi quá tải của Bento Grid × Hand Drawn Edu không tính phí trước khi thử lại. Linear Progression giữ cả năm cột ngang qua ba phong cách. Bento Grid thay đổi giữa 2+3 và 3+2. Hub Spoke có năm nhánh theo chiều kim đồng hồ, bản Hand Drawn Edu vẽ sai nhãn “Rà soát lỗi” dù prompt đúng. Chưa kiểm từng ký tự trên cả chín ảnh.
+
 ## Phase 1–5 · Kiểm soát tính nhất quán
 
 Phần này mô tả phiên bản sau DP10. Các mốc DP bên dưới ghi lại bản trước thay đổi.
