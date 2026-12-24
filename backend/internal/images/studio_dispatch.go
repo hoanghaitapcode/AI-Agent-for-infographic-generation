@@ -3,10 +3,11 @@ package images
 import (
 	"context"
 	"fmt"
-	"infocraft.local/api/internal/platform/httpapi"
-	"infocraft.local/api/internal/promptpipeline"
 	"net/http"
 	"strings"
+
+	"infocraft.local/api/internal/platform/httpapi"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k contentScope, req GenerateImageReq) *promptpipeline.PromptDesign {
@@ -14,7 +15,7 @@ func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k con
 		httpapi.Error(w, 400, "design_content_invalid", "Invalid Studio request.")
 		return nil
 	}
-	if k.artifact == "" || req.AnalysisID != "" {
+	if k.artifact == "" || (req.ContentMode == "guided" && req.AnalysisID != "") {
 		return invalid()
 	}
 	aspect := imageAspectRatio(req.Size)
@@ -29,7 +30,15 @@ func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k con
 		return &promptpipeline.PromptDesign{StudioPrompt: fmt.Sprintf("Create one finished infographic. Use concise, legible copy in %s unless the request specifies another language. Preserve names and numbers. Avoid unsupported claims. Canvas: %s.\n%s\n%s\nUser request:\n%s", req.Locale, aspect, req.LayoutGuidance(), req.StyleGuidance(), req.Prompt)}
 	case "guided":
 		snap, err := s.load(ctx, k)
-		if err != nil || !snap.Approved || req.ContentVersion != snap.Version || (snap.Input.Prompt != "" && snap.Input.Prompt != strings.TrimSpace(req.Prompt)) || (snap.Input.Prompt == "" && snap.Draft.Title != strings.TrimSpace(req.Prompt)) {
+		if err != nil {
+			httpapi.Error(w, 503, "content_unavailable", "Cannot read approved content.")
+			return nil
+		}
+		expected := snap.Input.Prompt
+		if expected == "" {
+			expected = snap.Draft.Title
+		}
+		if !snap.Approved || req.ContentVersion != snap.Version || strings.TrimSpace(expected) != strings.TrimSpace(req.Prompt) {
 			staleContent(w)
 			return nil
 		}

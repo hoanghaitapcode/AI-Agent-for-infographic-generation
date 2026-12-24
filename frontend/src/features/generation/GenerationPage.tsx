@@ -413,7 +413,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   void generation.generate({
                     locale,
                     ...(guided ? { contentMode: "guided", contentVersion: review.saved?.version } :
-                      artifactId && !suggestions.review ? { contentMode: "quick" } : { analysisId: suggestions.review?.analysisId }),
+                      { contentMode: artifactId ? "quick" : undefined, analysisId: suggestions.review?.analysisId }),
                     ...(useGpti2Settings ? { size: currentSize, quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });
@@ -427,6 +427,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
+                  {guided && capability.providerMode === "mock" && <p className={styles.notice}>{review.vi ? "Chế độ thử nghiệm dùng dữ liệu mẫu để kiểm tra thao tác. Gemini chưa được gọi." : "Mock mode uses sample copy. Gemini is not called."}</p>}
                   {guided && <SourceInput review={review} locked={locked} />}
                   </>}
                   {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} />}

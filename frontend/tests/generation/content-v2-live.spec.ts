@@ -12,6 +12,8 @@ async function setup(page:Page,baseURL?:string) {
   };
   const user = {email:randomUUID()+"@example.com", password:"Test!"+randomUUID(), displayName:"Studio QA"};
   await post("auth/register",user);
+  const caps = await page.request.get("/api/v1/capabilities");
+  expect((await caps.json()).providerMode).toBe("mock");
   const pid = (await post("projects",{name:"Content QA"})).project.id;
   const aid = (await post("projects/"+pid+"/artifacts",{name:"Content QA"})).artifact.id;
   const path = "/projects/"+pid+"/artifacts/"+aid;
@@ -33,7 +35,18 @@ test("API | source, cache, approval, stale tab and isolation",async({page,baseUR
   expect((await post('/approve',{version,draft})).status()).toBe(409);
   expect((await post('/approve',{version:version+1,draft:{...draft,title:"invented"}})).status()).toBe(422);
   const approved=await post('/approve',{version:version+1,draft:{...draft,sections:[]}});
-  expect((await approved.json()).approved).toBe(true);
+  const confirmed = await approved.json();
+  expect(confirmed.approved).toBe(true);
+  const changed = await page.request.put(path,{headers,data:{version:confirmed.version,draft}});
+  const current = await changed.json();
+  expect(current.approved).toBe(false);
+  for (const contentVersion of [confirmed.version,current.version]) {
+    const rejected=await page.request.post(path.replace(/content$/, "images/generate"),{headers,data:{
+      targetId:"image",baseRevision:1,prompt:input.prompt,contentMode:"guided",contentVersion,
+    }});
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.text()).toContain("content_changed");
+  }
   const other=await browser.newPage({baseURL});
   try {
     await setup(other,baseURL);
@@ -65,6 +78,12 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await expect(title).toHaveValue("Kỹ sư phần mềm");
   await expect(page.getByTestId("content-include").nth(1)).not.toBeChecked();
   await button(/Duyệt & chọn thiết kế|Approve & choose design/i).click();
+  await button(/Sửa nội dung|Edit content/i).click();
+  await page.getByTestId("content-subtitle").fill("Từ yêu cầu đến triển khai");
+  await expect(page.getByTestId("content-saved")).toBeVisible();
+  await button(/Duyệt & chọn thiết kế|Approve & choose design/i).click();
+  await page.locator("#generation-aspect-ratio").selectOption("16:9");
+  await page.getByLabel(/Bố cục infographic|Infographic layout/i).first().selectOption("bento-grid");
   await page.getByTestId("content-generate").click();
   const download=page.locator("a[download]").first();
   await expect(download).toBeVisible({timeout:40000});
@@ -73,7 +92,50 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await button(/Xem prompt gửi model|View model prompt/i).click();
   const prompt=page.getByTestId("content-compiled");
   await expect(prompt).toContainText("Thiết kế API");
+  await expect(prompt).toContainText("Từ yêu cầu đến triển khai");
+  await expect(prompt).toContainText("Canvas: 16:9");
+  await expect(prompt).toContainText("Layout: bento-grid");
+  expect(calls.filter(x=>["enhance-prompt","suggest-designs","suggest-layouts"].includes(x))).toHaveLength(0);
   await expect(prompt).not.toContainText(excluded);
   expect(calls.filter(x=>x==="analyze")).toHaveLength(1);
   expect(calls.filter(x=>x==="generate")).toHaveLength(1);
+});
+
+test("Quick | original brief reaches image job without analysis", async ({page,baseURL})=>{
+  const path=await setup(page,baseURL);
+  const calls:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST")calls.push(new URL(r.url()).pathname.split("/").pop()!)});
+  await page.goto(path);
+  const brief="Explain the lifecycle of a pull request";
+  await page.locator("#generation-prompt").fill(brief);
+  await page.getByTestId("content-generate").click();
+  await page.getByRole("button",{name:/Xem prompt gửi model|View model prompt/i}).click();
+  await expect(page.getByTestId("content-compiled")).toContainText(brief);
+  expect(calls.filter(x=>["analyze","enhance-prompt","suggest-designs","suggest-layouts"].includes(x))).toHaveLength(0);
+  expect(calls.filter(x=>x==="generate")).toHaveLength(1);
+});
+
+test("Source only | reject invented title, approve just the title on mobile",async({page,baseURL})=>{
+  const path=await setup(page,baseURL);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(path);
+  const button=(name:RegExp)=>page.getByRole("button",{name}).first();
+  await button(/Duyệt nội dung trước|Review content first/i).click();
+  await page.getByLabel(/Văn bản nguồn|Source text/i).fill("API design for teams");
+  await page.getByLabel(/Chỉ trích nguyên văn|Use only verbatim/i).check();
+  await button(/Tạo bản nháp|Create draft/i).click();
+  const title=page.getByTestId("content-title");
+  await title.fill("Invented");
+  await expect(page.getByText(/Kiểm tra tiêu đề|Check title/i)).toBeVisible();
+  await title.fill("API design");
+  await page.getByLabel(/Dùng nhóm|Include group/i).first().uncheck();
+  await expect(page.getByTestId("content-saved")).toBeVisible();
+  await expect(page.getByTestId("content-generate")).toHaveCount(0);
+  await button(/Duyệt & chọn thiết kế|Approve & choose design/i).click();
+  await page.getByTestId("content-generate").click();
+  await button(/Xem prompt gửi model|View model prompt/i).click();
+  const prompt=page.getByTestId("content-compiled");
+  await expect(prompt).toContainText("API design");
+  await expect(prompt).not.toContainText("for teams");
+  await expect(prompt).not.toContainText("Invented");
 });

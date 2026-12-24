@@ -75,6 +75,7 @@ type Querier interface {
 	GetProjectByIDAndOwner(ctx context.Context, arg GetProjectByIDAndOwnerParams) (Project, error)
 	GetProjectPreview(ctx context.Context, arg GetProjectPreviewParams) ([]byte, error)
 	GetSessionWithUserByTokenHash(ctx context.Context, tokenHash string) (GetSessionWithUserByTokenHashRow, error)
+	GetStudioContent(ctx context.Context, arg GetStudioContentParams) (GetStudioContentRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	HeartbeatPlanningJob(ctx context.Context, arg HeartbeatPlanningJobParams) (int64, error)
@@ -122,6 +123,7 @@ type Querier interface {
 	SetGenerationBatchStatus(ctx context.Context, arg SetGenerationBatchStatusParams) (GenerationBatch, error)
 	SetUserPasswordHash(ctx context.Context, arg SetUserPasswordHashParams) error
 	StageJobResult(ctx context.Context, arg StageJobResultParams) (Job, error)
+	StoreStudioContent(ctx context.Context, arg StoreStudioContentParams) (int64, error)
 	SucceedPlanningAnalysis(ctx context.Context, arg SucceedPlanningAnalysisParams) (int64, error)
 	SucceedPlanningOutline(ctx context.Context, arg SucceedPlanningOutlineParams) (int64, error)
 	TouchProject(ctx context.Context, id pgtype.UUID) error

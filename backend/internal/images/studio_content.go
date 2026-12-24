@@ -2,6 +2,7 @@ package images
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
@@ -39,21 +41,35 @@ func (s studioContent) load(ctx context.Context, key contentScope) (contentSnaps
 	if s.pool == nil {
 		return snap, errors.New("no content store")
 	}
-	err := s.pool.QueryRow(ctx, `SELECT COALESCE(c.version,0),COALESCE(c.approved,false),COALESCE(c.input,'{}'),COALESCE(c.draft,'{}')
- FROM documents d JOIN projects p ON p.id=d.project_id
- LEFT JOIN studio_content c ON c.artifact_id=d.id AND c.project_id=p.id AND c.owner_id=p.owner_id
- WHERE p.owner_id=$1 AND p.id=$2 AND d.id=$3`, key.owner, key.project, key.artifact).Scan(&snap.Version, &snap.Approved, &snap.Input, &snap.Draft)
+	row, err := dbgen.New(s.pool).GetStudioContent(ctx, dbgen.GetStudioContentParams{
+		OwnerID: key.owner, ProjectID: key.project, ArtifactID: key.artifact,
+	})
+	if err != nil {
+		return snap, err
+	}
+	snap.Version, snap.Approved = row.Version, row.Approved
+	if err = json.Unmarshal(row.Input, &snap.Input); err != nil {
+		return snap, err
+	}
+	err = json.Unmarshal(row.Draft, &snap.Draft)
 	return snap, err
 }
 
 func (s studioContent) store(ctx context.Context, k contentScope, snap *contentSnapshot) error {
-	// Never keep a database transaction open across the model call.
-	return s.pool.QueryRow(ctx, `INSERT INTO studio_content(owner_id,project_id,artifact_id,version,input,draft,approved)
- SELECT $1,$2,$3,1,$4,$5,$6 WHERE $7::bigint=0 OR EXISTS (
- SELECT 1 FROM studio_content WHERE owner_id=$1 AND project_id=$2 AND artifact_id=$3 AND version=$7)
- ON CONFLICT(owner_id,project_id,artifact_id) DO UPDATE
- SET version=studio_content.version+1,input=excluded.input,draft=excluded.draft,approved=excluded.approved,updated_at=now()
- WHERE studio_content.version=$7 RETURNING version`, k.owner, k.project, k.artifact, snap.Input, snap.Draft, snap.Approved, snap.Version).Scan(&snap.Version)
+	// Compare versions in the write itself. Never hold a transaction open across Gemini.
+	input, err := json.Marshal(snap.Input)
+	if err != nil {
+		return err
+	}
+	draft, err := json.Marshal(snap.Draft)
+	if err != nil {
+		return err
+	}
+	snap.Version, err = dbgen.New(s.pool).StoreStudioContent(ctx, dbgen.StoreStudioContentParams{
+		OwnerID: k.owner, ProjectID: k.project, ArtifactID: k.artifact,
+		ExpectedVersion: snap.Version, Input: input, Draft: draft, Approved: snap.Approved,
+	})
+	return err
 }
 
 func staleContent(w http.ResponseWriter) {

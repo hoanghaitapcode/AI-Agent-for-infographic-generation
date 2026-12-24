@@ -289,6 +289,17 @@ type Session struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type StudioContent struct {
+	OwnerID    pgtype.UUID        `json:"owner_id"`
+	ProjectID  pgtype.UUID        `json:"project_id"`
+	ArtifactID pgtype.UUID        `json:"artifact_id"`
+	Version    int64              `json:"version"`
+	Input      []byte             `json:"input"`
+	Draft      []byte             `json:"draft"`
+	Approved   bool               `json:"approved"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
 type User struct {
 	ID           pgtype.UUID        `json:"id"`
 	Email        string             `json:"email"`

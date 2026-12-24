@@ -5,12 +5,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"infocraft.local/api/internal/layouts"
-	"infocraft.local/api/internal/promptpipeline"
 	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 //go:embed content_editor.md
@@ -66,13 +67,21 @@ func editorialSchema() map[string]any {
 }
 
 func (in contentInput) valid() bool {
-	return (in.Source == "" || promptpipeline.ValidSource(in.Source)) && (in.Prompt == "" || promptpipeline.ValidSource(in.Prompt)) && (in.Language == "vi" || in.Language == "en") && (in.Source != "" || in.Prompt != "" && !in.SourceOnly) && utf8.RuneCountInString(in.Prompt) <= layouts.MaxPromptChars && utf8.RuneCountInString(in.Source) <= 24000 && !strings.ContainsRune(in.Prompt+in.Source, 0)
+	return (in.Source == "" || promptpipeline.ValidSource(in.Source)) &&
+		(in.Prompt == "" || promptpipeline.ValidSource(in.Prompt)) &&
+		(in.Language == "vi" || in.Language == "en") &&
+		(in.Source != "" || in.Prompt != "" && !in.SourceOnly) &&
+		utf8.RuneCountInString(in.Prompt) <= layouts.MaxPromptChars
 }
 
 func (d contentDraft) valid(in contentInput, final bool) bool {
-	fits := func(s string, n int) bool { return !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= n }
+	fits := func(s string, n int) bool {
+		return s == "" || (promptpipeline.ValidSource(s) && utf8.RuneCountInString(s) <= n)
+	}
 	printable := func(s string, n int) bool { return fits(s, n) && (!in.SourceOnly || strings.Contains(in.Source, s)) }
-	if d.Sections == nil || d.Missing == nil || len(d.Sections) > 10 || len(d.Missing) > 12 || final && strings.TrimSpace(d.Title) == "" || !printable(d.Title, 160) || !printable(d.Subtitle, 240) || !fits(d.Hero, 600) || !fits(d.Goal, 400) || !fits(d.Audience, 240) {
+	if d.Sections == nil || d.Missing == nil || len(d.Sections) > 10 || len(d.Missing) > 12 ||
+		final && strings.TrimSpace(d.Title) == "" || !printable(d.Title, 160) || !printable(d.Subtitle, 240) ||
+		!fits(d.Hero, 600) || !fits(d.Goal, 400) || !fits(d.Audience, 240) {
 		return false
 	}
 	for _, s := range d.Missing {
@@ -89,6 +98,9 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 		for _, i := range s.Items {
 			if !printable(i.Label, 160) || !printable(i.Description, 320) || !fits(i.Quote, 1000) || final && !s.Excluded && !i.Excluded && strings.TrimSpace(i.Label) == "" {
 				return false
+			}
+			if !final && i.Label == "" && i.Description == "" && i.Quote == "" && i.Origin == "source" {
+				continue
 			}
 			if in.SourceOnly && (i.Origin != "source" || !strings.Contains(i.Quote, i.Label) || !strings.Contains(i.Quote, i.Description)) {
 				return false
