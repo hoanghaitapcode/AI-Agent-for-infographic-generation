@@ -1,14 +1,16 @@
 import { useEffect, useState, useEffectEvent } from "react";
 import { boundedImageRequest } from "@/features/images/request-lifetime";
+import type { AspectRatio } from "@/features/images/sizes";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { APIError, readJsonObject, requestJson } from "@/lib/api/client";
 
 type Language = "vi" | "en";
-type Input = { prompt: string; source: string; language: Language; sourceOnly: boolean };
+type Detail = "brief" | "standard" | "detailed";
+type Input = { prompt: string; source: string; language: Language; sourceOnly: boolean; aspect?: AspectRatio; detail?: Detail };
 export type Item = { label: string; description: string; origin: "ai" | "source" | "user"; quote: string; excluded?: boolean };
 export type Group = { priority?: "high" | "medium" | "low"; heading: string; visual: string; kind: string; items: Item[]; excluded?: boolean };
 export type Draft = { designIntent?: Record<string,string>; title: string; subtitle: string; hero: string; audience: string; goal: string; sections: Group[]; missing: string[] };
-type Snapshot = { version: number; approved: boolean; input: Input; draft: Draft };
+type Snapshot = { version: number; approved: boolean; input: Input; draft: Draft; targetCharacters?: number };
 
 function readSnapshot(raw: unknown) {
   const data = readJsonObject(raw);
@@ -20,28 +22,31 @@ function readSnapshot(raw: unknown) {
 }
 
 export function useContentReview(project: string, artifact: string | undefined, scope: number | null,
-  locale: Language, prompt: string, setPrompt: (value: string) => void) {
+  locale: Language, prompt: string, setPrompt: (value: string) => void, aspect?: AspectRatio, restoreAspect?: (aspect: AspectRatio)=>void) {
   const path = "/api/v1/projects/" + project + "/artifacts/" + artifact + "/content";
   const [owner, setOwner] = useState(scope);
   const [step, setStep] = useState<"quick" | "describe" | "review" | "design" | "result">("quick");
   const [source, setSource] = useState("");
   const [language, setLanguage] = useState(locale);
   const [sourceOnly, setSourceOnly] = useState(false);
+  const [detail, setDetail] = useState<Detail>("standard");
   const [saved, setSaved] = useState<Snapshot>();
   const [draft, setDraft] = useState<Draft>();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const vi = locale === "vi";
-  const input = { prompt: prompt.trim(), source: source.trim(), language, sourceOnly };
+  const input = { prompt: prompt.trim(), source: source.trim(), language, sourceOnly, detail, aspect };
   const same = Boolean(saved?.version && saved.input.prompt === input.prompt && saved.input.source === input.source &&
-    saved.input.sourceOnly === sourceOnly && saved.input.language === language);
+    saved.input.sourceOnly === sourceOnly && saved.input.language === language &&
+    (saved.input.detail ?? "standard") === detail && (!saved.input.aspect || saved.input.aspect === aspect));
 
   if (owner !== scope) {
     setOwner(scope);
     setStep("quick");
     setSource("");
     setSourceOnly(false);
+    setDetail("standard");
     setSaved(undefined);
     setDraft(undefined);
     setDirty(false);
@@ -84,6 +89,8 @@ export function useContentReview(project: string, artifact: string | undefined, 
     setSource(saved.input.source);
     setLanguage(saved.input.language);
     setSourceOnly(saved.input.sourceOnly);
+    setDetail(saved.input.detail ?? "standard");
+    if (saved.input.aspect) restoreAspect?.(saved.input.aspect);
     setDraft(saved.draft);
     setDirty(false);
     setError("");
@@ -119,7 +126,7 @@ export function useContentReview(project: string, artifact: string | undefined, 
     return () => window.clearTimeout(timer);
   }, [draft, saved, dirty, busy, path, error, vi]);
 
-  return { vi, step, setStep, source, setSource, language, setLanguage, sourceOnly, setSourceOnly,
+  return { vi, step, setStep, source, setSource, language, setLanguage, sourceOnly, setSourceOnly, detail, setDetail,
     saved, draft, busy, error, dirty, same, run, update, reopen, retry: () => setError(""),
     start: () => { setStep("describe"); if (!saved) void run("read"); },
     validInput: Boolean(input.source || (input.prompt && !sourceOnly)) };

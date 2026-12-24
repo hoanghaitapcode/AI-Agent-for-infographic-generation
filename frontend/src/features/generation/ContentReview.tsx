@@ -18,7 +18,7 @@ export function ReviewMode({ review: r, locked }: Props) {
   </div>;
 }
 
-export function SourceInput({ review: r, locked }: Props) {
+export function SourceInput({ review: r, locked, children }: Props & { children?: React.ReactNode }) {
   const { vi } = r;
   return <fieldset className={css.editor} disabled={locked || !!r.busy}>
     <label>{vi ? "Văn bản nguồn (tuỳ chọn)" : "Source text (optional)"}
@@ -32,6 +32,14 @@ export function SourceInput({ review: r, locked }: Props) {
         <option value="vi">Tiếng Việt</option><option value="en">English</option>
       </select>
     </label>}
+    {children}
+    <label>{vi ? "Mức chi tiết" : "Detail level"}
+      <select value={r.detail} onChange={e => r.setDetail(e.target.value as Review["detail"])}>
+        <option value="brief">{vi ? "Ngắn gọn" : "Brief"}</option>
+        <option value="standard">{vi ? "Vừa đủ" : "Standard"}</option>
+        <option value="detailed">{vi ? "Chi tiết" : "Detailed"}</option>
+      </select>
+    </label>
     <p>{vi ? "AI phân tích một lần. Bạn duyệt từng ý trước khi tạo ảnh." : "One analysis. Review individual items before generation."}</p>
     {r.saved ? <>
       <Button type="button" disabled={!r.validInput} onClick={() => void r.run("analyze")}>
@@ -64,6 +72,13 @@ function included(draft: Draft) {
     .map(group => ({ ...group, items: group.items.filter(item => !item.excluded) }));
 }
 
+function copyStats(d: Draft) {
+  const selected = included(d);
+  const count = selected.reduce((n,g) => n + g.items.length,0);
+  const labels = [d.title, d.subtitle, ...selected.flatMap(g => [g.heading, ...g.items.flatMap(item => [item.label, item.description])])];
+  return { selected, count, length: Array.from(labels.filter(Boolean).join(" ")).length };
+}
+
 function MobilePreview({ review }: { review: Review }) {
   const [open, setOpen] = useState(false);
   return <div className={css.mobilePreview}>
@@ -85,6 +100,8 @@ export function ReviewEditor({ review: r, locked }: Props) {
   const change = (patch: Partial<Draft>) => r.update({ ...d, ...patch });
   const sections = (sections: Group[]) => change({ sections });
   const total = d.sections.reduce((n, group) => n + group.items.length, 0);
+  const { length, count } = copyStats(d);
+  const target = r.saved?.targetCharacters ?? 650;
   const field = (name: "title" | "subtitle" | "hero" | "goal" | "audience", label: string, limit: number) =>
     <label>{label}{name === "title"
       ? <input data-testid="content-title" value={d.title} maxLength={limit} onChange={e => change({ title: e.target.value })} />
@@ -191,6 +208,10 @@ export function ReviewEditor({ review: r, locked }: Props) {
       </div>;
     })}
     {!!d.missing.length && <aside>{vi ? "Cần bổ sung, không in" : "Missing, excluded from print"}<ul>{d.missing.map((v,i) => <li key={i}>{v}</li>)}</ul></aside>}
+    {(length > target || count > 19) && <aside role="status" data-testid="copy-density">
+      {vi ? `Đã chọn ${count} ý, ${length} ký tự. Nên giữ khoảng ${target} ký tự để còn chỗ cho minh họa. Bạn có thể bỏ bớt ý phụ hoặc duyệt nguyên văn.`
+        : `${count} items, ${length} characters. Aim for about ${target} characters to leave room for illustrations. Remove optional items or approve as written.`}
+    </aside>}
     <div className={css.actions}>
       {r.error && <p role="alert">{r.error}</p>}
       {r.error && r.dirty && <Button type="button" variant="outline" onClick={r.retry}>{vi ? "Thử lưu lại" : "Retry save"}</Button>}
@@ -207,10 +228,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
 export function ContentPreview({ review: r, design, mobile }: { review: Review; design?: string; mobile?: boolean }) {
   const d = r.draft;
   if (!d) return null;
-  const selected = included(d);
-  const count = selected.reduce((n,g) => n + g.items.length,0);
-  const labels = [d.title, d.subtitle, ...selected.flatMap(g => [g.heading, ...g.items.flatMap(item => [item.label, item.description])])];
-  const length = Array.from(labels.filter(Boolean).join(" ")).length;
+  const { selected, count, length } = copyStats(d);
   return <div className={css.preview} data-testid="content-preview">
     {!mobile && <h3><FileText size={17} />{r.vi ? "Xem trước nội dung" : "Copy preview"}</h3>}
     <div className={css.stats} aria-live="polite">

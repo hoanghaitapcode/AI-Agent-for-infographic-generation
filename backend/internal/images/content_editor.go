@@ -23,7 +23,28 @@ type contentInput struct {
 	Source     string `json:"source"`
 	Language   string `json:"language"`
 	SourceOnly bool   `json:"sourceOnly"`
+	Aspect     string `json:"aspect,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
+
+// A writing target, never a limit on approved text or verbatim evidence.
+func (in contentInput) copyTarget() int {
+	target := 650
+	switch in.Detail {
+	case "brief":
+		target = 420
+	case "detailed":
+		target = 850
+	}
+	switch in.Aspect {
+	case "2.35:1":
+		return target * 7 / 10
+	case "9:16", "2:3":
+		return target * 9 / 10
+	}
+	return target
+}
+
 type contentDraft struct {
 	Intent   *designplanner.Intent `json:"designIntent,omitempty"`
 	Title    string                `json:"title"`
@@ -74,7 +95,9 @@ func editorialSchema() map[string]any {
 }
 
 func (in contentInput) valid() bool {
-	return (in.Source == "" || promptpipeline.ValidSource(in.Source)) &&
+	return slices.Contains([]string{"", "brief", "standard", "detailed"}, in.Detail) &&
+		slices.Contains([]string{"", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2.35:1"}, in.Aspect) &&
+		(in.Source == "" || promptpipeline.ValidSource(in.Source)) &&
 		(in.Prompt == "" || promptpipeline.ValidSource(in.Prompt)) &&
 		(in.Language == "vi" || in.Language == "en") &&
 		(in.Source != "" || in.Prompt != "" && !in.SourceOnly) &&
@@ -140,7 +163,10 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 }
 
 func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (contentDraft, error) {
-	input, err := json.Marshal(in)
+	input, err := json.Marshal(struct {
+		contentInput
+		Target int `json:"targetCharacters"`
+	}{in, in.copyTarget()})
 	if err != nil {
 		return contentDraft{}, err
 	}

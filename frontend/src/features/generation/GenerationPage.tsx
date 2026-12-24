@@ -192,7 +192,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const resumePoster = posterAttempt || (isPoster(generation.document) &&
     (!attempt || attempt.baseRevision < (generation.document?.revision ?? 0)) && !unresolved && !pollError);
   const poster = Boolean(artifactId && generation.sessionOwnerId && generation.document && (posterChoice ?? resumePoster));
-  const review = useContentReview(projectId, artifactId, generation.sessionScope, locale, generation.prompt, generation.setPrompt);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
+  const review = useContentReview(projectId, artifactId, generation.sessionScope, locale, generation.prompt,
+    generation.setPrompt, useGpti2Settings ? aspectRatio : undefined, setAspectRatio);
   const guided = Boolean(artifactId && !poster && review.step !== "quick");
   const showDesign = !guided || review.step === "design" || review.step === "result";
   const showPreview = guided && (review.step === "review" || review.step === "design");
@@ -214,7 +216,6 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     openedEdit?.editJobId === editedJob?.jobId ? editedJob?.resultAssetId : undefined;
   const visibleVersion = openedEditAsset ? history.items.find(version => version.versionId === editedJob?.versionId) : selectedVersion;
   const target = images.find(image => image.id === generation.targetId);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
   const [resolution, setResolution] = useState<ResolutionTier>("1k");
   const [quality, setQuality] = useState<ImageQuality>("low");
   const currentSize = getImageDimensions(aspectRatio, resolution);
@@ -437,7 +438,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
                   <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
                   {guided && capability.providerMode === "mock" && <p className={styles.notice}>{review.vi ? "Chế độ thử nghiệm dùng dữ liệu mẫu để kiểm tra thao tác. Gemini chưa được gọi." : "Mock mode uses sample copy. Gemini is not called."}</p>}
-                  {guided && <SourceInput review={review} locked={locked} />}
+                  {guided && <SourceInput review={review} locked={locked}>
+                    {useGpti2Settings && <label>{t("aspectRatio")}
+                      <select value={aspectRatio} onChange={e => setAspectRatio(e.target.value as AspectRatio)}>
+                        {ASPECT_RATIOS.map(r => <option key={r.id} value={r.id}>{r.label} ({locale === "vi" ? r.descriptionVi : r.descriptionEn})</option>)}
+                      </select>
+                    </label>}
+                  </SourceInput>}
                   </>}
                   {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} />}
                   {guided && review.step !== "review" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
