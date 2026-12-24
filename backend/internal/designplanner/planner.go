@@ -45,7 +45,10 @@ func Analyze(in Input) Profile {
 		if !has("timeline cycle funnel narrative", p.Structure) {
 			p.Structure = "sequence"
 		}
-	case p.Structure == "" || has("comparison sequence timeline cycle funnel", p.Structure) || p.Structure == "metrics" && !in.Numeric:
+	// Ordered stages can each contain a list of tasks and deliverables.
+	case p.Count == 1 && has("sequence timeline", p.Structure):
+		p.Structure = "overview"
+	case p.Structure == "" || has("comparison cycle funnel", p.Structure) || p.Structure == "metrics" && !in.Numeric:
 		p.Structure = "overview"
 	}
 	if p.Characters > 350 || p.Items > 8 {

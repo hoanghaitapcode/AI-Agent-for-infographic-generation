@@ -35,6 +35,20 @@ func TestGuidedSelectionAndDensity(t *testing.T) {
 	}
 }
 
+func TestSequenceAcrossGroups(t *testing.T) {
+	in := Input{Intent: Intent{Structure: "sequence"}, Groups: []Group{
+		{Kind: "list", Items: 2}, {Kind: "list", Items: 2}, {Kind: "icon_grid", Items: 2},
+	}}
+	selection := layouts.Selection{LayoutID: "linear-progression", VariantID: "process"}
+	if plan := Compose(in, selection); plan.Mismatch || len(plan.Blocks) != 3 {
+		t.Fatalf("lost ordered stages: %+v", plan)
+	}
+	in.Groups = in.Groups[:1]
+	if !Compose(in, selection).Mismatch {
+		t.Fatal("one remaining unordered group cannot form a sequence")
+	}
+}
+
 func TestPlanning(t *testing.T) {
 	in := Input{Aspect: "16:9", Hero: true, Intent: Intent{Structure: "overview"}, Groups: []Group{{Kind: "process", Items: 4, Characters: 230}}}
 	a := Recommend(in, true)
