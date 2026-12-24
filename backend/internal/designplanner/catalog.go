@@ -2,8 +2,9 @@
 package designplanner
 
 import (
-	"infocraft.local/api/internal/layouts"
 	"strings"
+
+	"infocraft.local/api/internal/layouts"
 )
 
 func has(tags, value string) bool {

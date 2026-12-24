@@ -17,9 +17,9 @@ import (
 func TestExportPlannerMatrix(t *testing.T) {
 	dir := os.Getenv("SC_EXPORT")
 	if dir == "" {
-		t.Skip("set SC_EXPORT to replay a local benchmark")
+		dir = t.TempDir()
 	}
-	src := "../../../output/coverage-matrix/final"
+	src := "testdata/planner"
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -28,8 +28,14 @@ func TestExportPlannerMatrix(t *testing.T) {
 	}
 	read := func(path string) []byte { data, err := os.ReadFile(filepath.Join(src, path)); check(err); return data }
 	var s contentSnapshot
-	check(json.Unmarshal(read("draft5.json"), &s))
+	check(json.Unmarshal(read("workflow.json"), &s))
 	design, in := s.planInput("16:9")
+	expected := strings.TrimSpace(string(read("labels.json")))
+	top := designplanner.Recommend(in, true)
+	if len(top) != 3 || top[0].LayoutID != "linear-progression" {
+		t.Fatal("not a workflow recommendation", top)
+	}
+
 	check(os.MkdirAll(dir, 0755))
 	plans := []designplanner.Plan{}
 	for j, l := range []string{"bento-grid", "hub-spoke", "linear-progression"} {
@@ -39,20 +45,26 @@ func TestExportPlannerMatrix(t *testing.T) {
 				sel.VariantID = "process"
 			}
 			plan := designplanner.Compose(in, sel)
+			if plan.Mismatch || plan.StyleConflict || plan.Selection != sel || len(plan.Blocks) != 5 {
+				t.Fatalf("invalid plan: %+v", plan)
+			}
 			plans = append(plans, plan)
 			design.Contract = plan.Contract(in.Intent)
 			prompt, err := promptpipeline.CompilePrompt(sel, "16:9", design)
 			check(err)
 			name := fmt.Sprintf("%d.txt", 3*j+k)
-			_, old, ok := strings.Cut(string(read(name)), "## TEXT LABELS")
+
 			_, labels, found := strings.Cut(prompt, "## TEXT LABELS")
-			if !ok || !found || old != labels {
+			if !found || expected != strings.TrimSpace(labels) {
 				t.Fatal("copy changed", name)
+			}
+			if strings.Count(prompt, "2 label-description pairs") != 5 || strings.Contains(prompt, "Best For") || strings.Contains(prompt, "visual motif only") {
+				t.Fatal("invalid contract", name)
 			}
 			check(os.WriteFile(filepath.Join(dir, name), []byte(prompt), 0644))
 		}
 	}
-	data, err := json.MarshalIndent(map[string]any{"profile": designplanner.Analyze(in), "plans": plans, "top": designplanner.Recommend(in, true)}, "", "  ")
+	data, err := json.MarshalIndent(map[string]any{"profile": designplanner.Analyze(in), "plans": plans, "top": top}, "", "  ")
 	check(err)
 	check(os.WriteFile(filepath.Join(dir, "scores.json"), data, 0644))
 }

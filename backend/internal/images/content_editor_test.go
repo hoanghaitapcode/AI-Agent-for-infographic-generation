@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"infocraft.local/api/internal/designplanner"
 )
 
 type editorialTransport func(*http.Request) (*http.Response, error)
@@ -17,6 +19,7 @@ func TestContentEditorSingleCall(t *testing.T) {
 	in := contentInput{Prompt: "Software engineer", Language: "vi"}
 	draft := mockContent(in)
 	draft.Title = "Kỹ sư phần mềm"
+	draft.LayoutCandidates = []designplanner.Candidate{{ID: "bento-grid"}, {ID: "invalid"}}
 	for _, tc := range []struct {
 		name, stop string
 		status     int
@@ -32,13 +35,16 @@ func TestContentEditorSingleCall(t *testing.T) {
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.System == nil || req.Config["responseJsonSchema"] == nil || req.Config["thinkingConfig"] == nil || !strings.Contains(req.Contents[0].Parts[0].Text, in.Prompt) {
 					t.Fatal("missing instructions or schema")
 				}
+				if !strings.Contains(req.System.Parts[0].Text, "Best For:") || !strings.Contains(req.System.Parts[0].Text, "linear-progression |") {
+					t.Fatal("missing Markdown catalog in single analysis")
+				}
 				raw, _ := json.Marshal(draft)
 				part, _ := json.Marshal(string(raw))
 				reply := `{"candidates":[{"finishReason":"` + tc.stop + `","content":{"parts":[{"text":` + string(part) + `}]}}]}`
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(reply))}, nil
 			})}
 			got, err := NewGeminiEnhancer(GeminiConfig{APIKey: "test", HTTPClient: client}).analyzeContent(context.Background(), in)
-			if calls != 1 || (err == nil) != tc.ok || tc.ok && got.Title != draft.Title {
+			if calls != 1 || (err == nil) != tc.ok || tc.ok && (got.Title != draft.Title || len(got.LayoutCandidates) != 1 || got.LayoutCandidates[0].ID != "bento-grid") {
 				t.Fatalf("calls=%d err=%v", calls, err)
 			}
 		})
