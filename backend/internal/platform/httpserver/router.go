@@ -386,6 +386,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		}
 		r.Use(httpapi.RequireUser)
 		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
+		imageHandler.ContentRoutes(r, pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
 		if billingVault != nil && worker != nil {
 			credentials.NewHandler(billingVault).Routes(r)
 		}

@@ -18,6 +18,7 @@ import (
 )
 
 type Handler struct {
+	studio studioContent
 	DisableStyles bool
 	service       *Service
 }
