@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -75,7 +77,10 @@ type contentItem struct {
 
 var sectionKinds = []string{"definition", "list", "icon_grid", "process", "comparison"}
 
-func editorialSchema() map[string]any {
+// Constrain only explicit counts of top-level groups, never counts of steps or examples.
+var exactSections = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:đúng|chính xác|exactly)\s+([1-9]|10)\s+(?:nhóm|phần|sections?|groups?)(?:[[:space:],.:!?]|$)`)
+
+func editorialSchema(in contentInput) map[string]any {
 	type schema = map[string]any
 	str := schema{"type": "string"}
 	object := func(fields schema) schema {
@@ -100,6 +105,11 @@ func editorialSchema() map[string]any {
 	section := object(schema{"priority": schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
 	sections := array(section)
 	sections["description"] = "Cover each distinct reader question once. For a general career overview with adequate evidence, use five separate groups: tasks, skills, tools, workplaces, possible career progression. Respect narrower prompts and source limits."
+	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 && !in.SourceOnly {
+		n, _ := strconv.Atoi(matches[0][1])
+		sections["minItems"], sections["maxItems"] = n, n
+		sections["description"] = "Use one section per explicitly requested group in order. For workflows with requested actions and deliverables, keep them as separate items within each stage."
+	}
 	candidates := func(ids []string) schema {
 		a := array(object(schema{"id": schema{"type": "string", "enum": ids}, "reason": str}))
 		a["maxItems"] = 3
@@ -184,7 +194,7 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if err != nil {
 		return contentDraft{}, err
 	}
-	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": editorialSchema(), "maxOutputTokens": 8192}
+	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": editorialSchema(in), "maxOutputTokens": 8192}
 	if g != nil && strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}

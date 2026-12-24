@@ -27,3 +27,18 @@ func TestSelectionHints(t *testing.T) {
 		t.Fatal("advice leaked")
 	}
 }
+
+func TestExplicitGroups(t *testing.T) {
+	for _, tc := range []struct {
+		prompt string
+		source bool
+		want   any
+	}{
+		{"Chia thành đúng 5 nhóm riêng biệt", false, 5}, {"Exactly 3 sections.", false, 3}, {"đúng 5 nhóm", true, nil}, {"exactly 3 steps", false, nil},
+	} {
+		s := editorialSchema(contentInput{Prompt: tc.prompt, SourceOnly: tc.source})["properties"].(map[string]any)["sections"].(map[string]any)
+		if s["minItems"] != tc.want || s["maxItems"] != tc.want {
+			t.Fatal(tc)
+		}
+	}
+}
