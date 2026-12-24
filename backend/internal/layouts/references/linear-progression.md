@@ -11,7 +11,7 @@
     "shape": "path",
     "min": 1,
     "max": 7,
-    "characters": 650,
+    "characters": 850,
     "hero": false,
     "compatibility": {
       "corporate-memphis": "excellent",

@@ -11,7 +11,7 @@
     "shape": "radial",
     "min": 1,
     "max": 7,
-    "characters": 650,
+    "characters": 780,
     "hero": true,
     "compatibility": {
       "corporate-memphis": "good",

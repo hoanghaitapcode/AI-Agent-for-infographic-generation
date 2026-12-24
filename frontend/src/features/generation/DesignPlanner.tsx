@@ -7,6 +7,7 @@ import css from "./DesignPlanner.module.css";
 
 type Plan = LayoutSelection & {
   shape: string; hero: string; reason: string; dense: boolean; mismatch: boolean; styleConflict:boolean;
+  reading?: { level:"comfortable"|"balanced"|"tight"|"overloaded"; pressure:string; group?:number };
   blocks: {id: string; presentation: string; emphasis: string}[];
 };
 type Response = {plans:Plan[]; selected:Plan; profile:{structure:string; density:string}};
@@ -17,6 +18,20 @@ function decode(raw: unknown) {
 }
 function selection(p: LayoutSelection) {
   return { layoutId:p.layoutId || undefined, variantId:p.variantId || undefined, styleId:p.styleId || undefined };
+}
+
+function readingAdvice(p:Plan,vi:boolean) {
+  const r=p.reading;
+  const label=vi?"Nhóm "+r?.group:"Group "+r?.group;
+  switch(r?.pressure){
+    case "title": return vi?"Tiêu đề dài. Hãy chuyển ý phụ xuống phụ đề.":"Long title. Move supporting words to the subtitle.";
+    case "item": return vi?label+" có một ý dài. Hãy rút gọn mô tả.":label+" has a long item. Shorten its description.";
+    case "group":
+    case "uneven": return vi?label+" nhiều chữ. Hãy tách nhóm hoặc rút gọn diễn giải.":label+" is crowded. Split the group or shorten descriptions.";
+    case "groups": return vi?"Nhiều nhóm cho bố cục này. Hãy thử bố cục lưới.":"Too many groups for this layout. Try a grid.";
+    case "items": return vi?"Nhiều ý trên một ảnh. Hãy gộp các ý trùng nhau.":"Many items on one page. Merge repeated ideas.";
+    default: return vi?"Nhiều chữ cho bố cục này. Có thể rút gọn diễn giải để dễ đọc hơn.":"This design is text-heavy. Consider shorter descriptions.";
+  }
 }
 
 type Props = {
@@ -77,12 +92,16 @@ export function DesignPlanner({project,artifact,review:r,locked,size,draft,layou
             <strong>{layout?.[lang] ?? p.layoutId}</strong>
             <span>{style?.[lang] ?? (vi?"Tự do":"Free")}</span>
             <small>{why}</small>
+            {p.dense && !active && <small className={css.warning}>{readingAdvice(p,vi)}</small>}
           </button>;
         })}
       </div>
     </>}
     {picked?.mismatch && <p role="status" className={css.warning}>{vi?"Bố cục này có thể gợi sai quan hệ giữa các ý. Bạn vẫn có thể giữ lựa chọn.":"This layout may suggest unsupported relationships. You can still keep it."}</p>}
     {picked?.styleConflict && <p role="status" className={css.warning}>{vi?"Phong cách và bố cục này ít tương thích. Hệ thống sẽ giảm chi tiết trang trí.":"This style is a weak match. Decoration will be simplified."}</p>}
-    {picked?.dense && <p role="status" className={css.warning}>{vi?"Nhiều chữ cho bố cục này. Có thể rút gọn diễn giải để dễ đọc hơn.":"This design is text-heavy. Consider shorter descriptions."}</p>}
+    {picked?.dense && <p role="status" className={css.warning}>
+      {picked.reading?.level==="overloaded" && (vi?"Nguy cơ chữ quá nhỏ. ":"Text may be too small. ")}
+      {readingAdvice(picked,vi)}
+    </p>}
   </div>;
 }

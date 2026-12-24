@@ -9,8 +9,8 @@ import (
 )
 
 type Group struct {
-	Kind, Priority    string
-	Items, Characters int
+	Kind, Priority                               string
+	Items, Characters, LongestItem, Descriptions int
 }
 type Candidate struct {
 	ID     string `json:"id"`
@@ -21,7 +21,7 @@ type Input struct {
 	Intent                            Intent
 	Groups                            []Group
 	Aspect                            string
-	Header                            int
+	Header, Title                     int
 	Hero, Numeric                     bool
 }
 type Profile struct {
@@ -72,8 +72,9 @@ type Block struct {
 	Emphasis     string `json:"emphasis"`
 }
 type Plan struct {
-	Scores        Scores `json:"scores"`
-	StyleConflict bool   `json:"styleConflict"`
+	Reading       Reading `json:"reading"`
+	Scores        Scores  `json:"scores"`
+	StyleConflict bool    `json:"styleConflict"`
 	layouts.Selection
 	Score    int     `json:"score"`
 	Shape    string  `json:"shape"`
@@ -110,15 +111,9 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if p.Structure == "title" && !free {
 		mismatch = true
 	}
-	budget := l.Characters
-	if portrait(in.Aspect) && has("columns radial", l.Shape) {
-		budget = budget * 3 / 4
-	}
-	if s.Legibility == 1 {
-		budget = budget * 3 / 4
-	}
-	dense := p.Characters > budget || p.Items > 24
-	scores := Scores{layoutFit(in, p, sel, l, exact), 100 - points(dense, 50), compatibility(l, s, sel), styleFit(in, s, sel.StyleID)}
+	reading := readability(in, p, l, s)
+	dense := reading.Level == "tight" || reading.Level == "overloaded"
+	scores := Scores{layoutFit(in, p, sel, l, exact), reading.Score, compatibility(l, s, sel), styleFit(in, s, sel.StyleID)}
 	if mismatch {
 		scores.ContentLayout = 0
 	}
@@ -126,7 +121,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if exact {
 		reason = p.Structure
 	}
-	return Plan{Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle == 0, Scores: scores, Score: scores.weighted(layouts.Selection{}), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
+	return Plan{Reading: reading, Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle == 0, Scores: scores, Score: scores.weighted(layouts.Selection{}), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
@@ -175,6 +170,9 @@ func compose(in Input, p Plan) Plan {
 			if p.VariantID == "timeline" {
 				display = "chronological milestones"
 			}
+		}
+		if g.Items > 0 && g.Descriptions == g.Items {
+			display += fmt.Sprintf(", %d label-description pairs", g.Items)
 		}
 		emphasis := "standard"
 		if g.Priority == "high" {
@@ -231,7 +229,16 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 			}
 		}
 	}
-	slices.SortStableFunc(ranked, func(a, b Plan) int { return b.Score - a.Score })
+	// Prefer a readable alternative before using an overloaded fallback.
+	slices.SortStableFunc(ranked, func(a, b Plan) int {
+		if a.Reading.Level == "overloaded" && b.Reading.Level != "overloaded" {
+			return 1
+		}
+		if b.Reading.Level == "overloaded" && a.Reading.Level != "overloaded" {
+			return -1
+		}
+		return b.Score - a.Score
+	})
 	result := []Plan{}
 	used, look := map[string]int{}, map[string]bool{}
 	for _, unique := range []bool{true, false} {
@@ -270,9 +277,22 @@ func (p Plan) Contract(i Intent) *Contract {
 			identity += " Palette: " + i.Palette + "."
 		}
 	}
+	for _, b := range p.Blocks {
+		if strings.Contains(b.Presentation, "label-description pairs") {
+			adapt += " For paired text, each consecutive pair is one unit. Set its label in bold and its description directly underneath. Keep both in the same region."
+			break
+		}
+	}
 	if p.Dense {
 		adapt += " Expand dense text regions and remove decoration first. Keep the focal region, readable type and all wording."
-	} else if p.StyleConflict {
+		if p.Reading.Group > 0 {
+			adapt += fmt.Sprintf(" Reserve extra width for group%d.", p.Reading.Group)
+		}
+		if p.Reading.Pressure == "title" {
+			adapt += " Wrap the title at a natural phrase boundary."
+		}
+	}
+	if p.StyleConflict {
 		adapt += " Simplify ornaments to fit the selected layout."
 	}
 	return &Contract{Selection: p.Selection, Identity: identity, Structure: structure, Adaptive: strings.TrimSpace(adapt), Illustration: p.Hero, Blocks: p.Blocks}
