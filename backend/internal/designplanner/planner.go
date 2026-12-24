@@ -2,9 +2,10 @@ package designplanner
 
 import (
 	"fmt"
-	"infocraft.local/api/internal/layouts"
 	"slices"
 	"strings"
+
+	"infocraft.local/api/internal/layouts"
 )
 
 type Group struct {
@@ -63,6 +64,7 @@ type Block struct {
 	Emphasis     string `json:"emphasis"`
 }
 type Plan struct {
+	StyleConflict bool `json:"styleConflict"`
 	layouts.Selection
 	Score    int     `json:"score"`
 	Shape    string  `json:"shape"`
@@ -130,7 +132,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if exact {
 		reason = p.Structure
 	}
-	return Plan{Selection: sel, Score: score, Shape: l.shape, Dense: dense, Mismatch: mismatch, Reason: reason}
+	return Plan{Selection: sel, StyleConflict: !free && sel.StyleID != "" && compatible == 0, Score: score, Shape: l.shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
@@ -231,6 +233,9 @@ func (p Plan) Instructions(i Intent) []string {
 		if p.StyleID == "" {
 			rules = append(rules, "Visual preference: "+i.Visual+". Palette preference: "+i.Palette+".")
 		}
+	}
+	if p.StyleConflict {
+		rules = append(rules, "Keep the selected style's palette and typography but simplify ornaments to fit the layout.")
 	}
 	if p.Dense {
 		rules = append(rules, "Prioritize legible text. Expand text areas; shrink illustrations and ornament first.")

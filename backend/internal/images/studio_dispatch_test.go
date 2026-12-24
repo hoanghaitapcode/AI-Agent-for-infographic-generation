@@ -10,7 +10,11 @@ import (
 
 func TestStudioDispatch(t *testing.T) {
 	s := contentSnapshot{Input: contentInput{Language: "vi"}, Draft: contentDraft{Title: "Kỹ sư", Missing: []string{"secret"}, Sections: []contentSection{{Kind: "list", Items: []contentItem{{Label: "Thiết kế API", Quote: "secret"}, {Label: "secret", Excluded: true}}}}}}
-	p, err := promptpipeline.CompilePrompt(layouts.Selection{}, "16:9", s.design())
+	design, in := s.planInput("16:9")
+	if len(in.Groups) != 1 || in.Groups[0].Items != 1 {
+		t.Fatal(in)
+	}
+	p, err := promptpipeline.CompilePrompt(layouts.Selection{}, "16:9", design)
 	if err != nil {
 		t.Fatal(err)
 	}

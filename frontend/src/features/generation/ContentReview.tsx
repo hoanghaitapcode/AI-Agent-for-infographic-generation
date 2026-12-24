@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Eye, FileText, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/ui/button";
-import type { ImageLayout } from "@/features/images/api";
+
 import type { Review, Draft, Group, Item } from "./useContentReview";
 import css from "./contentReview.module.css";
 
@@ -202,16 +202,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
   </fieldset>;
 }
 
-export function DesignHint({ review: r, locked, layouts, choose }: Props & { layouts?: ImageLayout[]; choose: (id:string) => void }) {
-  const groups = r.draft ? included(r.draft) : [];
-  const id = groups.length === 1 && groups[0].kind === "process" ? "linear-progression" :
-    groups.length === 1 && groups[0].kind === "comparison" ? "binary-comparison" : groups.length > 1 ? "bento-grid" : "hub-spoke";
-  const layout = layouts?.find(x => x.id === id);
-  return <div className={css.row}>
-    <Button type="button" disabled={locked} variant="outline" size="sm" onClick={() => r.setStep("review")}>{r.vi ? "Sửa nội dung" : "Edit content"}</Button>
-    {layout && <Button type="button" disabled={locked} variant="ghost" size="sm" onClick={() => choose(id)}>{r.vi ? "Gợi ý · " + layout.vi : "Try " + layout.en}</Button>}
-  </div>;
-}
+
 
 export function ContentPreview({ review: r, design, mobile }: { review: Review; design?: string; mobile?: boolean }) {
   const d = r.draft;

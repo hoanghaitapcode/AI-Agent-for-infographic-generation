@@ -13,7 +13,8 @@ import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
 import { useContentReview } from "./useContentReview";
-import { ContentPreview, DesignHint, ModelPrompt, ReviewEditor, ReviewMode, SourceInput } from "./ContentReview";
+import { DesignPlanner } from "./DesignPlanner";
+import { ContentPreview, ModelPrompt, ReviewEditor, ReviewMode, SourceInput } from "./ContentReview";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { ImageDraft } from "./layoutPrompt";
@@ -441,8 +442,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} />}
                   {guided && review.step !== "review" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
                   {showDesign && <>
-                  {guided && <DesignHint review={review} locked={locked} layouts={capability.layouts}
-                    choose={layoutId => generation.setImageDraft({ ...generation.imageDraft, layoutId, variantId: undefined })} />}
+                  {guided && artifactId && <DesignPlanner review={review} locked={locked} layouts={capability.layouts} styles={capability.styles}
+                    project={projectId} artifact={artifactId} size={useGpti2Settings ? currentSize : undefined}
+                    draft={generation.imageDraft} choose={selection => generation.setImageDraft({ prompt: generation.prompt, ...selection })} />}
                   <LayoutPicker suggestions={guided ? undefined : suggestions} layouts={capability.layouts} draft={generation.imageDraft} disabled={locked} onChange={generation.setImageDraft} />
                   <StylePicker options={capability.styles} value={generation.imageDraft.styleId} layout={generation.imageDraft.layoutId}
                     disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />

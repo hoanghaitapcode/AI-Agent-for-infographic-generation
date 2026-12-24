@@ -10,14 +10,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/designplanner"
+	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
 type studioContent struct {
-	pool   *pgxpool.Pool
-	editor *GeminiEnhancer
-	mock   bool
+	pool         *pgxpool.Pool
+	editor       *GeminiEnhancer
+	mock, styles bool
 }
 type contentSnapshot struct {
 	Version  int64        `json:"version"`
@@ -28,9 +30,10 @@ type contentSnapshot struct {
 type contentScope struct{ owner, project, artifact string }
 
 func (h *Handler) ContentRoutes(r chi.Router, pool *pgxpool.Pool, editor *GeminiEnhancer, mock bool) {
-	h.studio = studioContent{pool, editor, mock}
+	h.studio = studioContent{pool, editor, mock, !h.DisableStyles}
 	const base = "/projects/{id}/artifacts/{artifactId}/content"
 	r.Get(base, h.studio.handle("read"))
+	r.Post(base+"/plans", h.studio.handle("plans"))
 	r.Post(base+"/analyze", h.studio.handle("analyze"))
 	r.Put(base, h.studio.handle("save"))
 	r.Post(base+"/approve", h.studio.handle("approve"))
@@ -102,15 +105,34 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			return
 		}
 		var req struct {
-			Version int64        `json:"version"`
-			Input   contentInput `json:"input"`
-			Draft   contentDraft `json:"draft"`
+			Version int64 `json:"version"`
+			Options struct {
+				layouts.Selection
+				Size string `json:"size"`
+			} `json:"options"`
+			Input contentInput `json:"input"`
+			Draft contentDraft `json:"draft"`
 		}
 		if !httpapi.Decode(w, r, &req) {
 			return
 		}
 		if req.Version != snap.Version {
 			staleContent(w)
+			return
+		}
+		if action == "plans" {
+			if !snap.Approved {
+				staleContent(w)
+				return
+			}
+			options := req.Options
+			aspect := imageAspectRatio(options.Size)
+			if !options.Valid() || (!s.styles && options.StyleID != "") || options.Size != "" && aspect == "" {
+				httpapi.Error(w, 400, "invalid_request", "Invalid design.")
+				return
+			}
+			_, in := snap.planInput(aspect)
+			httpapi.JSON(w, 200, map[string]any{"profile": designplanner.Analyze(in), "plans": designplanner.Recommend(in, s.styles), "selected": designplanner.Compose(in, options.Selection)})
 			return
 		}
 		if action == "analyze" {

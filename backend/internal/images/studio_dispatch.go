@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"infocraft.local/api/internal/designplanner"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/promptpipeline"
 )
@@ -42,7 +45,12 @@ func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k con
 			staleContent(w)
 			return nil
 		}
-		prompt, err := promptpipeline.CompilePrompt(req.Selection, aspect, snap.design())
+		design, in := snap.planInput(aspect)
+		plan := designplanner.Compose(in, req.Selection)
+		design.StructuredContent.DesignInstructions = plan.Instructions(in.Intent)
+		design.StudioLayout = true
+		design.MotifOnly = plan.Mismatch
+		prompt, err := promptpipeline.CompilePrompt(req.Selection, aspect, design)
 		if err != nil {
 			return invalid()
 		}
@@ -53,11 +61,18 @@ func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k con
 }
 
 // Whitelist visible copy. Evidence, source text, omissions and notes stay in Studio.
-func (s contentSnapshot) design() promptpipeline.PromptDesign {
+func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, designplanner.Input) {
 	d := s.Draft
 	content := promptpipeline.StructuredContent{Title: d.Title, Language: s.Input.Language, TextMode: "standard"}
 	if s.Input.SourceOnly {
 		content.Language = "original source language"
+	}
+	in := designplanner.Input{Aspect: aspect, Header: utf8.RuneCountInString(d.Title), Hero: d.Hero != ""}
+	if d.Subtitle != "" {
+		in.Header += 1 + utf8.RuneCountInString(d.Subtitle)
+	}
+	if d.Intent != nil {
+		in.Intent = *d.Intent
 	}
 	header := promptpipeline.Section{ID: "hero", VisualDescription: d.Hero}
 	if d.Subtitle != "" {
@@ -69,18 +84,30 @@ func (s contentSnapshot) design() promptpipeline.PromptDesign {
 			continue
 		}
 		part := promptpipeline.Section{ID: fmt.Sprintf("group%d", len(content.Sections)), Heading: group.Heading, VisualDescription: group.Kind + " " + group.Visual}
+		count := 0
 		for _, item := range group.Items {
 			if item.Excluded {
 				continue
 			}
+			count++
 			part.TextLabels = append(part.TextLabels, item.Label)
 			if item.Description != "" {
 				part.TextLabels = append(part.TextLabels, item.Description)
 			}
 		}
 		if len(part.TextLabels) > 0 || len(group.Items) == 0 && part.Heading != "" {
+			body := strings.Join(part.TextLabels, " ")
+			in.Numeric = in.Numeric || strings.ContainsFunc(body, unicode.IsDigit)
+			chars := 0
+			if part.Heading != "" {
+				chars += 1 + utf8.RuneCountInString(part.Heading)
+			}
+			if body != "" {
+				chars += 1 + utf8.RuneCountInString(body)
+			}
+			in.Groups = append(in.Groups, designplanner.Group{Kind: group.Kind, Priority: group.Priority, Items: count, Characters: chars})
 			content.Sections = append(content.Sections, part)
 		}
 	}
-	return promptpipeline.PromptDesign{StructuredContent: content, DesignContext: "Audience: " + d.Audience + ". Purpose: " + d.Goal}
+	return promptpipeline.PromptDesign{StructuredContent: content, DesignContext: "Audience: " + d.Audience + ". Purpose: " + d.Goal}, in
 }
