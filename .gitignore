@@ -23,5 +23,6 @@ Thumbs.db
 ~$*
 task/
 *.md
+!/backend/internal/layouts/guided/*.md
 !/docs/implementation/mcp-infographic/HANDOFF.md
 backend/storage/

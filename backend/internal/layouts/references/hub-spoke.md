@@ -34,6 +34,14 @@ Central concept with radiating connections to related items.
 - Brief descriptions near nodes
 - Connection labels on spokes if needed
 
+## Guided Structure
+
+Title above a single central hub. Place each group on one radial branch starting at twelve o'clock, proceeding clockwise. Use matching nodes, clean connectors and horizontal labels.
+
+## Guided Adaptation
+
+Stretch the ring along the longer canvas axis. Vary node width for longer copy. Keep branches independent and clear of the hub. Leave connectors unlabelled.
+
 ## Recommended Pairings
 
 - `cartoon-hand-drawn`: Friendly concept maps

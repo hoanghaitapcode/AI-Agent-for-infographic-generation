@@ -34,6 +34,14 @@ Modular grid layout with varied cell sizes, like a bento box.
 - Minimal text, maximum visual
 - CTA or summary in prominent cell
 
+## Guided Structure
+
+Grid of rectangular cells with a shared gutter and aligned outer edges. Title at the top left. Use one dominant region and smaller supporting cells. Align headings to the same inset. Keep the same reading order across the series.
+
+## Guided Adaptation
+
+Size cells to fit their copy. Give the lead cell more area than a supporting cell. Let a long sequence span a row. In portrait stack the lead and supporting cells vertically. Avoid empty filler tiles.
+
 ## Recommended Pairings
 
 - `craft-handmade`: Friendly overviews (default)

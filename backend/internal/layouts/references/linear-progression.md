@@ -40,6 +40,14 @@ Sequential progression showing steps, timeline, or chronological events.
 - Brief descriptions below nodes
 - Dates or numbers clearly visible
 
+## Guided Structure
+
+Title above a single continuous track with a clear beginning and end. Align stage headings to their markers. Use a consistent marker shape and connector weight.
+
+## Guided Adaptation
+
+Run left to right on wide canvases and top to bottom on narrow ones. Space milestones by copy length. Use one marker per item for a single group of steps.
+
 ## Recommended Pairings
 
 - `craft-handmade`: Friendly tutorials and timelines
