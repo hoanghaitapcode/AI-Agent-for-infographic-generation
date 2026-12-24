@@ -85,13 +85,20 @@ func editorialSchema() map[string]any {
 		return schema{"type": "object", "properties": fields, "required": keys}
 	}
 	array := func(item schema) schema { return schema{"type": "array", "items": item} }
-	item := object(schema{"label": str, "description": str, "quote": str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}}})
+	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
+	item := object(schema{
+		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
+		"description": schema{"type": "string", "description": "Default to an empty string. Only add a short phrase if the label alone would lose an important fact or requested detail. For simple names, tools, skills, places and career stages use an empty string."},
+		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
+	})
 	intent := schema{}
 	for key, values := range designplanner.Vocabulary {
 		intent[key] = schema{"type": "string", "enum": strings.Fields(values)}
 	}
 	section := object(schema{"priority": schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
-	return object(schema{"designIntent": object(intent), "title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": array(section), "missing": array(str)})
+	sections := array(section)
+	sections["description"] = "Cover each distinct reader question once. For a general career overview with adequate evidence, use five separate groups: tasks, skills, tools, workplaces, possible career progression. Respect narrower prompts and source limits."
+	return object(schema{"designIntent": object(intent), "title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": sections, "missing": array(str)})
 }
 
 func (in contentInput) valid() bool {
