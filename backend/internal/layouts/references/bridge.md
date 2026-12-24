@@ -56,4 +56,4 @@ Gap-crossing structure connecting problem to solution or current to future state
 
 - `hand-drawn-edu`: Friendly journeys
 - `corporate-memphis`: Business transformations
-- `isometric-3d`: Technical transitions
+- `technical-schematic`: Technical transitions

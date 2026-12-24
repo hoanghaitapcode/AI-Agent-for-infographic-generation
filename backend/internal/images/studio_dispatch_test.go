@@ -49,3 +49,16 @@ func TestStudioDispatch(t *testing.T) {
 		t.Fatalf("invalid dispatch %v", err)
 	}
 }
+
+func TestMetricsExcludeVersions(t *testing.T) {
+	for _, s := range []string{"HTML5", "CSS3", "Python 3", "React 19", "Go 1.25"} {
+		if hasMetric(s) {
+			t.Error(s)
+		}
+	}
+	for _, s := range []string{"35%", "12 hồ sơ", "200 triệu đồng", "$123.50", "3,5 kg"} {
+		if !hasMetric(s) {
+			t.Error(s)
+		}
+	}
+}

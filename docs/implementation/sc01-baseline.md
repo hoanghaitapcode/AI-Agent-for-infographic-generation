@@ -22,7 +22,7 @@ Top 3: bento-grid/corporate-memphis 79, comic-strip/technical-schematic 65, line
 |---|---|---|---:|---|
 | bento-grid | overview collection | grid | 900 | craft-handmade, corporate-memphis, pixel-art |
 | linear-progression | sequence timeline | path | 650 | craft-handmade, ikea-manual, corporate-memphis, aged-academia |
-| winding-roadmap | sequence timeline | path | 480 | storybook-watercolor, cartoon-hand-drawn |
+| winding-roadmap | sequence timeline | path | 480 | storybook-watercolor, cartoon-hand-drawn, isometric-3d |
 | binary-comparison | comparison | columns | 720 | corporate-memphis, bold-graphic, craft-handmade |
 | dashboard | metrics | grid | 720 | corporate-memphis, ui-wireframe, cyberpunk-neon |
 | comparison-matrix | comparison | grid | 1050 | corporate-memphis, ui-wireframe, blueprint |
@@ -31,9 +31,9 @@ Top 3: bento-grid/corporate-memphis 79, comic-strip/technical-schematic 65, line
 | hub-spoke | overview collection | radial | 650 | cartoon-hand-drawn, corporate-memphis, subway-map |
 | structural-breakdown | components spatial | map | 620 | technical-schematic, aged-academia, craft-handmade |
 | iceberg | contrast | stack | 520 | cartoon-hand-drawn, storybook-watercolor, graphic-novel |
-| bridge | transition | path | 520 | cartoon-hand-drawn, corporate-memphis |
-| funnel | funnel | stack | 460 | corporate-memphis, cartoon-hand-drawn |
-| isometric-map | spatial | map | 420 | pixel-art, lego-brick |
+| bridge | transition | path | 520 | cartoon-hand-drawn, corporate-memphis, isometric-3d |
+| funnel | funnel | stack | 460 | corporate-memphis, cartoon-hand-drawn, isometric-3d |
+| isometric-map | spatial | map | 420 | pixel-art, lego-brick, isometric-3d |
 | periodic-table | collection | grid | 850 | pop-art, pixel-art, corporate-memphis |
 | comic-strip | narrative sequence | grid | 400 | graphic-novel, kawaii, cartoon-hand-drawn |
 | story-mountain | narrative | path | 510 | storybook-watercolor, cartoon-hand-drawn, graphic-novel |
@@ -71,4 +71,4 @@ Top 3: bento-grid/corporate-memphis 79, comic-strip/technical-schematic 65, line
 
 All 43 references contain Best For. The old planner checked shapes and one default per style. A missing match triggered a conflict even for recommended pairs such as linear-progression and corporate-memphis.
 
-Unresolved pairing IDs (do not score): blueprint, cartoon-hand-drawn, da-vinci-notebook, graphic-novel, paper-cutout, pop-art.
+Unresolved pairing IDs (do not score): blueprint, cartoon-hand-drawn, da-vinci-notebook, graphic-novel, isometric-3d, paper-cutout, pop-art.

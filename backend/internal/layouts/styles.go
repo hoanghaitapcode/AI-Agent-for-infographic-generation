@@ -46,7 +46,39 @@ func mustLoadStyles() *styleCatalog {
 	if err != nil {
 		panic(err)
 	}
+	if err := resolvePairs(current, result); err != nil {
+		panic(err)
+	}
 	return result
+}
+
+// Curated levels override the Recommended Pairings bullets. Validate once at startup.
+func resolvePairs(c *catalog, styles *styleCatalog) error {
+	for id, r := range c.rules {
+		if r.Compatibility == nil {
+			r.Compatibility = map[string]string{}
+		}
+		for _, line := range strings.Split(c.sections[id]["Recommended Pairings"], "\n") {
+			if line == "" {
+				continue
+			}
+			name, ok := strings.CutPrefix(line, "- `")
+			style, _, found := strings.Cut(name, "`")
+			if !ok || !found {
+				return fmt.Errorf("%s: malformed pairing %q", id, line)
+			}
+			if _, exists := r.Compatibility[style]; !exists {
+				r.Compatibility[style] = "excellent"
+			}
+		}
+		for style := range r.Compatibility {
+			if _, ok := styles.recipes[style]; !ok {
+				return fmt.Errorf("%s: unknown pairing %s", id, style)
+			}
+		}
+		c.rules[id] = r
+	}
+	return nil
 }
 
 func loadStyles(source fs.FS, layouts *catalog) (*styleCatalog, error) {

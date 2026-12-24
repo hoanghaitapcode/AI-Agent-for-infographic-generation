@@ -72,7 +72,8 @@ type Block struct {
 	Emphasis     string `json:"emphasis"`
 }
 type Plan struct {
-	StyleConflict bool `json:"styleConflict"`
+	Scores        Scores `json:"scores"`
+	StyleConflict bool   `json:"styleConflict"`
 	layouts.Selection
 	Score    int     `json:"score"`
 	Shape    string  `json:"shape"`
@@ -117,30 +118,15 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 		budget = budget * 3 / 4
 	}
 	dense := p.Characters > budget || p.Items > 24
-	matched := 0
-	for _, g := range in.Groups {
-		matched += points(has(l.Kinds, g.Kind), 1)
+	scores := Scores{layoutFit(in, p, sel, l, exact), 100 - points(dense, 50), compatibility(l, s, sel), styleFit(in, s, sel.StyleID)}
+	if mismatch {
+		scores.ContentLayout = 0
 	}
-	layout := points(exact, 35) + 20*matched/max(1, p.Count) + points(!dense && p.Count >= l.Min && p.Count <= l.Max, 20) + points(!portrait(in.Aspect) || !has("columns radial", l.Shape), 15) + points(!in.Hero || l.Hero, 10)
-	i := in.Intent
-	style := points(has(s.Domains, i.Domain) || i.Purpose == "career_overview" && has(s.Domains, "career"), 25) + points(has(s.Audiences, i.Audience), 20) + points(has(s.Tones, i.Tone), 20) + s.Legibility*20/3 + points(has(s.Traits, i.Visual), 15)
-	compatible := points(has(s.Shapes, l.Shape), 65)
-	for _, opt := range catalogStyles {
-		if opt.ID == sel.StyleID && opt.Recommended == sel.LayoutID {
-			compatible += 35
-			break
-		}
-	}
-	// A single list of steps needs no story scenes or secondary milestones.
-	if p.Structure == "sequence" && p.Count == 1 && sel.LayoutID != "linear-progression" {
-		layout -= 15
-	}
-	score := (45*layout+35*style+20*compatible)/100 - points(dense, 12) - points(mismatch, 40)
 	reason := "flexible"
 	if exact {
 		reason = p.Structure
 	}
-	return Plan{Selection: sel, StyleConflict: !free && sel.StyleID != "" && compatible == 0, Score: score, Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
+	return Plan{Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle == 0, Scores: scores, Score: scores.weighted(layouts.Selection{}), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
@@ -239,6 +225,7 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 				}
 			}
 			plan := evaluate(in, profile, sel)
+			plan.Score = plan.Scores.weighted(fixed)
 			if (!plan.Mismatch || fixed.LayoutID != "") && sel.Valid() {
 				ranked = append(ranked, plan)
 			}

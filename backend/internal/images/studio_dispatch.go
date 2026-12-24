@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"infocraft.local/api/internal/designplanner"
@@ -98,7 +98,7 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 		}
 		if len(part.TextLabels) > 0 || len(group.Items) == 0 && part.Heading != "" {
 			body := strings.Join(part.TextLabels, " ")
-			in.Numeric = in.Numeric || strings.ContainsFunc(body, unicode.IsDigit)
+			in.Numeric = in.Numeric || hasMetric(body)
 			chars := 0
 			if part.Heading != "" {
 				chars += 1 + utf8.RuneCountInString(part.Heading)
@@ -112,3 +112,8 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 	}
 	return promptpipeline.PromptDesign{StructuredContent: content, DesignContext: "Audience: " + d.Audience + ". Purpose: " + d.Goal}, in
 }
+
+// Require a numeric measure, not just a digit from a product or a version.
+var metric = regexp.MustCompile(`(?i)(?:^|[^\pL\pN.])(?:[$€£₫]\s*\d+|\d+(?:[.,]\d+)*\s*(?:%|₫|[$€£]|(?:usd|vnd|đồng|triệu|tỷ|người|hồ sơ|lượt|khách|đơn hàng|sản phẩm|giờ|phút|giây|ngày|tháng|năm|users?|orders?|sales|hours?|days?|seconds?|kg|km|gb|mb|ms|million|billion)(?:$|[^\pL\pN])))`)
+
+func hasMetric(s string) bool { return metric.MatchString(s) }

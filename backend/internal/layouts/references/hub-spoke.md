@@ -12,7 +12,12 @@
     "min": 1,
     "max": 7,
     "characters": 650,
-    "hero": true
+    "hero": true,
+    "compatibility": {
+      "corporate-memphis": "good",
+      "hand-drawn-edu": "good",
+      "claymation": "good"
+    }
   }
 }
 ---

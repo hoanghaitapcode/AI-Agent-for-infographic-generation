@@ -12,7 +12,12 @@
     "min": 1,
     "max": 7,
     "characters": 650,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "corporate-memphis": "excellent",
+      "hand-drawn-edu": "excellent",
+      "claymation": "excellent"
+    }
   },
   "variants": {
     "timeline": {

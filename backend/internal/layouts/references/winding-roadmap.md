@@ -56,4 +56,4 @@ Curved path showing journey with milestones and checkpoints.
 
 - `storybook-watercolor`: Whimsical journeys
 - `hand-drawn-edu`: Friendly roadmaps
-- `isometric-3d`: Technical project paths
+- `technical-schematic`: Technical project paths

@@ -25,3 +25,10 @@ func TestRuleValidation(t *testing.T) {
 		t.Fatal("legibility out of range")
 	}
 }
+
+func TestUnknownPairing(t *testing.T) {
+	c := &catalog{rules: map[string]LayoutRule{"sample": {}}, sections: map[string]reference{"sample": {"Recommended Pairings": "- `unknown-3d`: example"}}}
+	if resolvePairs(c, &styleCatalog{}) == nil {
+		t.Fatal("missing style accepted")
+	}
+}
