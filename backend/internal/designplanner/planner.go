@@ -12,12 +12,17 @@ type Group struct {
 	Kind, Priority    string
 	Items, Characters int
 }
+type Candidate struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
 type Input struct {
-	Intent        Intent
-	Groups        []Group
-	Aspect        string
-	Header        int
-	Hero, Numeric bool
+	LayoutCandidates, StyleCandidates []Candidate
+	Intent                            Intent
+	Groups                            []Group
+	Aspect                            string
+	Header                            int
+	Hero, Numeric                     bool
 }
 type Profile struct {
 	Structure  string `json:"structure"`

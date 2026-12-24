@@ -170,7 +170,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 				staleContent(w)
 				return
 			}
-			snap.Draft = req.Draft
+			snap.Draft = snap.Draft.reviewed(req.Draft)
 		}
 		snap.Approved = action == "approve"
 		if !snap.Draft.valid(snap.Input, action != "save") {

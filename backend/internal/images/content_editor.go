@@ -46,14 +46,16 @@ func (in contentInput) copyTarget() int {
 }
 
 type contentDraft struct {
-	Intent   *designplanner.Intent `json:"designIntent,omitempty"`
-	Title    string                `json:"title"`
-	Subtitle string                `json:"subtitle"`
-	Audience string                `json:"audience"`
-	Goal     string                `json:"goal"`
-	Hero     string                `json:"hero"`
-	Sections []contentSection      `json:"sections"`
-	Missing  []string              `json:"missing"`
+	LayoutCandidates []designplanner.Candidate `json:"layoutCandidates,omitempty"`
+	StyleCandidates  []designplanner.Candidate `json:"styleCandidates,omitempty"`
+	Intent           *designplanner.Intent     `json:"designIntent,omitempty"`
+	Title            string                    `json:"title"`
+	Subtitle         string                    `json:"subtitle"`
+	Audience         string                    `json:"audience"`
+	Goal             string                    `json:"goal"`
+	Hero             string                    `json:"hero"`
+	Sections         []contentSection          `json:"sections"`
+	Missing          []string                  `json:"missing"`
 }
 type contentSection struct {
 	Priority string        `json:"priority,omitempty"`
@@ -98,7 +100,12 @@ func editorialSchema() map[string]any {
 	section := object(schema{"priority": schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
 	sections := array(section)
 	sections["description"] = "Cover each distinct reader question once. For a general career overview with adequate evidence, use five separate groups: tasks, skills, tools, workplaces, possible career progression. Respect narrower prompts and source limits."
-	return object(schema{"designIntent": object(intent), "title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": sections, "missing": array(str)})
+	candidates := func(ids []string) schema {
+		a := array(object(schema{"id": schema{"type": "string", "enum": ids}, "reason": str}))
+		a["maxItems"] = 3
+		return a
+	}
+	return object(schema{"layoutCandidates": candidates(layoutIDs), "styleCandidates": candidates(styleIDs), "designIntent": object(intent), "title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": sections, "missing": array(str)})
 }
 
 func (in contentInput) valid() bool {
@@ -181,7 +188,7 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if g != nil && strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
-	raw, err := g.structuredJSON(ctx, editorialInstructions, string(input), config)
+	raw, err := g.structuredJSON(ctx, editorialInstructions+selectionHints, string(input), config)
 	if err != nil {
 		return contentDraft{}, err
 	}
@@ -191,6 +198,8 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if decoder.Decode(&draft) != nil || decoder.Decode(new(any)) != io.EOF || !draft.valid(in, true) {
 		return contentDraft{}, errors.New("invalid content draft")
 	}
+	draft.LayoutCandidates = filterCandidates(draft.LayoutCandidates, layoutIDs)
+	draft.StyleCandidates = filterCandidates(draft.StyleCandidates, styleIDs)
 	return draft, nil
 }
 

@@ -65,7 +65,7 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 	if s.Input.SourceOnly {
 		content.Language = "original source language"
 	}
-	in := designplanner.Input{Aspect: aspect, Header: utf8.RuneCountInString(d.Title), Hero: d.Hero != ""}
+	in := designplanner.Input{LayoutCandidates: d.LayoutCandidates, StyleCandidates: d.StyleCandidates, Aspect: aspect, Header: utf8.RuneCountInString(d.Title), Hero: d.Hero != ""}
 	if d.Subtitle != "" {
 		in.Header += 1 + utf8.RuneCountInString(d.Subtitle)
 	}
