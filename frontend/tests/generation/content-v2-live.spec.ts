@@ -65,7 +65,11 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   const button=(name:RegExp)=>page.getByRole("button",{name}).first();
   await button(/Duyệt nội dung trước|Review content first/i).click({timeout:15000});
   await page.locator("#generation-prompt").fill("Software engineer");
+  await page.getByLabel(/Mức chi tiết|Detail level/i).selectOption("brief");
+  await page.getByRole("combobox").filter({has:page.locator('option[value="9:16"]')}).selectOption("9:16");
+  const analysis=page.waitForResponse(r=>r.url().endsWith("/content/analyze"));
   await button(/Tạo bản nháp|Create draft/i).click();
+  expect((await (await analysis).json()).targetCharacters).toBe(378);
   const title=page.getByTestId("content-title");
   await expect(title).toBeVisible();
   await title.fill("Kỹ sư phần mềm");
@@ -88,6 +92,8 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await expect(cards).toHaveCount(3);
   await cards.first().click();
   await expect(cards.first()).toHaveAttribute("aria-pressed","true");
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator("#generation-aspect-ratio")).toHaveValue("9:16");
   await page.locator("#generation-aspect-ratio").selectOption("16:9");
   await page.getByLabel(/Bố cục infographic|Infographic layout/i).first().selectOption("bento-grid");
   await page.getByTestId("content-generate").click();
@@ -105,6 +111,8 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await expect(prompt).not.toContainText("CTA or summary in prominent cell");
   await expect(prompt).not.toContainText("Minimal text, maximum visual");
   await expect(prompt).toContainText("Grid of rectangular cells");
+  await expect(prompt).toContainText("VISUAL IDENTITY");
+  await expect(prompt).not.toContainText("shrink illustrations");
   expect(calls.filter(x=>["enhance-prompt","suggest-designs","suggest-layouts"].includes(x))).toHaveLength(0);
   await expect(prompt).not.toContainText(excluded);
   expect(calls.filter(x=>x==="analyze")).toHaveLength(1);
@@ -130,6 +138,7 @@ test("Review | long draft keeps the preview and approval accessible on desktop a
   await button(/Duyệt nội dung trước|Review content first/i).click();
   await button(/Mở lại bản nháp|Reopen draft/i).click();
   const group = button(/Group 5/);
+  await expect(page.getByTestId("copy-density")).toBeVisible();
   await expect(group).toHaveAttribute("aria-expanded","false");
   await group.click();
   await expect(group).toHaveAttribute("aria-expanded","true");

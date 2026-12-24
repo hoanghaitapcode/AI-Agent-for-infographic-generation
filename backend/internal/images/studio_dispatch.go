@@ -47,9 +47,7 @@ func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k con
 		}
 		design, in := snap.planInput(aspect)
 		plan := designplanner.Compose(in, req.Selection)
-		design.StructuredContent.DesignInstructions = plan.Instructions(in.Intent)
-		design.StudioLayout = true
-		design.MotifOnly = plan.Mismatch
+		design.Contract = plan.Contract(in.Intent)
 		prompt, err := promptpipeline.CompilePrompt(req.Selection, aspect, design)
 		if err != nil {
 			return invalid()
@@ -74,7 +72,10 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 	if d.Intent != nil {
 		in.Intent = *d.Intent
 	}
-	header := promptpipeline.Section{ID: "hero", VisualDescription: d.Hero}
+	header := promptpipeline.Section{ID: "hero"}
+	if in.Intent.Hero != "none" {
+		header.VisualDescription = d.Hero
+	}
 	if d.Subtitle != "" {
 		header.TextLabels = []string{d.Subtitle}
 	}
@@ -83,7 +84,7 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 		if group.Excluded {
 			continue
 		}
-		part := promptpipeline.Section{ID: fmt.Sprintf("group%d", len(content.Sections)), Heading: group.Heading, VisualDescription: group.Kind + " " + group.Visual}
+		part := promptpipeline.Section{ID: fmt.Sprintf("group%d", len(content.Sections)), Heading: group.Heading, VisualDescription: group.Visual}
 		count := 0
 		for _, item := range group.Items {
 			if item.Excluded {

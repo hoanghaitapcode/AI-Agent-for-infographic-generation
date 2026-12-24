@@ -27,6 +27,14 @@ type contentSnapshot struct {
 	Draft    contentDraft `json:"draft"`
 	Approved bool         `json:"approved"`
 }
+
+func (s contentSnapshot) respond(w http.ResponseWriter) {
+	httpapi.JSON(w, 200, struct {
+		contentSnapshot
+		Target int `json:"targetCharacters"`
+	}{s, s.Input.copyTarget()})
+}
+
 type contentScope struct{ owner, project, artifact string }
 
 func (h *Handler) ContentRoutes(r chi.Router, pool *pgxpool.Pool, editor *GeminiEnhancer, mock bool) {
@@ -101,7 +109,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			return
 		}
 		if action == "read" {
-			httpapi.JSON(w, 200, snap)
+			snap.respond(w)
 			return
 		}
 		var req struct {
@@ -132,7 +140,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 				return
 			}
 			_, in := snap.planInput(aspect)
-			httpapi.JSON(w, 200, map[string]any{"profile": designplanner.Analyze(in), "plans": designplanner.Recommend(in, s.styles), "selected": designplanner.Compose(in, options.Selection)})
+			httpapi.JSON(w, 200, map[string]any{"profile": designplanner.Analyze(in), "plans": designplanner.RecommendFor(in, s.styles, options.Selection), "selected": designplanner.Compose(in, options.Selection)})
 			return
 		}
 		if action == "analyze" {
@@ -144,7 +152,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 				return
 			}
 			if snap.Version > 0 && in == snap.Input {
-				httpapi.JSON(w, 200, snap)
+				snap.respond(w)
 				return
 			}
 			snap.Input = in
@@ -178,6 +186,6 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			httpapi.Error(w, 503, "content_unavailable", "Cannot save draft.")
 			return
 		}
-		httpapi.JSON(w, 200, snap)
+		snap.respond(w)
 	}
 }

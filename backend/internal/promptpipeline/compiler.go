@@ -8,6 +8,7 @@ import (
 	"sync"
 	"text/template"
 
+	"infocraft.local/api/internal/designplanner"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/promptpipeline/references"
 )
@@ -17,14 +18,13 @@ const CompilerVersion = 1
 var ErrInvalidPromptDesign = errors.New("invalid prompt design")
 
 type PromptDesign struct {
-	StudioLayout      bool              `json:"-"`
-	MotifOnly         bool              `json:"-"`
-	StudioPrompt      string            `json:"studioPrompt,omitempty"`
-	ContentVersion    int64             `json:"contentVersion,omitempty"`
-	StructuredContent StructuredContent `json:"structuredContent"`
-	PreservedFacts    []string          `json:"preservedFacts,omitempty"`
-	DesignContext     string            `json:"designContext,omitempty"`
-	SourceLanguage    string            `json:"sourceLanguage,omitempty"`
+	Contract          *designplanner.Contract `json:"-"`
+	StudioPrompt      string                  `json:"studioPrompt,omitempty"`
+	ContentVersion    int64                   `json:"contentVersion,omitempty"`
+	StructuredContent StructuredContent       `json:"structuredContent"`
+	PreservedFacts    []string                `json:"preservedFacts,omitempty"`
+	DesignContext     string                  `json:"designContext,omitempty"`
+	SourceLanguage    string                  `json:"sourceLanguage,omitempty"`
 }
 
 type promptTemplateData struct {
@@ -99,28 +99,23 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 	if aspectRatio == "" {
 		aspectRatio = "provider default"
 	}
+	if c := design.Contract; c != nil {
+		if c.Selection != selection || content.TextMode != "standard" || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
+			return "", ErrInvalidPromptDesign
+		}
+		for i, block := range c.Blocks {
+			if block.ID != sections[i+1].ID {
+				return "", ErrInvalidPromptDesign
+			}
+		}
+		return guidedPrompt(c, aspectRatio, content.Language, string(structured), textLabels), nil
+	}
 	tmpl, err := loadPromptTemplate()
 	if err != nil {
 		return "", err
 	}
 	var result bytes.Buffer
 	layout := selection.LayoutGuidance()
-	if design.StudioLayout {
-		if design.MotifOnly {
-			layout = "Respect the chosen layout motif only where supported by supplied facts."
-		} else {
-			var lines []string
-			for _, line := range strings.Split(layout, "\n") {
-				switch strings.TrimSpace(line) {
-				case "- CTA or summary in prominent cell", "- Summary at bottom if needed", "- Minimal text, maximum visual", "- Brief content per cell":
-					continue
-				}
-				lines = append(lines, line)
-			}
-			layout = strings.Join(lines, "\n")
-		}
-		layout += "\nApproved wording and the composition plan take priority over examples, counts and space preferences. Adjust region sizes, never shorten the supplied text. Use the selected style for colors."
-	}
 	err = tmpl.Execute(&result, promptTemplateData{
 		Layout: selection.LayoutID, Variant: selection.VariantID, Style: selection.StyleID, AspectRatio: aspectRatio,
 		Language: content.Language, TextMode: content.TextMode, LayoutGuidance: layout,

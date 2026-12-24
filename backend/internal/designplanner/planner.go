@@ -137,39 +137,53 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
 	if in.Hero && in.Intent.Hero != "none" {
-		p.Hero = "small header illustration"
-		if p.Shape == "radial" {
-			p.Hero = "center"
-		}
-		if p.Shape == "grid" && p.LayoutID == "bento-grid" && !p.Dense && in.Intent.Hero != "small" {
-			p.Hero = "large upper left"
-			if portrait(in.Aspect) {
-				p.Hero = "top center"
+		p.Hero = "small illustration next to title"
+		switch {
+		case p.Mismatch:
+			// Do not imply a relationship that the copy cannot support.
+		case p.LayoutID == "hub-spoke":
+			p.Hero = "central hub"
+			if in.Intent.Hero == "small" {
+				p.Hero = "small symbol in central hub"
 			}
+		case p.LayoutID == "bento-grid" && in.Intent.Hero != "small":
+			p.Hero = "large upper right illustration beside title"
+			if portrait(in.Aspect) {
+				p.Hero = "large centered illustration below title"
+			}
+		case in.Intent.Hero == "large" && (p.LayoutID == "" || layoutsByID[p.LayoutID].hero):
+			p.Hero = "prominent illustration integrated into the main region"
 		}
 	}
 	for j, g := range in.Groups {
 		pos := fmt.Sprintf("reading order %d", j+1)
-		switch p.Shape {
-		case "radial":
-			pos = fmt.Sprintf("clockwise node %d", j+1)
-		case "path":
+		switch {
+		case p.Mismatch:
+		case p.LayoutID == "bento-grid":
+			pos = fmt.Sprintf("tile %d in reading order", j+1)
+			if g.Kind == "process" && g.Items > 1 && !portrait(in.Aspect) {
+				pos += " spanning the row"
+			}
+		case p.LayoutID == "hub-spoke":
+			pos = fmt.Sprintf("clockwise branch %d", j+1)
+		case p.LayoutID == "linear-progression":
+			pos = fmt.Sprintf("track segment %d", j+1)
+		case p.LayoutID == "binary-comparison" && len(in.Groups) == 2:
+			pos = []string{"left", "right"}[j]
+		case p.Shape == "path":
 			pos = fmt.Sprintf("stage %d", j+1)
-		case "stack":
+		case p.Shape == "stack":
 			pos = fmt.Sprintf("level %d", j+1)
-		case "grid", "columns":
-			columns := 2
-			if portrait(in.Aspect) && p.Shape == "grid" {
-				columns = 1
-			}
-			if len(in.Groups) == 1 {
-				columns = 1
-			}
-			pos = fmt.Sprintf("content row %d column %d", j/columns+1, j%columns+1)
 		}
-		display := map[string]string{"process": "numbered steps", "definition": "short definition", "list": "icon list", "icon_grid": "icon grid", "comparison": "aligned comparison"}[g.Kind]
+		display := map[string]string{"process": "connected steps", "definition": "definition", "list": "icon list", "icon_grid": "icon grid", "comparison": "aligned comparison"}[g.Kind]
+		if p.LayoutID == "linear-progression" && !p.Mismatch {
+			display = "linked milestones"
+			if p.VariantID == "timeline" {
+				display = "chronological milestones"
+			}
+		}
 		emphasis := "standard"
-		if g.Priority == "high" || g.Characters > 300 {
+		if g.Priority == "high" {
 			emphasis = "prominent"
 		} else if g.Priority == "low" {
 			emphasis = "supporting"
@@ -183,9 +197,16 @@ func Compose(in Input, sel layouts.Selection) Plan {
 }
 
 func Recommend(in Input, withStyles bool) []Plan {
+	return RecommendFor(in, withStyles, layouts.Selection{})
+}
+
+func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 	profile := Analyze(in)
 	if profile.Count == 0 {
 		return []Plan{}
+	}
+	if fixed.LayoutID != "" && (fixed.StyleID != "" || !withStyles) {
+		return []Plan{Compose(in, fixed)}
 	}
 	styles := layouts.Styles()
 	if !withStyles {
@@ -193,16 +214,24 @@ func Recommend(in Input, withStyles bool) []Plan {
 	}
 	var ranked []Plan
 	for _, layout := range layouts.Options() {
+		if fixed.LayoutID != "" && layout.ID != fixed.LayoutID {
+			continue
+		}
 		for _, style := range styles {
+			if fixed.StyleID != "" && style.ID != fixed.StyleID {
+				continue
+			}
 			sel := layouts.Selection{LayoutID: layout.ID, StyleID: style.ID}
-			if layout.ID == "linear-progression" {
+			if fixed.LayoutID != "" {
+				sel.VariantID = fixed.VariantID
+			} else if layout.ID == "linear-progression" {
 				sel.VariantID = "process"
 				if profile.Structure == "timeline" {
 					sel.VariantID = "timeline"
 				}
 			}
 			plan := evaluate(in, profile, sel)
-			if !plan.Mismatch && sel.Valid() {
+			if (!plan.Mismatch || fixed.LayoutID != "") && sel.Valid() {
 				ranked = append(ranked, plan)
 			}
 		}
@@ -212,7 +241,11 @@ func Recommend(in Input, withStyles bool) []Plan {
 	used, look := map[string]int{}, map[string]bool{}
 	for _, unique := range []bool{true, false} {
 		for _, p := range ranked {
-			if used[p.LayoutID] >= 2 || unique && used[p.LayoutID] > 0 || look[p.StyleID] && withStyles || !withStyles && used[p.LayoutID] > 0 {
+			if fixed.LayoutID != "" || fixed.StyleID != "" {
+				if !unique {
+					continue
+				}
+			} else if used[p.LayoutID] >= 2 || unique && used[p.LayoutID] > 0 || look[p.StyleID] && withStyles || !withStyles && used[p.LayoutID] > 0 {
 				continue
 			}
 			used[p.LayoutID]++
@@ -226,25 +259,26 @@ func Recommend(in Input, withStyles bool) []Plan {
 	return result
 }
 
-func (p Plan) Instructions(i Intent) []string {
-	rules := []string{"Composition plan. IDs and visual notes are never printable. Use one coherent palette. Preserve all approved labels. No extra CTA, decorative text, invented numbers or section codes.", "Hero: " + p.Hero + ". Read left to right then top to bottom unless the selected layout has a natural sequence."}
-	if i.Valid() {
-		rules = append(rules, "Tone: "+i.Tone+". Purpose: "+i.Purpose+".")
-		if p.StyleID == "" {
-			rules = append(rules, "Visual preference: "+i.Visual+". Palette preference: "+i.Palette+".")
+// Contract is assembled only from server-side recipes and a freshly computed plan.
+type Contract struct {
+	Selection                                   layouts.Selection
+	Identity, Structure, Adaptive, Illustration string
+	Blocks                                      []Block
+}
+
+func (p Plan) Contract(i Intent) *Contract {
+	structure, adapt := p.GuidedLayout(p.Mismatch)
+	identity := p.GuidedIdentity()
+	if i.Valid() && p.StyleID == "" {
+		identity += " Visual treatment: " + i.Visual + ". Tone: " + i.Tone + "."
+		if i.Palette != "auto" {
+			identity += " Palette: " + i.Palette + "."
 		}
 	}
-	if p.StyleConflict {
-		rules = append(rules, "Keep the selected style's palette and typography but simplify ornaments to fit the layout.")
-	}
 	if p.Dense {
-		rules = append(rules, "Prioritize legible text. Expand text areas; shrink illustrations and ornament first.")
+		adapt += " Expand dense text regions and remove decoration first. Keep the focal region, readable type and all wording."
+	} else if p.StyleConflict {
+		adapt += " Simplify ornaments to fit the selected layout."
 	}
-	if p.Mismatch {
-		rules = append(rules, "Use the layout as a visual motif only. Do not imply relationships or metrics missing from the copy.")
-	}
-	for _, b := range p.Blocks {
-		rules = append(rules, strings.Join([]string{b.ID, b.Position, b.Presentation, b.Emphasis}, " / "))
-	}
-	return rules
+	return &Contract{Selection: p.Selection, Identity: identity, Structure: structure, Adaptive: strings.TrimSpace(adapt), Illustration: p.Hero, Blocks: p.Blocks}
 }

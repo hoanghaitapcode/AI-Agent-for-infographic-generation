@@ -41,17 +41,23 @@ export function DesignPlanner({project,artifact,review:r,locked,size,draft,layou
   },[key,path,version]);
   const {vi}=r;
   const lang=vi?"vi":"en";
-  const data=result && result.version===version ? result.data : undefined;
+  const data=result && result.version===version && result.key===key ? result.data : undefined;
   const groups=r.draft?.sections.filter(g=>!g.excluded && (g.items.length?g.items.some(i=>!i.excluded):g.heading)) ?? [];
-  const picked=result?.key===key ? data?.selected : undefined;
+  const picked=data?.selected;
+  const complete=!!draft.layoutId && (!!draft.styleId || !styles?.length);
   return <div className={css.panel}>
-    <div className={css.bar}><strong>{vi?"Thiết kế gợi ý":"Suggested designs"}</strong>
+    <div className={css.bar}><strong>{complete ? (vi?"Thiết kế đã chọn":"Selected design") : (vi?"Thiết kế gợi ý":"Suggested designs")}</strong>
       <Button type="button" variant="outline" size="sm" disabled={locked} onClick={()=>r.setStep("review")}>{vi?"Sửa nội dung":"Edit content"}</Button>
     </div>
     {!data && <p role="status">{result?.key===key ? (vi?"Chưa có gợi ý. Bạn có thể tự chọn bên dưới.":"Suggestions unavailable. Choose manually below.") : (vi?"Đang ghép bố cục và phong cách…":"Matching designs…")}</p>}
     {data?.plans.length===0 && <p>{vi?"Chỉ có tiêu đề. Bạn có thể chọn phong cách bên dưới.":"Title only. Select a style below."}</p>}
+    {(draft.styleId || draft.layoutId) && <Button type="button" variant="ghost" size="sm" disabled={locked}
+      onClick={()=>choose({})}>{vi?"Bỏ lựa chọn và xem lại gợi ý":"Clear choices and view suggestions"}</Button>}
     {!!data?.plans.length && <>
-      <p>{vi?"Chọn một phương án hoặc tự chỉnh bên dưới.":"Choose a plan or customize below."}</p>
+      <p>{complete ? (vi?"Đổi bố cục hoặc phong cách bên dưới.":"Change layout or style below.") :
+        draft.styleId ? (vi?"Các bố cục giữ phong cách bạn chọn.":"Layouts keep your selected style.") :
+        draft.layoutId ? (vi?"Các phong cách giữ bố cục bạn chọn.":"Styles keep your selected layout.") :
+        (vi?"Chọn một phương án hoặc tự chỉnh bên dưới.":"Choose a plan or customize below.")}</p>
       <div className={css.cards}>
         {data.plans.map((p,index)=>{
           const layout=layouts?.find(l=>l.id===p.layoutId);
@@ -62,7 +68,7 @@ export function DesignPlanner({project,artifact,review:r,locked,size,draft,layou
             p.shape==="radial" ? (vi?"Làm nổi bật chủ thể":"Central subject") :
             p.shape==="columns" ? (vi?"Đối chiếu song song":"Side by side") :
             (vi?"Tách rõ từng nhóm":"Distinct sections");
-          return <button key={index} type="button" data-testid="design-plan" disabled={locked} aria-pressed={active}
+          return <button key={index} type="button" data-testid="design-plan" disabled={locked || active} aria-pressed={active}
             onClick={()=>choose(selection(p))}>
             <span className={css.thumb} data-shape={p.shape} data-portrait={!!size && Number(size.split("x")[0])<Number(size.split("x")[1])}>
               <b style={style?{backgroundImage:"url(/styles/"+style.id+".svg)"}:undefined}>{r.draft?.title}</b>

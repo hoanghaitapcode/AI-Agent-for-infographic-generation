@@ -2,6 +2,8 @@
 .bar { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .panel p { margin:8px 0; color:var(--muted-foreground); }
 .cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.cards:has(> :only-child) { grid-template-columns:1fr; }
+.cards button[aria-pressed=true]:disabled { cursor:default; opacity:1; }
 .cards button { display:flex; flex-direction:column; align-items:stretch; gap:4px; text-align:left; border-radius:10px; border:1px solid var(--border); padding:8px; cursor:pointer; overflow-wrap:anywhere; }
 .cards button:hover, .cards button[aria-pressed=true] { border-color:var(--primary); background:color-mix(in srgb,var(--primary) 8%,var(--card)); }
 .cards button[aria-pressed=true] { box-shadow:0 0 0 1px var(--primary); }

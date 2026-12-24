@@ -2,11 +2,37 @@ package images
 
 import (
 	"context"
+	"infocraft.local/api/internal/designplanner"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/promptpipeline"
 	"strings"
 	"testing"
 )
+
+func TestGuidedCopyAcrossDesigns(t *testing.T) {
+	s := contentSnapshot{Input: contentInput{Language: "vi"}, Draft: contentDraft{Title: "Báo cáo", Hero: "Bàn làm việc", Sections: []contentSection{{Kind: "process", Heading: "Các bước", Items: []contentItem{{Label: "Kiểm tra", Description: "12 hồ sơ", Quote: "private"}, {Label: "private", Excluded: true}}}}}}
+	var first string
+	for _, l := range []string{"bento-grid", "hub-spoke", "linear-progression"} {
+		for _, style := range []string{"claymation", "corporate-memphis", "hand-drawn-edu"} {
+			sel := layouts.Selection{LayoutID: l, StyleID: style}
+			d, in := s.planInput("16:9")
+			d.Contract = designplanner.Compose(in, sel).Contract(in.Intent)
+			text, err := promptpipeline.CompilePrompt(sel, "16:9", d)
+			_, labels, ok := strings.Cut(text, "## TEXT LABELS")
+			palette := map[string]string{"corporate-memphis": "#162849", "claymation": "#279D99", "hand-drawn-edu": "#183858"}
+			if err != nil || !ok || strings.Contains(text, "private") || strings.Count(text, "12 hồ sơ") != 1 || strings.Count(text, "## VISUAL IDENTITY") != 1 || !strings.Contains(text, palette[style]) || strings.Contains(text, "Minimal text") {
+				t.Fatalf("bad prompt for %+v: %v", sel, err)
+			}
+			if first != "" && first != labels {
+				t.Fatal("design changed copy")
+			}
+			first = labels
+			if _, err := promptpipeline.CompilePrompt(layouts.Selection{}, "16:9", d); err == nil {
+				t.Fatal("stale contract")
+			}
+		}
+	}
+}
 
 func TestStudioDispatch(t *testing.T) {
 	s := contentSnapshot{Input: contentInput{Language: "vi"}, Draft: contentDraft{Title: "Kỹ sư", Missing: []string{"secret"}, Sections: []contentSection{{Kind: "list", Items: []contentItem{{Label: "Thiết kế API", Quote: "secret"}, {Label: "secret", Excluded: true}}}}}}
