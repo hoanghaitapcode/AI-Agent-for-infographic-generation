@@ -1,7 +1,10 @@
 // Package designplanner computes Studio recommendations without provider or database calls.
 package designplanner
 
-import "strings"
+import (
+	"infocraft.local/api/internal/layouts"
+	"strings"
+)
 
 // Semantic tags augment the visual recipes. Ranges and copy budgets are soft preferences.
 type layoutRule struct {
@@ -69,16 +72,7 @@ func has(tags, value string) bool {
 }
 
 // The same vocabulary constrains Gemini and validates drafts restored from JSON.
-var Vocabulary = map[string]string{
-	"domain":    "general technology career business education science history nature wellness gaming",
-	"audience":  "general students professionals children experts",
-	"purpose":   "overview instructions career_overview comparison reference storytelling",
-	"tone":      "neutral friendly professional playful calm formal bold",
-	"structure": "overview collection sequence timeline comparison transition cycle narrative metrics funnel hierarchy contrast spatial components overlap",
-	"visual":    "character diagram flat soft_3d graphic sketch craft editorial",
-	"hero":      "large small none",
-	"palette":   "auto cool warm neutral",
-}
+var Vocabulary = layouts.Vocabulary
 
 type Intent struct {
 	Domain    string `json:"domain"`
