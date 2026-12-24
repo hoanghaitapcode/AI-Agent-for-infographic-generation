@@ -85,3 +85,6 @@ func readRecipe(source fs.FS, path string, header any) (string, error) {
 	}
 	return strings.TrimSpace(body), nil
 }
+
+func LayoutPlanning(id string) LayoutRule { return current.rules[id] }
+func StylePlanning(id string) StyleRule   { return styles.recipes[id].rule }

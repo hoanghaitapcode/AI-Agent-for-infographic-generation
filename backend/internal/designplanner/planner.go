@@ -89,13 +89,13 @@ func portrait(aspect string) bool { return has("9:16 3:4 2:3", aspect) }
 var catalogStyles = layouts.Styles()
 
 func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
-	l := layoutsByID[sel.LayoutID]
-	s := stylesByID[sel.StyleID]
+	l := layouts.LayoutPlanning(sel.LayoutID)
+	s := layouts.StylePlanning(sel.StyleID)
 	free := sel.LayoutID == ""
 	if free {
-		l = layoutRule{"", "", "auto", 0, 10, 1000, true}
+		l = layouts.LayoutRule{Shape: "auto", Max: 10, Characters: 1000, Hero: true}
 	}
-	exact := has(l.structures, p.Structure)
+	exact := has(l.Structures, p.Structure)
 	flexible := has("bento-grid hub-spoke", sel.LayoutID)
 	mismatch := !free && !flexible && !exact
 	if sel.LayoutID == "dashboard" && !in.Numeric || sel.LayoutID == "dense-modules" && (!in.Numeric || p.Count < 6 || p.Count > 7) {
@@ -104,22 +104,22 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if p.Structure == "title" && !free {
 		mismatch = true
 	}
-	budget := l.characters
-	if portrait(in.Aspect) && has("columns radial", l.shape) {
+	budget := l.Characters
+	if portrait(in.Aspect) && has("columns radial", l.Shape) {
 		budget = budget * 3 / 4
 	}
-	if s.legibility == 1 {
+	if s.Legibility == 1 {
 		budget = budget * 3 / 4
 	}
 	dense := p.Characters > budget || p.Items > 24
 	matched := 0
 	for _, g := range in.Groups {
-		matched += points(has(l.kinds, g.Kind), 1)
+		matched += points(has(l.Kinds, g.Kind), 1)
 	}
-	layout := points(exact, 35) + 20*matched/max(1, p.Count) + points(!dense && p.Count >= l.min && p.Count <= l.max, 20) + points(!portrait(in.Aspect) || !has("columns radial", l.shape), 15) + points(!in.Hero || l.hero, 10)
+	layout := points(exact, 35) + 20*matched/max(1, p.Count) + points(!dense && p.Count >= l.Min && p.Count <= l.Max, 20) + points(!portrait(in.Aspect) || !has("columns radial", l.Shape), 15) + points(!in.Hero || l.Hero, 10)
 	i := in.Intent
-	style := points(has(s.domains, i.Domain) || i.Purpose == "career_overview" && has(s.domains, "career"), 25) + points(has(s.audiences, i.Audience), 20) + points(has(s.tones, i.Tone), 20) + s.legibility*20/3 + points(has(s.traits, i.Visual), 15)
-	compatible := points(has(s.shapes, l.shape), 65)
+	style := points(has(s.Domains, i.Domain) || i.Purpose == "career_overview" && has(s.Domains, "career"), 25) + points(has(s.Audiences, i.Audience), 20) + points(has(s.Tones, i.Tone), 20) + s.Legibility*20/3 + points(has(s.Traits, i.Visual), 15)
+	compatible := points(has(s.Shapes, l.Shape), 65)
 	for _, opt := range catalogStyles {
 		if opt.ID == sel.StyleID && opt.Recommended == sel.LayoutID {
 			compatible += 35
@@ -135,7 +135,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if exact {
 		reason = p.Structure
 	}
-	return Plan{Selection: sel, StyleConflict: !free && sel.StyleID != "" && compatible == 0, Score: score, Shape: l.shape, Dense: dense, Mismatch: mismatch, Reason: reason}
+	return Plan{Selection: sel, StyleConflict: !free && sel.StyleID != "" && compatible == 0, Score: score, Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
@@ -154,7 +154,7 @@ func compose(in Input, p Plan) Plan {
 			if portrait(in.Aspect) {
 				p.Hero = "large centered illustration below title"
 			}
-		case in.Intent.Hero == "large" && (p.LayoutID == "" || layoutsByID[p.LayoutID].hero):
+		case in.Intent.Hero == "large" && (p.LayoutID == "" || layouts.LayoutPlanning(p.LayoutID).Hero):
 			p.Hero = "prominent illustration integrated into the main region"
 		}
 	}
