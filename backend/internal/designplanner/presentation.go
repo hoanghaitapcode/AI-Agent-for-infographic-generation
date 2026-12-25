@@ -54,3 +54,17 @@ func hasNestedCycle(groups []Group) bool {
 	}
 	return false
 }
+
+// Comparisons may be grouped by criterion (one row per group) or by
+// alternative (one column per group). Never align incomplete rows by index.
+func pairedRows(groups []Group) bool {
+	if len(groups) == 0 || groups[0].Items < 2 {
+		return false
+	}
+	for _, g := range groups {
+		if g.Relationship != "paired" || g.Items != groups[0].Items {
+			return false
+		}
+	}
+	return true
+}

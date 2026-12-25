@@ -49,6 +49,10 @@ func Analyze(in Input) Profile {
 	switch {
 	case p.Count == 0:
 		p.Structure = "title"
+	case p.Count == 1 && in.Groups[0].Relationship == "timeline" && p.Items >= 2:
+		p.Structure = "timeline"
+	case hasLoop && (p.Count == 1 || p.Structure == "cycle"):
+		p.Structure = "cycle"
 	case allCompare:
 		p.Structure = "comparison"
 	case allSteps:
@@ -114,7 +118,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	exact := has(l.Structures, p.Structure)
 	flexible := has("bento-grid hub-spoke", sel.LayoutID)
 	mismatch := !free && !flexible && !exact
-	if sel.LayoutID == "binary-comparison" && p.Count > 2 {
+	if sel.LayoutID == "binary-comparison" && (p.Count > 2 || p.Count == 1 && p.Items > 2 || pairedRows(in.Groups) && in.Groups[0].Items > 2) {
 		mismatch = true
 	}
 	if sel.LayoutID == "hub-spoke" && p.Structure == "cycle" {
@@ -139,7 +143,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if exact {
 		reason = p.Structure
 	}
-	return Plan{Reading: reading, Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle == 0, Scores: scores, Score: scores.weighted(layouts.Selection{}), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
+	return Plan{Reading: reading, Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle <= 35, Scores: scores, Score: scores.weighted(layouts.Selection{}), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
@@ -166,6 +170,10 @@ func compose(in Input, p Plan) Plan {
 		pos := fmt.Sprintf("reading order %d", j+1)
 		switch {
 		case p.Mismatch:
+		case p.LayoutID == "structural-breakdown" && g.Relationship == "ordered":
+			pos = "separate transaction strip"
+		case p.LayoutID == "structural-breakdown" && g.Relationship == "parts":
+			pos = "component callouts on the diagram"
 		case p.LayoutID == "circular-flow" && g.Relationship == "cycle":
 			pos = "stages on the closed ring"
 		case p.LayoutID == "circular-flow" && hasNestedCycle(in.Groups):
@@ -179,6 +187,8 @@ func compose(in Input, p Plan) Plan {
 			pos = fmt.Sprintf("clockwise branch %d", j+1)
 		case p.LayoutID == "linear-progression":
 			pos = fmt.Sprintf("track segment %d", j+1)
+		case has("binary-comparison comparison-matrix", p.LayoutID) && pairedRows(in.Groups):
+			pos = fmt.Sprintf("criterion row %d, align alternatives by item order", j+1)
 		case p.LayoutID == "binary-comparison" && len(in.Groups) == 2:
 			pos = []string{"left", "right"}[j]
 		case p.Shape == "path":
@@ -232,7 +242,7 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 			}
 			plan := evaluate(in, profile, sel)
 			plan.Score = plan.Scores.weighted(fixed)
-			if (!plan.Mismatch || fixed.LayoutID != "") && sel.Valid() {
+			if !plan.StyleConflict && (!plan.Mismatch || fixed.LayoutID != "") && sel.Valid() {
 				ranked = append(ranked, plan)
 			}
 		}
@@ -296,6 +306,9 @@ func (p Plan) Contract(i Intent) *Contract {
 	}
 	if p.Reason == "comparison" && !p.Mismatch {
 		adapt += " Use matching attributes across alternatives. Never invent data for an empty cell."
+	}
+	if p.Reason == "components" && p.LayoutID == "structural-breakdown" {
+		adapt += " Distinguish component callouts from the ordered transaction. Use consistent symbols for recurring actors."
 	}
 	if p.Dense {
 		adapt += " Expand dense text regions and remove decoration first. Keep the focal region, readable type and all wording."
