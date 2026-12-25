@@ -52,6 +52,14 @@ Cyclic process showing continuous or recurring steps.
 - Center concept if applicable
 - Cycle name
 
+## Guided Structure
+
+Show one closed cycle with a clear direction. Use one node per stage, with a return arrow from the last stage to the first. For a cycle inside one group, use its items as nodes. Keep other groups separate from the ring.
+
+## Guided Adaptation
+
+Place horizontal captions next to their own nodes. Keep the centre clear of connectors and explanatory notes outside the ring.
+
 ## Recommended Pairings
 
 - `hand-drawn-edu`: Friendly cycles
