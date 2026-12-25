@@ -83,6 +83,15 @@ var sectionKinds = []string{"definition", "list", "icon_grid", "process", "compa
 // Constrain only explicit counts of top-level groups, never counts of steps or examples.
 var exactSections = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:đúng|chính xác|exactly)\s+([1-9]|10)\s+(?:nhóm|phần|sections?|groups?)(?:[[:space:],.:!?]|$)`)
 
+// Only specialize unqualified role names. Longer requests and any supplied
+// evidence must remain free to define their own scope and grouping.
+var roleTitle = regexp.MustCompile(`(?i)^(?:(?:infographic(?: about)?|nghề|giới thiệu nghề) )?(?:(?:(?:software|hardware|civil|mechanical|electrical|data|cloud|machine learning|ai|devops|web|mobile|front[ -]?end|back[ -]?end|full[ -]?stack|graphic|ux|ui|product|business|financial) )?(?:engineer|developer|designer|analyst|scientist)|accountant|architect|nurse|teacher|pharmacist|chef|photographer|journalist|dentist|veterinarian|kỹ sư(?: phần mềm|xây dựng|điện|cơ khí|dữ liệu)?|lập trình viên(?: web|di động)?|nhà thiết kế(?: đồ họa|nội thất)?|chuyên viên phân tích dữ liệu|giáo viên|bác sĩ|điều dưỡng|kế toán|kiến trúc sư|dược sĩ|đầu bếp|nhiếp ảnh gia)(?: infographic)?$`)
+
+func (in contentInput) broadRole() bool {
+	title := strings.Join(strings.Fields(in.Prompt), " ")
+	return !in.SourceOnly && in.Source == "" && in.Detail != "brief" && roleTitle.MatchString(title)
+}
+
 func editorialSchema(in contentInput) map[string]any {
 	type schema = map[string]any
 	str := schema{"type": "string"}
@@ -98,7 +107,7 @@ func editorialSchema(in contentInput) map[string]any {
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
 		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Default to an empty string. Only add a short phrase if the label alone would lose an important fact or requested detail. For simple names, tools, skills, places and career stages use an empty string."},
+		"description": schema{"type": "string", "description": "Empty for standalone labels. Otherwise add a concrete use, contrast or observable result. No paraphrase of the label."},
 		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
 	})
 	intent := schema{}
@@ -109,7 +118,14 @@ func editorialSchema(in contentInput) map[string]any {
 		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
 		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
 	sections := array(section)
-	sections["description"] = "Answer distinct reader questions. A degree covers curriculum, applied skills and careers. Only for a broad JOB TITLE with enough evidence, include separate groups for tasks, skills, tools, workplaces and possible progression. For sparse or restricted sources keep only supported information."
+	sections["description"] = "One section per reader question, shared comparison criterion or requested period. Keep explicit deliverables. Preserve sparse evidence without padding. Use at most 10 groups."
+
+	if in.broadRole() {
+		sections["minItems"], sections["maxItems"] = 5, 5
+		sections["description"] = "Five distinct groups in order: responsibilities, skills, tools and their uses, workplaces, one possible career path. Use concrete examples specific to this occupation."
+		section["properties"].(schema)["items"].(schema)["minItems"] = 2
+		section["properties"].(schema)["items"].(schema)["maxItems"] = 3
+	}
 	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 && !in.SourceOnly {
 		n, _ := strconv.Atoi(matches[0][1])
 		sections["minItems"], sections["maxItems"] = n, n
@@ -120,7 +136,7 @@ func editorialSchema(in contentInput) map[string]any {
 		a["maxItems"] = 3
 		return a
 	}
-	return object(schema{"layoutCandidates": candidates(layoutIDs), "styleCandidates": candidates(styleIDs), "designIntent": object(intent), "title": str, "subtitle": str, "hero": str, "goal": str, "audience": str, "sections": sections, "missing": array(str)})
+	return object(schema{"layoutCandidates": candidates(layoutIDs), "styleCandidates": candidates(styleIDs), "designIntent": object(intent), "title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One specific takeaway or definition, otherwise empty. No introduction."}, "hero": str, "goal": schema{"type": "string", "description": "The practical question this page answers, including all required angles."}, "audience": str, "sections": sections, "missing": array(str)})
 }
 
 func (in contentInput) valid() bool {

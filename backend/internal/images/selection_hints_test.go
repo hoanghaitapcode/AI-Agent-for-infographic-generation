@@ -55,3 +55,25 @@ func TestReviewDiscardsStaleFlow(t *testing.T) {
 		t.Fatal("retained unverified order")
 	}
 }
+
+func TestRoleScope(t *testing.T) {
+	for _, tc := range []struct {
+		in   contentInput
+		role bool
+	}{
+		{contentInput{Prompt: "  Software  Engineer infographic "}, true},
+		{contentInput{Prompt: "Nghề kỹ sư phần mềm"}, true},
+		{contentInput{Prompt: "Graphic Designer"}, true},
+		{contentInput{Prompt: "Data Analyst", Source: "Only this text"}, false},
+		{contentInput{Prompt: "Architect", Detail: "brief"}, false},
+		{contentInput{Prompt: "Kỹ sư phần mềm làm gì"}, false},
+		{contentInput{Prompt: "Skills for developers"}, false},
+		{contentInput{Prompt: "Kỹ sư phần mềm", SourceOnly: true}, false},
+		{contentInput{Prompt: "Ngành kỹ thuật phần mềm"}, false},
+	} {
+		s := editorialSchema(tc.in)["properties"].(map[string]any)["sections"].(map[string]any)
+		if (s["minItems"] == 5 && s["maxItems"] == 5) != tc.role {
+			t.Error(tc)
+		}
+	}
+}
