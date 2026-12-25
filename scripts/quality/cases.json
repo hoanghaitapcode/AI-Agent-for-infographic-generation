@@ -1,0 +1,51 @@
+[
+  {
+    "id": "C01",
+    "prompt": "Software Engineer",
+    "relation": "overview",
+    "question": "Kỹ sư tạo ra gì và dùng công cụ nào?",
+    "required": "Nhiệm vụ, kỹ năng, công cụ, nơi làm, lộ trình"
+  },
+  {
+    "id": "C02",
+    "prompt": "Ngành Công nghệ thông tin",
+    "relation": "overview",
+    "question": "Học gì, làm nghề gì?",
+    "required": "Học phần, kỹ năng, nghề nghiệp"
+  },
+  {
+    "id": "C03",
+    "prompt": "So sánh Frontend và Backend cho người mới học web",
+    "relation": "comparison",
+    "question": "Khi đăng nhập hai phía làm gì?",
+    "required": "Cùng tiêu chí nhiệm vụ, công nghệ, dữ liệu"
+  },
+  {
+    "id": "C04",
+    "prompt": "Software Engineer – từ yêu cầu đến vận hành. Giải thích quy trình phát triển phần mềm cho sinh viên. Chia thành đúng 5 nhóm riêng biệt theo thứ tự: phân tích yêu cầu, thiết kế, lập trình, kiểm thử, triển khai và vận hành (gộp hai việc cuối vào nhóm 5). Mỗi nhóm gồm hai ý riêng là hành động và sản phẩm đầu ra. Giữ chữ ngắn gọn.",
+    "relation": "sequence",
+    "question": "Sau thiết kế làm gì, tạo ra gì?",
+    "required": "5 giai đoạn, 2 ý mỗi bước"
+  },
+  {
+    "id": "C05",
+    "prompt": "Giải thích vòng tuần hoàn nước cho học sinh",
+    "relation": "cycle",
+    "question": "Vì sao đây là một chu trình?",
+    "required": "Bốc hơi, ngưng tụ, giáng thủy, nước quay lại"
+  },
+  {
+    "id": "C06",
+    "prompt": "Giải thích các thành phần của hệ thống thương mại điện tử và cách chúng phối hợp khi đặt hàng",
+    "relation": "components",
+    "question": "Đơn được nhận và xử lý ở đâu?",
+    "required": "Thành phần, luồng đơn, liên hệ"
+  },
+  {
+    "id": "C07",
+    "prompt": "Lộ trình học AI trong 6 tháng cho người đã biết Python",
+    "relation": "timeline",
+    "question": "Đến tháng 3 làm được gì?",
+    "required": "Đủ 6 tháng, mốc và sản phẩm"
+  }
+]
