@@ -33,7 +33,7 @@ func TestDepthRangeIsGuidance(t *testing.T) {
 		{contentInput{Detail: "brief"}, copyRange{0, 420}},
 		{contentInput{Detail: "detailed"}, copyRange{680, 1020}},
 		{contentInput{Detail: "standard", Aspect: "9:16"}, copyRange{468, 702}},
-		{contentInput{Prompt: "Giữ chữ ngắn gọn."}, copyRange{0, 650}},
+		{contentInput{Prompt: "Giữ chữ ngắn gọn."}, copyRange{0, 420}},
 		{contentInput{Source: "Only a title", SourceOnly: true}, copyRange{0, 780}},
 	} {
 		if got := tc.in.suggestedCopy(); got != tc.want {
@@ -53,7 +53,10 @@ func TestDepthRangeIsGuidance(t *testing.T) {
 
 func TestDepthGuidanceRespectsModeAndEvidence(t *testing.T) {
 	for _, in := range []contentInput{{Prompt: "Engineer", Detail: "brief"}, {Prompt: "Ngắn gọn"}, {Source: "Text", SourceOnly: true}, {Source: "Text"}} {
-		if in.pageBudget() != "" || strings.Contains(in.editorialSystem(), "4–7 words") {
+		if in.Source != "" && in.pageBudget() != "" || in.Source == "" && !strings.Contains(in.pageBudget(), "420") {
+			t.Fatal(in, in.pageBudget())
+		}
+		if strings.Contains(in.editorialSystem(), "4–7 words") {
 			t.Fatal(in)
 		}
 	}

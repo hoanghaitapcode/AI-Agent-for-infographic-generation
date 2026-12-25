@@ -39,6 +39,12 @@ func TestQualityCatalogMatrix(t *testing.T) {
 			other, err := filepath.Glob(filepath.Join(root, "Availability", "*", "approved.json"))
 			qualityCheck(t, err)
 			files = append(files, other...)
+			for i, file := range files {
+				fixed := filepath.Join(root, "Brief", filepath.Base(filepath.Dir(file)), "approved.json")
+				if _, err := os.Stat(fixed); err == nil {
+					files[i] = fixed
+				}
+			}
 		}
 		seen := map[string]bool{}
 		if len(files) == 0 || (run == "A" || run == "B" || run == "Final") && len(files) != 7 {

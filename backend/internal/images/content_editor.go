@@ -37,6 +37,9 @@ func (in contentInput) copyTarget() int {
 	case "detailed":
 		target = 850
 	}
+	if in.Source == "" && !in.SourceOnly && shortWorkflow.MatchString(in.Prompt) {
+		target = 420
+	}
 	switch in.Aspect {
 	case "2.35:1":
 		return target * 7 / 10

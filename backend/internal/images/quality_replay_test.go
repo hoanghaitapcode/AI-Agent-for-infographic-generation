@@ -45,7 +45,7 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
-	case "P5", "Release", "Final", "Availability":
+	case "P5", "Release", "Final", "Availability", "Brief":
 		root += "/p5"
 	case "J", "F", "G", "K", "L", "M", "N":
 		root += "/p4"
@@ -67,6 +67,9 @@ func TestQualityReplay(t *testing.T) {
 	qualityRead(t, casePath, &cases)
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
+			if run == "Brief" && !shortWorkflow.MatchString(c.Prompt) {
+				t.Skip("only remeasure explicit short copy")
+			}
 			if run == "Availability" {
 				var prior struct {
 					Calls   int
@@ -122,7 +125,7 @@ func TestQualityReplay(t *testing.T) {
 			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
 				t.Fatal("not an approved fixture")
 			}
-			if run == "P5" || run == "Release" || run == "Final" || run == "Availability" {
+			if run == "P5" || run == "Release" || run == "Final" || run == "Availability" || run == "Brief" {
 				prior := "L"
 				if c.ID == "C01" {
 					prior = "N"

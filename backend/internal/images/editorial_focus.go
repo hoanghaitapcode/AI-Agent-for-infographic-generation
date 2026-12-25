@@ -67,7 +67,7 @@ func (in contentInput) focus() editorialFocus {
 	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 {
 		n, _ := strconv.Atoi(matches[0][1])
 		if in.Source == "" && shortWorkflow.MatchString(in.Prompt) && actionResult.MatchString(in.Prompt) && twoItems.MatchString(in.Prompt) {
-			return editorialFocus{n, 2, 2, "One group per stage. Two items, the actual action then its deliverable. Name a precise artifact and keep the terminology consistent with its description. For software distinguish source files, compiled binaries, tests and running services. A source file is never the definition of an executable.", "Name the action or artifact.", "Give a short example, acceptance check or useful part of the deliverable when needed. Avoid repeating the label."}
+			return editorialFocus{n, 2, 2, "One group per stage. Two items, the actual action then its deliverable. Name a precise artifact and keep the terminology consistent with its description. For software distinguish source files, compiled binaries, tests and running services. A source file is never the definition of an executable.", "Write a standalone action with object or a specific artifact in 3–7 words.", "A complete action or named artifact needs no explanation. Prefer an empty string. Add a qualifier only for clarity or required details."}
 		}
 		return editorialFocus{groups: n, outline: "One group per requested section, in order. For workflows distinguish the action from the deliverable. Use detail to explain how an action produces its result."}
 	}
@@ -136,6 +136,9 @@ func (in contentInput) detailGuidance() string {
 
 func (in contentInput) pageBudget() string {
 	budget := in.suggestedCopy()
+	if budget.Low == 0 && !in.SourceOnly && in.Source == "" {
+		return fmt.Sprintf("Brevity takes priority over standard and detailed guidance. Aim for at most %d visible characters across the page. Put each key fact in a standalone label. Normally leave description empty. Preserve required actions, results, conditions and units even if longer.", budget.High)
+	}
 	if budget.Low == 0 {
 		return ""
 	}
