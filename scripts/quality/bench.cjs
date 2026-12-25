@@ -39,7 +39,7 @@ async function api(endpoint,post){
  return res.json()
 }
 async function render(run,name,live,request=api,base=root){
- if(!/^[ABCD]$/.test(run)||!ids.includes(name))throw Error('Unknown case')
+ if(!/^[ABCD]$/.test(run)||!ids.includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
  const dir=path.join(base,run,name)
  const prompt=fs.readFileSync(path.join(dir,'prompt.txt'),'utf8')
  JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))
@@ -106,7 +106,15 @@ async function main(){
  const live=flag==='--send'
  if(live&&!process.env.GPTI2_API_KEY)process.loadEnvFile('backend/.env')
  const names=selected?.split(',')||ids
- if(!names.every(n=>ids.includes(n)))throw Error('Invalid selection')
+ if(!names.every(n=>ids.includes(n)||(run==='D'&&n==='C01-repeat')))throw Error('Invalid selection')
+ if(run==='D'&&names.includes('C01-repeat')){
+ const repeated=path.join(root,'D','C01-repeat')
+ fs.mkdirSync(repeated,{recursive:true})
+ for(const file of ['prompt.txt','selection.json','plan.json']){
+ const to=path.join(repeated,file)
+ if(!fs.existsSync(to))fs.copyFileSync(path.join(root,'D','C01',file),to,fs.constants.COPYFILE_EXCL)
+ }
+ }
  // At most two in flight. Do not start new jobs once an error occurs.
  let stop=false
  async function worker(){
