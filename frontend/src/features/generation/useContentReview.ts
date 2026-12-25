@@ -8,7 +8,7 @@ type Language = "vi" | "en";
 type Detail = "brief" | "standard" | "detailed";
 type Input = { prompt: string; source: string; language: Language; sourceOnly: boolean; aspect?: AspectRatio; detail?: Detail };
 export type Item = { label: string; description: string; origin: "ai" | "source" | "user"; quote: string; excluded?: boolean };
-export type Group = { priority?: "high" | "medium" | "low"; heading: string; visual: string; kind: string; items: Item[]; excluded?: boolean };
+export type Group = { relationship?: string; priority?: "high" | "medium" | "low"; heading: string; visual: string; kind: string; items: Item[]; excluded?: boolean };
 export type Draft = { designIntent?: Record<string,string>; title: string; subtitle: string; hero: string; audience: string; goal: string; sections: Group[]; missing: string[] };
 type Snapshot = { version: number; approved: boolean; input: Input; draft: Draft; targetCharacters?: number };
 

@@ -4,7 +4,7 @@ import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/ui/button";
 
 import type { Review, Draft, Group, Item } from "./useContentReview";
-import { editorialWarnings } from "./editorialWarnings";
+import { coverageHint, editorialWarnings } from "./editorialWarnings";
 import css from "./contentReview.module.css";
 
 type Props = { review: Review; locked: boolean };
@@ -103,6 +103,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
   const total = d.sections.reduce((n, group) => n + group.items.length, 0);
   const { length, count } = copyStats(d);
   const target = r.saved?.targetCharacters ?? 650;
+  const hint = !sourceOnly && r.saved?.input.detail !== "brief" && coverageHint(d, vi);
   const field = (name: "title" | "subtitle" | "hero" | "goal" | "audience", label: string, limit: number) =>
     <label>{label}{name === "title"
       ? <input data-testid="content-title" value={d.title} maxLength={limit} onChange={e => change({ title: e.target.value })} />
@@ -118,12 +119,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
       </span>
     </div>
     {sourceOnly && <details><summary>{vi ? "Đối chiếu với nguồn" : "Check source"}</summary><p>{r.source}</p></details>}
-    {!sourceOnly && d.designIntent?.purpose==="career_overview" && d.designIntent.structure==="overview" &&
-      r.saved?.input.detail!=="brief" && d.sections.filter(g=>!g.excluded).length<5 &&
-      <p className="text-sm text-muted-foreground" data-testid="coverage-hint">
-        {vi?"Với bài giới thiệu nghề, hãy kiểm tra nhiệm vụ, kỹ năng, công cụ, nơi làm việc và lộ trình. Bạn có thể gộp các ý liên quan.":
-          "For a career overview, check tasks, skills, tools, workplaces and career paths. Related topics can share a group."}
-      </p>}
+    {hint && <p className="text-sm text-muted-foreground" data-testid="coverage-hint">{hint}</p>}
     {field("title", vi ? "Tiêu đề ảnh" : "Title", 160)}
     {field("subtitle", vi ? "Phụ đề" : "Subtitle", 240)}
     <details><summary>{vi ? "Đối tượng và minh họa" : "Audience and artwork"}</summary>
