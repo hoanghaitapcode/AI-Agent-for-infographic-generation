@@ -64,9 +64,9 @@ func (in contentInput) focus() editorialFocus {
 	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 {
 		n, _ := strconv.Atoi(matches[0][1])
 		if in.Source == "" && shortWorkflow.MatchString(in.Prompt) && actionResult.MatchString(in.Prompt) && twoItems.MatchString(in.Prompt) {
-			return editorialFocus{n, 2, 2, "One group per stage. Two standalone phrases: one concrete action then the specific deliverable.", "Name one actual action OR one resulting artifact. Avoid a generic category name.", ""}
+			return editorialFocus{n, 2, 2, "One group per stage. Two items, the actual action then its deliverable. Honor the request for brevity.", "Name the action or artifact.", "Give a short example, acceptance check or useful part of the deliverable when needed. Avoid repeating the label."}
 		}
-		return editorialFocus{groups: n, outline: "One group per requested section, in order. For workflows distinguish the action from the deliverable. Keep both labels self-contained and skip redundant descriptions."}
+		return editorialFocus{groups: n, outline: "One group per requested section, in order. For workflows distinguish the action from the deliverable. Use detail to explain how an action produces its result."}
 	}
 	if in.Detail == "brief" || in.Source != "" {
 		return editorialFocus{}
@@ -74,14 +74,17 @@ func (in contentInput) focus() editorialFocus {
 	q := strings.ToLower(strings.Join(strings.Fields(in.Prompt), " "))
 	switch {
 	case in.overviewType() == "career_overview":
-		return editorialFocus{5, 2, 3, "Five groups in order: daily tasks, practical skills, tools with uses, employer types, possible career progression. Use examples specific to this field. No additional definition group.", "One meaningful standalone phrase in 3–8 words. Include the tool and its use together. Use natural local terms for workplaces.", ""}
+		return editorialFocus{groups: 5,
+			outline: "Define the role by its real output in the subtitle. Five groups in order: responsibilities, skills, tools, workplaces and one possible career path. Give more space to the first two. Include intermediate career levels.",
+			label:   "A specific task, skill, named tool, employer type or stage. Vary the item count with the importance of each group.",
+			detail:  "Explain what the person does or produces for each task. Demonstrate skills using an example, and tools by their use. Short employer names and career stages can stand alone."}
 	case comparisonBrief.MatchString(q):
-		return editorialFocus{outline: "Use one row per distinct criterion with the same alternatives in the same order. Prefer three concise rows for a general comparison. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results.", label: "Name of one alternative, identical across criteria.", detail: "One distinct difference in at most 8 words. Use parallel wording across alternatives. No repeated criterion."}
+		return editorialFocus{outline: "Use one row per distinct criterion with the same alternatives in the same order. Cover responsibilities, inputs or data, and distinguishing methods when relevant. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results.", label: "Name of one alternative, identical across criteria.", detail: "Show what this alternative does under this criterion. In the example use exactly the same event across alternatives and explain their interaction."}
 	case in.overviewType() == "overview":
-		return editorialFocus{outline: "Define the field once in the subtitle. Include actual course names (not adjacent disciplines), hands-on skills, a concrete student project and distinct job options. Treat these groups as independent, not a hierarchy or career ladder.", label: "A standalone subject, practical deliverable or distinct job title. For projects name what a student can build."}
+		return editorialFocus{outline: "Define the field once in the subtitle. Include actual course names (not adjacent disciplines), hands-on skills, a concrete student project and distinct job options. Treat these groups as independent, not a hierarchy or career ladder.", label: "A specific subject, skill, project or occupation.", detail: "For subjects, explain what is learned. Demonstrate a skill or project by a concrete application or result. A familiar job title can stand alone."}
 	case learningPeriods.MatchString(q) && in.Detail != "detailed" && !strings.ContainsAny(q, ".,:;?!") && len(regexpPeriods.FindAllString(q, -1)) == 1 && !scopeOverride.MatchString(q):
 		n, _ := strconv.Atoi(learningPeriods.FindStringSubmatch(q)[1])
-		return editorialFocus{n, 1, 1, "One group per week or month in chronological order. Heading identifies the period and focus. Each period ends in a different tangible output a learner can demonstrate.", "One hands-on action in 3–6 words without repeating the period or heading.", "Name the visible artifact in 3–6 words. No introductory phrase."}
+		return editorialFocus{groups: n, outline: "One group per week or month in chronological order. Each period combines hands-on practice with a different demonstrable outcome.", label: "Specific action or skill beyond the heading.", detail: "Name the resulting artifact or how to check it. Respect previous knowledge."}
 	}
 	return editorialFocus{}
 }

@@ -97,7 +97,7 @@ func editorialSchema(in contentInput) map[string]any {
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
 		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Leave empty for standalone labels. Otherwise one concrete example, result or condition in 6–9 words. Never repeat the label. Preserve required details and evidence."},
+		"description": schema{"type": "string", "description": "Explain the mechanism, example, use, condition or result behind an important label. Use an empty string for a self-explanatory name or if explanation would only repeat it. Preserve required details and evidence."},
 		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
 	})
 	intent := schema{}
@@ -136,11 +136,8 @@ func editorialSchema(in contentInput) map[string]any {
 	if focus.label != "" {
 		fields["label"].(schema)["description"] = focus.label
 	}
-	// Standalone answers need no second paraphrase. Preserve optional detail
-	// for any supplied source, custom question or detailed mode.
-	if focus.label != "" && focus.detail == "" && in.Detail != "detailed" {
-		fields["description"] = schema{"type": "string", "enum": []string{""}}
-	} else if focus.detail != "" {
+	// An optional explanation can add evidence even to a short label.
+	if focus.detail != "" {
 		fields["description"].(schema)["description"] = focus.detail
 	}
 	if in.Source == "" {

@@ -83,7 +83,7 @@ func TestFocusedOutlinePreservesUserScope(t *testing.T) {
 		in            contentInput
 		groups, items int
 	}{
-		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng cho người đã biết Python"}, 6, 1},
+		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng cho người đã biết Python"}, 6, 0},
 		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng theo 3 giai đoạn"}, 0, 0},
 		{contentInput{Prompt: "Lộ trình học AI 4 tuần 2 dự án"}, 0, 0},
 		{contentInput{Prompt: "Chia thành đúng 2 phần, 12 ý là hành động và kết quả, ngắn gọn"}, 2, 0},
@@ -113,6 +113,27 @@ func TestEditorialOverviewIntent(t *testing.T) {
 	} {
 		if got := tc.in.overviewType(); got != tc.purpose {
 			t.Errorf("%s: %q", tc.in.Prompt, got)
+		}
+	}
+}
+
+func TestDepthUsesFlexibleItemsAndAllowsExplanations(t *testing.T) {
+	type schema = map[string]any
+	for _, prompt := range []string{"Software Engineer", "Ngành Công nghệ thông tin", "Lộ trình học AI 6 tháng", "So sánh A và B", "Chia đúng 5 nhóm, hai ý hành động và kết quả ngắn gọn"} {
+		for _, detail := range []string{"brief", "standard", "detailed"} {
+			sections := editorialSchema(contentInput{Prompt: prompt, Detail: detail})["properties"].(schema)["sections"].(schema)
+			items := sections["items"].(schema)["properties"].(schema)["items"].(schema)
+			desc := items["items"].(schema)["properties"].(schema)["description"].(schema)
+			if desc["enum"] != nil || desc["type"] != "string" {
+				t.Fatal("forced description", prompt, detail)
+			}
+			if strings.Contains(prompt, "hai ý") {
+				if items["minItems"] != 2 || items["maxItems"] != 2 {
+					t.Fatal("lost requested count")
+				}
+			} else if items["maxItems"] != nil || items["minItems"] != nil {
+				t.Fatal("implicit quota", prompt, detail)
+			}
 		}
 	}
 }
