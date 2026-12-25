@@ -39,13 +39,13 @@ func TestQualityReplay(t *testing.T) {
 	if run == "" {
 		t.Skip("offline unless explicitly configured")
 	}
-	if run != "A" && run != "B" && run != "C" && run != "D" && run != "E" && run != "F" && run != "G" {
+	if run != "A" && run != "B" && run != "C" && run != "D" && run != "E" && run != "F" && run != "G" && run != "H" {
 		t.Fatal("unknown run")
 	}
 	root := "../../../output/quality"
 	var cases []struct{ ID, Prompt string }
 	casePath := "../../../scripts/quality/cases.json"
-	if run == "E" || run == "F" || run == "G" {
+	if run == "E" || run == "F" || run == "G" || run == "H" {
 		root += "/p4"
 		if run == "F" {
 			casePath = "../../../scripts/quality/transfer.json"
@@ -89,7 +89,7 @@ func TestQualityReplay(t *testing.T) {
 				d, err := g.analyzeContent(context.Background(), snap.Input)
 				qualitySave(t, filepath.Join(dir, "analysis.json"), map[string]any{"input": snap.Input, "draft": d, "model": g.cfg.Model, "calls": calls, "ms": time.Since(start).Milliseconds(), "success": err == nil, "revision": os.Getenv("QUALITY_REV")})
 				if err != nil || calls != 1 {
-					t.Fatalf("analysis failed (%T), no retry", err)
+					t.Fatalf("analysis failed (%v), no retry", err)
 				}
 				snap.Draft = d
 				qualitySave(t, file, snap)

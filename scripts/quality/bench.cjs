@@ -5,7 +5,7 @@ const { setTimeout: wait } = require('node:timers/promises')
 const root = path.resolve(__dirname,'../../output/quality')
 const config = {model:'gpt-image-2',size:'2560x1440',quality:'low',n:1,background:'opaque'}
 const price=50, maxSpend=4000
-const p4=run=>['E','F','G'].includes(run)
+const p4=run=>['F','G','H'].includes(run)
 const output=run=>p4(run)?path.join(root,'p4'):root
 const namesFor=run=>run==='F'?require('./transfer.json').map(c=>c.id):[...ids]
 const ids = require('./cases.json').map(c=>c.id)
@@ -43,7 +43,7 @@ async function api(endpoint,post){
  return res.json()
 }
 async function render(run,name,live,request=api,base=output(run)){
- if(!/^[ABCDEFG]$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
+ if(!/^[ABCDFGH]$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
  const dir=path.join(base,run,name)
  const prompt=fs.readFileSync(path.join(dir,'prompt.txt'),'utf8')
  JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))
