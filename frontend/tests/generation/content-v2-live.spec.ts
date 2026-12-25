@@ -99,6 +99,13 @@ test("content-first | edit, persist, approve, generate and download", async ({pa
   await page.getByTestId("content-generate").click();
   const download=page.locator("a[download]").first();
   await expect(download).toBeVisible({timeout:40000});
+  const approved=page.getByTestId("approved-copy");
+  await expect(approved).toBeVisible();
+  await approved.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(approved).toContainText("Thiết kế API");
+  await expect(approved).not.toContainText(excluded);
+  await expect(approved).not.toContainText("VISUAL IDENTITY");
   const [file]=await Promise.all([page.waitForEvent("download"),download.click()]);
   expect(await file.failure()).toBeNull();
   await button(/Xem prompt gửi model|View model prompt/i).click();
