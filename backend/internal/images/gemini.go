@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const editorialTimeout = 40 * time.Second
+
 var (
 	ErrGeminiKeyMissing = errors.New("GEMINI_API_KEY chưa được cấu hình")
 )
@@ -32,7 +34,8 @@ type GeminiConfig struct {
 
 // GeminiEnhancer triển khai PromptEnhancer sử dụng Google Gemini REST API.
 type GeminiEnhancer struct {
-	cfg GeminiConfig
+	cfg             GeminiConfig
+	editorialClient *http.Client
 }
 
 // NewGeminiEnhancer khởi tạo một instance của GeminiEnhancer.
@@ -40,7 +43,8 @@ func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
 	if cfg.Model == "" {
 		cfg.Model = "gemini-3.1-flash-lite"
 	}
-	if cfg.HTTPClient == nil {
+	defaultClient := cfg.HTTPClient == nil
+	if defaultClient {
 		cfg.HTTPClient = &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
@@ -55,7 +59,12 @@ func NewGeminiEnhancer(cfg GeminiConfig) *GeminiEnhancer {
 		return http.ErrUseLastResponse
 	}
 	cfg.HTTPClient = &client
-	return &GeminiEnhancer{cfg: cfg}
+	editorial := client
+	if defaultClient {
+		// One request, leaving five seconds before the Studio deadline.
+		editorial.Timeout = editorialTimeout
+	}
+	return &GeminiEnhancer{cfg: cfg, editorialClient: &editorial}
 }
 
 type geminiPart struct {

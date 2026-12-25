@@ -229,6 +229,9 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 }
 
 func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (contentDraft, error) {
+	if g == nil {
+		return contentDraft{}, ErrGeminiKeyMissing
+	}
 	input, err := json.Marshal(struct {
 		contentInput
 		Target int `json:"targetCharacters"`
@@ -237,10 +240,12 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 		return contentDraft{}, err
 	}
 	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": editorialSchema(in), "maxOutputTokens": 8192}
-	if g != nil && strings.HasPrefix(g.cfg.Model, "gemini-3.") {
+	if strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
-	raw, err := g.structuredJSON(ctx, in.editorialSystem(), string(input), config)
+	editor := *g
+	editor.cfg.HTTPClient = g.editorialClient
+	raw, err := editor.structuredJSON(ctx, in.editorialSystem(), string(input), config)
 	if err != nil {
 		return contentDraft{}, err
 	}

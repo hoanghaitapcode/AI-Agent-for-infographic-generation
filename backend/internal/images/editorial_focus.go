@@ -94,8 +94,14 @@ func (in contentInput) editorialSystem() string {
 	if in.SourceOnly {
 		return s + "\nSource only. Use only exact supplied excerpts for all printed fields. No outside examples."
 	}
+	if regexpPeriods.MatchString(in.Prompt) {
+		s += "\nA requested study period is a learning schedule, not the duration of a physical process. Do not stretch a single task to fill the schedule. If needed, use repeated practice, observations, comparisons and improvements as separate milestones."
+	}
 	if in.Language == "vi" {
 		s += "\n" + vietnameseEditing
+	}
+	if strings.Contains(strings.ToLower(in.Prompt), "vòng đời") || strings.Contains(strings.ToLower(in.Prompt), "life cycle") {
+		s += "\nFor a life cycle, state how the final stage produces the first directly in the visible copy. Distinguish life stages from their coverings. Do not invent a connection for a non-repeating process."
 	}
 	if outline := in.focus().outline; outline != "" {
 		s += "\nSpecific outline for this brief: " + outline

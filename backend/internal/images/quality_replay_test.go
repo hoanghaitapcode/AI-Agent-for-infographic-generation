@@ -45,8 +45,11 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
-	case "J", "F", "G", "K", "L", "M":
+	case "J", "F", "G", "K", "L", "M", "N":
 		root += "/p4"
+		if run == "N" {
+			casePath = "../../../scripts/quality/regression.json"
+		}
 		if run == "F" {
 			casePath = "../../../scripts/quality/transfer.json"
 		}
@@ -85,7 +88,7 @@ func TestQualityReplay(t *testing.T) {
 				qualityCheck(t, e)
 				f.Close()
 				calls := 0
-				client := &http.Client{Timeout: 30 * time.Second, Transport: editorialTransport(func(r *http.Request) (*http.Response, error) {
+				client := &http.Client{Timeout: editorialTimeout, Transport: editorialTransport(func(r *http.Request) (*http.Response, error) {
 					calls++
 					if calls != 1 {
 						t.Fatal("duplicate analysis")

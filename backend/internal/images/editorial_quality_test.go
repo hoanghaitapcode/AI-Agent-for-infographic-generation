@@ -6,7 +6,7 @@ import (
 )
 
 func TestEditorialContract(t *testing.T) {
-	for _, phrase := range []string{"degree", "workplaces", "cycle", "components", "one group per side", "units", "sourceOnly"} {
+	for _, phrase := range []string{"degree", "workplaces", "cycle", "components", "one comparison group per shared criterion", "same named alternatives in the same order", "units", "sourceOnly"} {
 		if !strings.Contains(editorialInstructions, phrase) {
 			t.Error(phrase)
 		}

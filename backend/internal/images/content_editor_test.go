@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"infocraft.local/api/internal/designplanner"
 )
@@ -88,5 +89,17 @@ func TestConcurrentAnalysisClaim(t *testing.T) {
 	activeAnalyses.Delete(key)
 	if !claimAnalysis(key) {
 		t.Fatal("explicit new action must be allowed")
+	}
+}
+
+func TestEditorialDeadlineIsolation(t *testing.T) {
+	g := NewGeminiEnhancer(GeminiConfig{})
+	if g.editorialClient.Timeout != 40*time.Second || g.cfg.HTTPClient.Timeout != 30*time.Second {
+		t.Fatal("wrong budgets")
+	}
+	custom := &http.Client{Timeout: time.Second}
+	g = NewGeminiEnhancer(GeminiConfig{HTTPClient: custom})
+	if g.editorialClient.Timeout != custom.Timeout || g.cfg.HTTPClient.Timeout != custom.Timeout {
+		t.Fatal("overrode custom timeout")
 	}
 }

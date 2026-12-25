@@ -5,11 +5,10 @@ const { setTimeout: wait } = require('node:timers/promises')
 const root = path.resolve(__dirname,'../../output/quality')
 const config = {model:'gpt-image-2',size:'2560x1440',quality:'low',n:1,background:'opaque'}
 const price=50, maxSpend=4000
-const p4=run=>['F','G','J','K','L','M'].includes(run)
+const p4=run=>['F','G','J','K','L','M','N'].includes(run)
 const output=run=>p4(run)?path.join(root,'p4'):root
-const namesFor=run=>run==='F'?require('./transfer.json').map(c=>c.id):run==='M'?require('./roles.json').map(c=>c.id):[...ids]
-const ids = require('./cases.json').map(c=>c.id)
-
+const caseLists={F:'transfer',M:'roles',N:'regression'}
+const namesFor=run=>require('./'+(caseLists[run]??'cases')+'.json').map(c=>c.id)
 function preflight(p, prompt){
  const rates=Object.values(p.prompt_tokens_per_char||{})
  const tier=p.tiers?.filter(x=>x.size===config.size&&x.quality===config.quality)
@@ -43,7 +42,7 @@ async function api(endpoint,post){
  return res.json()
 }
 async function render(run,name,live,request=api,base=output(run)){
- if(!/^[ABCDFGJKLM]$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
+ if(!/^[ABCDFGJKLMN]$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
  const dir=path.join(base,run,name)
  const prompt=fs.readFileSync(path.join(dir,'prompt.txt'),'utf8')
  JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))

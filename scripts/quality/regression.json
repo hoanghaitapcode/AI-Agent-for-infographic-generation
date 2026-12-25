@@ -1,0 +1,29 @@
+[
+  {
+    "id": "C01",
+    "prompt": "Software Engineer",
+    "relation": "overview",
+    "question": "Kỹ sư tạo ra gì và dùng công cụ nào?",
+    "required": "Nhiệm vụ, kỹ năng, công cụ, nơi làm, lộ trình"
+  },
+  {
+    "id": "T01",
+    "prompt": "Graphic Designer",
+    "required": "Nhiệm vụ, kỹ năng, công cụ, nơi làm việc, hướng phát triển"
+  },
+  {
+    "id": "T02",
+    "prompt": "So sánh điện mặt trời và điện gió cho học sinh trung học",
+    "required": "Cùng tiêu chí, cơ chế, điều kiện vận hành và ví dụ cụ thể"
+  },
+  {
+    "id": "T03",
+    "prompt": "Lộ trình 4 tuần tự trồng rau mầm tại nhà cho người mới",
+    "required": "Đủ mốc theo tuần, đầu ra quan sát được, phân biệt thời gian học và thời gian sinh trưởng"
+  },
+  {
+    "id": "T04",
+    "prompt": "Vòng đời của bướm cho học sinh tiểu học",
+    "required": "Trứng, sâu, nhộng, trưởng thành, quay lại trứng"
+  }
+]
