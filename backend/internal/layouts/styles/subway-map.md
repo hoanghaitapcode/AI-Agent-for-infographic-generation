@@ -12,7 +12,8 @@
     "tones": "neutral",
     "traits": "diagram",
     "shapes": "path stack",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Keep stone #F8F6EF, ink #152E37 and teal #006362 throughout. Reserve burnt orange #A44320 and violet #63418C for secondary routes. White circular stations with solid outlines, horizontal sans labels, a bold title and consistent line weight. Avoid implied geographic scale or transfers."
   }
 }
 ---
