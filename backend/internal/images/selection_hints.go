@@ -48,6 +48,33 @@ func filterCandidates(raw []designplanner.Candidate, ids []string) []designplann
 	return result
 }
 
+// Compare display-only changes without rewriting printed text. Keep punctuation
+// inside numbers, symbols, names and units significant.
+func reviewText(s string) string {
+	return strings.TrimSuffix(strings.Join(strings.Fields(s), " "), ".")
+}
+
+func reviewGroup(g contentSection) contentSection {
+	g.Heading = reviewText(g.Heading)
+	g.Items = slices.Clone(g.Items)
+	for j := range g.Items {
+		item := &g.Items[j]
+		item.Label, item.Description = reviewText(item.Label), reviewText(item.Description)
+		// Editing an AI suggestion changes attribution, not the relationship.
+		item.Origin, item.Quote = "", ""
+	}
+	return g
+}
+
+func (d contentDraft) displayKey() contentDraft {
+	d.Title, d.Subtitle = reviewText(d.Title), reviewText(d.Subtitle)
+	d.Sections = slices.Clone(d.Sections)
+	for i, g := range d.Sections {
+		d.Sections[i] = reviewGroup(g)
+	}
+	return d
+}
+
 // Never trust suggestions submitted by the browser. Retain server suggestions only on an unchanged draft.
 func (d contentDraft) reviewed(next contentDraft) contentDraft {
 	ll, ss := d.LayoutCandidates, d.StyleCandidates
@@ -62,12 +89,12 @@ func (d contentDraft) reviewed(next contentDraft) contentDraft {
 			previous := d.Sections[i]
 			rel := previous.Relationship
 			previous.Relationship = ""
-			if reflect.DeepEqual(previous, next.Sections[i]) {
+			if reflect.DeepEqual(reviewGroup(previous), reviewGroup(next.Sections[i])) {
 				next.Sections[i].Relationship = rel
 			}
 		}
 	}
-	if reflect.DeepEqual(d, next) {
+	if reflect.DeepEqual(d.displayKey(), next.displayKey()) {
 		next.LayoutCandidates, next.StyleCandidates = ll, ss
 		return next
 	}

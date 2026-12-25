@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -193,6 +194,51 @@ func TestQualityReplay(t *testing.T) {
 			qualitySave(t, filepath.Join(dir, "plan.json"), map[string]any{"profile": designplanner.Analyze(in), "top": top, "selected": p, "contract": design.Contract, "compiler": promptpipeline.CompilerVersion})
 			qualityCheck(t, os.WriteFile(path, []byte(prompt), 0600))
 			t.Log(c.ID, sel.LayoutID, sel.StyleID, len(snap.Draft.Sections))
+		})
+	}
+}
+
+// Opt-in P5 controls. Replay edits through the same review path as save and approval.
+func TestSimplifiedReviewReplay(t *testing.T) {
+	if os.Getenv("QUALITY_SIMPLE") != "1" {
+		t.Skip("requires frozen P5 controls")
+	}
+	var manifest struct {
+		Cases map[string]struct{ Path string }
+	}
+	qualityRead(t, "../../../scripts/quality/s-base.json", &manifest)
+	if len(manifest.Cases) != 7 {
+		t.Fatal("missing controls")
+	}
+	for id, c := range manifest.Cases {
+		t.Run(id, func(t *testing.T) {
+			path := filepath.Join("../../../output/quality/p5", c.Path, "approved.json")
+			var base contentSnapshot
+			qualityRead(t, path, &base)
+			_, in := base.planInput("16:9")
+			top := designplanner.Recommend(in, true)[0]
+			for _, edit := range []string{"title", "heading"} {
+				var next contentSnapshot
+				qualityRead(t, path, &next)
+				if edit == "title" {
+					next.Draft.Title += "."
+				} else {
+					next.Draft.Sections[len(next.Draft.Sections)-1].Heading += "."
+				}
+				next.Draft = base.Draft.reviewed(next.Draft)
+				next.Draft = next.Draft.reviewed(next.Draft)
+				d, current := next.planInput("16:9")
+				pick := designplanner.Recommend(current, true)[0]
+				if pick.Selection != top.Selection || designplanner.Analyze(current).Structure != designplanner.Analyze(in).Structure || current.Groups[len(current.Groups)-1].Relationship != in.Groups[len(in.Groups)-1].Relationship {
+					t.Errorf("%s changed semantic recommendation %v -> %v", edit, top.Selection, pick.Selection)
+				}
+				d.Contract = pick.Contract(current.Intent)
+				prompt, err := promptpipeline.CompilePrompt(pick.Selection, "16:9", d)
+				qualityCheck(t, err)
+				if !strings.Contains(prompt, next.Draft.Title) {
+					t.Fatal("lost user edit")
+				}
+			}
 		})
 	}
 }
