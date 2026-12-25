@@ -51,3 +51,15 @@ func TestRelationGeometry(t *testing.T) {
 		}
 	}
 }
+
+func TestOneStagePerGroupOnRing(t *testing.T) {
+	stage := Group{Kind: "list", Items: 1, Relationship: "independent"}
+	in := Input{Intent: Intent{Structure: "cycle"}, Groups: []Group{stage, stage, stage, stage}}
+	in.Groups[3].Relationship = "cycle"
+	p := Compose(in, layouts.Selection{LayoutID: "circular-flow"})
+	for _, b := range p.Blocks {
+		if !strings.Contains(b.Position, "ring node") {
+			t.Error(b)
+		}
+	}
+}

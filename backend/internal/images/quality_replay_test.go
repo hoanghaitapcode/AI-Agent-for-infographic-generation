@@ -45,10 +45,13 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
-	case "J", "F", "G", "K", "L":
+	case "J", "F", "G", "K", "L", "M":
 		root += "/p4"
 		if run == "F" {
 			casePath = "../../../scripts/quality/transfer.json"
+		}
+		if run == "M" {
+			casePath = "../../../scripts/quality/roles.json"
 		}
 		if run == "K" {
 			qualityRead(t, "../../../scripts/quality/locked.json", &locked)

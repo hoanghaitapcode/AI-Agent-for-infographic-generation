@@ -52,7 +52,7 @@ async function readability(image,lines){
  return {words:heights.length,medianGlyphHeight:Object.fromEntries([2560,1280,390].map(width=>[width,+(quantile(heights,.5)*width/info.width).toFixed(1)])),medianLocalContrast:+quantile(contrasts,.5).toFixed(1),below4_5:contrasts.filter(c=>c<4.5).length}
 }
 async function audit(){
- for(const run of ['A','B','C','D']){
+ for(const run of process.argv.length>2?process.argv.slice(2):['A','B','C','D']){
  const folder=path.join(root,run)
  if(!fs.existsSync(folder))continue
  for(const id of fs.readdirSync(folder)){

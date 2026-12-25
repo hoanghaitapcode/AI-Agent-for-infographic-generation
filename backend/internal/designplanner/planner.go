@@ -174,7 +174,9 @@ func compose(in Input, p Plan) Plan {
 			pos = "separate transaction strip"
 		case p.LayoutID == "structural-breakdown" && g.Relationship == "parts":
 			pos = "component callouts on the diagram"
-		case p.LayoutID == "circular-flow" && g.Relationship == "cycle":
+		case p.LayoutID == "circular-flow" && !hasNestedCycle(in.Groups) && len(in.Groups) > 1:
+			pos = fmt.Sprintf("ring node %d in order", j+1)
+		case p.LayoutID == "circular-flow" && g.Relationship == "cycle" && g.Items >= 2:
 			pos = "stages on the closed ring"
 		case p.LayoutID == "circular-flow" && hasNestedCycle(in.Groups):
 			pos = "separate explanatory inset outside the cycle"
