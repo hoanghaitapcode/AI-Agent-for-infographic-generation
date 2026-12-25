@@ -1,0 +1,188 @@
+[
+  {
+    "title": "Nghề kỹ sư phần mềm",
+    "winner": "A",
+    "A": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      9,
+      6,
+      7
+    ],
+    "B": [
+      6,
+      8,
+      8,
+      8,
+      8,
+      8,
+      9,
+      6,
+      7
+    ],
+    "note": "B có hình bậc thang dễ quét, chữ gọn. A cho biết thêm Git và Docker. Cả hai thiếu môi trường làm việc. Đây là lỗi bao phủ từ bản nháp, không phải lỗi model vẽ mất chữ.",
+    "control": "C giữ nguyên 4 nhóm, chỉ thay tỷ lệ ô và vị trí biểu tượng. Công cụ vẫn xuất hiện vì đã có trong A."
+  },
+  {
+    "title": "Ngành Công nghệ thông tin",
+    "winner": "B",
+    "A": [
+      5,
+      7,
+      6,
+      7,
+      6,
+      6,
+      8,
+      5,
+      6
+    ],
+    "B": [
+      8,
+      8,
+      7,
+      8,
+      8,
+      8,
+      9,
+      6,
+      7
+    ],
+    "note": "A tập trung vào lộ trình nghề lập trình. B có môn học, kỹ năng và nghề đầu ra, phù hợp người chọn ngành. Nhãn “Hệ thống thông tin” trong định nghĩa B còn hẹp so với toàn ngành.",
+    "control": "C dành rất ít chỗ cho công cụ, nhiều dòng nhỏ. Đổi cách trình bày không bổ sung được chương trình học còn thiếu."
+  },
+  {
+    "title": "Frontend và Backend",
+    "winner": "B",
+    "A": [
+      7,
+      7,
+      7,
+      7,
+      6,
+      7,
+      8,
+      5,
+      6
+    ],
+    "B": [
+      8,
+      9,
+      9,
+      9,
+      8,
+      9,
+      9,
+      7,
+      8
+    ],
+    "note": "B đối chiếu cùng hàng về định nghĩa, trách nhiệm và công nghệ. A có ba vùng tranh và nhiều màu cạnh tranh với chữ. Cả hai chưa minh họa cụ thể thao tác đăng nhập.",
+    "control": "C giữ phong cách khối lắp ghép của A. Hai nửa dễ nhận diện nhưng so theo từng tiêu chí vẫn cần đọc bảng nhỏ ở dưới."
+  },
+  {
+    "title": "Quy trình phần mềm",
+    "winner": "–",
+    "A": null,
+    "B": [
+      8,
+      8,
+      9,
+      9,
+      7,
+      9,
+      9,
+      6,
+      8
+    ],
+    "note": "A nhầm mã nguồn với sản phẩm thực thi. Đã lưu JSON lỗi và dừng trước khi mua ảnh. B tách 5 bước, mỗi bước có hành động và đầu ra. Cụm “Lập kiến trúc” có thể viết tự nhiên hơn. Không tính ca này vào trung bình cặp.",
+    "control": "Không có đối chứng ảnh vì phần chữ A có lỗi kỹ thuật."
+  },
+  {
+    "title": "Vòng tuần hoàn nước",
+    "winner": "=",
+    "A": [
+      8,
+      8,
+      9,
+      8,
+      8,
+      8,
+      9,
+      7,
+      8
+    ],
+    "B": [
+      7,
+      8,
+      9,
+      8,
+      8,
+      9,
+      9,
+      7,
+      8
+    ],
+    "note": "A chọn tuyến tính nhưng model vẫn vẽ đường quay về biển rất trực quan. B chủ động khép vòng, tách phần ý nghĩa. “Thu thập” kém tự nhiên hơn “Tích tụ”. Cụm “nước sạch” cần diễn đạt thận trọng.",
+    "control": "C vẫn có mũi tên quay lại dù bố cục tuyến tính. Hình ảnh đơn lẻ có thể tốt hơn dự đoán của planner."
+  },
+  {
+    "title": "Hệ thống thương mại điện tử",
+    "winner": "B",
+    "A": [
+      7,
+      7,
+      6,
+      7,
+      7,
+      6,
+      8,
+      6,
+      7
+    ],
+    "B": [
+      8,
+      9,
+      9,
+      9,
+      7,
+      9,
+      9,
+      6,
+      8
+    ],
+    "note": "A đặt thành phần hệ thống, luồng đặt hàng và công cụ hỗ trợ trên cùng mũi tên như ba bước. B tách sơ đồ và giao dịch, thể hiện vai trò của máy chủ rõ hơn. Chữ mô tả vẫn nhỏ trên điện thoại.",
+    "control": "C vẫn gợi ba giai đoạn sai nghĩa. Cải thiện cần thay đổi quan hệ và layout, chỉnh nét vẽ chưa đủ."
+  },
+  {
+    "title": "Lộ trình học AI",
+    "winner": "B",
+    "A": [
+      6,
+      8,
+      7,
+      8,
+      7,
+      6,
+      8,
+      6,
+      6
+    ],
+    "B": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      9,
+      9,
+      6,
+      7
+    ],
+    "note": "A chỉ nêu 4 giai đoạn và gợi chắc chắn chuyển nghề. B có đủ tháng 1–6 và điểm kết thúc triển khai. Các mốc còn thiên về chủ đề, chưa mô tả sản phẩm thực hành cho từng tháng.",
+    "control": "C không thể khôi phục tháng còn thiếu ở bản nháp A. Bổ sung mốc trong phân tích nội dung là thay đổi hữu ích nhất."
+  }
+]
