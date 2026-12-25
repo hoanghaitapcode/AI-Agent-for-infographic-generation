@@ -10,7 +10,7 @@ type Input = { prompt: string; source: string; language: Language; sourceOnly: b
 export type Item = { label: string; description: string; origin: "ai" | "source" | "user"; quote: string; excluded?: boolean };
 export type Group = { relationship?: string; priority?: "high" | "medium" | "low"; heading: string; visual: string; kind: string; items: Item[]; excluded?: boolean };
 export type Draft = { designIntent?: Record<string,string>; title: string; subtitle: string; hero: string; audience: string; goal: string; sections: Group[]; missing: string[] };
-type Snapshot = { version: number; approved: boolean; input: Input; draft: Draft; targetCharacters?: number };
+type Snapshot = { version: number; approved: boolean; input: Input; draft: Draft; targetCharacters?: number; suggestedCharacters?: { low?: number; high: number } };
 
 function readSnapshot(raw: unknown) {
   const data = readJsonObject(raw);

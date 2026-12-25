@@ -102,7 +102,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
   const sections = (sections: Group[]) => change({ sections });
   const total = d.sections.reduce((n, group) => n + group.items.length, 0);
   const { length, count } = copyStats(d);
-  const target = r.saved?.targetCharacters ?? 650;
+  const target = r.saved?.suggestedCharacters?.high ?? r.saved?.targetCharacters ?? 650;
   const hint = !sourceOnly && r.saved?.input.detail !== "brief" && coverageHint(d, vi);
   const field = (name: "title" | "subtitle" | "hero" | "goal" | "audience", label: string, limit: number) =>
     <label>{label}{name === "title"
@@ -216,8 +216,8 @@ export function ReviewEditor({ review: r, locked }: Props) {
     })}
     {!!d.missing.length && <aside>{vi ? "Cần bổ sung, không in" : "Missing, excluded from print"}<ul>{d.missing.map((v,i) => <li key={i}>{v}</li>)}</ul></aside>}
     {(length > target || count > 19) && <aside role="status" data-testid="copy-density">
-      {vi ? `Đã chọn ${count} ý, ${length} ký tự. Nên giữ khoảng ${target} ký tự để còn chỗ cho minh họa. Bạn có thể bỏ bớt ý phụ hoặc duyệt nguyên văn.`
-        : `${count} items, ${length} characters. Aim for about ${target} characters to leave room for illustrations. Remove optional items or approve as written.`}
+      {vi ? `Đã chọn ${count} ý, ${length} ký tự. Chữ có thể nhỏ khi xem toàn ảnh. Bạn có thể giữ nguyên nội dung và chọn bố cục rộng hơn ở bước tiếp theo.`
+        : `${count} items, ${length} characters. Text may appear small at full-page scale. You can keep the copy and choose a roomier layout in the next step.`}
     </aside>}
     <div className={css.actions}>
       {r.error && <p role="alert">{r.error}</p>}
@@ -236,10 +236,15 @@ export function ContentPreview({ review: r, design, mobile }: { review: Review; 
   const d = r.draft;
   if (!d) return null;
   const { selected, count, length } = copyStats(d);
+  const range = r.saved?.suggestedCharacters;
+  const explained = selected.reduce((sum, g) => sum + g.items.filter(i => i.description.trim()).length, 0);
   return <div className={css.preview} data-testid="content-preview">
     {!mobile && <h3><FileText size={17} />{r.vi ? "Xem trước nội dung" : "Copy preview"}</h3>}
     <div className={css.stats} aria-live="polite">
       {selected.length} {r.vi ? "nhóm" : "groups"} · {count} {r.vi ? "ý" : "items"} · {length.toLocaleString(r.vi ? "vi-VN" : "en-US")} {r.vi ? "ký tự" : "characters"}
+      <div>{explained}/{count} {r.vi ? "ý có diễn giải" : "items with detail"}
+        {range?.low && !r.sourceOnly ? <span> · {r.vi ? "Tham khảo" : "Suggested"} {range.low}–{range.high} {r.vi ? "ký tự" : "characters"}</span> : null}
+      </div>
     </div>
     {r.step === "design" && design && <small>{design}</small>}
     <article>
