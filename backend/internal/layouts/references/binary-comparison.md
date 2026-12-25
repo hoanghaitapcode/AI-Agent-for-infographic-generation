@@ -92,6 +92,14 @@ Side-by-side comparison of two items, states, or concepts.
 - Corresponding points aligned horizontally
 - Summary at bottom if needed
 
+## Guided Structure
+
+Two equally weighted alternatives with corresponding attributes aligned across the divide. For one group containing both alternatives, place each alternative on one side.
+
+## Guided Adaptation
+
+Use matching row heights and consistent type. Allow wrapping for the longer side without breaking the correspondence.
+
 ## Recommended Pairings
 
 - `corporate-memphis`: Business comparisons
