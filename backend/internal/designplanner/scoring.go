@@ -71,6 +71,13 @@ func layoutFit(in Input, p Profile, sel layouts.Selection, l layouts.LayoutRule,
 	if p.Structure == "sequence" && p.Count == 1 && sel.LayoutID != "linear-progression" {
 		score -= 15
 	}
+	// A spoke diagram needs an additional cue to communicate time order.
+	if ordered && sel.LayoutID == "hub-spoke" {
+		score -= 12
+	}
+	if p.Structure == "comparison" && sel.LayoutID == "comparison-matrix" && p.Count > 2 {
+		score += 5
+	}
 	return min(100, max(0, score+advice(in.LayoutCandidates, sel.LayoutID)))
 }
 
