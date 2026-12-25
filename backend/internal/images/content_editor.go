@@ -60,12 +60,13 @@ type contentDraft struct {
 	Missing          []string                  `json:"missing"`
 }
 type contentSection struct {
-	Priority string        `json:"priority,omitempty"`
-	Heading  string        `json:"heading"`
-	Kind     string        `json:"kind"`
-	Visual   string        `json:"visual"`
-	Excluded bool          `json:"excluded,omitempty"`
-	Items    []contentItem `json:"items"`
+	Relationship string        `json:"relationship,omitempty"`
+	Priority     string        `json:"priority,omitempty"`
+	Heading      string        `json:"heading"`
+	Kind         string        `json:"kind"`
+	Visual       string        `json:"visual"`
+	Excluded     bool          `json:"excluded,omitempty"`
+	Items        []contentItem `json:"items"`
 }
 type contentItem struct {
 	Label       string `json:"label"`
@@ -74,6 +75,8 @@ type contentItem struct {
 	Quote       string `json:"quote"`
 	Excluded    bool   `json:"excluded,omitempty"`
 }
+
+var relationships = []string{"independent", "ordered", "progression", "paired", "parts", "cycle", "timeline"}
 
 var sectionKinds = []string{"definition", "list", "icon_grid", "process", "comparison"}
 
@@ -102,9 +105,11 @@ func editorialSchema(in contentInput) map[string]any {
 	for key, values := range designplanner.Vocabulary {
 		intent[key] = schema{"type": "string", "enum": strings.Fields(values)}
 	}
-	section := object(schema{"priority": schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
+	section := object(schema{
+		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
+		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
 	sections := array(section)
-	sections["description"] = "Cover each distinct reader question once. For a general career overview with adequate evidence, use five separate groups: tasks, skills, tools, workplaces, possible career progression. Respect narrower prompts and source limits."
+	sections["description"] = "Answer distinct reader questions. A degree covers curriculum, applied skills and careers. Only for a broad JOB TITLE with enough evidence, include separate groups for tasks, skills, tools, workplaces and possible progression. For sparse or restricted sources keep only supported information."
 	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 && !in.SourceOnly {
 		n, _ := strconv.Atoi(matches[0][1])
 		sections["minItems"], sections["maxItems"] = n, n
@@ -148,6 +153,9 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 	}
 	count := 0
 	for _, s := range d.Sections {
+		if s.Relationship != "" && !slices.Contains(relationships, s.Relationship) {
+			return false
+		}
 		if s.Priority != "" && !slices.Contains([]string{"high", "medium", "low"}, s.Priority) {
 			return false
 		}
