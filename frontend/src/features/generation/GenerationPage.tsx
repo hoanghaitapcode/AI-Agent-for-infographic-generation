@@ -466,23 +466,25 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     disabled={locked} onChange={styleId => generation.setImageDraft({ ...generation.imageDraft, styleId: styleId ?? "" })} />
 
                   {capability.layouts?.length && capability.styles?.length ? <DesignPreview
-                    key={aspectRatio} ratio={aspectRatio} value={generation.imageDraft} disabled={locked}
+                    key={aspectRatio} ratio={aspectRatio} value={generation.imageDraft} disabled={locked} accountScope={accountScope}
                     layouts={capability.layouts} styles={capability.styles}
                     onChange={choice => {
                       suggestions.cancelPending();
                       generation.setImageDraft({ prompt: generation.prompt, ...choice });
                     }} /> : null}
 
-                  <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
+                  {!embedded && <>
+                    <div className={styles.inspiration}><p>{s("inspiration")}</p><div>{EXAMPLES.map(example => <button key={example} type="button" disabled={locked} onClick={() => generation.setPrompt(s(`examplePrompts.${example}`))}><span>{s(`examples.${example}`)}</span><ArrowUpRight size={13} /></button>)}</div></div>
 
-                  <div className={styles.destination}><label htmlFor="generation-target"><FileImage size={15} />{t("target")}</label>
-                    <select id="generation-target" value={generation.targetId} disabled={locked} aria-describedby="destination-help" onChange={event => generation.setTargetId(event.target.value)}>
-                      <option value="">{t("newFrame")}</option>
-                      {generation.targetId && !images.some(image => image.id === generation.targetId) && <option value={generation.targetId} disabled>{t("targetUnavailable")}</option>}
-                      {images.map(image => <option key={image.id} value={image.id} disabled={image.locks.content}>{image.altText || image.id}{image.locks.content ? ` · ${t("locked")}` : ""}</option>)}
-                    </select>
-                    <p id="destination-help" className={styles.fieldHelp}>{s("destinationHelp")}</p>
-                  </div>
+                    <div className={styles.destination}><label htmlFor="generation-target"><FileImage size={15} />{t("target")}</label>
+                      <select id="generation-target" value={generation.targetId} disabled={locked} aria-describedby="destination-help" onChange={event => generation.setTargetId(event.target.value)}>
+                        <option value="">{t("newFrame")}</option>
+                        {generation.targetId && !images.some(image => image.id === generation.targetId) && <option value={generation.targetId} disabled>{t("targetUnavailable")}</option>}
+                        {images.map(image => <option key={image.id} value={image.id} disabled={image.locks.content}>{image.altText || image.id}{image.locks.content ? ` · ${t("locked")}` : ""}</option>)}
+                      </select>
+                      <p id="destination-help" className={styles.fieldHelp}>{s("destinationHelp")}</p>
+                    </div>
+                  </>}
 
                   {!poster && billingControls}
 
@@ -582,7 +584,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               </section>
 
               {hasGuided && artifactId && <section className={styles.resultPanel} hidden={!guided} aria-busy={guidedState.busy}>
-                <GuidedPanel key={accountScope} projectId={projectId} artifactId={artifactId} locale={locale} prompt={generation.prompt}
+                <GuidedPanel key={accountScope} accountScope={accountScope} projectId={projectId} artifactId={artifactId} locale={locale} prompt={generation.prompt}
                   flush={generation.flush} locked={Boolean(busy || pending || unresolved || pollError)} onState={setGuidedState} />
               </section>}
               <section hidden={guided} className={styles.resultPanel} aria-labelledby="result-heading" aria-busy={pending && !pollError}>

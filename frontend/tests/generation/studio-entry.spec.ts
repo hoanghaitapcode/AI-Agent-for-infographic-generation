@@ -135,10 +135,11 @@ test("Guided designs use approved content and keep manual choices separate from 
   await expect(variant.locator("option[value=timeline]")).toHaveCount(0);
   await page.getByRole("combobox",{name:"Infographic layout"}).selectOption("bento-grid");
   await expect(variant).toHaveCount(0);
-  await page.getByRole("button",{name:"Compare 9 samples"}).click({timeout:3000});
-  await expectSampleGrid(page, "Kick-off");
+  await page.getByRole("button",{name:"Browse layouts and styles"}).click({timeout:3000});
+  await expectSampleGrid(page, "Kick-off", guidedStyles.length);
   await page.getByLabel("Sample ratio").selectOption("9:16");
-  await page.getByRole("button",{name:"Hub & Spoke · Blueprint"}).click();
+  await page.getByLabel("Sample layout").selectOption("hub-spoke");
+  await page.getByRole("button",{name:"hub-spoke · technical-schematic",exact:true}).click();
   await expect(page.getByRole("combobox",{name:"Infographic layout"})).toHaveValue("hub-spoke");
   await expect(page.getByRole("button",{name:/Group related ideas/})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("Sample ratio")).toHaveValue("9:16");

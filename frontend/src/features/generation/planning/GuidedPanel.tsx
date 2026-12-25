@@ -14,6 +14,7 @@ import type { ResolvedBrief } from "./api";
 import styles from "../generation.module.css";
 
 type Props = {
+  accountScope?: string | null;
   projectId: string;
   artifactId: string;
   locale: "vi" | "en";
@@ -23,7 +24,7 @@ type Props = {
   onState: (state: NavigationState) => void;
 };
 
-export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locked, onState}: Props) {
+export function GuidedPanel({accountScope, projectId, artifactId, locale, prompt, flush, locked, onState}: Props) {
   const t = useTranslations("planning");
   const g = useTranslations("generation.guided");
   const p = usePlanning(projectId, artifactId);
@@ -196,7 +197,7 @@ export function GuidedPanel({projectId, artifactId, locale, prompt, flush, locke
       />
     )}
     {ready && approved &&
-      <GuidedDesigns key={snapshot} draft={design} select={draft => setSelection({snapshot, draft})}
+      <GuidedDesigns key={snapshot} accountScope={accountScope} draft={design} select={draft => setSelection({snapshot, draft})}
         guidedStyles={loaded.batch?.guidedEnabled ? loaded.batch.styles ?? null : undefined}
         outline={approved} version={loaded.workspace.version} locale={locale} disabled={locked || busy} />}
     {loaded.batch && <GenerationBatchPanel key={loaded.workspace.approvedOutlineId}

@@ -1,84 +1,117 @@
-import { useMemo, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { LayoutSelection } from "@/features/images/api";
-import { waterSVG } from "./waterSVG";
+import { sampleRatios, type SampleRatio } from "./aiSampleSvg";
+import { DesignSample } from "./DesignSample";
+import { PreviousDesigns } from "./PreviousDesigns";
 import css from "./DesignPreview.module.css";
 
 type Preset = { id: string; vi?: string; en?: string };
-type Choice = { layoutId: string; variantId?: string; styleId: string };
-type Props = {
+export type DesignChoice = { layoutId: string; variantId?: string; styleId: string };
+export type PreviewCatalog = {
   layouts: readonly (Preset & { variants?: readonly Preset[] })[];
   styles: readonly Preset[];
+};
+type Props = PreviewCatalog & {
   value?: LayoutSelection | null;
   disabled?: boolean;
   ratio?: string;
-  onChange: (value: Choice) => void;
+  accountScope?: string | null;
+  onChange: (value: DesignChoice) => void;
 };
 
-const ratios = ["1:1", "4:5", "9:16", "16:9"];
-const templates = [
-  { layoutId: "bento-grid", name: "Bento Grid" },
-  { layoutId: "hub-spoke", name: "Hub & Spoke" },
-  { layoutId: "linear-progression", name: "Linear Progression (Process)", variantId: "process" },
-];
-const palettes = [
-  { styleId: "craft-handmade", name: "Paper Cut" },
-  { styleId: "technical-schematic", name: "Blueprint" },
-  { styleId: "chalkboard", name: "Chalkboard" },
-];
-
-function Sample({ layout, palette, ratio, alt }: { layout: number; palette: number; ratio: string; alt: string }) {
-  const src = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(waterSVG(layout, palette, ratio)), [layout, palette, ratio]);
-  // Isolate SVG filters in individual images, with no network or image optimizer.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img alt={alt} src={src} />;
-}
-
-export function DesignPreview({ layouts, styles, value, disabled, ratio, onChange }: Props) {
+export function DesignPreview({ layouts, styles, value, disabled, ratio, accountScope, onChange }: Props) {
   const t = useTranslations("generation.designPreview");
+  const [tab, setTab] = useState<"samples" | "previous">("samples");
   const [compare, setCompare] = useState(false);
-  const [aspect, setAspect] = useState(ratio && ratios.includes(ratio) ? ratio : "1:1");
-  const samples = templates.flatMap(({ layoutId, variantId, name }, layout) => {
-    const preset = layouts.find(item => item.id === layoutId);
-    if (!preset || (variantId && !preset.variants?.some(item => item.id === variantId))) return [];
-    return palettes.flatMap(({ styleId, name: style }, palette) => {
-      if (!styles.some(item => item.id === styleId)) return [];
-      return [{ layout, palette, name: name + " · " + style, choice: { layoutId, variantId, styleId } }];
-    });
-  });
-  const current = samples.find(({ choice }) => choice.layoutId === value?.layoutId &&
-    choice.styleId === value?.styleId && choice.variantId === (value?.variantId || undefined));
-
+  const [browsePreset, setBrowsePreset] = useState("");
+  const [aspect, setAspect] = useState<SampleRatio>(sampleRatios.find(item => item === ratio) ?? "4:5");
+  const id = useId();
+  const sampleTab = useRef<HTMLButtonElement>(null);
+  const previousTab = useRef<HTMLButtonElement>(null);
   const locale = useLocale() === "vi" ? "vi" : "en";
+  const label = (item: Preset) => item[locale] || item.id;
   const layout = layouts.find(item => item.id === value?.layoutId);
   const style = styles.find(item => item.id === value?.styleId);
   const variant = layout?.variants?.find(item => item.id === value?.variantId);
-  const preset = [layout, variant, style].map(item => item?.[locale] || item?.id).filter(Boolean).join(" · ");
+  const selected = layout && style ? { layoutId: layout.id, variantId: variant?.id, styleId: style.id } : null;
+  const layoutPresets = layouts.flatMap(item => [
+    { layoutId: item.id, id: item.id, name: label(item), variantId: undefined },
+    ...item.variants?.map(option => ({
+      layoutId: item.id, id: item.id + ":" + option.id, name: label(item) + " · " + label(option), variantId: option.id,
+    })) ?? [],
+  ]);
+  const activeBrowse = layoutPresets.find(item => item.id === browsePreset)
+    ?? layoutPresets.find(item => item.layoutId === layout?.id && item.variantId === variant?.id) ?? layoutPresets[0];
+  const description = [layout, variant, style].flatMap(item => item ? [label(item)] : []).join(" · ");
+  const visibleTab = accountScope ? tab : "samples";
+
+  function choose(choice: DesignChoice) {
+    onChange(choice);
+    setCompare(false);
+    setBrowsePreset("");
+    if (visibleTab === "previous") {
+      setTab("samples");
+      sampleTab.current?.focus();
+    }
+  }
 
   return <section className={css.preview} aria-label={t("title")}>
-    <div className={css.tools}>
-      <h3>{t("title")}</h3>
-      <label>{t("ratio")}
-        <select value={aspect} onChange={event => setAspect(event.target.value)}>
-          {ratios.map(option => <option key={option}>{option}</option>)}
-        </select>
-      </label>
-      {samples.length > 0 && <button type="button" aria-expanded={compare} onClick={() => setCompare(!compare)}>
-        {compare ? t("close") : t("compare", { count: samples.length })}
-      </button>}
+    <h3 className={css.heading}>{t("title")}</h3>
+    {selected && <figure>
+      <DesignSample {...selected} locale={locale} ratio={aspect} eager alt={t("topic") + " · " + description} />
+      <figcaption>{description} · {aspect}</figcaption>
+    </figure>}
+    {accountScope && <div className={css.tabs} role="tablist" aria-label={t("title")}
+      onKeyDown={event => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? "samples" : event.key === "End" ? "previous"
+          : visibleTab === "samples" ? "previous" : "samples";
+        setTab(next);
+        (next === "samples" ? sampleTab : previousTab).current?.focus();
+      }}>
+      <button id={id + "-samples"} ref={sampleTab} type="button" role="tab" aria-selected={visibleTab === "samples"}
+        tabIndex={visibleTab === "samples" ? 0 : -1} aria-controls={id + "-sample-panel"} onClick={() => setTab("samples")}>{t("samplesTab")}</button>
+      <button id={id + "-previous"} ref={previousTab} type="button" role="tab" aria-selected={visibleTab === "previous"}
+        tabIndex={visibleTab === "previous" ? 0 : -1} aria-controls={id + "-previous-panel"} onClick={() => setTab("previous")}>{t("previousTab")}</button>
+    </div>}
+    <div id={id + "-sample-panel"} role={accountScope ? "tabpanel" : undefined}
+      aria-labelledby={accountScope ? id + "-samples" : undefined} hidden={visibleTab !== "samples"} className={css.samplePanel}>
+      {visibleTab === "samples" && <>
+        <div className={css.tools}>
+          <label>{t("ratio")}
+            <select value={aspect} onChange={event => setAspect(sampleRatios.find(item => item === event.target.value) ?? "4:5")}>
+              {sampleRatios.map(option => <option key={option}>{option}</option>)}
+            </select>
+          </label>
+          {activeBrowse && styles.length > 0 && <button type="button" aria-expanded={compare}
+            onClick={() => setCompare(!compare)}>{compare ? t("close") : t("browse")}</button>}
+        </div>
+        <p>{t("note")}</p>
+        {compare && activeBrowse ? <>
+          <label className={css.browse}>{t("layoutFilter")}
+            <select value={activeBrowse.id} onChange={event => setBrowsePreset(event.target.value)}>
+              {layoutPresets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <div className={css.matrix}>
+            {styles.map(item => {
+              const choice = { layoutId: activeBrowse.layoutId, variantId: activeBrowse.variantId, styleId: item.id };
+              const name = activeBrowse.name + " · " + label(item);
+              return <button key={item.id} type="button"
+                aria-pressed={selected?.layoutId === choice.layoutId && selected?.variantId === choice.variantId && selected?.styleId === choice.styleId}
+                disabled={disabled} onClick={() => choose(choice)}>
+                <DesignSample {...choice} locale={locale} ratio={aspect} alt="" />
+                {name}
+              </button>;
+            })}
+          </div>
+        </> : !selected && <p>{t("empty")}</p>}
+      </>}
     </div>
-    <p>{t("note")}</p>
-    {compare && samples.length ? <div className={css.matrix}>
-      {samples.map(sample => <button key={sample.name} type="button" aria-label={sample.name}
-        aria-pressed={current === sample} disabled={disabled} onClick={() => onChange(sample.choice)}>
-        <Sample {...sample} ratio={aspect} alt={t("topic") + " · " + sample.name} />
-        {sample.name}
-      </button>)}
-    </div> : current ? <figure>
-      <Sample {...current} ratio={aspect} alt={t("topic")} />
-      <figcaption>{current.name} · {aspect}</figcaption>
-    </figure> : <div>{preset && <strong>{preset}</strong>}
-      <p>{t(layout && style ? "missing" : "empty")}</p>
+    {accountScope && <div id={id + "-previous-panel"} role="tabpanel" aria-labelledby={id + "-previous"} hidden={visibleTab !== "previous"}>
+      {visibleTab === "previous" && <PreviousDesigns key={accountScope} {...{ layouts, styles, locale, disabled }} onSelect={choose} />}
     </div>}
   </section>;
 }

@@ -128,3 +128,71 @@ func (q *Queries) ListImageVersions(ctx context.Context, arg ListImageVersionsPa
 	}
 	return items, nil
 }
+
+const listPreviousDesigns = `-- name: ListPreviousDesigns :many
+SELECT v.id, v.asset_id, v.created_at, p.name AS project_name,
+       COALESCE(j.request_payload->>'layoutId', '')::text AS layout_id,
+       COALESCE(j.request_payload->>'variantId', '')::text AS variant_id,
+       COALESCE(j.request_payload->>'styleId', '')::text AS style_id
+FROM projects p
+JOIN documents d ON d.project_id = p.id
+JOIN image_versions v ON v.document_id = d.id
+JOIN jobs j ON j.id = v.job_id
+JOIN assets a ON a.id = v.asset_id AND a.project_id = p.id
+WHERE p.owner_id = $1
+  AND v.operation = 'generate'
+  AND ($2::timestamptz IS NULL
+       OR (v.created_at, v.id) < ($2::timestamptz, $3::uuid))
+ORDER BY v.created_at DESC, v.id DESC
+LIMIT $4
+`
+
+type ListPreviousDesignsParams struct {
+	OwnerID  pgtype.UUID        `json:"owner_id"`
+	BeforeAt pgtype.Timestamptz `json:"before_at"`
+	BeforeID pgtype.UUID        `json:"before_id"`
+	PageSize int32              `json:"page_size"`
+}
+
+type ListPreviousDesignsRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	AssetID     pgtype.UUID        `json:"asset_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ProjectName string             `json:"project_name"`
+	LayoutID    string             `json:"layout_id"`
+	VariantID   string             `json:"variant_id"`
+	StyleID     string             `json:"style_id"`
+}
+
+func (q *Queries) ListPreviousDesigns(ctx context.Context, arg ListPreviousDesignsParams) ([]ListPreviousDesignsRow, error) {
+	rows, err := q.db.Query(ctx, listPreviousDesigns,
+		arg.OwnerID,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPreviousDesignsRow{}
+	for rows.Next() {
+		var i ListPreviousDesignsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssetID,
+			&i.CreatedAt,
+			&i.ProjectName,
+			&i.LayoutID,
+			&i.VariantID,
+			&i.StyleID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

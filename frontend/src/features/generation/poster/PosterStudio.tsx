@@ -14,6 +14,7 @@ import { StylePicker } from "../StylePicker";
 import { useDesignSuggestions } from "../useDesignSuggestions";
 import { useLayerHistory } from "./useLayerHistory";
 import { LayoutPicker } from "../LayoutPicker";
+import { DesignPreview } from "../DesignPreview";
 import { directionPalettes, directionStyles } from "../planning/presets";
 import { useSavedDirection } from "./useSavedDirection";
 import type { useImageGeneration } from "../useImageGeneration";
@@ -254,6 +255,9 @@ export function PosterStudio({ projectId, layouts, styles: styleOptions, generat
         <StylePicker options={styleOptions} layout={input.layoutId} value={input.styleId}
           disabled={locked || protectedLayers || pendingUnlock}
           onChange={styleId => { setSettings({ ...settings, styleId }); setDirty(true); }} />
+        {!!layouts?.length && !!styleOptions?.length && <DesignPreview layouts={layouts} styles={styleOptions}
+          value={input} disabled={locked || protectedLayers || pendingUnlock} accountScope={generation.accountScopeKey}
+          onChange={choice => layout({ ...input, ...choice, structure: "editorial" })} />}
         {savedDirection && (!savedDirection.layoutId || savedLayout) &&
           <Button variant="outline" onClick={() => layout({ ...input, layoutId: savedLayout?.id,
             variantId: savedLayout?.variants?.find(v => v.id === savedDirection.format)?.id,

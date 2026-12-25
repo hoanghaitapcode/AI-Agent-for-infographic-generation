@@ -648,13 +648,22 @@
   "generation": {
     "designPreview": {
       "title": "Design preview",
-      "note": "Local SVG sample independent of your prompt. AI results may differ.",
+      "note": "SVG sample about the AI era. Generated images may differ.",
       "ratio": "Sample ratio",
-      "compare": "Compare {count} samples",
-      "close": "Close comparison",
+      "browse": "Browse layouts and styles",
+      "close": "Close samples",
       "empty": "Choose a layout and style to see a sample.",
-      "missing": "No SVG sample available. You can still use this design.",
-      "topic": "The water cycle"
+      "topic": "The AI era",
+      "layoutFilter": "Sample layout",
+      "samplesTab": "SVG samples",
+      "previousTab": "Previous designs",
+      "loadingPrevious": "Loading generated infographics…",
+      "emptyPrevious": "You have no generated infographics yet.",
+      "failedPrevious": "Could not load previous designs.",
+      "retryPrevious": "Try again",
+      "morePrevious": "Load more",
+      "unrecordedLayout": "Layout not recorded",
+      "unrecordedStyle": "Style not recorded"
     },
     "quick": {
       "generate": "Generate 1 image",

@@ -14,7 +14,7 @@ import { sectionItems } from "./reviewCoverage";
 
 const noStyles: VisualStyle[] = [];
 
-type Props = {guidedStyles?: VisualStyle[] | null; draft: ImageDraft; select: (draft:ImageDraft) => void; outline: Outline; version: number; locale: "en" | "vi"; disabled: boolean};
+type Props = {accountScope?: string | null; guidedStyles?: VisualStyle[] | null; draft: ImageDraft; select: (draft:ImageDraft) => void; outline: Outline; version: number; locale: "en" | "vi"; disabled: boolean};
 
 function eligibleLayouts(outline: Outline, layouts: ImageLayout[]) {
   const copy = outline.pages.flatMap(page => [page.title, ...page.sections.flatMap(section =>
@@ -34,7 +34,7 @@ export function GuidedDesigns(props: Props) {
   return <Chooser {...props} catalog={layouts} styles={(props.guidedStyles === undefined ? styles : props.guidedStyles) ?? noStyles} />;
 }
 
-function Chooser({draft, select, outline, version, locale, disabled, catalog, styles}: Props & {catalog: ImageLayout[]; styles: VisualStyle[]}) {
+function Chooser({accountScope, draft, select, outline, version, locale, disabled, catalog, styles}: Props & {catalog: ImageLayout[]; styles: VisualStyle[]}) {
   const t = useTranslations("outline");
   const layouts = useMemo(() => eligibleLayouts(outline, catalog), [outline, catalog]);
   const [review, setReview] = useState<DesignReview | null>();
@@ -70,7 +70,7 @@ function Chooser({draft, select, outline, version, locale, disabled, catalog, st
     <LayoutPicker layouts={layouts} draft={draft} disabled={disabled} onChange={select} />
     <StylePicker options={styles} layout={draft.layoutId} value={draft.styleId} disabled={disabled}
       onChange={styleId => select({...draft,styleId})} />
-    <DesignPreview layouts={layouts} styles={styles} value={draft} disabled={disabled}
+    <DesignPreview accountScope={accountScope} layouts={layouts} styles={styles} value={draft} disabled={disabled}
       onChange={choice => select({prompt:"", ...choice})} />
   </section>;
 }

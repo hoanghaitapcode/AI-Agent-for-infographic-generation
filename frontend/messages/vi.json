@@ -648,13 +648,22 @@
   "generation": {
     "designPreview": {
       "title": "Xem trước thiết kế",
-      "note": "Mẫu SVG có sẵn trên thiết bị, không dùng prompt. Ảnh AI thực tế có thể khác mẫu.",
+      "note": "Mẫu SVG chủ đề Thời đại AI. Kết quả tạo ảnh thực tế có thể khác mẫu.",
       "ratio": "Tỉ lệ mẫu",
-      "compare": "So sánh {count} mẫu",
-      "close": "Đóng bảng so sánh",
+      "browse": "Duyệt bố cục và phong cách",
+      "close": "Đóng bảng mẫu",
       "empty": "Chọn bố cục và phong cách để xem mẫu.",
-      "missing": "Chưa có mẫu SVG cho lựa chọn này. Bạn vẫn có thể dùng thiết kế đã chọn.",
-      "topic": "Vòng tuần hoàn nước"
+      "topic": "Thời đại AI",
+      "layoutFilter": "Bố cục xem mẫu",
+      "samplesTab": "Mẫu SVG",
+      "previousTab": "Các mẫu cũ",
+      "loadingPrevious": "Đang tải infographic đã tạo…",
+      "emptyPrevious": "Chưa có infographic đã tạo.",
+      "failedPrevious": "Chưa tải được các mẫu cũ.",
+      "retryPrevious": "Thử lại",
+      "morePrevious": "Xem thêm",
+      "unrecordedLayout": "Chưa lưu bố cục",
+      "unrecordedStyle": "Chưa lưu phong cách"
     },
     "quick": {
       "generate": "Tạo 1 ảnh",

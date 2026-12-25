@@ -403,6 +403,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		}
 		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
 		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
+		r.Get("/images/previous-designs", imageHandler.ListPreviousDesigns)
 		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
 		r.Post("/projects/{id}/artifacts/{artifactId}/images/generate", imageHandler.GenerateImageHandler)
 		r.Post("/projects/{id}/artifacts/{artifactId}/images/edit", imageHandler.EditImageHandler)

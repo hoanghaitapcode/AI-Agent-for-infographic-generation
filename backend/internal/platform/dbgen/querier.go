@@ -96,6 +96,7 @@ type Querier interface {
 	ListGenerationBatches(ctx context.Context, arg ListGenerationBatchesParams) ([]GenerationBatch, error)
 	ListImageVersions(ctx context.Context, arg ListImageVersionsParams) ([]ImageVersion, error)
 	ListPlanningJobs(ctx context.Context, arg ListPlanningJobsParams) ([]PlanningJob, error)
+	ListPreviousDesigns(ctx context.Context, arg ListPreviousDesignsParams) ([]ListPreviousDesignsRow, error)
 	ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error)
 	// Validate metadata in the batch transaction, without loading the secret or
 	// borrowing a second pool connection. Serialize admission with revocation.

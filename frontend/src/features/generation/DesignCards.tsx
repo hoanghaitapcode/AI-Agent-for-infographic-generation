@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { DesignSample } from "./DesignSample";
 import { Check } from "lucide-react";
 import { useLocale } from "next-intl";
 import type { DesignReview } from "./designSuggestions";
@@ -28,8 +28,8 @@ export function DesignCards({ review, draft, disabled, onChange }: {
       {vi ? "Theo quy tắc có sẵn" : "Rule-based suggestions"}
     </span>}
     <p className="text-xs text-muted-foreground">
-      {vi ? "Ảnh mẫu phong cách. Bạn có thể chỉnh từng mục sau khi chọn."
-        : "Style samples only. You can adjust each setting after choosing a design."}
+      {vi ? "Mẫu Thời đại AI minh họa từng cặp bố cục và phong cách."
+        : "The AI era samples illustrate each layout and style pair."}
     </p>
     {review.designs.map(({ layout, variant, style, reason }) => {
       const active = draft.layoutId === layout.id && draft.variantId === variant?.id && draft.styleId === style.id;
@@ -37,7 +37,8 @@ export function DesignCards({ review, draft, disabled, onChange }: {
         className={styles.designCard}
         disabled={disabled}
         onClick={() => onChange({ prompt: draft.prompt, layoutId: layout.id, variantId: variant?.id, styleId: style.id })}>
-        <Image src={`/styles/${style.id}.svg`} alt="" width={480} height={255} unoptimized className="h-auto w-full rounded-md" />
+        <DesignSample layoutId={layout.id} variantId={variant?.id} styleId={style.id} locale={locale}
+          ratio="16:9" alt="" eager className="h-auto w-full rounded-md" />
         <span className="grid gap-0.5">
           <span className="flex items-center justify-between gap-1 text-sm font-semibold">
             <span>{layout[locale]}{variant && ` · ${variant[locale]}`}</span>
