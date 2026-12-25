@@ -25,12 +25,15 @@ func TestContentEditorSingleCall(t *testing.T) {
 		status     int
 		ok         bool
 	}{
-		{"success", "STOP", 200, true}, {"truncated", "MAX_TOKENS", 200, false}, {"busy", "", 503, false},
+		{"success", "STOP", 200, true}, {"timeout", "", 0, false}, {"broken", "STOP", 200, false}, {"truncated", "MAX_TOKENS", 200, false}, {"busy", "", 503, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: editorialTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
+				if tc.name == "timeout" {
+					return nil, context.DeadlineExceeded
+				}
 				var req geminiRequest
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.System == nil || req.Config["responseJsonSchema"] == nil || req.Config["thinkingConfig"] == nil || !strings.Contains(req.Contents[0].Parts[0].Text, in.Prompt) {
 					t.Fatal("missing instructions or schema")
@@ -39,6 +42,9 @@ func TestContentEditorSingleCall(t *testing.T) {
 					t.Fatal("missing Markdown catalog in single analysis")
 				}
 				raw, _ := json.Marshal(draft)
+				if tc.name == "broken" {
+					raw = []byte("{")
+				}
 				part, _ := json.Marshal(string(raw))
 				reply := `{"candidates":[{"finishReason":"` + tc.stop + `","content":{"parts":[{"text":` + string(part) + `}]}}]}`
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(reply))}, nil
@@ -64,5 +70,23 @@ func TestContentOnlyFromSource(t *testing.T) {
 	d.Sections = []contentSection{}
 	if !d.valid(in, true) {
 		t.Fatal("title-only should work")
+	}
+}
+
+func TestConcurrentAnalysisClaim(t *testing.T) {
+	key := contentScope{owner: "local", project: "demo", artifact: "a"}
+	defer activeAnalyses.Delete(key)
+	start := make(chan struct{})
+	claims := make(chan bool, 2)
+	for range 2 {
+		go func() { <-start; claims <- claimAnalysis(key) }()
+	}
+	close(start)
+	if <-claims == <-claims {
+		t.Fatal("only one parallel request may analyze")
+	}
+	activeAnalyses.Delete(key)
+	if !claimAnalysis(key) {
+		t.Fatal("explicit new action must be allowed")
 	}
 }

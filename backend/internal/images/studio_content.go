@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -86,6 +87,16 @@ func (s studioContent) store(ctx context.Context, k contentScope, snap *contentS
 func staleContent(w http.ResponseWriter) {
 	httpapi.Error(w, 409, "content_changed", "Content changed. Reopen the current draft and approve it again.")
 }
+
+// Reject parallel analysis for the same artifact in this API process, before
+// reading the snapshot. The database version still guards concurrent edits.
+var activeAnalyses sync.Map
+
+func claimAnalysis(k contentScope) bool {
+	_, busy := activeAnalyses.LoadOrStore(k, struct{}{})
+	return !busy
+}
+
 func (s studioContent) handle(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
@@ -97,6 +108,13 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			return
 		}
 		key := contentScope{ownerIDFromContext(r), project.String(), artifact.String()}
+		if action == "analyze" {
+			if !claimAnalysis(key) {
+				httpapi.Error(w, 409, "analysis_busy", "Content analysis already in progress.")
+				return
+			}
+			defer activeAnalyses.Delete(key)
+		}
 		ctx := r.Context()
 		snap, err := s.load(ctx, key)
 		w.Header().Set("Cache-Control", "no-store")
