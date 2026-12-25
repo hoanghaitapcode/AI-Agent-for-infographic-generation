@@ -62,3 +62,21 @@ func TestDepthGuidanceRespectsModeAndEvidence(t *testing.T) {
 		t.Fatal("missing soft range")
 	}
 }
+
+func TestDepthPreservesMeaning(t *testing.T) {
+	for _, tc := range []struct{ q, need string }{
+		{"Explain the water cycle", "cause and effect"},
+		{"How do the components interact?", "actor"},
+		{"Lộ trình học AI trong 6 tháng", "deliverable"},
+		{"So sánh hai công nghệ A và B", "criterion"},
+	} {
+		in := contentInput{Prompt: tc.q, Language: "vi", Detail: "standard"}
+		if !strings.Contains(in.focus().detail, tc.need) {
+			t.Error(tc)
+		}
+		in.Source = "A short extract"
+		if in.focus().outline != "" {
+			t.Fatal("scope should come from evidence", tc)
+		}
+	}
+}

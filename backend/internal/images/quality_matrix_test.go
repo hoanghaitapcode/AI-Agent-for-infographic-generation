@@ -24,7 +24,10 @@ func TestQualityCatalogMatrix(t *testing.T) {
 	}
 	var summaries []row
 	runs := []string{"A", "B"}
-	if os.Getenv("QUALITY_P4") == "1" {
+	if os.Getenv("QUALITY_P5") == "1" {
+		root += "/p5"
+		runs = []string{"Final"}
+	} else if os.Getenv("QUALITY_P4") == "1" {
 		root += "/p4"
 		runs = []string{"J", "L", "F", "M", "N"}
 	}
@@ -32,7 +35,7 @@ func TestQualityCatalogMatrix(t *testing.T) {
 		count := 0
 		files, err := filepath.Glob(filepath.Join(root, run, "*", "approved.json"))
 		qualityCheck(t, err)
-		if len(files) == 0 || (run == "A" || run == "B") && len(files) != 7 {
+		if len(files) == 0 || (run == "A" || run == "B" || run == "Final") && len(files) != 7 {
 			t.Fatal("missing fixtures", run)
 		}
 		for _, file := range files {
