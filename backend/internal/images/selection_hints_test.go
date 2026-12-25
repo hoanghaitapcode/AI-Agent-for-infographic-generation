@@ -77,3 +77,23 @@ func TestRoleScope(t *testing.T) {
 		}
 	}
 }
+
+func TestFocusedOutlinePreservesUserScope(t *testing.T) {
+	for _, tc := range []struct {
+		in            contentInput
+		groups, items int
+	}{
+		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng cho người đã biết Python"}, 6, 1},
+		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng theo 3 giai đoạn"}, 0, 0},
+		{contentInput{Prompt: "Lộ trình học AI 6 tháng, chỉ nói về tuần 1"}, 0, 0},
+		{contentInput{Prompt: "Lộ trình học AI 6 tháng", Source: "Chỉ có một mốc"}, 0, 0},
+		{contentInput{Prompt: "Chia thành đúng 5 nhóm, hai ý là hành động và kết quả, ngắn gọn"}, 5, 2},
+		{contentInput{Prompt: "Chia thành đúng 5 nhóm, hành động và kết quả, ngắn gọn"}, 5, 0},
+		{contentInput{Prompt: "Chia thành đúng 5 nhóm", SourceOnly: true}, 0, 0},
+	} {
+		f := tc.in.focus()
+		if f.groups != tc.groups || f.maxItems != tc.items {
+			t.Errorf("%s => %+v", tc.in.Prompt, f)
+		}
+	}
+}

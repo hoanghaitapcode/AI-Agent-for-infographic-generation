@@ -39,13 +39,13 @@ func TestQualityReplay(t *testing.T) {
 	if run == "" {
 		t.Skip("offline unless explicitly configured")
 	}
-	if run != "A" && run != "B" && run != "C" && run != "D" && run != "E" && run != "F" && run != "G" && run != "H" {
+	if run != "A" && run != "B" && run != "C" && run != "D" && run != "E" && run != "F" && run != "G" && run != "H" && run != "I" {
 		t.Fatal("unknown run")
 	}
 	root := "../../../output/quality"
 	var cases []struct{ ID, Prompt string }
 	casePath := "../../../scripts/quality/cases.json"
-	if run == "E" || run == "F" || run == "G" || run == "H" {
+	if run == "E" || run == "F" || run == "G" || run == "H" || run == "I" {
 		root += "/p4"
 		if run == "F" {
 			casePath = "../../../scripts/quality/transfer.json"

@@ -8,7 +8,6 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -83,55 +82,6 @@ var sectionKinds = []string{"definition", "list", "icon_grid", "process", "compa
 // Constrain only explicit counts of top-level groups, never counts of steps or examples.
 var exactSections = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:đúng|chính xác|exactly)\s+([1-9]|10)\s+(?:nhóm|phần|sections?|groups?)(?:[[:space:],.:!?]|$)`)
 
-// Only specialize unqualified role names. Longer requests and any supplied
-// evidence must remain free to define their own scope and grouping.
-var roleTitle = regexp.MustCompile(`(?i)^(?:(?:infographic(?: about)?|nghề|giới thiệu nghề) )?(?:(?:(?:software|hardware|civil|mechanical|electrical|data|cloud|machine learning|ai|devops|web|mobile|front[ -]?end|back[ -]?end|full[ -]?stack|graphic|ux|ui|product|business|financial) )?(?:engineer|developer|designer|analyst|scientist)|accountant|architect|nurse|teacher|pharmacist|chef|photographer|journalist|dentist|veterinarian|kỹ sư(?: phần mềm|xây dựng|điện|cơ khí|dữ liệu)?|lập trình viên(?: web|di động)?|nhà thiết kế(?: đồ họa|nội thất)?|chuyên viên phân tích dữ liệu|giáo viên|bác sĩ|điều dưỡng|kế toán|kiến trúc sư|dược sĩ|đầu bếp|nhiếp ảnh gia)(?: infographic)?$`)
-
-func (in contentInput) broadRole() bool {
-	title := strings.Join(strings.Fields(in.Prompt), " ")
-	return !in.SourceOnly && in.Source == "" && in.Detail != "brief" && roleTitle.MatchString(title)
-}
-
-// Specialize only clear requests. A reference, an explicit outline or a
-// focused question takes precedence over defaults for a whole subject.
-var learningPeriods = regexp.MustCompile(`(?i)^(?:lộ trình|kế hoạch|learning plan|roadmap) .{0,80}?\b([2-6])[ -](?:tháng|tuần|months?|weeks?)(?: |$)`)
-var comparisonBrief = regexp.MustCompile(`(?i)^(?:so sánh |compare ).+(?: và | với | and | vs\.? ).+`)
-var programBrief = regexp.MustCompile(`(?i)^ngành [\p{L} ]+$`)
-
-type editorialFocus struct {
-	groups, minItems, maxItems int
-	outline, label, detail     string
-}
-
-func (in contentInput) focus() editorialFocus {
-	if in.SourceOnly || in.Source != "" {
-		return editorialFocus{}
-	}
-	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 {
-		n, _ := strconv.Atoi(matches[0][1])
-		return editorialFocus{groups: n, outline: "One group per requested section, in order. For workflows distinguish the action from the deliverable. Keep both labels self-contained and skip redundant descriptions."}
-	}
-	if in.Detail == "brief" {
-		return editorialFocus{}
-	}
-	q := strings.Join(strings.Fields(in.Prompt), " ")
-	switch {
-	case in.broadRole():
-		return editorialFocus{5, 2, 3, "Five groups in order: daily tasks, practical skills, tools with uses, employer types, possible career progression. Use examples specific to this field. No additional definition group.", "Short concrete example, action, tool, employer type or career stage.", "Empty except for a tool's use. Keep it under six words."}
-	case comparisonBrief.MatchString(q):
-		return editorialFocus{outline: "Use one group per criterion with the same alternatives in the same order. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results.", label: "Name of one alternative, identical across criteria.", detail: "Specific difference for this criterion. Use parallel wording across alternatives."}
-	case programBrief.MatchString(q):
-		return editorialFocus{outline: "Define the field once in the subtitle. Cover subjects, applied skills with concrete projects, and specific job options. No repeated definition.", detail: "Empty for names. For projects name what a student can build."}
-	case learningPeriods.MatchString(q) && !strings.ContainsAny(q, ".,:;?!") && len(regexpPeriods.FindAllString(q, -1)) == 1 && !scopeOverride.MatchString(q):
-		n, _ := strconv.Atoi(learningPeriods.FindStringSubmatch(q)[1])
-		return editorialFocus{n, 1, 2, "One group per week or month in chronological order. Heading identifies the period and focus. Each period ends in a different tangible output a learner can demonstrate.", "A specific hands-on action.", "Concrete deliverable or observable test of success, never a list of topics."}
-	}
-	return editorialFocus{}
-}
-
-var regexpPeriods = regexp.MustCompile(`(?i)[0-9]+[ -](?:tháng|tuần|months?|weeks?)`)
-var scopeOverride = regexp.MustCompile(`(?i)\d+[ -](?:giai đoạn|chặng|nhóm|phần|bước|stages?|groups?|sections?|phases?|steps?)|(?:chia|gộp|chỉ|theo|only|split|từng|every|per|by|mỗi|riêng|nhưng) `)
-
 func editorialSchema(in contentInput) map[string]any {
 	type schema = map[string]any
 	str := schema{"type": "string"}
@@ -167,11 +117,6 @@ func editorialSchema(in contentInput) map[string]any {
 		if focus.minItems > 0 {
 			items["minItems"], items["maxItems"] = focus.minItems, focus.maxItems
 		}
-	} else if in.Source != "" && !in.SourceOnly {
-		if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 {
-			n, _ := strconv.Atoi(matches[0][1])
-			sections["minItems"], sections["maxItems"] = n, n
-		}
 	}
 	if focus.outline != "" {
 		sections["description"] = focus.outline
@@ -180,7 +125,11 @@ func editorialSchema(in contentInput) map[string]any {
 	if focus.label != "" {
 		fields["label"].(schema)["description"] = focus.label
 	}
-	if focus.detail != "" {
+	// Standalone answers need no second paraphrase. Preserve optional detail
+	// for any supplied source, custom question or detailed mode.
+	if focus.label != "" && focus.detail == "" && in.Detail != "detailed" {
+		fields["description"] = schema{"type": "string", "enum": []string{""}}
+	} else if focus.detail != "" {
 		fields["description"].(schema)["description"] = focus.detail
 	}
 	if in.Source == "" {
@@ -280,7 +229,7 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if g != nil && strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
-	raw, err := g.structuredJSON(ctx, editorialInstructions+selectionHints+"\nEditorial priority after catalog review: "+in.focus().outline+" Keep all required answers within the copy budget by shortening labels and omitting redundant descriptions. Use exact evidence only.", string(input), config)
+	raw, err := g.structuredJSON(ctx, in.editorialSystem(), string(input), config)
 	if err != nil {
 		return contentDraft{}, err
 	}
