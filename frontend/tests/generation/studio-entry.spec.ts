@@ -469,14 +469,18 @@ test("RM-06 Select the stadium only and save its source without duplicate or AI 
     evidence:[{sourceId:"extra",quote:"Áo trắng",start:19,end:27}]};
   const text = [stadium.text,other.text,clubPrompt].join(". ");
   const supplement = {sourceId:"extra",selectedUnitIds:["stadium"]};
+  const selectedPreview = Promise.withResolvers<void>();
   await page.route("**/planning/sources", route => {
     expect(route.request().postDataJSON().text).toBe(text);
     return route.fulfill({json:{source:{projectId,artifactId,id:"extra",text}}});
   });
-  await page.route("**/planning/outlines/outline/preview", route => {
+  await page.route("**/planning/outlines/outline/preview", async route => {
     const body = route.request().postDataJSON();
     const selected = body.selectedUnitIds.length > 0;
-    if (selected) expect(body).toEqual({pageCount:1,...supplement});
+    if (selected) {
+      expect(body).toEqual({pageCount:1,...supplement});
+      await selectedPreview.promise;
+    }
     return route.fulfill({json:{issues:[],suggestions:[stadium,other],duplicates:[clubPrompt],
       content:selected ? {...madridDraft([club,stadium]),supplement} : madridDraft([club,ai])}});
   });
@@ -485,7 +489,16 @@ test("RM-06 Select the stadium only and save its source without duplicate or AI 
   await page.getByRole("button",{name:"Preview",exact:true}).click();
   await expect(page.getByText(/Skipped duplicate.*Real Madrid/)).toBeVisible();
   await expect(page.getByRole("checkbox",{name:/Câu lạc bộ/})).toHaveCount(0);
-  await page.getByRole("checkbox",{name:/Santiago Bernabéu/}).check();
+  const stadiumOption = page.getByRole("checkbox",{name:/Santiago Bernabéu/});
+  const previewRequested = page.waitForRequest("**/planning/outlines/outline/preview");
+  try {
+    await stadiumOption.click();
+    await previewRequested;
+    await expect(stadiumOption).not.toBeChecked();
+  } finally {
+    selectedPreview.resolve();
+  }
+  await expect(stadiumOption).toBeChecked();
   await expect(page.getByText(/replaces AI suggestion.*Sân nhà/)).toBeVisible();
   await expect(page.getByRole("checkbox",{name:/Áo trắng/})).not.toBeChecked();
   await page.getByRole("button",{name:"Apply to draft"}).click();

@@ -38,7 +38,10 @@ for (const [name, minimum, timeout] of suites) {
   report.suites.push({ name, status, ...counts, command: `playwright test --config tests/${name}/playwright.config.mts`, exit_code: result.status });
   if (status !== "pass") report.status = "fail";
 }
-const guard = spawnSync(process.execPath, ["--test", resolve(root, "scripts/verification/fixture-policy.test.mjs")], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
+// The outer node:test worker marks its environment. Run this probe in a fresh test context.
+const fixtureEnv = { ...env };
+delete fixtureEnv.NODE_TEST_CONTEXT;
+const guard = spawnSync(process.execPath, ["--test", resolve(root, "scripts/verification/fixture-policy.test.mjs")], { cwd: root, env: fixtureEnv, encoding: "utf8", timeout: 60_000 });
 process.stdout.write(guard.stdout || ""); process.stderr.write(guard.stderr || "");
 report.fixture_policy = { status: !guard.error && guard.status === 0 ? "pass" : "fail", command: "node --test scripts/verification/fixture-policy.test.mjs" };
 if (report.fixture_policy.status !== "pass") report.status = "fail";
