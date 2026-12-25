@@ -573,6 +573,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}
                 {resultAsset && !poster ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
+                  vi={review.vi}
+                  currentJob={isEditedResult ? undefined : job ?? undefined}
+                  historyJobId={isEditedResult ? undefined : visibleVersion?.jobId}
+                  historyVersion={visibleVersion?.versionId}
                   assetId={resultAsset}
                   applied={visibleVersion ? target?.imageVersionId === visibleVersion.versionId && target.assetId === visibleVersion.assetId : generation.applied || !job}
                   canApply={visibleVersion ? Boolean(target && !target.locks.content) : Boolean(!isEditedResult && job && generation.targetId === job.targetId)}
