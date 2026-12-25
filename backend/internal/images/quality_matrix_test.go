@@ -40,9 +40,14 @@ func TestQualityCatalogMatrix(t *testing.T) {
 			qualityCheck(t, err)
 			files = append(files, other...)
 			for i, file := range files {
-				fixed := filepath.Join(root, "Brief", filepath.Base(filepath.Dir(file)), "approved.json")
-				if _, err := os.Stat(fixed); err == nil {
-					files[i] = fixed
+				for _, revision := range []string{"Brief", "Direction"} {
+					fixed := filepath.Join(root, revision, filepath.Base(filepath.Dir(file)), "approved.json")
+					if _, err := os.Stat(fixed); err == nil {
+						if files[i] != file {
+							t.Fatal("ambiguous revision", file)
+						}
+						files[i] = fixed
+					}
 				}
 			}
 		}

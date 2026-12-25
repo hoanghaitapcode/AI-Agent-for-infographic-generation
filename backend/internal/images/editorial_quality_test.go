@@ -72,6 +72,7 @@ func TestDepthPreservesMeaning(t *testing.T) {
 		{"How do the components interact?", "actor"},
 		{"Lộ trình học AI trong 6 tháng", "deliverable"},
 		{"So sánh hai công nghệ A và B", "criterion"},
+		{"Compare client and server", "sender and recipient"},
 	} {
 		in := contentInput{Prompt: tc.q, Language: "vi", Detail: "standard"}
 		if !strings.Contains(in.focus().detail, tc.need) {
