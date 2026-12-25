@@ -148,7 +148,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			return
 		}
 		if action == "plans" {
-			if !snap.Approved {
+			if snap.Version == 0 {
 				staleContent(w)
 				return
 			}
@@ -159,7 +159,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 				return
 			}
 			_, in := snap.planInput(aspect)
-			httpapi.JSON(w, 200, map[string]any{"profile": designplanner.Analyze(in), "plans": designplanner.RecommendFor(in, s.styles, options.Selection), "selected": designplanner.Compose(in, options.Selection)})
+			httpapi.JSON(w, 200, designplanner.Preview(in, s.styles, options.Selection))
 			return
 		}
 		if action == "analyze" {

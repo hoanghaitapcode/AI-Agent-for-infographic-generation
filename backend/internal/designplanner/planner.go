@@ -213,6 +213,20 @@ func Compose(in Input, sel layouts.Selection) Plan {
 	return compose(in, evaluate(in, Analyze(in), sel))
 }
 
+// Preview runs locally on the persisted draft, with the same selection used at dispatch.
+type PreviewResult struct {
+	Aspect   string  `json:"aspect"`
+	Profile  Profile `json:"profile"`
+	Plans    []Plan  `json:"plans"`
+	Selected Plan    `json:"selected"`
+	Crowded  bool    `json:"crowded"`
+}
+
+func Preview(in Input, withStyles bool, fixed layouts.Selection) PreviewResult {
+	plans := RecommendFor(in, withStyles, fixed)
+	return PreviewResult{Aspect: in.Aspect, Profile: Analyze(in), Plans: plans, Selected: Compose(in, fixed), Crowded: len(plans) > 0 && plans[0].Dense}
+}
+
 func Recommend(in Input, withStyles bool) []Plan {
 	return RecommendFor(in, withStyles, layouts.Selection{})
 }
@@ -254,13 +268,10 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 			}
 		}
 	}
-	// Prefer a readable alternative before using an overloaded fallback.
+	// The first suggestion is dense only when no eligible pair fits.
 	slices.SortStableFunc(ranked, func(a, b Plan) int {
-		if a.Reading.Level == "overloaded" && b.Reading.Level != "overloaded" {
-			return 1
-		}
-		if b.Reading.Level == "overloaded" && a.Reading.Level != "overloaded" {
-			return -1
+		if a.Dense != b.Dense || a.Dense && a.Reading.Score != b.Reading.Score {
+			return b.Reading.Score - a.Reading.Score
 		}
 		return b.Score - a.Score
 	})
