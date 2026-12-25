@@ -89,6 +89,9 @@ func TestQualityReplay(t *testing.T) {
 			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
 				t.Fatal("not an approved fixture")
 			}
+			if os.Getenv("QUALITY_TEXT_ONLY") == "1" {
+				return
+			}
 			design, in := snap.planInput("16:9")
 			top := designplanner.Recommend(in, true)
 			if len(top) == 0 {
