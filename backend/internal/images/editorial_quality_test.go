@@ -66,21 +66,17 @@ func TestDepthGuidanceRespectsModeAndEvidence(t *testing.T) {
 	}
 }
 
-func TestDepthPreservesMeaning(t *testing.T) {
-	for _, tc := range []struct{ q, need string }{
-		{"Explain the water cycle", "cause and effect"},
-		{"How do the components interact?", "actor"},
-		{"Lộ trình học AI trong 6 tháng", "deliverable"},
-		{"So sánh hai công nghệ A và B", "criterion"},
-		{"Compare client and server", "sender and recipient"},
-	} {
-		in := contentInput{Prompt: tc.q, Language: "vi", Detail: "standard"}
-		if !strings.Contains(in.focus().detail, tc.need) {
-			t.Error(tc)
+func TestSingleEditorialPolicy(t *testing.T) {
+	for _, q := range []string{"Explain the water cycle", "How do the components interact?", "Lộ trình học AI trong 6 tháng", "So sánh hai công nghệ A và B"} {
+		in := contentInput{Prompt: q, Language: "vi", Detail: "standard"}
+		system := in.editorialSystem()
+		for _, term := range []string{"cause and effect", "actor", "deliverable", "criterion", "sender and recipient"} {
+			if !strings.Contains(system, term) {
+				t.Errorf("%s missing %s", q, term)
+			}
 		}
-		in.Source = "A short extract"
-		if in.focus().outline != "" {
-			t.Fatal("scope should come from evidence", tc)
+		if strings.Count(system, "Layout catalog (selection only)") != 1 {
+			t.Fatal("catalog repeated")
 		}
 	}
 }

@@ -118,7 +118,7 @@ func editorialSchema(in contentInput) map[string]any {
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
 		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Explain the mechanism, example, use, condition or result behind an important label. Use an empty string for a self-explanatory name or if explanation would only repeat it. Preserve required details and evidence."},
+		"description": schema{"type": "string", "description": "Optional supporting fact. Use an empty string for a standalone label."},
 		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
 	})
 	intent := schema{}
@@ -127,7 +127,7 @@ func editorialSchema(in contentInput) map[string]any {
 	}
 	section := object(schema{
 		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
-		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": schema{"type": "string", "description": "One drawable object or interaction for this group. Avoid ungrounded numerical charts."}, "items": array(item)})
+		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": schema{"type": "string", "description": "A drawable object or action without lettering."}, "items": array(item)})
 	sections := array(section)
 	sections["description"] = "One section per reader question, shared comparison criterion or requested period. Keep explicit deliverables. Preserve sparse evidence without padding. Use at most 10 groups."
 
@@ -150,19 +150,7 @@ func editorialSchema(in contentInput) map[string]any {
 			items["minItems"], items["maxItems"] = focus.minItems, focus.maxItems
 		}
 	}
-	if focus.outline != "" {
-		sections["description"] = focus.outline
-	}
 	fields := item["properties"].(schema)
-	if focus.label != "" {
-		fields["label"].(schema)["description"] = focus.label
-	}
-	// An optional explanation can add evidence even to a short label.
-	if focus.detail != "" {
-		fields["description"].(schema)["description"] = focus.detail
-	}
-	desc := fields["description"].(schema)
-	desc["description"] = desc["description"].(string) + " " + in.detailGuidance()
 	if in.Source == "" {
 		fields["origin"].(schema)["enum"] = []string{"ai", "user"}
 		fields["quote"] = schema{"type": "string", "description": "Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated."}

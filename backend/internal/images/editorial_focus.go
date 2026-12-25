@@ -100,38 +100,7 @@ var regexpPeriods = regexp.MustCompile(`(?i)[0-9]+[ -](?:tháng|tuần|months?|w
 var scopeOverride = regexp.MustCompile(`(?i)(?:\d+|hai|ba|bốn|năm|sáu|two|three|four|five|six)[ -](?:giai đoạn|chặng|nhóm|phần|bước|stages?|groups?|sections?|phases?|steps?|ý|ví dụ|dự án|examples?|projects?|items?)|(?:^| )(?:chia|gộp|chỉ|theo|only|split|từng|every|per|by|mỗi|riêng|nhưng|lương|nên|có|cần|và|so sánh|là|làm|với|tại|gồm|bao gồm|including|include|without|không|trong đó)(?: |$)`)
 
 func (in contentInput) editorialSystem() string {
-	s := editorialInstructions + selectionHints
-	if in.SourceOnly {
-		return s + "\nSource only. Use only exact supplied excerpts for all printed fields. No outside examples."
-	}
-	if regexpPeriods.MatchString(in.Prompt) {
-		s += "\nA requested study period is a learning schedule, not the duration of a physical process. Do not stretch a single task to fill the schedule. If needed, use repeated practice, observations, comparisons and improvements as separate milestones."
-	}
-	if in.Language == "vi" {
-		s += "\n" + vietnameseEditing
-	}
-	if strings.Contains(strings.ToLower(in.Prompt), "vòng đời") || strings.Contains(strings.ToLower(in.Prompt), "life cycle") {
-		s += "\nFor a life cycle, state how the final stage produces the first directly in the visible copy. Distinguish life stages from their coverings. Do not invent a connection for a non-repeating process."
-	}
-	if outline := in.focus().outline; outline != "" {
-		s += "\nSpecific outline for this brief: " + outline
-	}
-	return s + "\n" + in.detailGuidance() + "\n" + in.pageBudget()
-}
-
-// Keep both field-level and page-level guidance consistent. This affects the
-// initial draft only, never approved copy or source excerpts.
-func (in contentInput) detailGuidance() string {
-	if in.SourceOnly || in.Source != "" {
-		return "Retain exact wording where required, including qualifications and technical terms."
-	}
-	if in.Detail == "brief" || shortWorkflow.MatchString(in.Prompt) {
-		return "Prefer short standalone facts. Add just a few words when needed to clarify a concrete action or result. Keep distinct required facts."
-	}
-	if in.Detail == "detailed" {
-		return "Add a precise example, reason or checkable outcome for important ideas. Use a short sentence where the distinction needs one."
-	}
-	return "Use one informative phrase, typically 5–10 words. A concrete example or mechanism matters more than word count. Skip explanations for self-evident names. Keep all requested details."
+	return editorialInstructions + "\n" + in.pageBudget() + selectionHints
 }
 
 func (in contentInput) pageBudget() string {
@@ -144,11 +113,3 @@ func (in contentInput) pageBudget() string {
 	}
 	return fmt.Sprintf("Plan the visible page around %d–%d characters in total, including title, headings and labels. Spend most of the space on explanations of core ideas. Use concise examples, not introductory phrases. Omit repeated prose. This is a guide, not a quota.", budget.Low, budget.High)
 }
-
-const vietnameseEditing = `Dùng tiếng Việt tự nhiên, dễ quét mắt. Chỉ dẫn riêng của người dùng và bằng chứng được ưu tiên.
-- Phụ đề trả lời ngay câu hỏi chính trong khoảng 12 từ, hoặc để trống. Tránh khẩu hiệu và lời hứa tuyệt đối. Tiêu đề nhóm 2–5 từ.
-- Nhãn nêu một việc cụ thể. Với ý chính, mô tả bằng cụm từ bổ sung cách làm, kết quả hoặc ví dụ. Chẳng hạn nhãn “Kiểm thử” đi cùng “Phát hiện lỗi trước phát hành”, nhãn “Git” đi cùng “Theo dõi thay đổi mã”. Không lặp nhãn trong mô tả. Chỉ dùng ví dụ phù hợp chủ đề. Tên riêng, nơi làm việc và cấp bậc đã rõ có thể đứng riêng. Giữ đủ dữ kiện, đơn vị và điều kiện đi kèm.
-- Kiểm tra nghĩa chuyên ngành. Ví dụ, precipitation trong khí tượng là giáng thủy, trong hóa học là kết tủa. Mô tả chu trình tự nhiên bằng hiện tượng quan sát được. Phân biệt báo cáo tổng hợp với phiếu lỗi, bộ phận xử lý với nơi lưu trữ.
-- Trình bày lộ trình nghề nghiệp như một ví dụ. Không xếp các nghề ngang hàng thành lộ trình. Nêu công cụ kèm công dụng. Không lặp cấp bậc bằng hai ngôn ngữ.
-- Diễn giải cần có giá trị riêng. Khi nói về một kỹ năng hoặc công nghệ, kèm tình huống ứng dụng. Khi nói về kế hoạch học, nêu sản phẩm cụ thể theo từng mốc. Trong quy trình kỹ thuật, kiểm tra xem mô tả có đúng với sản phẩm vừa đặt tên hay chưa. Phân biệt mã nguồn với tệp thực thi. Tránh dịch sát chữ gây sai nghĩa.
-- Không vẽ biểu đồ định lượng nếu thiếu số liệu. Chỉ dùng mũi tên cho quan hệ có thật.`
