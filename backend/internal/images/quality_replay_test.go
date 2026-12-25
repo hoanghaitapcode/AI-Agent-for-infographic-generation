@@ -45,6 +45,11 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
+	case "SBase", "SHold", "SNew", "SExtra", "SRecover", "SBaseRecover":
+		root += "/simplified"
+		if run != "SNew" && run != "SRecover" {
+			casePath = "../../../scripts/quality/simplified.json"
+		}
 	case "P5", "Release", "Final", "Availability", "Brief", "Direction":
 		root += "/p5"
 	case "J", "F", "G", "K", "L", "M", "N":
@@ -67,6 +72,16 @@ func TestQualityReplay(t *testing.T) {
 	qualityRead(t, casePath, &cases)
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
+			if original, ok := map[string]string{"SRecover": "SNew", "SExtra": "SHold", "SBaseRecover": "SBase"}[run]; ok {
+				var attempt struct {
+					Calls   int
+					Success bool
+				}
+				qualityRead(t, filepath.Join(root, original, c.ID, "analysis.json"), &attempt)
+				if attempt.Success || attempt.Calls != 1 {
+					t.Fatal("requires an unavailable original")
+				}
+			}
 			if run == "Direction" && !comparisonBrief.MatchString(c.Prompt) {
 				t.Skip("only remeasure comparisons")
 			}

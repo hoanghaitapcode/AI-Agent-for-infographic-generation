@@ -7,8 +7,9 @@ const config = {model:'gpt-image-2',size:'2560x1440',quality:'low',n:1,backgroun
 const price=50, maxSpend=4000
 const p4=run=>['F','G','J','K','L','M','N'].includes(run)
 const p5=run=>['P5','Release','Final','Availability','Brief','Direction'].includes(run)
-const output=run=>p5(run)?path.join(root,'p5'):p4(run)?path.join(root,'p4'):root
-const caseLists={F:'transfer',M:'roles',N:'regression'}
+const simplified=run=>['SBase','SNew','SHold','SExtra','SRecover','SBaseRecover'].includes(run)
+const output=run=>simplified(run)?path.join(root,'simplified'):p5(run)?path.join(root,'p5'):p4(run)?path.join(root,'p4'):root
+const caseLists={SBase:'simplified',SHold:'simplified',SExtra:'simplified',SBaseRecover:'simplified',F:'transfer',M:'roles',N:'regression'}
 const namesFor=run=>require('./'+(caseLists[run]??'cases')+'.json').map(c=>c.id)
 function preflight(p, prompt){
  const rates=Object.values(p.prompt_tokens_per_char||{})
@@ -21,7 +22,7 @@ function preflight(p, prompt){
 }
 function reserve(root,name,id){
  const run=name.split("/")[0]
- const limit=p5(run)?1650:p4(run)?3000:maxSpend
+ const limit=simplified(run)?1200:p5(run)?1650:p4(run)?3000:maxSpend
  const dir=path.join(root,'reservations')
  fs.mkdirSync(dir,{recursive:true})
  // One exclusive slot per possible charge, even across parallel workers or ambiguous timeouts.
@@ -44,7 +45,7 @@ async function api(endpoint,post){
  return res.json()
 }
 async function render(run,name,live,request=api,base=output(run)){
- if(!/^(?:[ABCDFGJKLMN]|Final|Availability|Brief|Direction)$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
+ if(!simplified(run)&&!/^(?:[ABCDFGJKLMN]|Final|Availability|Brief|Direction)$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
  const dir=path.join(base,run,name)
  const prompt=fs.readFileSync(path.join(dir,'prompt.txt'),'utf8')
  JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))
