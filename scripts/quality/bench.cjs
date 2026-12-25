@@ -5,6 +5,9 @@ const { setTimeout: wait } = require('node:timers/promises')
 const root = path.resolve(__dirname,'../../output/quality')
 const config = {model:'gpt-image-2',size:'2560x1440',quality:'low',n:1,background:'opaque'}
 const price=50, maxSpend=4000
+const p4=run=>['E','F','G'].includes(run)
+const output=run=>p4(run)?path.join(root,'p4'):root
+const namesFor=run=>run==='F'?require('./transfer.json').map(c=>c.id):[...ids]
 const ids = require('./cases.json').map(c=>c.id)
 
 function preflight(p, prompt){
@@ -17,10 +20,11 @@ function preflight(p, prompt){
  return tokens
 }
 function reserve(root,name,id){
+ const limit=p4(name.split("/")[0])?3000:maxSpend
  const dir=path.join(root,'reservations')
  fs.mkdirSync(dir,{recursive:true})
  // One exclusive slot per possible charge, even across parallel workers or ambiguous timeouts.
- for(let i=1;i<=maxSpend/price;i++){
+ for(let i=1;i<=limit/price;i++){
   try{fs.writeFileSync(path.join(dir,i+'.json'),JSON.stringify({name,id,price}),{flag:'wx'});return i}
   catch(e){if(e.code!=='EEXIST')throw e}
  }
@@ -38,8 +42,8 @@ async function api(endpoint,post){
  if(!res.ok)throw Error('HTTP '+res.status)
  return res.json()
 }
-async function render(run,name,live,request=api,base=root){
- if(!/^[ABCD]$/.test(run)||!ids.includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
+async function render(run,name,live,request=api,base=output(run)){
+ if(!/^[ABCDEFG]$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
  const dir=path.join(base,run,name)
  const prompt=fs.readFileSync(path.join(dir,'prompt.txt'),'utf8')
  JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))
@@ -105,8 +109,8 @@ async function main(){
  const [run,selected,flag]=process.argv.slice(2)
  const live=flag==='--send'
  if(live&&!process.env.GPTI2_API_KEY)process.loadEnvFile('backend/.env')
- const names=selected?.split(',')||ids
- if(!names.every(n=>ids.includes(n)||(run==='D'&&n==='C01-repeat')))throw Error('Invalid selection')
+ const names=selected?.split(',')||namesFor(run)
+ if(!names.every(n=>namesFor(run).includes(n)||(run==='D'&&n==='C01-repeat')))throw Error('Invalid selection')
  if(run==='D'&&names.includes('C01-repeat')){
  const repeated=path.join(root,'D','C01-repeat')
  fs.mkdirSync(repeated,{recursive:true})

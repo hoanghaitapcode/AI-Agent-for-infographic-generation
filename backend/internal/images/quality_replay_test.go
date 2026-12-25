@@ -39,18 +39,28 @@ func TestQualityReplay(t *testing.T) {
 	if run == "" {
 		t.Skip("offline unless explicitly configured")
 	}
-	if run != "A" && run != "B" && run != "C" && run != "D" {
+	if run != "A" && run != "B" && run != "C" && run != "D" && run != "E" && run != "F" && run != "G" {
 		t.Fatal("unknown run")
 	}
 	root := "../../../output/quality"
 	var cases []struct{ ID, Prompt string }
-	qualityRead(t, "../../../scripts/quality/cases.json", &cases)
+	casePath := "../../../scripts/quality/cases.json"
+	if run == "E" || run == "F" || run == "G" {
+		root += "/p4"
+		if run == "F" {
+			casePath = "../../../scripts/quality/transfer.json"
+		}
+	}
+	qualityRead(t, casePath, &cases)
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
 			dir := filepath.Join(root, run, c.ID)
 			qualityCheck(t, os.MkdirAll(dir, 0700))
 			snap := contentSnapshot{Input: contentInput{Language: "vi", Aspect: "16:9", Detail: "standard", Prompt: c.Prompt}, Version: 1, Approved: true}
 			source := dir
+			if run == "G" {
+				source = filepath.Join(root, "..", "B", c.ID)
+			}
 			if run == "C" {
 				source = filepath.Join(root, "A", c.ID)
 			}
@@ -67,7 +77,7 @@ func TestQualityReplay(t *testing.T) {
 				qualityCheck(t, e)
 				f.Close()
 				calls := 0
-				client := &http.Client{Timeout: time.Minute, Transport: editorialTransport(func(r *http.Request) (*http.Response, error) {
+				client := &http.Client{Timeout: 30 * time.Second, Transport: editorialTransport(func(r *http.Request) (*http.Response, error) {
 					calls++
 					if calls != 1 {
 						t.Fatal("duplicate analysis")
@@ -98,7 +108,7 @@ func TestQualityReplay(t *testing.T) {
 				t.Fatal("no plans")
 			}
 			sel := top[0].Selection
-			if run == "C" {
+			if run == "C" || run == "G" {
 				qualityRead(t, filepath.Join(source, "selection.json"), &sel)
 			}
 			if run == "D" {
@@ -113,12 +123,12 @@ func TestQualityReplay(t *testing.T) {
 			if !req.Compiled || req.Prompt != prompt {
 				t.Fatal("worker prompt changed")
 			}
-			qualitySave(t, filepath.Join(dir, "selection.json"), sel)
-			qualitySave(t, filepath.Join(dir, "plan.json"), map[string]any{"profile": designplanner.Analyze(in), "top": top, "selected": p, "contract": design.Contract, "compiler": promptpipeline.CompilerVersion})
 			path := filepath.Join(dir, "prompt.txt")
 			if prev, err := os.ReadFile(path); err == nil && string(prev) != prompt {
 				t.Fatal("refusing to rewrite a frozen prompt")
 			}
+			qualitySave(t, filepath.Join(dir, "selection.json"), sel)
+			qualitySave(t, filepath.Join(dir, "plan.json"), map[string]any{"profile": designplanner.Analyze(in), "top": top, "selected": p, "contract": design.Contract, "compiler": promptpipeline.CompilerVersion})
 			qualityCheck(t, os.WriteFile(path, []byte(prompt), 0600))
 			t.Log(c.ID, sel.LayoutID, sel.StyleID, len(snap.Draft.Sections))
 		})
