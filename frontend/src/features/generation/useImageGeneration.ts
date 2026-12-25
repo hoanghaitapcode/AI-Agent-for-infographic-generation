@@ -484,9 +484,9 @@ export function useImageGeneration(
     }
   }
 
-  async function generate(options?: GenerateOptions & { background?: ImageDraft }) {
+  async function generate(options?: GenerateOptions & { background?: ImageDraft; approvedPrompt?: string }) {
     // Keep the ordinary Studio prompt and layout independent from the background job.
-    const draft = options?.background ?? imageDraft;
+    const draft = options?.background ?? (options?.approvedPrompt ? { ...imageDraft, prompt: options.approvedPrompt } : imageDraft);
     const { prompt } = draft;
     const replaying = currentAttempt.current !== null && !currentAttempt.current.jobId;
     if ((!replaying && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || loading || polling || pollError) return;

@@ -196,10 +196,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const review = useContentReview(projectId, artifactId, generation.sessionScope, locale, generation.prompt,
     generation.setPrompt, useGpti2Settings ? aspectRatio : undefined, setAspectRatio);
   const guided = Boolean(artifactId && !poster && review.step !== "quick");
-  const showDesign = !guided || review.step === "design" || review.step === "result";
-  const showPreview = guided && (review.step === "review" || review.step === "design");
+  const showDesign = !guided || review.step !== "describe";
+  const showPreview = guided && review.step === "review";
   useEffect(() => {
-    if (review.step !== "review" && review.step !== "design") return;
+    if (review.step !== "review") return;
     const panel = promptPanel.current;
     if (panel && panel.getBoundingClientRect().top < 0) {
       panel.scrollIntoView?.({ block: "start" });
@@ -228,8 +228,11 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const pending = waiting || busy === "generate";
   const styleAvailable = !generation.imageDraft.styleId ||
     capability.styles?.some(item => item.id === generation.imageDraft.styleId);
-  const canGenerate = !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
-    (unresolved || (Boolean(generation.prompt.trim()) && promptLength(generation.prompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
+  const reviewing = guided && review.step === "review";
+  const submitPrompt = guided ? (review.saved?.input?.prompt || review.draft?.title || "") : generation.prompt;
+  const reviewReady = !guided || (!review.busy && !review.dirty && !!review.draft?.title.trim() && !!review.saved?.version);
+  const canGenerate = (unresolved || reviewReady) && !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
+    (unresolved || (Boolean(submitPrompt.trim()) && promptLength(submitPrompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
   const failedCode = failed && knownGenerationErrorCodes.find(code => code === job.errorCode) || undefined;
@@ -409,20 +412,24 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
             <div className={styles.body} data-review={guided && review.step === "review"} hidden={poster}>
               <section ref={promptPanel} tabIndex={-1} className={styles.promptPanel} aria-labelledby="prompt-heading">
                 <h2 id="prompt-heading" className={styles.panelHeading}>{!guided ? s("promptHeading") : review.step === "describe" ? (review.vi ? "1 · Mô tả" : "1 · Brief") :
-                  review.step === "review" ? (review.vi ? "2 · Duyệt nội dung" : "2 · Review content") :
-                  review.step === "design" ? (review.vi ? "3 · Chọn thiết kế" : "3 · Choose design") : (review.vi ? "4 · Kết quả" : "4 · Result")}</h2>
+                  review.step === "review" ? (review.vi ? "2 · Nội dung & thiết kế" : "2 · Content & design") :
+                  (review.vi ? "3 · Kết quả" : "3 · Result")}</h2>
                 {artifactId && !poster && review.step !== "review" && <ReviewMode review={review} locked={locked} />}
-                <form onSubmit={event => {
+                <form onKeyDown={event => {
+                  if (reviewing && event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+                }} onSubmit={async event => {
                   event.preventDefault();
-                  if (!canGenerate || !showDesign || (guided && !review.saved?.approved)) return;
+                  if (!canGenerate || !showDesign) return;
                   if (unresolved) {
                     retryGeneration();
                     return;
                   }
+                  const approved = reviewing ? await review.run("approve") : review.saved;
+                  if (guided && !approved?.approved) return;
                   if (guided) review.setStep("result");
                   void generation.generate({
                     locale,
-                    ...(guided ? { contentMode: "guided", contentVersion: review.saved?.version } :
+                    ...(guided ? { contentMode: "guided", contentVersion: approved?.version, approvedPrompt: submitPrompt } :
                       { contentMode: artifactId ? "quick" : undefined, analysisId: suggestions.review?.analysisId }),
                     ...(useGpti2Settings ? { size: currentSize, quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
@@ -448,7 +455,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   </>}
                   {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} />}
                   {guided && review.step !== "review" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
-                  {showDesign && <>
+                  {showDesign && <fieldset className={styles.designFields} disabled={review.busy === "approve"}>
                   {guided && artifactId && <DesignPlanner review={review} locked={locked} layouts={capability.layouts} styles={capability.styles}
                     project={projectId} artifact={artifactId} size={useGpti2Settings ? currentSize : undefined}
                     draft={generation.imageDraft} choose={selection => generation.setImageDraft({ prompt: generation.prompt, ...selection })} />}
@@ -552,15 +559,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       data-testid="content-generate"
                       disabled={!canGenerate}
                       className={styles.generateButton}
-                      aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}
+                      aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : reviewing ? (review.vi ? "Duyệt và tạo ảnh" : "Approve and generate") : job ? t("generateAgain") : t("generate")}
                     >
                       {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
-                      <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : job ? t("generateAgain") : t("generate")}</span>
+                      <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : reviewing ? (review.vi ? "Duyệt và tạo ảnh" : "Approve and generate") : job ? t("generateAgain") : t("generate")}</span>
                       {showEstimate && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>}
                     </Button>
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
-                  </>}
+                  </fieldset>}
                 </form>
 
               </section>

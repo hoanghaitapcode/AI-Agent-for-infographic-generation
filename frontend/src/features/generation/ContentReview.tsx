@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Eye, FileText, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Eye, FileText, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/ui/button";
 
@@ -216,16 +216,13 @@ export function ReviewEditor({ review: r, locked }: Props) {
     })}
     {!!d.missing.length && <aside>{vi ? "Cần bổ sung, không in" : "Missing, excluded from print"}<ul>{d.missing.map((v,i) => <li key={i}>{v}</li>)}</ul></aside>}
     {(length > target || count > 19) && <aside role="status" data-testid="copy-density">
-      {vi ? `Đã chọn ${count} ý, ${length} ký tự. Chữ có thể nhỏ khi xem toàn ảnh. Bạn có thể giữ nguyên nội dung và chọn bố cục rộng hơn ở bước tiếp theo.`
-        : `${count} items, ${length} characters. Text may appear small at full-page scale. You can keep the copy and choose a roomier layout in the next step.`}
+      {vi ? `Đã chọn ${count} ý, ${length} ký tự. Chữ có thể nhỏ khi xem toàn ảnh. Kiểm tra độ dễ đọc trong phần thiết kế bên dưới.`
+        : `${count} items, ${length} characters. Text may appear small at full-page scale. Check the design assessment below.`}
     </aside>}
     <div className={css.actions}>
       {r.error && <p role="alert">{r.error}</p>}
       {r.error && r.dirty && <Button type="button" variant="outline" onClick={r.retry}>{vi ? "Thử lưu lại" : "Retry save"}</Button>}
       <MobilePreview review={r} />
-      <Button type="button" disabled={!d.title.trim() || !!r.busy || r.dirty} onClick={() => void r.run("approve")}>
-        {r.busy === "approve" ? (vi ? "Đang duyệt…" : "Approving…") : (vi ? "Duyệt & chọn thiết kế" : "Approve & choose design")}<ArrowRight />
-      </Button>
     </div>
   </fieldset>;
 }
@@ -246,7 +243,7 @@ export function ContentPreview({ review: r, design, mobile }: { review: Review; 
         {range?.low && !r.sourceOnly ? <span> · {r.vi ? "Tham khảo" : "Suggested"} {range.low}–{range.high} {r.vi ? "ký tự" : "characters"}</span> : null}
       </div>
     </div>
-    {r.step === "design" && design && <small>{design}</small>}
+    {design && <small>{design}</small>}
     <article>
       <header><h2>{d.title}</h2>{d.subtitle && <p>{d.subtitle}</p>}</header>
       {selected.map((g,i) => <section key={i}>

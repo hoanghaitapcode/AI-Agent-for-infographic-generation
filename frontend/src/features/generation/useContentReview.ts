@@ -25,7 +25,7 @@ export function useContentReview(project: string, artifact: string | undefined, 
   locale: Language, prompt: string, setPrompt: (value: string) => void, aspect?: AspectRatio, restoreAspect?: (aspect: AspectRatio)=>void) {
   const path = "/api/v1/projects/" + project + "/artifacts/" + artifact + "/content";
   const [owner, setOwner] = useState(scope);
-  const [step, setStep] = useState<"quick" | "describe" | "review" | "design" | "result">("quick");
+  const [step, setStep] = useState<"quick" | "describe" | "review" | "result">("quick");
   const [source, setSource] = useState("");
   const [language, setLanguage] = useState(locale);
   const [sourceOnly, setSourceOnly] = useState(false);
@@ -76,8 +76,8 @@ export function useContentReview(project: string, artifact: string | undefined, 
       if (action !== "read") {
         setDraft(next.draft);
         setDirty(false);
-        setStep(action === "approve" ? "design" : "review");
-        if (action === "approve") setPrompt(next.input.prompt || next.draft.title);
+        if (action === "analyze") setStep("review");
+        if (action === "approve" && next.approved) return next;
       }
     } catch (reason) { if (sessionIdentity.getSnapshot().epoch === scope) report(reason); }
     finally { if (sessionIdentity.getSnapshot().epoch === scope) setBusy(""); }

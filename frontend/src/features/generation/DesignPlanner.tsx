@@ -10,7 +10,7 @@ type Plan = LayoutSelection & {
   reading?: { level:"comfortable"|"balanced"|"tight"|"overloaded"; pressure:string; group?:number };
   blocks: {id: string; presentation: string; emphasis: string}[];
 };
-type Response = {plans:Plan[]; selected:Plan; profile:{structure:string; density:string}};
+type Response = {crowded?:boolean; plans:Plan[]; selected:Plan; profile:{structure:string; density:string}};
 function decode(raw: unknown) {
   const data = readJsonObject(raw);
   if (!Array.isArray(data.plans) || !data.plans.every(p => p && Array.isArray(p.blocks)) || !data.selected) throw Error("Invalid plans");
@@ -42,7 +42,7 @@ type Props = {
 
 export function DesignPlanner({project,artifact,review:r,locked,size,draft,layouts,styles,choose}:Props) {
   const [result,setResult] = useState<{key:string; version:number; data?:Response}>();
-  const version = r.saved?.version;
+  const version = r.dirty ? undefined : r.saved?.version;
   const key = JSON.stringify({version,options:{...selection(draft),size}});
   const path = "/api/v1/projects/"+project+"/artifacts/"+artifact+"/content/plans";
   useEffect(()=>{
@@ -63,17 +63,22 @@ export function DesignPlanner({project,artifact,review:r,locked,size,draft,layou
   const complete=!!draft.layoutId && (!!draft.styleId || !styles?.length);
   return <div className={css.panel}>
     <div className={css.bar}><strong>{complete ? (vi?"Thiết kế đã chọn":"Selected design") : (vi?"Thiết kế gợi ý":"Suggested designs")}</strong>
-      <Button type="button" variant="outline" size="sm" disabled={locked} onClick={()=>r.setStep("review")}>{vi?"Sửa nội dung":"Edit content"}</Button>
+      {r.step==="result" && <Button type="button" variant="outline" size="sm" disabled={locked} onClick={()=>r.setStep("review")}>{vi?"Sửa nội dung":"Edit content"}</Button>}
     </div>
     {!data && <p role="status">{result?.key===key ? (vi?"Chưa có gợi ý. Bạn có thể tự chọn bên dưới.":"Suggestions unavailable. Choose manually below.") : (vi?"Đang ghép bố cục và phong cách…":"Matching designs…")}</p>}
-    {data?.plans.length===0 && <p>{vi?"Chỉ có tiêu đề. Bạn có thể chọn phong cách bên dưới.":"Title only. Select a style below."}</p>}
+    {data?.crowded && !complete && <p className={css.warning} data-testid="no-room" role="status">
+      {vi?"Các phương án phù hợp đều chật. Bạn có thể rút gọn diễn giải, đổi khổ ảnh hoặc giữ nguyên.":"All matching options are crowded. Shorten optional details, change the canvas or keep the copy."}
+    </p>}
+    {data?.plans.length===0 && groups.length===0 && <p>{vi?"Chỉ có tiêu đề. Bạn có thể chọn phong cách bên dưới.":"Title only. Select a style below."}</p>}
+    {data && !picked?.dense && !data.crowded && groups.length>0 &&
+      <small role="status">{vi?"Mật độ chữ trong ngưỡng gợi ý":"Copy fits the estimated space"}</small>}
     {(draft.styleId || draft.layoutId) && <Button type="button" variant="ghost" size="sm" disabled={locked}
       onClick={()=>choose({})}>{vi?"Bỏ lựa chọn và xem lại gợi ý":"Clear choices and view suggestions"}</Button>}
     {!!data?.plans.length && <>
       <p>{complete ? (vi?"Đổi bố cục hoặc phong cách bên dưới.":"Change layout or style below.") :
         draft.styleId ? (vi?"Các bố cục giữ phong cách bạn chọn.":"Layouts keep your selected style.") :
         draft.layoutId ? (vi?"Các phong cách giữ bố cục bạn chọn.":"Styles keep your selected layout.") :
-        (vi?"Chọn một phương án hoặc tự chỉnh bên dưới.":"Choose a plan or customize below.")}</p>
+        (vi?"Đang để Tự do. Chọn thẻ để áp dụng cả bố cục và phong cách.":"Freeform is active. Select a card to apply its layout and style.")}</p>
       <div className={css.cards}>
         {data.plans.map((p,index)=>{
           const layout=layouts?.find(l=>l.id===p.layoutId);

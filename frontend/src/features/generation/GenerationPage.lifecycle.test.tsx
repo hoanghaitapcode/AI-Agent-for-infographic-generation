@@ -229,3 +229,29 @@ it("studio: a rejected prompt stays editable instead of entering uncertain repla
   expect(submissions).toHaveLength(2);
   expect(submissions[1].body).toMatchObject({ prompt: "Quy trình tái chế giấy" });
 });
+
+it("guided: preview designs before approval and submit the approved version once", async () => {
+  const input = {prompt:"Bốn mùa", language:"vi", sourceOnly:false, source:"", detail:"standard"};
+  const draft = {title:"Bốn mùa", subtitle:"", sections:[{heading:"Mùa xuân",kind:"list",visual:"",items:[{label:"Hoa",description:"",origin:"ai",quote:""}]}], missing:[]};
+  const view = await setup(async req => {
+    if (req.path.endsWith("/content")) return Response.json({version:0,draft:{}});
+    if (req.path.endsWith("/content/analyze")) return Response.json({version:1,input,draft,approved:false});
+    if (req.path.endsWith("/content/plans")) return Response.json({plans:[],profile:{structure:"overview"},selected:{blocks:[],reading:{level:"balanced"}}});
+    if (req.path.endsWith("/content/approve")) return Response.json({version:2,input,draft,approved:true});
+    return new Promise(()=>{});
+  });
+  fireEvent.change(promptInput(),{target:{value:input.prompt}});
+  fireEvent.click(screen.getByRole("button",{name:/Duyệt nội dung trước/}));
+  await tick(0);
+  fireEvent.click(screen.getByRole("button",{name:/Tạo bản nháp/}));
+  await tick(0);
+  await tick(300);
+  const count=(suffix:string)=>view.calls.filter(req=>req.path.endsWith(suffix));
+  expect(count("/content/plans")).toHaveLength(1);
+  expect(count("/content/approve")).toHaveLength(0);
+  fireEvent.click(screen.getByTestId("content-generate"));
+  await tick(10);
+  expect(count("/content/analyze")).toHaveLength(1);
+  expect(count("/content/approve")).toHaveLength(1);
+  expect(count("/images/generate")[0]?.body).toMatchObject({contentMode:"guided",contentVersion:2});
+});
