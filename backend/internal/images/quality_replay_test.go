@@ -45,7 +45,7 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
-	case "P5", "Release", "Final":
+	case "P5", "Release", "Final", "Availability":
 		root += "/p5"
 	case "J", "F", "G", "K", "L", "M", "N":
 		root += "/p4"
@@ -67,6 +67,16 @@ func TestQualityReplay(t *testing.T) {
 	qualityRead(t, casePath, &cases)
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
+			if run == "Availability" {
+				var prior struct {
+					Calls   int
+					Success bool
+				}
+				qualityRead(t, filepath.Join(root, "Final", c.ID, "analysis.json"), &prior)
+				if prior.Success || prior.Calls != 1 {
+					t.Fatal("availability run requires a failed measurement")
+				}
+			}
 			dir := filepath.Join(root, run, c.ID)
 			qualityCheck(t, os.MkdirAll(dir, 0700))
 			snap := contentSnapshot{Input: contentInput{Language: "vi", Aspect: "16:9", Detail: "standard", Prompt: c.Prompt}, Version: 1, Approved: true}
@@ -112,7 +122,7 @@ func TestQualityReplay(t *testing.T) {
 			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
 				t.Fatal("not an approved fixture")
 			}
-			if run == "P5" || run == "Release" || run == "Final" {
+			if run == "P5" || run == "Release" || run == "Final" || run == "Availability" {
 				prior := "L"
 				if c.ID == "C01" {
 					prior = "N"

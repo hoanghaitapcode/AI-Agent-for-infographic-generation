@@ -35,16 +35,27 @@ func TestQualityCatalogMatrix(t *testing.T) {
 		count := 0
 		files, err := filepath.Glob(filepath.Join(root, run, "*", "approved.json"))
 		qualityCheck(t, err)
+		if run == "Final" {
+			other, err := filepath.Glob(filepath.Join(root, "Availability", "*", "approved.json"))
+			qualityCheck(t, err)
+			files = append(files, other...)
+		}
+		seen := map[string]bool{}
 		if len(files) == 0 || (run == "A" || run == "B" || run == "Final") && len(files) != 7 {
 			t.Fatal("missing fixtures", run)
 		}
 		for _, file := range files {
 			id := filepath.Base(filepath.Dir(file))
+			if seen[id] {
+				t.Fatal("duplicate fixture", id)
+			}
+			seen[id] = true
+			source := filepath.Base(filepath.Dir(filepath.Dir(file)))
 			var snap contentSnapshot
 			qualityRead(t, file, &snap)
 			for _, aspect := range []string{"16:9", "9:16", "1:1"} {
 				d, in := snap.planInput(aspect)
-				r := row{Run: run, Case: id, Aspect: aspect, Characters: designplanner.Analyze(in).Characters, Levels: map[string]int{}}
+				r := row{Run: source, Case: id, Aspect: aspect, Characters: designplanner.Analyze(in).Characters, Levels: map[string]int{}}
 				for _, p := range designplanner.Recommend(in, true) {
 					if p.Mismatch || p.StyleConflict {
 						t.Fatal("incompatible auto plan", id, p.Selection)

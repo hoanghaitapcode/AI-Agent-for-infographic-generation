@@ -6,7 +6,7 @@ const root = path.resolve(__dirname,'../../output/quality')
 const config = {model:'gpt-image-2',size:'2560x1440',quality:'low',n:1,background:'opaque'}
 const price=50, maxSpend=4000
 const p4=run=>['F','G','J','K','L','M','N'].includes(run)
-const p5=run=>run==='Final'||run==='Release'||run==='P5'
+const p5=run=>run==='Final'||run==='Availability'||run==='Release'||run==='P5'
 const output=run=>p5(run)?path.join(root,'p5'):p4(run)?path.join(root,'p4'):root
 const caseLists={F:'transfer',M:'roles',N:'regression'}
 const namesFor=run=>require('./'+(caseLists[run]??'cases')+'.json').map(c=>c.id)
@@ -44,7 +44,7 @@ async function api(endpoint,post){
  return res.json()
 }
 async function render(run,name,live,request=api,base=output(run)){
- if(!/^(?:[ABCDFGJKLMN]|Final)$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
+ if(!/^(?:[ABCDFGJKLMN]|Final|Availability)$/.test(run)||!namesFor(run).includes(name)&&!(run==='D'&&name==='C01-repeat'))throw Error('Unknown case')
  const dir=path.join(base,run,name)
  const prompt=fs.readFileSync(path.join(dir,'prompt.txt'),'utf8')
  JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))

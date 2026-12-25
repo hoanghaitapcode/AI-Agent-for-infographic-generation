@@ -34,5 +34,5 @@ test('P5 caps unresolved and paid requests together at 33 images',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'quality-p5-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
  for(let i=1;i<=33;i++)assert.equal(reserve(root,'P5/test',i),i)
- assert.throws(()=>reserve(root,'Final/extra',34),/Budget exhausted/)
+ for(const run of ['Release','Final','Availability'])assert.throws(()=>reserve(root,run+'/extra',34),/Budget exhausted/)
 })
