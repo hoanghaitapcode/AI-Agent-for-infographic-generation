@@ -30,11 +30,11 @@ func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels str
 	}
 	section("LAYOUT STRUCTURE", structure)
 	section("ADAPTIVE SPACING", c.Adaptive)
-	section("CONTENT MAPPING", "Composition plan. IDs indicate placement only. Keep headings and their items together.")
+	section("CONTENT MAPPING", "Composition plan. IDs indicate placement only. Keep headings and their items together. Text positions refer only to the local textLabels array. Never print position numbers or instructions.")
 	for _, block := range c.Blocks {
 		out.WriteString("\n" + strings.Join([]string{block.ID, block.Position, block.Presentation, block.Emphasis}, " / "))
 	}
-	section("ILLUSTRATION DIRECTION", "Hero: "+c.Illustration+". Vary subject poses and props to explain the topic within the specified visual identity. Keep lettering off props.")
+	section("ILLUSTRATION DIRECTION", "Hero: "+c.Illustration+". Illustrate distinct ideas only. Avoid duplicating the same concept in a hero and every region. Keep lettering off props.")
 	section("STRUCTURED CONTENT", notes)
 	section("OUTPUT CONSTRAINTS", "Print each supplied title, heading and label exactly once in its group, verbatim, without translation. Preserve punctuation, accents, names, units and values. Use high contrast. Add no captions, IDs, numbers, dates or metrics. Use visual cues only where supported by the approved copy.")
 	section("TEXT LABELS", labels)
