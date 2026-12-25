@@ -29,3 +29,10 @@ test('one shared 3000 VND ceiling for the P4 campaign',t=>{
  for(let i=1;i<=60;i++)assert.equal(reserve(root,'FGJKLMN'[i%7]+'/test',i),i)
  for(const run of 'FGJKLMN')assert.throws(()=>reserve(root,run+'/test',61),/Budget exhausted/)
 })
+
+test('P5 caps unresolved and paid requests together at 33 images',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'quality-p5-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ for(let i=1;i<=33;i++)assert.equal(reserve(root,'P5/test',i),i)
+ assert.throws(()=>reserve(root,'P5/extra',34),/Budget exhausted/)
+})

@@ -45,6 +45,8 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
+	case "P5":
+		root += "/p5"
 	case "J", "F", "G", "K", "L", "M", "N":
 		root += "/p4"
 		if run == "N" {
@@ -109,6 +111,17 @@ func TestQualityReplay(t *testing.T) {
 			}
 			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
 				t.Fatal("not an approved fixture")
+			}
+			if run == "P5" {
+				prior := "L"
+				if c.ID == "C01" {
+					prior = "N"
+				}
+				var before contentSnapshot
+				qualityRead(t, filepath.Join(root, "..", "p4", prior, c.ID, "approved.json"), &before)
+				if before.Input != snap.Input {
+					t.Fatal("P4 and P5 inputs differ")
+				}
 			}
 			if os.Getenv("QUALITY_TEXT_ONLY") == "1" {
 				return
