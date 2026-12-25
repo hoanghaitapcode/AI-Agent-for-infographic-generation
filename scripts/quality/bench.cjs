@@ -7,9 +7,9 @@ const config = {model:'gpt-image-2',size:'2560x1440',quality:'low',n:1,backgroun
 const price=50, maxSpend=4000
 const p4=run=>['F','G','J','K','L','M','N'].includes(run)
 const p5=run=>['P5','Release','Final','Availability','Brief','Direction'].includes(run)
-const simplified=run=>['SBase','SNew','SHold','SExtra','SRecover','SBaseRecover'].includes(run)
+const simplified=run=>['SBase','SNew','SHold','SExtra','SRecover','SBaseRecover','SFinal','SFinalH','SAgain','SAgainH'].includes(run)
 const output=run=>simplified(run)?path.join(root,'simplified'):p5(run)?path.join(root,'p5'):p4(run)?path.join(root,'p4'):root
-const caseLists={SBase:'simplified',SHold:'simplified',SExtra:'simplified',SBaseRecover:'simplified',F:'transfer',M:'roles',N:'regression'}
+const caseLists={SFinalH:'simplified',SAgainH:'simplified',SBase:'simplified',SHold:'simplified',SExtra:'simplified',SBaseRecover:'simplified',F:'transfer',M:'roles',N:'regression'}
 const namesFor=run=>require('./'+(caseLists[run]??'cases')+'.json').map(c=>c.id)
 function preflight(p, prompt){
  const rates=Object.values(p.prompt_tokens_per_char||{})

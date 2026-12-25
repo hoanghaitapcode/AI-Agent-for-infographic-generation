@@ -46,9 +46,9 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
-	case "SBase", "SHold", "SNew", "SExtra", "SRecover", "SBaseRecover":
+	case "SBase", "SHold", "SNew", "SExtra", "SRecover", "SBaseRecover", "SFinal", "SFinalH", "SAgain", "SAgainH":
 		root += "/simplified"
-		if run != "SNew" && run != "SRecover" {
+		if run != "SNew" && run != "SRecover" && run != "SFinal" && run != "SAgain" {
 			casePath = "../../../scripts/quality/simplified.json"
 		}
 	case "P5", "Release", "Final", "Availability", "Brief", "Direction":
@@ -73,7 +73,7 @@ func TestQualityReplay(t *testing.T) {
 	qualityRead(t, casePath, &cases)
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
-			if original, ok := map[string]string{"SRecover": "SNew", "SExtra": "SHold", "SBaseRecover": "SBase"}[run]; ok {
+			if original, ok := map[string]string{"SAgain": "SFinal", "SAgainH": "SFinalH", "SRecover": "SNew", "SExtra": "SHold", "SBaseRecover": "SBase"}[run]; ok {
 				var attempt struct {
 					Calls   int
 					Success bool

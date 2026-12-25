@@ -118,9 +118,11 @@ func editorialSchema(in contentInput) map[string]any {
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
 		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Optional supporting fact. Use an empty string for a standalone label."},
+		"description": schema{"type": "string", "description": "Usually omit this field. Include a compact phrase for a mechanism, example, result or concrete distinction that the label cannot convey."},
 		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
 	})
+	// JSON may omit an explanation. Go still serializes a string for the Studio editor.
+	item["required"] = []string{"label", "origin", "quote"}
 	intent := schema{}
 	for key, values := range designplanner.Vocabulary {
 		intent[key] = schema{"type": "string", "enum": strings.Fields(values)}
@@ -134,7 +136,7 @@ func editorialSchema(in contentInput) map[string]any {
 	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
 		// Generate the label before its optional elaboration.
-		item["propertyOrdering"] = []string{"label", "description", "origin", "quote"}
+		item["propertyOrdering"] = []string{"label", "origin", "quote", "description"}
 	}
 	if groups > 0 {
 		sections["minItems"], sections["maxItems"] = groups, groups

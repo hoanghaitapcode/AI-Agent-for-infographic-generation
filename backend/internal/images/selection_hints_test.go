@@ -76,6 +76,11 @@ func TestDepthUsesFlexibleItemsAndAllowsExplanations(t *testing.T) {
 		for _, detail := range []string{"brief", "standard", "detailed"} {
 			sections := editorialSchema(contentInput{Prompt: prompt, Detail: detail})["properties"].(schema)["sections"].(schema)
 			items := sections["items"].(schema)["properties"].(schema)["items"].(schema)
+			for _, required := range items["items"].(schema)["required"].([]string) {
+				if required == "description" {
+					t.Fatal("standalone items must be expressible without a description field")
+				}
+			}
 			desc := items["items"].(schema)["properties"].(schema)["description"].(schema)
 			if desc["enum"] != nil || desc["type"] != "string" {
 				t.Fatal("forced description", prompt, detail)
