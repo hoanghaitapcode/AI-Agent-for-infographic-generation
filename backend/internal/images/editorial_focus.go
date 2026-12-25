@@ -76,12 +76,12 @@ func (in contentInput) focus() editorialFocus {
 	case in.overviewType() == "career_overview":
 		return editorialFocus{5, 2, 3, "Five groups in order: daily tasks, practical skills, tools with uses, employer types, possible career progression. Use examples specific to this field. No additional definition group.", "One meaningful standalone phrase in 3–8 words. Include the tool and its use together. Use natural local terms for workplaces.", ""}
 	case comparisonBrief.MatchString(q):
-		return editorialFocus{outline: "Use one group per criterion with the same alternatives in the same order. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results.", label: "Name of one alternative, identical across criteria.", detail: "Specific difference for this criterion. Use parallel wording across alternatives."}
+		return editorialFocus{outline: "Use one row per distinct criterion with the same alternatives in the same order. Prefer three concise rows for a general comparison. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results.", label: "Name of one alternative, identical across criteria.", detail: "One distinct difference in at most 8 words. Use parallel wording across alternatives. No repeated criterion."}
 	case in.overviewType() == "overview":
 		return editorialFocus{outline: "Define the field once in the subtitle. Include actual course names (not adjacent disciplines), hands-on skills, a concrete student project and distinct job options. Treat these groups as independent, not a hierarchy or career ladder.", label: "A standalone subject, practical deliverable or distinct job title. For projects name what a student can build."}
 	case learningPeriods.MatchString(q) && in.Detail != "detailed" && !strings.ContainsAny(q, ".,:;?!") && len(regexpPeriods.FindAllString(q, -1)) == 1 && !scopeOverride.MatchString(q):
 		n, _ := strconv.Atoi(learningPeriods.FindStringSubmatch(q)[1])
-		return editorialFocus{n, 1, 1, "One group per week or month in chronological order. Heading identifies the period and focus. Each period ends in a different tangible output a learner can demonstrate.", "A specific hands-on action.", "Concrete deliverable or observable test of success, in up to eight words."}
+		return editorialFocus{n, 1, 1, "One group per week or month in chronological order. Heading identifies the period and focus. Each period ends in a different tangible output a learner can demonstrate.", "One hands-on action in 3–6 words without repeating the period or heading.", "Name the visible artifact in 3–6 words. No introductory phrase."}
 	}
 	return editorialFocus{}
 }
@@ -95,10 +95,17 @@ func (in contentInput) editorialSystem() string {
 		return s + "\nSource only. Use only exact supplied excerpts for all printed fields. No outside examples."
 	}
 	if in.Language == "vi" {
-		s += "\nBiên tập như một infographic tiếng Việt. Dùng thuật ngữ đúng chuyên ngành và tự nhiên, tránh dịch từng chữ. Phân biệt các từ đồng âm khác lĩnh vực (ví dụ precipitation trong khí tượng là giáng thủy, trong hóa học là kết tủa). Không xếp các nghề ngang hàng thành lộ trình thăng tiến. Tiêu đề ngắn, phụ đề tối đa một câu ngắn. Mỗi nhãn phải có ý nghĩa khi đọc riêng. Mô tả chỉ thêm kết quả hoặc ví dụ cụ thể, tối đa một cụm ngắn. Giữ nguyên các chi tiết bắt buộc và trích dẫn."
+		s += "\n" + vietnameseEditing
 	}
 	if outline := in.focus().outline; outline != "" {
 		s += "\nSpecific outline for this brief: " + outline
 	}
 	return s
 }
+
+const vietnameseEditing = `Dùng tiếng Việt tự nhiên, dễ quét mắt. Chỉ dẫn riêng của người dùng và bằng chứng được ưu tiên.
+- Phụ đề trả lời ngay câu hỏi chính trong khoảng 12 từ, hoặc để trống. Tránh khẩu hiệu và lời hứa tuyệt đối. Tiêu đề nhóm 2–5 từ.
+- Nhãn nêu một việc cụ thể. Ví dụ “Gỡ lỗi” thay cho “Gỡ lỗi và sửa lỗi hệ thống”. Mô tả bổ sung một ví dụ hoặc kết quả khác nhãn, khoảng 6–9 từ. Giữ đủ dữ kiện, đơn vị và điều kiện đi kèm.
+- Kiểm tra nghĩa chuyên ngành. Ví dụ, precipitation trong khí tượng là giáng thủy, trong hóa học là kết tủa. Mô tả chu trình tự nhiên bằng hiện tượng quan sát được. Phân biệt báo cáo tổng hợp với phiếu lỗi, bộ phận xử lý với nơi lưu trữ.
+- Trình bày lộ trình nghề nghiệp như một ví dụ. Không xếp các nghề ngang hàng thành lộ trình. Nêu công cụ kèm công dụng. Không lặp cấp bậc bằng hai ngôn ngữ.
+- Không vẽ biểu đồ định lượng nếu thiếu số liệu. Chỉ dùng mũi tên cho quan hệ có thật.`

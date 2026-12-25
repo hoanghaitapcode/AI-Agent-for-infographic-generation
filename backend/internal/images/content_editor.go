@@ -97,7 +97,7 @@ func editorialSchema(in contentInput) map[string]any {
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
 		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Empty for standalone labels. Otherwise add a concrete use, contrast or observable result. No paraphrase of the label."},
+		"description": schema{"type": "string", "description": "Leave empty for standalone labels. Otherwise one concrete example, result or condition in 6–9 words. Never repeat the label. Preserve required details and evidence."},
 		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
 	})
 	intent := schema{}
@@ -106,7 +106,7 @@ func editorialSchema(in contentInput) map[string]any {
 	}
 	section := object(schema{
 		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
-		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": str, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": str, "items": array(item)})
+		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": schema{"type": "string", "description": "One drawable object or interaction for this group. Avoid ungrounded numerical charts."}, "items": array(item)})
 	sections := array(section)
 	sections["description"] = "One section per reader question, shared comparison criterion or requested period. Keep explicit deliverables. Preserve sparse evidence without padding. Use at most 10 groups."
 
@@ -117,6 +117,10 @@ func editorialSchema(in contentInput) map[string]any {
 		if purpose == "overview" {
 			section["properties"].(schema)["relationship"].(schema)["enum"] = []string{"independent", "parts"}
 		}
+	}
+	if !in.SourceOnly {
+		// Generate the label before its optional elaboration.
+		item["propertyOrdering"] = []string{"label", "description", "origin", "quote"}
 	}
 	if focus.groups > 0 {
 		sections["minItems"], sections["maxItems"] = focus.groups, focus.groups
@@ -150,7 +154,7 @@ func editorialSchema(in contentInput) map[string]any {
 		a["maxItems"] = 3
 		return a
 	}
-	return object(schema{"layoutCandidates": candidates(layoutIDs), "styleCandidates": candidates(styleIDs), "designIntent": object(intent), "title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One specific takeaway or definition, otherwise empty. No introduction."}, "hero": str, "goal": schema{"type": "string", "description": "The practical question this page answers, including all required angles."}, "audience": str, "sections": sections, "missing": array(str)})
+	return object(schema{"layoutCandidates": candidates(layoutIDs), "styleCandidates": candidates(styleIDs), "designIntent": object(intent), "title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."}, "hero": str, "goal": schema{"type": "string", "description": "The practical question this page answers, including all required angles."}, "audience": str, "sections": sections, "missing": array(str)})
 }
 
 func (in contentInput) valid() bool {
