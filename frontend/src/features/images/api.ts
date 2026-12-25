@@ -92,7 +92,14 @@ export type JobResponse = {
   versionId?: string;
 };
 
+export type ApprovedCopy = {
+  contentVersion: number;
+  title: string;
+  sections: {heading?: string; textLabels?: string[]}[];
+};
+
 export type JobStatusResponse = {
+  approvedCopy?: ApprovedCopy;
   compiledPrompt?: string;
   jobId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
@@ -131,6 +138,7 @@ export function getLatestImageGeneration(projectId: string, artifactId: string, 
 }
 
 export type ImageVersion = {
+  jobId?: string;
   versionId: string;
   versionNumber: number;
   parentVersionId: string | null;

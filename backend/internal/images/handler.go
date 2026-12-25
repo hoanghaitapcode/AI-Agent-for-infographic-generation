@@ -487,6 +487,11 @@ func jobResponse(job *Job) map[string]any {
 
 	if job.design != nil && job.design.Approved != nil && job.design.Approved.StudioPrompt != "" {
 		resp["compiledPrompt"] = job.design.Approved.StudioPrompt
+		if job.Status == "succeeded" && job.ResultAssetID != nil && job.Kind != JobKindEdit {
+			if copy := transcript(job.design.Approved); copy != nil {
+				resp["approvedCopy"] = copy
+			}
+		}
 	}
 	return resp
 }
