@@ -118,6 +118,12 @@ export function ReviewEditor({ review: r, locked }: Props) {
       </span>
     </div>
     {sourceOnly && <details><summary>{vi ? "Đối chiếu với nguồn" : "Check source"}</summary><p>{r.source}</p></details>}
+    {!sourceOnly && d.designIntent?.purpose==="career_overview" && d.designIntent.structure==="overview" &&
+      r.saved?.input.detail!=="brief" && d.sections.filter(g=>!g.excluded).length<5 &&
+      <p className="text-sm text-muted-foreground" data-testid="coverage-hint">
+        {vi?"Với bài giới thiệu nghề, hãy kiểm tra nhiệm vụ, kỹ năng, công cụ, nơi làm việc và lộ trình. Bạn có thể gộp các ý liên quan.":
+          "For a career overview, check tasks, skills, tools, workplaces and career paths. Related topics can share a group."}
+      </p>}
     {field("title", vi ? "Tiêu đề ảnh" : "Title", 160)}
     {field("subtitle", vi ? "Phụ đề" : "Subtitle", 240)}
     <details><summary>{vi ? "Đối tượng và minh họa" : "Audience and artwork"}</summary>
