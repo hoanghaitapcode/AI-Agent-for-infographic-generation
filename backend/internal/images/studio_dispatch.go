@@ -87,6 +87,7 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 		}
 		part := promptpipeline.Section{ID: fmt.Sprintf("group%d", len(content.Sections)), Heading: group.Heading, VisualDescription: group.Visual}
 		count, longest, descriptions := 0, 0, 0
+		var paired []int
 		for _, item := range group.Items {
 			if item.Excluded {
 				continue
@@ -96,6 +97,7 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 			part.TextLabels = append(part.TextLabels, item.Label)
 			if item.Description != "" {
 				descriptions++
+				paired = append(paired, len(part.TextLabels))
 				part.TextLabels = append(part.TextLabels, item.Description)
 			}
 		}
@@ -109,7 +111,7 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 			if body != "" {
 				chars += 1 + utf8.RuneCountInString(body)
 			}
-			in.Groups = append(in.Groups, designplanner.Group{Kind: group.Kind, Priority: group.Priority, Items: count, Characters: chars, LongestItem: longest, Descriptions: descriptions})
+			in.Groups = append(in.Groups, designplanner.Group{Kind: group.Kind, Relationship: group.Relationship, PairStarts: paired, Priority: group.Priority, Items: count, Characters: chars, LongestItem: longest, Descriptions: descriptions})
 			content.Sections = append(content.Sections, part)
 		}
 	}

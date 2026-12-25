@@ -9,6 +9,8 @@ import (
 )
 
 type Group struct {
+	Relationship                                 string
+	PairStarts                                   []int
 	Kind, Priority                               string
 	Items, Characters, LongestItem, Descriptions int
 }
@@ -35,7 +37,9 @@ type Profile struct {
 func Analyze(in Input) Profile {
 	p := Profile{Count: len(in.Groups), Characters: in.Header, Structure: in.Intent.Structure, Density: "light"}
 	allSteps, allCompare := true, true
+	hasLoop := false
 	for _, g := range in.Groups {
+		hasLoop = hasLoop || g.Relationship == "cycle" && g.Items >= 2
 		p.Items += g.Items
 		p.Characters += g.Characters
 		allSteps = allSteps && g.Kind == "process"
@@ -47,12 +51,16 @@ func Analyze(in Input) Profile {
 	case allCompare:
 		p.Structure = "comparison"
 	case allSteps:
-		if !has("timeline cycle funnel narrative", p.Structure) {
+		if !has("timeline cycle funnel narrative components hierarchy", p.Structure) {
 			p.Structure = "sequence"
 		}
 	// Ordered stages can each contain a list of tasks and deliverables.
 	case p.Count == 1 && has("sequence timeline", p.Structure):
 		p.Structure = "overview"
+	case p.Structure == "comparison" && p.Count >= 2:
+	// Each side may be a list of attributes.
+	case p.Structure == "cycle" && (hasLoop || p.Count >= 3):
+	// Individual stages may each contain supporting items.
 	case p.Structure == "" || has("comparison cycle funnel", p.Structure) || p.Structure == "metrics" && !in.Numeric:
 		p.Structure = "overview"
 	}
@@ -164,22 +172,8 @@ func compose(in Input, p Plan) Plan {
 		case p.Shape == "stack":
 			pos = fmt.Sprintf("level %d", j+1)
 		}
-		display := map[string]string{"process": "connected steps", "definition": "definition", "list": "icon list", "icon_grid": "icon grid", "comparison": "aligned comparison"}[g.Kind]
-		if p.LayoutID == "linear-progression" && !p.Mismatch {
-			display = "linked milestones"
-			if p.VariantID == "timeline" {
-				display = "chronological milestones"
-			}
-		}
-		if g.Items > 0 && g.Descriptions == g.Items {
-			display += fmt.Sprintf(", %d label-description pairs", g.Items)
-		}
-		emphasis := "standard"
-		if g.Priority == "high" {
-			emphasis = "prominent"
-		} else if g.Priority == "low" {
-			emphasis = "supporting"
-		}
+		display := presentation(g, p)
+		emphasis := blockEmphasis(in, g, p)
 		p.Blocks = append(p.Blocks, Block{fmt.Sprintf("group%d", j+1), pos, display, emphasis})
 	}
 	return p

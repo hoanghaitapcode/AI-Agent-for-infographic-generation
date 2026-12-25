@@ -62,3 +62,14 @@ func TestMetricsExcludeVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestMixedDescriptionsAfterExclusions(t *testing.T) {
+	d := contentDraft{Title: "A", Sections: []contentSection{{Kind: "list", Items: []contentItem{
+		{Label: "hidden", Excluded: true}, {Label: "one"}, {Label: "two", Description: "context"}, {Label: "three"},
+	}}}}
+	design, in := (contentSnapshot{Draft: d}).planInput("16:9")
+	p := designplanner.Compose(in, layouts.Selection{})
+	if !strings.Contains(p.Blocks[0].Presentation, "2+3") || strings.Join(design.StructuredContent.Sections[1].TextLabels, " ") != "one two context three" {
+		t.Fatal(p)
+	}
+}
