@@ -87,7 +87,7 @@
   bottom: 0;
   z-index: 2;
   flex-wrap: wrap;
-  margin: 0 0 -8px;
+  margin: 0;
   padding: 12px 0 max(12px, env(safe-area-inset-bottom));
   background: var(--card);
   border-top: 1px solid var(--border);
@@ -141,3 +141,7 @@
   .settings summary { padding-right: 112px; }
   .order button { width: 36px; height: 36px; }
 }
+
+.selection { display:block; margin-top:8px; font-size:13px; font-weight:600; }
+.toolbar { flex-wrap:wrap; }
+.toolbar button svg { width:14px; height:14px; }

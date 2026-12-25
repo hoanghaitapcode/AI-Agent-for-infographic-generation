@@ -70,6 +70,7 @@ export function DesignPlanner({project,artifact,review:r,locked,size,draft,layou
       {vi?"Các phương án phù hợp đều chật. Bạn có thể rút gọn diễn giải, đổi khổ ảnh hoặc giữ nguyên.":"All matching options are crowded. Shorten optional details, change the canvas or keep the copy."}
     </p>}
     {data?.plans.length===0 && groups.length===0 && <p>{vi?"Chỉ có tiêu đề. Bạn có thể chọn phong cách bên dưới.":"Title only. Select a style below."}</p>}
+    {data?.plans.length===0 && groups.length>0 && <p>{vi?"Chưa có phương án phù hợp. Bạn có thể chỉnh lựa chọn bên dưới.":"No matching plan. Adjust your choices below."}</p>}
     {data && !picked?.dense && !data.crowded && groups.length>0 &&
       <small role="status">{vi?"Mật độ chữ trong ngưỡng gợi ý":"Copy fits the estimated space"}</small>}
     {(draft.styleId || draft.layoutId) && <Button type="button" variant="ghost" size="sm" disabled={locked}

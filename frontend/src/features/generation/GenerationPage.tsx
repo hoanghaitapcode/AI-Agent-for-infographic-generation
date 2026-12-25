@@ -115,6 +115,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const capability = useCapability();
   const { job, attempt, busy, pollError, loading, loadError } = generation;
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const designFields = useRef<HTMLFieldSetElement>(null);
   const savedDocument = generation.sessionReady &&
     generation.document?.elements.some(element => element.kind !== "image" || element.assetId)
     ? generation.document : undefined;
@@ -453,9 +454,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     </label>}
                   </SourceInput>}
                   </>}
-                  {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} />}
+                  {guided && review.step === "review" && <ReviewEditor review={review} locked={locked} onDesign={() => {
+                    designFields.current?.scrollIntoView({block:"start"});
+                    designFields.current?.focus({preventScroll:true});
+                  }} />}
                   {guided && review.step !== "review" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
-                  {showDesign && <fieldset className={styles.designFields} disabled={review.busy === "approve"}>
+                  {showDesign && <fieldset ref={designFields} tabIndex={-1} className={styles.designFields} disabled={review.busy === "approve"}>
                   {guided && artifactId && <DesignPlanner review={review} locked={locked} layouts={capability.layouts} styles={capability.styles}
                     project={projectId} artifact={artifactId} size={useGpti2Settings ? currentSize : undefined}
                     draft={generation.imageDraft} choose={selection => generation.setImageDraft({ prompt: generation.prompt, ...selection })} />}
@@ -573,7 +577,11 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               </section>
 
               <section className={styles.resultPanel} data-preview={showPreview} aria-label={showPreview ? (review.vi ? "Xem trước nội dung" : "Copy preview") : undefined} aria-labelledby={showPreview ? undefined : "result-heading"} aria-busy={pending && !pollError}>
-                {showPreview && <ContentPreview review={review} design={[generation.imageDraft.layoutId, generation.imageDraft.styleId, useGpti2Settings && aspectRatio].filter(Boolean).join(" · ")} />}
+                {showPreview && <ContentPreview review={review} design={[
+                    capability.layouts?.find(l => l.id === generation.imageDraft.layoutId)?.[locale] ?? (review.vi ? "Bố cục tự do" : "Free layout"),
+                    capability.styles?.find(s => s.id === generation.imageDraft.styleId)?.[locale] ?? (review.vi ? "Phong cách tự do" : "Free style"),
+                    useGpti2Settings && aspectRatio
+                  ].filter(Boolean).join(" · ")} />}
                 <div hidden={showPreview}>
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {artifactId && generation.sessionReady && <ImageVersionStrip history={history}

@@ -93,7 +93,7 @@ function MobilePreview({ review }: { review: Review }) {
   </div>;
 }
 
-export function ReviewEditor({ review: r, locked }: Props) {
+export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign: () => void }) {
   const { draft: d, vi, sourceOnly } = r;
   const [active, setActive] = useState<number | null>(0);
   const prefix = useId();
@@ -113,6 +113,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
     <div className={css.toolbar}>
       <Button type="button" size="sm" variant="outline" disabled={r.dirty || !!r.busy}
         onClick={() => { r.reopen(); r.setStep("describe"); }}>{vi ? "Sửa mô tả" : "Edit brief"}</Button>
+      <Button type="button" variant="outline" size="sm" onClick={onDesign}>{vi ? "Thiết kế" : "Design"}<ArrowDown /></Button>
       <span role="status" data-testid={!r.error && !r.dirty && !r.busy ? "content-saved" : undefined}>
         {r.error ? (vi ? "Chưa lưu" : "Not saved") : r.dirty ? (vi ? "Đang lưu…" : "Saving…") :
           <><Check size={15} />{vi ? "Đã lưu" : "Saved"}</>}
@@ -223,6 +224,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
       {r.error && <p role="alert">{r.error}</p>}
       {r.error && r.dirty && <Button type="button" variant="outline" onClick={r.retry}>{vi ? "Thử lưu lại" : "Retry save"}</Button>}
       <MobilePreview review={r} />
+      <Button type="button" onClick={onDesign}>{vi ? "Xem thiết kế" : "View design"}<ArrowDown /></Button>
     </div>
   </fieldset>;
 }
@@ -243,7 +245,7 @@ export function ContentPreview({ review: r, design, mobile }: { review: Review; 
         {range?.low && !r.sourceOnly ? <span> · {r.vi ? "Tham khảo" : "Suggested"} {range.low}–{range.high} {r.vi ? "ký tự" : "characters"}</span> : null}
       </div>
     </div>
-    {design && <small>{design}</small>}
+    {design && <small className={css.selection}>{design}</small>}
     <article>
       <header><h2>{d.title}</h2>{d.subtitle && <p>{d.subtitle}</p>}</header>
       {selected.map((g,i) => <section key={i}>
