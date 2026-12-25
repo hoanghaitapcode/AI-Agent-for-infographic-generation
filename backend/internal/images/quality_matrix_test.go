@@ -1,7 +1,6 @@
 package images
 
 import (
-	"fmt"
 	"infocraft.local/api/internal/designplanner"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/promptpipeline"
@@ -11,7 +10,7 @@ import (
 	"testing"
 )
 
-// Use the stored A/B text only. This cannot send provider requests.
+// Use stored text only. This cannot send provider requests.
 func TestQualityCatalogMatrix(t *testing.T) {
 	if os.Getenv("QUALITY_MATRIX") != "1" {
 		t.Skip("requires frozen local drafts")
@@ -24,16 +23,29 @@ func TestQualityCatalogMatrix(t *testing.T) {
 		Levels            map[string]int
 	}
 	var summaries []row
-	for _, run := range []string{"A", "B"} {
+	runs := []string{"A", "B"}
+	if os.Getenv("QUALITY_P4") == "1" {
+		root += "/p4"
+		runs = []string{"J", "L", "F", "M", "N"}
+	}
+	for _, run := range runs {
 		count := 0
-		for n := 1; n <= 7; n++ {
-			id := fmt.Sprintf("C%02d", n)
+		files, err := filepath.Glob(filepath.Join(root, run, "*", "approved.json"))
+		qualityCheck(t, err)
+		if len(files) == 0 || (run == "A" || run == "B") && len(files) != 7 {
+			t.Fatal("missing fixtures", run)
+		}
+		for _, file := range files {
+			id := filepath.Base(filepath.Dir(file))
 			var snap contentSnapshot
-			qualityRead(t, filepath.Join(root, run, id, "approved.json"), &snap)
+			qualityRead(t, file, &snap)
 			for _, aspect := range []string{"16:9", "9:16", "1:1"} {
 				d, in := snap.planInput(aspect)
 				r := row{Run: run, Case: id, Aspect: aspect, Characters: designplanner.Analyze(in).Characters, Levels: map[string]int{}}
 				for _, p := range designplanner.Recommend(in, true) {
+					if p.Mismatch || p.StyleConflict {
+						t.Fatal("incompatible auto plan", id, p.Selection)
+					}
 					r.Picks = append(r.Picks, p.Selection)
 				}
 				if len(r.Picks) == 0 {
@@ -63,7 +75,7 @@ func TestQualityCatalogMatrix(t *testing.T) {
 			}
 		}
 		t.Log(run, "compiled", count)
-		if count != 7*3*len(layouts.Styles())*len(layouts.Options()) {
+		if count != len(files)*3*len(layouts.Styles())*len(layouts.Options()) {
 			t.Fatal(count)
 		}
 	}

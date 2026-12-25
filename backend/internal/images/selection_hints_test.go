@@ -85,6 +85,8 @@ func TestFocusedOutlinePreservesUserScope(t *testing.T) {
 	}{
 		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng cho người đã biết Python"}, 6, 1},
 		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng theo 3 giai đoạn"}, 0, 0},
+		{contentInput{Prompt: "Lộ trình học AI 4 tuần 2 dự án"}, 0, 0},
+		{contentInput{Prompt: "Chia thành đúng 2 phần, 12 ý là hành động và kết quả, ngắn gọn"}, 2, 0},
 		{contentInput{Prompt: "Lộ trình học AI 6 tháng, chỉ nói về tuần 1"}, 0, 0},
 		{contentInput{Prompt: "Lộ trình học AI 6 tháng", Source: "Chỉ có một mốc"}, 0, 0},
 		{contentInput{Prompt: "Chia thành đúng 5 nhóm, hai ý là hành động và kết quả, ngắn gọn"}, 5, 2},

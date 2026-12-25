@@ -31,7 +31,7 @@ func roleOverview(q string) bool {
 
 // Specialize only clear requests. A reference, an explicit outline or a
 // focused question takes precedence over defaults for a whole subject.
-var twoItems = regexp.MustCompile(`(?i)(?:hai|2|two) (?:ý|items|points)`)
+var twoItems = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:hai|2|two) (?:ý|items|points)(?:[[:space:],.?!]|$)`)
 var shortWorkflow = regexp.MustCompile(`(?i)(chữ ngắn|ngắn gọn|keep (it|text) short)`)
 var actionResult = regexp.MustCompile(`(?i)(?:hành động và (?:sản phẩm đầu ra|kết quả)|action and (?:deliverable|output))`)
 var learningPeriods = regexp.MustCompile(`(?i)^(?:lộ trình học|kế hoạch học|learning plan|roadmap to learn) .{0,80}?\b([2-6])[ -](?:tháng|tuần|months?|weeks?)(?: |$)`)
@@ -87,7 +87,7 @@ func (in contentInput) focus() editorialFocus {
 }
 
 var regexpPeriods = regexp.MustCompile(`(?i)[0-9]+[ -](?:tháng|tuần|months?|weeks?)`)
-var scopeOverride = regexp.MustCompile(`(?i)\d+[ -](?:giai đoạn|chặng|nhóm|phần|bước|stages?|groups?|sections?|phases?|steps?)|(?:^| )(?:chia|gộp|chỉ|theo|only|split|từng|every|per|by|mỗi|riêng|nhưng|lương|nên|có|cần|và|so sánh|là|làm|với|tại|gồm|bao gồm|including|include|without|không|trong đó)(?: |$)`)
+var scopeOverride = regexp.MustCompile(`(?i)(?:\d+|hai|ba|bốn|năm|sáu|two|three|four|five|six)[ -](?:giai đoạn|chặng|nhóm|phần|bước|stages?|groups?|sections?|phases?|steps?|ý|ví dụ|dự án|examples?|projects?|items?)|(?:^| )(?:chia|gộp|chỉ|theo|only|split|từng|every|per|by|mỗi|riêng|nhưng|lương|nên|có|cần|và|so sánh|là|làm|với|tại|gồm|bao gồm|including|include|without|không|trong đó)(?: |$)`)
 
 func (in contentInput) editorialSystem() string {
 	s := editorialInstructions + selectionHints
