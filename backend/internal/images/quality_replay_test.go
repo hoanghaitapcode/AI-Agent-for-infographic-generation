@@ -1,0 +1,123 @@
+package images
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/joho/godotenv"
+	"infocraft.local/api/internal/designplanner"
+	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func qualityCheck(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func qualityRead(t *testing.T, path string, out any) {
+	t.Helper()
+	b, e := os.ReadFile(path)
+	qualityCheck(t, e)
+	qualityCheck(t, json.Unmarshal(b, out))
+}
+func qualitySave(t *testing.T, path string, v any) {
+	t.Helper()
+	b, e := json.MarshalIndent(v, "", "  ")
+	qualityCheck(t, e)
+	qualityCheck(t, os.WriteFile(path, b, 0600))
+}
+
+// Opt-in benchmark. Reserve before sending, including failures. Never retry a paid call on replay.
+func TestQualityReplay(t *testing.T) {
+	run := os.Getenv("QUALITY_RUN")
+	if run == "" {
+		t.Skip("offline unless explicitly configured")
+	}
+	if run != "A" && run != "B" && run != "C" && run != "D" {
+		t.Fatal("unknown run")
+	}
+	root := "../../../output/quality"
+	var cases []struct{ ID, Prompt string }
+	qualityRead(t, "../../../scripts/quality/cases.json", &cases)
+	for _, c := range cases {
+		t.Run(c.ID, func(t *testing.T) {
+			dir := filepath.Join(root, run, c.ID)
+			qualityCheck(t, os.MkdirAll(dir, 0700))
+			snap := contentSnapshot{Input: contentInput{Language: "vi", Aspect: "16:9", Detail: "standard", Prompt: c.Prompt}, Version: 1, Approved: true}
+			source := dir
+			if run == "C" {
+				source = filepath.Join(root, "A", c.ID)
+			}
+			if run == "D" {
+				source = filepath.Join(root, "B", c.ID)
+			}
+			file := filepath.Join(source, "approved.json")
+			if _, e := os.Stat(file); os.IsNotExist(e) && source == dir && os.Getenv("QUALITY_LIVE") == run {
+				env, _ := godotenv.Read("../../.env")
+				if env["GEMINI_API_KEY"] == "" {
+					t.Fatal("missing Gemini key")
+				}
+				f, e := os.OpenFile(filepath.Join(dir, "analysis.lock"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+				qualityCheck(t, e)
+				f.Close()
+				calls := 0
+				client := &http.Client{Timeout: time.Minute, Transport: editorialTransport(func(r *http.Request) (*http.Response, error) {
+					calls++
+					if calls != 1 {
+						t.Fatal("duplicate analysis")
+					}
+					return http.DefaultTransport.RoundTrip(r)
+				})}
+				g := NewGeminiEnhancer(GeminiConfig{APIKey: env["GEMINI_API_KEY"], HTTPClient: client})
+				start := time.Now()
+				d, err := g.analyzeContent(context.Background(), snap.Input)
+				qualitySave(t, filepath.Join(dir, "analysis.json"), map[string]any{"input": snap.Input, "draft": d, "model": g.cfg.Model, "calls": calls, "ms": time.Since(start).Milliseconds(), "success": err == nil, "revision": os.Getenv("QUALITY_REV")})
+				if err != nil || calls != 1 {
+					t.Fatalf("analysis failed (%T), no retry", err)
+				}
+				snap.Draft = d
+				qualitySave(t, file, snap)
+			} else {
+				qualityRead(t, file, &snap)
+			}
+			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
+				t.Fatal("not an approved fixture")
+			}
+			design, in := snap.planInput("16:9")
+			top := designplanner.Recommend(in, true)
+			if len(top) == 0 {
+				t.Fatal("no plans")
+			}
+			sel := top[0].Selection
+			if run == "C" {
+				qualityRead(t, filepath.Join(source, "selection.json"), &sel)
+			}
+			if run == "D" {
+				sel = layouts.Selection{LayoutID: "bento-grid", StyleID: "corporate-memphis"}
+			}
+			p := designplanner.Compose(in, sel)
+			design.Contract = p.Contract(in.Intent)
+			prompt, err := promptpipeline.CompilePrompt(sel, "16:9", design)
+			qualityCheck(t, err)
+			req, err := prepareImageRequest(context.Background(), nil, &Job{design: &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: "benchmark", Approved: &promptpipeline.PromptDesign{StudioPrompt: prompt, ContentVersion: snap.Version}}})
+			qualityCheck(t, err)
+			if !req.Compiled || req.Prompt != prompt {
+				t.Fatal("worker prompt changed")
+			}
+			qualitySave(t, filepath.Join(dir, "selection.json"), sel)
+			qualitySave(t, filepath.Join(dir, "plan.json"), map[string]any{"profile": designplanner.Analyze(in), "top": top, "selected": p, "contract": design.Contract, "compiler": promptpipeline.CompilerVersion})
+			path := filepath.Join(dir, "prompt.txt")
+			if prev, err := os.ReadFile(path); err == nil && string(prev) != prompt {
+				t.Fatal("refusing to rewrite a frozen prompt")
+			}
+			qualityCheck(t, os.WriteFile(path, []byte(prompt), 0600))
+			t.Log(c.ID, sel.LayoutID, sel.StyleID, len(snap.Draft.Sections))
+		})
+	}
+}
