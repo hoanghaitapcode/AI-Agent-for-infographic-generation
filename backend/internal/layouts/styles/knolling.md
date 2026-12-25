@@ -12,7 +12,8 @@
     "tones": "neutral",
     "traits": "soft_3d",
     "shapes": "grid map",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Muted blue-gray tabletop, natural object colors, soft neutral shadows. Flat straight labels share an edge. Align objects within their assigned regions."
   }
 }
 ---

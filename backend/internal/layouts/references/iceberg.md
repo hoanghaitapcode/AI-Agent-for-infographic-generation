@@ -12,7 +12,10 @@
     "min": 1,
     "max": 2,
     "characters": 520,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "knolling": "weak"
+    }
   }
 }
 ---
@@ -51,6 +54,14 @@ Surface vs hidden depths, visible vs underlying factors.
 - Hidden items below, larger
 - Waterline label optional
 - Depth indicators for layers
+
+## Guided Structure
+
+Divide visible and underlying factors at a clear waterline with differentiated regions above and below.
+
+## Guided Adaptation
+
+Keep both regions legible, expand the margin for detailed explanations. Area does not denote a measured fraction.
 
 ## Recommended Pairings
 

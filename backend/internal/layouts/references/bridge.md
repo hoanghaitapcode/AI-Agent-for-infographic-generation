@@ -52,6 +52,14 @@ Gap-crossing structure connecting problem to solution or current to future state
 - Bridge elements labeled
 - Gap description below
 
+## Guided Structure
+
+Place the starting state and destination at opposite ends. Carry supplied actions across the span in order.
+
+## Guided Adaptation
+
+Leave the gap unlettered. Stack the endpoints vertically on tall canvases. Keep each condition next to its action.
+
 ## Recommended Pairings
 
 - `hand-drawn-edu`: Friendly journeys

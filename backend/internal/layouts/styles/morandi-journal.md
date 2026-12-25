@@ -12,7 +12,8 @@
     "tones": "calm",
     "traits": "editorial",
     "shapes": "grid columns",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Bone paper with lilac, olive and terracotta washes. Deep brown serif headings and dark upright notes. Keep swatches away from words."
   }
 }
 ---

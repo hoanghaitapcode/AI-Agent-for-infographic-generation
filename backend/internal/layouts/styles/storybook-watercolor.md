@@ -12,7 +12,8 @@
     "tones": "calm friendly",
     "traits": "character",
     "shapes": "path grid",
-    "legibility": 1
+    "legibility": 1,
+    "identity": "Apricot, cornflower and leaf washes. Dark book serif headings and clear body type on unpainted paper. Reserve soft edges for scenery."
   }
 }
 ---

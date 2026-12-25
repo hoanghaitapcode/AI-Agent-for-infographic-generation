@@ -52,6 +52,14 @@ Plot structure visualization showing rising action, climax, and resolution.
 - Brief descriptions at points
 - Start/end clearly marked
 
+## Guided Structure
+
+Place events in order along a rising and falling arc. Anchor the supplied turning point at the crest.
+
+## Guided Adaptation
+
+Use horizontal captions staggered outside the silhouette. Preserve the order even where more space is needed.
+
 ## Recommended Pairings
 
 - `storybook-watercolor`: Narrative journeys

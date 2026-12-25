@@ -12,7 +12,10 @@
     "min": 2,
     "max": 8,
     "characters": 720,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak"
+    }
   }
 }
 ---
@@ -51,6 +54,14 @@ Multi-metric display with charts, numbers, and KPI indicators.
 - Metric labels and values
 - Units clearly shown
 - Time period indicated
+
+## Guided Structure
+
+Lead with the most important supplied measure, then align related indicators on a common grid. Bind each value to its unit, period and qualifier.
+
+## Guided Adaptation
+
+Use comparable scales only for comparable quantities. Show standalone figures as text. Omit invented axes, trends, percentages and status indicators.
 
 ## Recommended Pairings
 

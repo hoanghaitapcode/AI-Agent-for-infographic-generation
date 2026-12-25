@@ -12,7 +12,10 @@
     "min": 1,
     "max": 6,
     "characters": 420,
-    "hero": true
+    "hero": true,
+    "compatibility": {
+      "knolling": "conflict"
+    }
   }
 }
 ---
@@ -51,6 +54,14 @@
 - Path labels along routes
 - Legend for symbols
 - Scale indicator if relevant
+
+## Guided Structure
+
+Use one consistent oblique viewpoint for the scene. Anchor each supplied location to a distinct landmark with horizontal captions.
+
+## Guided Adaptation
+
+Reserve flat margins for long names. Draw paths only where the copy identifies a connection. Keep leaders short and uncrossed.
 
 ## Recommended Pairings
 

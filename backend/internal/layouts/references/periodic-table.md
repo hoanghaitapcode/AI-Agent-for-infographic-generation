@@ -12,7 +12,10 @@
     "min": 2,
     "max": 9,
     "characters": 850,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak"
+    }
   }
 }
 ---
@@ -51,6 +54,14 @@ Grid of categorized elements with consistent cell formatting.
 - Category names in legend
 - Optional row/column headers
 - Footnotes for special cases
+
+## Guided Structure
+
+Use equal, aligned cells grouped by the supplied categories. Repeat the same positions for a name, its marker and any detail.
+
+## Guided Adaptation
+
+Adjust column count for the longest name. Keep cells unnumbered unless numbers are supplied. Avoid filler symbols and empty entries.
 
 ## Recommended Pairings
 

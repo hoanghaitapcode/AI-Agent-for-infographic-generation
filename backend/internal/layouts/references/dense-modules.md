@@ -12,7 +12,10 @@
     "min": 6,
     "max": 7,
     "characters": 1500,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak"
+    }
   },
   "variants": {
     "coordinate-labeled": {
@@ -106,6 +109,14 @@ High-density modular layout with 6-7 typed information modules packed with concr
 - Text size may be reduced to fit more content—information over font size
 - Each module must have specific data points, not generic descriptions
 - Balance between density and readability: dense but organized
+
+## Guided Structure
+
+Compact modular grid with clear boundaries, inset headings and aligned highlights for supplied figures. Give longer groups wider modules.
+
+## Guided Adaptation
+
+Keep units and qualifiers with their numbers. Allow wrap space, use consistent insets and keep decoration outside the data.
 
 ## Recommended Pairings
 

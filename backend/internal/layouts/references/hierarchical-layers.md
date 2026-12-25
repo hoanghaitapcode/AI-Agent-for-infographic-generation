@@ -12,7 +12,10 @@
     "min": 1,
     "max": 6,
     "characters": 570,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "knolling": "weak"
+    }
   },
   "variants": {
     "pyramid": {
@@ -79,6 +82,14 @@ Nested layers showing levels of importance, influence, or proximity.
 - Brief descriptions outside
 - Quantities or percentages if relevant
 - Legend for color meanings
+
+## Guided Structure
+
+Arrange related levels in the supplied hierarchy. Give peer elements equal visual weight and mark each level with a distinct boundary.
+
+## Guided Adaptation
+
+Keep captions horizontal and route longer copy to aligned margins. Avoid adding ranks or implied proportions.
 
 ## Recommended Pairings
 

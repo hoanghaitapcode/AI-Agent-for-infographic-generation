@@ -12,7 +12,8 @@
     "tones": "playful",
     "traits": "graphic",
     "shapes": "grid path",
-    "legibility": 1
+    "legibility": 1,
+    "identity": "Forest green, wheat, lake blue and aubergine sprites. Use stepped silhouettes for objects. Use a clean sans for small text and accented scripts."
   }
 }
 ---

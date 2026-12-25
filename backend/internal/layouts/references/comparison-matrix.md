@@ -12,7 +12,11 @@
     "min": 1,
     "max": 6,
     "characters": 1050,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak",
+      "ikea-manual": "weak"
+    }
   }
 }
 ---

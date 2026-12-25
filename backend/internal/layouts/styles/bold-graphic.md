@@ -12,7 +12,8 @@
     "tones": "bold",
     "traits": "graphic",
     "shapes": "grid stack columns",
-    "legibility": 3
+    "legibility": 3,
+    "identity": "Near-black, lemon and raspberry on white. Condensed heavy headlines above plain sans labels. Keep high-energy crops within illustration areas."
   }
 }
 ---

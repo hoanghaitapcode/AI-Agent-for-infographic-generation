@@ -12,7 +12,8 @@
     "tones": "bold",
     "traits": "diagram",
     "shapes": "grid columns",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Petrol ink on cool white with lime highlights and coral exceptions. Bold grotesk headings, aligned numerals and adjacent units. No invented lab data."
   }
 }
 ---

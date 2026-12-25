@@ -52,6 +52,14 @@ Sequential narrative panels telling a story or explaining a concept.
 - Sound effects integrated
 - Panel numbers if needed
 
+## Guided Structure
+
+Frame the supplied events in reading order. Repeat the same subject, scale and viewpoint across panels so the action changes are visible.
+
+## Guided Adaptation
+
+Use plain caption bands for the approved words. Vary panel widths by copy length and leave margins between scenes.
+
 ## Recommended Pairings
 
 - `bold-graphic`: Dramatic narratives

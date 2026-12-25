@@ -52,6 +52,14 @@ Interlocking puzzle pieces showing how parts fit together.
 - Missing piece explanation
 - Assembly context
 
+## Guided Structure
+
+Fit component silhouettes into a shared outline. Keep the label and function of each component on its own flat face.
+
+## Guided Adaptation
+
+Scale pieces by copy length. Keep tabs clear of type. Interlocking edges show membership, without implied chronology.
+
 ## Recommended Pairings
 
 - `hand-drawn-edu`: Friendly integration concepts

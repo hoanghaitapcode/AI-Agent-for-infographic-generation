@@ -12,7 +12,8 @@
     "tones": "calm",
     "traits": "craft",
     "shapes": "stack path",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Indigo, pale gold and coral facets. Use flat geometric lettering on front-facing surfaces. Keep complete words away from folds."
   }
 }
 ---

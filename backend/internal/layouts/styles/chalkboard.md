@@ -12,7 +12,8 @@
     "tones": "friendly",
     "traits": "sketch",
     "shapes": "radial stack path",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Dark slate board with ivory chalk text, honey accents and sky-blue rules. Upright open lettering with distinct diacritics. Use chalk lines only for supported links."
   }
 }
 ---

@@ -52,6 +52,14 @@ Hierarchical structure branching from root to leaves, showing categories and sub
 - Optional descriptions at key nodes
 - Legend for categories
 
+## Guided Structure
+
+Use a rooted tree. Connect parents to their supplied children and align peers at the same depth. Keep adjacent subtrees separate.
+
+## Guided Adaptation
+
+Reserve room for long leaf names. Route connectors outside labels. Do not infer extra parent-child relationships.
+
 ## Recommended Pairings
 
 - `hand-drawn-edu`: Friendly taxonomies

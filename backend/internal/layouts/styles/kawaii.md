@@ -12,7 +12,8 @@
     "tones": "playful",
     "traits": "character",
     "shapes": "grid radial",
-    "legibility": 1
+    "legibility": 1,
+    "identity": "Melon, lavender and aqua shapes on cream with dark aubergine contours. Rounded open lettering. Keep the character small beside long captions."
   }
 }
 ---

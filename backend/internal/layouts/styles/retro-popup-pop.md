@@ -12,7 +12,8 @@
     "tones": "playful",
     "traits": "graphic",
     "shapes": "grid columns",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Periwinkle surface, warm white panes, plum borders and yellow focus strips. Crisp short headings and system sans body. Leave control icons unlettered."
   }
 }
 ---

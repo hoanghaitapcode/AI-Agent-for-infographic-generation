@@ -12,7 +12,8 @@
     "tones": "formal",
     "traits": "editorial",
     "shapes": "path grid columns",
-    "legibility": 3
+    "legibility": 3,
+    "identity": "Linen paper, walnut text, mulberry markers. Old-style serif headings, upright notes and tabular dates. Keep hatching in the margins."
   }
 }
 ---

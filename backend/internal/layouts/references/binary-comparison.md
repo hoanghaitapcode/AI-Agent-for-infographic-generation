@@ -12,7 +12,10 @@
     "min": 1,
     "max": 2,
     "characters": 720,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak"
+    }
   },
   "variants": {
     "before-after": {

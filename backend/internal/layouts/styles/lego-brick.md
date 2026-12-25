@@ -12,7 +12,8 @@
     "tones": "playful",
     "traits": "soft_3d craft",
     "shapes": "map grid stack",
-    "legibility": 1
+    "legibility": 1,
+    "identity": "Cobalt, lime and tangerine blocks on pale bases. Square headings and smooth labels, studs confined to objects. Keep text front-facing."
   }
 }
 ---

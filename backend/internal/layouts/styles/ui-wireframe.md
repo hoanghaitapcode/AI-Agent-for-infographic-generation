@@ -12,7 +12,8 @@
     "tones": "neutral",
     "traits": "diagram",
     "shapes": "grid path",
-    "legibility": 3
+    "legibility": 3,
+    "identity": "White surface, graphite containers, charcoal type and ultramarine emphasis. Compact sans on a common inset. Keep UI elements unlettered unless supplied."
   }
 }
 ---

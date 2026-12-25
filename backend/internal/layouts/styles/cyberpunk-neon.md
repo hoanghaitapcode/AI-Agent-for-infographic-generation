@@ -12,7 +12,8 @@
     "tones": "bold",
     "traits": "graphic",
     "shapes": "grid map",
-    "legibility": 1
+    "legibility": 1,
+    "identity": "Deep indigo canvas with cyan rims, sparing magenta details and sharp white type. Restrict glow to objects and keep numerals upright."
   }
 }
 ---

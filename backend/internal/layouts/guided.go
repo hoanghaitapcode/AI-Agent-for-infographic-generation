@@ -7,6 +7,20 @@ func (s Selection) GuidedIdentity() string {
 		return "Use one restrained palette, one type family and a consistent icon treatment."
 	}
 	if identity := styles.recipes[s.StyleID].rule.Identity; identity != "" {
+		// A manual pairing may impose incompatible perspectives or imply
+		// links that are absent from the content. Keep the color and type
+		// signature, replacing only the conflicting visual direction.
+		switch LayoutPlanning(s.LayoutID).Compatibility[s.StyleID] {
+		case "weak", "conflict":
+			switch s.StyleID {
+			case "knolling":
+				return identity + " Use the layout's perspective for the main scene. Keep objects evenly spaced and shadows aligned."
+			case "subway-map":
+				return identity + " Use station dots as isolated markers. No routes between unrelated cells."
+			case "ikea-manual":
+				return identity + " Use isolated contour drawings without motion arrows between alternatives."
+			}
+		}
 		return identity + "\n" + styles.recipes[s.StyleID].sections["Visual Elements"]
 	}
 	return s.StyleGuidance()

@@ -12,7 +12,8 @@
     "tones": "friendly",
     "traits": "craft",
     "shapes": "radial grid",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Warm paper, moss, marigold and plum layers. Ink-dark upright lettering on plain cutouts. Leave space for accents and contain paper shadows."
   }
 }
 ---

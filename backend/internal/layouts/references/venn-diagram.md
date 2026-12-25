@@ -12,7 +12,11 @@
     "min": 1,
     "max": 3,
     "characters": 400,
-    "hero": false
+    "hero": false,
+    "compatibility": {
+      "knolling": "weak",
+      "subway-map": "weak"
+    }
   }
 }
 ---
@@ -51,6 +55,14 @@ Overlapping circles showing relationships, commonalities, and differences.
 - Items in appropriate regions
 - Overlap region labels
 - Legend if needed
+
+## Guided Structure
+
+Use overlapping translucent regions for the sets. Place shared facts in the intersection only when explicitly supported.
+
+## Guided Adaptation
+
+Move long labels outside with short leaders. Leave unsupported intersections empty. Keep region sizes qualitative.
 
 ## Recommended Pairings
 

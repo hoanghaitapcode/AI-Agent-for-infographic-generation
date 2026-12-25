@@ -12,7 +12,8 @@
     "tones": "bold",
     "traits": "graphic",
     "shapes": "grid columns",
-    "legibility": 2
+    "legibility": 2,
+    "identity": "Rust, mustard and pool blue on warm paper. Black display headings and simple captions. Confine print texture to illustrations within the assigned layout."
   }
 }
 ---

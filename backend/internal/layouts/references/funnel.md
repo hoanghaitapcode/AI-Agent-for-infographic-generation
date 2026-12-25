@@ -52,6 +52,14 @@ Narrowing stages showing conversion, filtering, or refinement process.
 - Input label at top
 - Output label at bottom
 
+## Guided Structure
+
+Show each supplied stage in order on a continuous narrowing silhouette. Keep horizontal labels aligned along a shared edge.
+
+## Guided Adaptation
+
+Give narrow stages external caption space. Width is conceptual unless proportional data is supplied. Never infer conversion rates.
+
 ## Recommended Pairings
 
 - `corporate-memphis`: Marketing funnels
