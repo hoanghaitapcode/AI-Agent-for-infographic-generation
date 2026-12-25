@@ -43,6 +43,20 @@ type editorialFocus struct {
 	outline, label, detail     string
 }
 
+func (in contentInput) overviewType() string {
+	if in.SourceOnly || in.Source != "" || in.Detail == "brief" {
+		return ""
+	}
+	q := strings.ToLower(strings.Join(strings.Fields(in.Prompt), " "))
+	switch {
+	case roleOverview(q):
+		return "career_overview"
+	case programBrief.MatchString(q) && len(strings.Fields(q)) <= 6 && !scopeOverride.MatchString(q):
+		return "overview"
+	}
+	return ""
+}
+
 func (in contentInput) focus() editorialFocus {
 	if in.SourceOnly {
 		return editorialFocus{}
@@ -59,12 +73,12 @@ func (in contentInput) focus() editorialFocus {
 	}
 	q := strings.ToLower(strings.Join(strings.Fields(in.Prompt), " "))
 	switch {
-	case roleOverview(q):
+	case in.overviewType() == "career_overview":
 		return editorialFocus{5, 2, 3, "Five groups in order: daily tasks, practical skills, tools with uses, employer types, possible career progression. Use examples specific to this field. No additional definition group.", "One meaningful standalone phrase in 3–8 words. Include the tool and its use together. Use natural local terms for workplaces.", ""}
 	case comparisonBrief.MatchString(q):
 		return editorialFocus{outline: "Use one group per criterion with the same alternatives in the same order. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results.", label: "Name of one alternative, identical across criteria.", detail: "Specific difference for this criterion. Use parallel wording across alternatives."}
-	case programBrief.MatchString(q) && len(strings.Fields(q)) <= 6 && !scopeOverride.MatchString(q):
-		return editorialFocus{outline: "Define the field once in the subtitle. Cover subjects, applied skills with concrete projects, and specific job options. No repeated definition.", label: "A standalone subject, practical deliverable or distinct job title. For projects name what a student can build."}
+	case in.overviewType() == "overview":
+		return editorialFocus{outline: "Define the field once in the subtitle. Include actual course names (not adjacent disciplines), hands-on skills, a concrete student project and distinct job options. Treat these groups as independent, not a hierarchy or career ladder.", label: "A standalone subject, practical deliverable or distinct job title. For projects name what a student can build."}
 	case learningPeriods.MatchString(q) && in.Detail != "detailed" && !strings.ContainsAny(q, ".,:;?!") && len(regexpPeriods.FindAllString(q, -1)) == 1 && !scopeOverride.MatchString(q):
 		n, _ := strconv.Atoi(learningPeriods.FindStringSubmatch(q)[1])
 		return editorialFocus{n, 1, 1, "One group per week or month in chronological order. Heading identifies the period and focus. Each period ends in a different tangible output a learner can demonstrate.", "A specific hands-on action.", "Concrete deliverable or observable test of success, in up to eight words."}

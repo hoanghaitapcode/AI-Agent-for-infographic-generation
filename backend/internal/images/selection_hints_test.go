@@ -97,3 +97,20 @@ func TestFocusedOutlinePreservesUserScope(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorialOverviewIntent(t *testing.T) {
+	for _, tc := range []struct {
+		in      contentInput
+		purpose string
+	}{
+		{contentInput{Prompt: "Software engineer"}, "career_overview"},
+		{contentInput{Prompt: "Ngành Công nghệ thông tin"}, "overview"},
+		{contentInput{Prompt: "Ngành CNTT có cần toán không"}, ""},
+		{contentInput{Prompt: "Software engineer", Source: "One sentence"}, ""},
+		{contentInput{Prompt: "Ngành CNTT", SourceOnly: true}, ""},
+	} {
+		if got := tc.in.overviewType(); got != tc.purpose {
+			t.Errorf("%s: %q", tc.in.Prompt, got)
+		}
+	}
+}
