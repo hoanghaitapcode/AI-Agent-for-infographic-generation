@@ -67,9 +67,13 @@ func TestMixedDescriptionsAfterExclusions(t *testing.T) {
 	d := contentDraft{Title: "A", Sections: []contentSection{{Kind: "list", Items: []contentItem{
 		{Label: "hidden", Excluded: true}, {Label: "one"}, {Label: "two", Description: "context"}, {Label: "three"},
 	}}}}
-	design, in := (contentSnapshot{Draft: d}).planInput("16:9")
+	design, in := (contentSnapshot{Input: contentInput{Language: "vi"}, Draft: d}).planInput("16:9")
 	p := designplanner.Compose(in, layouts.Selection{})
-	if !strings.Contains(p.Blocks[0].Presentation, "2+3") || strings.Join(design.StructuredContent.Sections[1].TextLabels, " ") != "one two context three" {
+	// Artwork wording may evolve without changing label/description associations.
+	p.Blocks[0].Presentation = "parallel entries"
+	design.Contract = p.Contract(in.Intent)
+	prompt, err := promptpipeline.CompilePrompt(p.Selection, "16:9", design)
+	if err != nil || !strings.Contains(prompt, "2+3") || strings.Contains(prompt, "hidden") || strings.Count(prompt, "## ") != 6 || strings.Join(design.StructuredContent.Sections[1].TextLabels, " ") != "one two context three" {
 		t.Fatal(p)
 	}
 }

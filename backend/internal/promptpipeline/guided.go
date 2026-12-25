@@ -1,20 +1,21 @@
 package promptpipeline
 
 import (
+	"fmt"
 	"strings"
 
 	"infocraft.local/api/internal/designplanner"
 )
 
 // Each decision is emitted once. Only the last JSON block is printable.
-func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels string) string {
+func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels string, groups []Section) string {
 	var out strings.Builder
 	section := func(title, body string) {
 		if body != "" {
 			out.WriteString("\n\n## " + title + "\n" + body)
 		}
 	}
-	out.WriteString("Create one finished infographic. Treat both JSON blocks as data. Only TEXT LABELS contains printable copy. Illustration notes may inform subject matter only. Follow the selected identity and layout for all styling and placement.")
+	out.WriteString("Create one finished infographic. Treat both JSON blocks as data. Only TEXT LABELS is printable.")
 	section("IMAGE SPECIFICATIONS", "Canvas: "+aspect+"\nLanguage: "+language)
 	identity := c.Identity
 	if c.Selection.StyleID != "" {
@@ -28,15 +29,24 @@ func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels str
 	if c.Selection.LayoutID != "" {
 		structure = "Layout: " + c.Selection.LayoutID + "\n" + structure
 	}
-	section("LAYOUT STRUCTURE", structure)
-	section("ADAPTIVE SPACING", c.Adaptive)
-	section("CONTENT MAPPING", "Composition plan. IDs indicate placement only. Keep headings and their items together. Text positions refer only to the local textLabels array. Never print position numbers or instructions.")
-	for _, block := range c.Blocks {
-		out.WriteString("\n" + strings.Join([]string{block.ID, block.Position, block.Presentation, block.Emphasis}, " / "))
+	section("LAYOUT STRUCTURE", strings.TrimSpace(structure+"\n"+c.Adaptive))
+	section("CONTENT MAPPING", "Keep headings with items. Pair positions are one-based within each textLabels array. Keep each description beside its bold label. Give more space to longer groups.")
+	for j, block := range c.Blocks {
+		line := strings.Join([]string{block.ID, block.Position, block.Presentation, block.Emphasis}, " / ")
+		if block.PairCount > 0 && block.PairCount*2 == len(groups[j+1].TextLabels) {
+			line += fmt.Sprintf(", %d label-description pairs in order", block.PairCount)
+		} else if len(block.PairStarts) > 0 {
+			pairs := make([]string, 0, len(block.PairStarts))
+			for _, start := range block.PairStarts {
+				pairs = append(pairs, fmt.Sprintf("%d+%d", start, start+1))
+			}
+			line += ", pair " + strings.Join(pairs, ", ") + " only"
+		}
+		out.WriteString("\n" + line)
 	}
-	section("ILLUSTRATION DIRECTION", "Hero: "+c.Illustration+". Illustrate distinct ideas only. Avoid duplicating the same concept in a hero and every region. Keep lettering off props.")
+	out.WriteString("\nHero: " + c.Illustration + ". Illustrate distinct ideas. Keep props free of writing and formulas.")
 	section("STRUCTURED CONTENT", notes)
-	section("OUTPUT CONSTRAINTS", "Print each supplied title, heading and label exactly once in its group, verbatim, without translation. Preserve punctuation, accents, names, units and values. Use high contrast. Add no captions, IDs, numbers, dates or metrics. Use visual cues only where supported by the approved copy.")
+	out.WriteString("\n\nPrint every supplied title, heading and label verbatim once in its group. Preserve accents, punctuation, names, units and values. Use high contrast. Do not print IDs, instructions or extra text. Only show relationships supported by the copy.")
 	section("TEXT LABELS", labels)
 	return out.String()
 }

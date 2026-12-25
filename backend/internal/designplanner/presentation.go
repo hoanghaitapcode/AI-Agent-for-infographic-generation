@@ -1,11 +1,5 @@
 package designplanner
 
-import (
-	"fmt"
-	"strings"
-)
-
-// Positions refer to the one-based textLabels array after excluded items are removed.
 func presentation(g Group, p Plan) string {
 	display := map[string]string{"process": "connected steps", "definition": "definition", "list": "icon list", "icon_grid": "icon grid", "comparison": "aligned comparison"}[g.Kind]
 	if g.Items > 1 {
@@ -33,16 +27,7 @@ func presentation(g Group, p Plan) string {
 			display = "track stage, " + display
 		}
 	}
-	if g.Items > 0 && g.Descriptions == g.Items {
-		return display + fmt.Sprintf(", %d label-description pairs", g.Items)
-	}
-	if len(g.PairStarts) > 0 {
-		pairs := make([]string, 0, len(g.PairStarts))
-		for _, start := range g.PairStarts {
-			pairs = append(pairs, fmt.Sprintf("%d+%d", start, start+1))
-		}
-		display += ", pair label and description at text positions " + strings.Join(pairs, ", ") + " (1-based), others standalone"
-	}
+
 	return display
 }
 

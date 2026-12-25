@@ -79,6 +79,9 @@ func Analyze(in Input) Profile {
 }
 
 type Block struct {
+	// One-based label positions in the visible group, after exclusions.
+	PairStarts   []int  `json:"pairStarts,omitempty"`
+	PairCount    int    `json:"pairCount,omitempty"`
 	ID           string `json:"id"`
 	Position     string `json:"position"`
 	Presentation string `json:"presentation"`
@@ -205,7 +208,7 @@ func compose(in Input, p Plan) Plan {
 		}
 		display := presentation(g, p)
 		emphasis := blockEmphasis(in, g, p)
-		p.Blocks = append(p.Blocks, Block{fmt.Sprintf("group%d", j+1), pos, display, emphasis})
+		p.Blocks = append(p.Blocks, Block{ID: fmt.Sprintf("group%d", j+1), Position: pos, Presentation: display, Emphasis: emphasis, PairStarts: g.PairStarts, PairCount: g.Descriptions})
 	}
 	return p
 }
@@ -313,12 +316,6 @@ func (p Plan) Contract(i Intent) *Contract {
 		identity += " Visual treatment: " + i.Visual + ". Tone: " + i.Tone + "."
 		if i.Palette != "auto" {
 			identity += " Palette: " + i.Palette + "."
-		}
-	}
-	for _, b := range p.Blocks {
-		if strings.Contains(b.Presentation, "label-description pairs") || strings.Contains(b.Presentation, "pair label and description") {
-			adapt += " In fully paired groups read text in consecutive label then description pairs. Keep each mapped description beside its bold label in the same region. Allocate area by line count. Keep standalone labels independent."
-			break
 		}
 	}
 	if p.Reason == "clockwise" {

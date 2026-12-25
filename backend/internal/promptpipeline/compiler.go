@@ -108,7 +108,7 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 				return "", ErrInvalidPromptDesign
 			}
 		}
-		return guidedPrompt(c, aspectRatio, content.Language, string(structured), textLabels), nil
+		return guidedPrompt(c, aspectRatio, content.Language, string(structured), textLabels, content.Sections), nil
 	}
 	tmpl, err := loadPromptTemplate()
 	if err != nil {

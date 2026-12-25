@@ -41,7 +41,7 @@ func TestDeepCopyReservesTextSpace(t *testing.T) {
 	}}
 	sel := layouts.Selection{LayoutID: "bento-grid", StyleID: "corporate-memphis"}
 	p := Compose(in, sel)
-	if p.Selection != sel || !p.Dense || !strings.Contains(p.Hero, "small") || !strings.Contains(p.Contract(in.Intent).Adaptive, "mapped description") || !strings.Contains(p.Blocks[0].Presentation, "2+3") {
+	if p.Selection != sel || !p.Dense || !strings.Contains(p.Hero, "small") || len(p.Contract(in.Intent).Blocks[0].PairStarts) != 1 || p.Blocks[0].PairStarts[0] != 2 {
 		t.Fatal(p)
 	}
 	in.Groups[0].Characters = 120
