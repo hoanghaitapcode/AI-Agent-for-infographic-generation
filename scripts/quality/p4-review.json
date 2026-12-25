@@ -1,0 +1,100 @@
+{
+  "C01": [
+    [
+      8,
+      9,
+      8,
+      9,
+      9,
+      9,
+      9,
+      8,
+      8
+    ],
+    "Đủ năm góc nhìn, có Git và IDE cùng nơi làm việc. Lộ trình nhảy từ tập sự lên cao cấp, thiếu bước trung gian."
+  ],
+  "C02": [
+    [
+      9,
+      9,
+      8,
+      9,
+      9,
+      9,
+      9,
+      8,
+      9
+    ],
+    "Có môn học, kỹ năng, dự án sinh viên và vị trí việc làm. Phần lập trình vẫn chiếm ưu thế so với mạng và hạ tầng."
+  ],
+  "C03": [
+    [
+      8,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      8,
+      8
+    ],
+    "Từng hàng giữ cùng hai cột, đọc nhanh. Hàng ví dụ chưa diễn tả cùng một thao tác đăng nhập đủ rõ ở cả hai phía."
+  ],
+  "C04": [
+    [
+      8,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      7,
+      8
+    ],
+    "Đúng năm giai đoạn, mỗi giai đoạn có hành động và kết quả. Bớt chữ đáng kể. Đầu ra ở bước vận hành còn chung chung."
+  ],
+  "C05": [
+    [
+      9,
+      9,
+      9,
+      9,
+      8,
+      9,
+      9,
+      7,
+      9
+    ],
+    "Chu trình khép kín, dùng đúng giáng thủy và tích tụ. Một số nhãn lặp lại tiêu đề giai đoạn."
+  ],
+  "C06": [
+    [
+      8,
+      9,
+      9,
+      9,
+      7,
+      9,
+      9,
+      6,
+      8
+    ],
+    "Phân biệt thành phần hệ thống và giao dịch. Máy chủ xuất hiện trong sơ đồ nhưng chưa có chú thích riêng. Mô tả dài ở khổ nhỏ."
+  ],
+  "C07": [
+    [
+      9,
+      9,
+      9,
+      9,
+      8,
+      9,
+      9,
+      7,
+      8
+    ],
+    "Từng tháng có sản phẩm cụ thể. Tháng ba có mô hình nhận diện chữ số viết tay. Cụm “mạng Neural PyTorch” còn gượng."
+  ]
+}
