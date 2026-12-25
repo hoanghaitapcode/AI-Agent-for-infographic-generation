@@ -53,8 +53,43 @@ func (d contentDraft) reviewed(next contentDraft) contentDraft {
 	ll, ss := d.LayoutCandidates, d.StyleCandidates
 	d.LayoutCandidates, d.StyleCandidates = nil, nil
 	next.LayoutCandidates, next.StyleCandidates = nil, nil
+	// Restore server-owned hints only for unchanged semantic content.
+	next.Intent = d.Intent
+	next.Sections = slices.Clone(next.Sections)
+	for i := range next.Sections {
+		next.Sections[i].Relationship = ""
+		if i < len(d.Sections) {
+			previous := d.Sections[i]
+			rel := previous.Relationship
+			previous.Relationship = ""
+			if reflect.DeepEqual(previous, next.Sections[i]) {
+				next.Sections[i].Relationship = rel
+			}
+		}
+	}
 	if reflect.DeepEqual(d, next) {
 		next.LayoutCandidates, next.StyleCandidates = ll, ss
+		return next
+	}
+	oldContent, _ := (contentSnapshot{Draft: d}).planInput("")
+	newContent, _ := (contentSnapshot{Draft: next}).planInput("")
+	if d.Intent != nil && !reflect.DeepEqual(oldContent.StructuredContent, newContent.StructuredContent) || !sameGroupKinds(d, next) {
+		// Recompute from visible kinds. Avoid inferring a global sequence from
+		// an edited set of independent lists.
+		next.Intent = nil
 	}
 	return next
+}
+
+func sameGroupKinds(a, b contentDraft) bool {
+	visible := func(d contentDraft) []string {
+		var kinds []string
+		for _, g := range d.Sections {
+			if !g.Excluded {
+				kinds = append(kinds, g.Kind)
+			}
+		}
+		return kinds
+	}
+	return slices.Equal(visible(a), visible(b))
 }

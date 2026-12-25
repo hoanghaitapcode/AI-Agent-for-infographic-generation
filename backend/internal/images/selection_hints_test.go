@@ -42,3 +42,16 @@ func TestExplicitGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewDiscardsStaleFlow(t *testing.T) {
+	s := contentSection{Heading: "old", Kind: "list", Relationship: "ordered"}
+	d := contentDraft{Intent: &designplanner.Intent{Structure: "sequence"}, Sections: []contentSection{s}}
+	next := d
+	next.Sections = []contentSection{s}
+	next.Sections[0].Heading = "new"
+	next.Sections[0].Relationship = "cycle"
+	got := d.reviewed(next)
+	if got.Intent != nil || got.Sections[0].Relationship != "" {
+		t.Fatal("retained unverified order")
+	}
+}
