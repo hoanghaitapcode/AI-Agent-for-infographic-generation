@@ -50,3 +50,15 @@ func TestDepthRangeIsGuidance(t *testing.T) {
 		t.Fatal("copy outside suggested range rejected")
 	}
 }
+
+func TestDepthGuidanceRespectsModeAndEvidence(t *testing.T) {
+	for _, in := range []contentInput{{Prompt: "Engineer", Detail: "brief"}, {Prompt: "Ngắn gọn"}, {Source: "Text", SourceOnly: true}, {Source: "Text"}} {
+		if in.pageBudget() != "" || strings.Contains(in.editorialSystem(), "4–7 words") {
+			t.Fatal(in)
+		}
+	}
+	in := contentInput{Detail: "standard", Aspect: "16:9"}
+	if !strings.Contains(in.editorialSystem(), "520–780") {
+		t.Fatal("missing soft range")
+	}
+}

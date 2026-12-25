@@ -158,6 +158,8 @@ func editorialSchema(in contentInput) map[string]any {
 	if focus.detail != "" {
 		fields["description"].(schema)["description"] = focus.detail
 	}
+	desc := fields["description"].(schema)
+	desc["description"] = desc["description"].(string) + " " + in.detailGuidance()
 	if in.Source == "" {
 		fields["origin"].(schema)["enum"] = []string{"ai", "user"}
 		fields["quote"] = schema{"type": "string", "description": "Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated."}

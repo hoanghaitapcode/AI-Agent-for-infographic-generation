@@ -45,7 +45,7 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
-	case "P5":
+	case "P5", "Release":
 		root += "/p5"
 	case "J", "F", "G", "K", "L", "M", "N":
 		root += "/p4"
@@ -112,7 +112,7 @@ func TestQualityReplay(t *testing.T) {
 			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
 				t.Fatal("not an approved fixture")
 			}
-			if run == "P5" {
+			if run == "P5" || run == "Release" {
 				prior := "L"
 				if c.ID == "C01" {
 					prior = "N"
