@@ -5,13 +5,19 @@ import (
 	"testing"
 )
 
-func TestMatrixWeights(t *testing.T) {
-	s := Scores{100, 80, 60, 40}
-	for fixed, want := range map[layouts.Selection]int{{}: 81, {StyleID: "claymation"}: 88, {LayoutID: "bento-grid"}: 61} {
-		if got := s.weighted(fixed); got != want {
-			t.Errorf("%+v got %d want %d", fixed, got, want)
+func TestPickingSuggestionKeepsSameAssessment(t *testing.T) {
+	in := Input{Intent: Intent{Structure: "overview"}, Groups: []Group{{Kind: "list", Items: 2}, {Kind: "list", Items: 3}}}
+	for _, lock := range []layouts.Selection{{StyleID: "claymation"}, {LayoutID: "bento-grid"}} {
+		for _, candidate := range RecommendFor(in, true, lock) {
+			selected := Compose(in, candidate.Selection)
+			if candidate.Score != selected.Score || candidate.Reading != selected.Reading {
+				t.Fatalf("assessment shifted on selection %v: %d -> %d", candidate.Selection, candidate.Score, selected.Score)
+			}
 		}
 	}
+}
+
+func TestCompatibilityMatrix(t *testing.T) {
 	for j, l := range []string{"bento-grid", "hub-spoke", "linear-progression"} {
 		for k, st := range []string{"corporate-memphis", "hand-drawn-edu", "claymation"} {
 			sel := layouts.Selection{LayoutID: l, StyleID: st}

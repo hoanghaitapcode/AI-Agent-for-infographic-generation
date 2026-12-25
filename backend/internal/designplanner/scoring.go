@@ -9,17 +9,9 @@ type Scores struct {
 	ContentStyle  int `json:"contentStyle"`
 }
 
-func (s Scores) weighted(fixed layouts.Selection) int {
-	weights := Scores{45, 25, 20, 10}
-	switch {
-	case fixed.LayoutID != "" && fixed.StyleID != "":
-		return 0 // No ranking for a completed choice.
-	case fixed.StyleID != "":
-		weights = Scores{55, 30, 15, 0}
-	case fixed.LayoutID != "":
-		weights = Scores{0, 30, 45, 25}
-	}
-	return (weights.ContentLayout*s.ContentLayout + weights.Readability*s.Readability + weights.LayoutStyle*s.LayoutStyle + weights.ContentStyle*s.ContentStyle + 50) / 100
+// Locks filter the catalog. They never change how the same pair is assessed.
+func (s Scores) total() int {
+	return (45*s.ContentLayout + 25*s.Readability + 20*s.LayoutStyle + 10*s.ContentStyle + 50) / 100
 }
 
 func advice(candidates []Candidate, id string) int {

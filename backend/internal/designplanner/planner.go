@@ -143,7 +143,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if exact {
 		reason = p.Structure
 	}
-	return Plan{Reading: reading, Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle <= 35, Scores: scores, Score: scores.weighted(layouts.Selection{}), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
+	return Plan{Reading: reading, Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle <= 35, Scores: scores, Score: scores.total(), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
 func compose(in Input, p Plan) Plan {
 	p.Hero = "title only"
@@ -262,7 +262,6 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 				}
 			}
 			plan := evaluate(in, profile, sel)
-			plan.Score = plan.Scores.weighted(fixed)
 			if !plan.StyleConflict && (!plan.Mismatch || fixed.LayoutID != "") && sel.Valid() {
 				ranked = append(ranked, plan)
 			}
@@ -275,15 +274,18 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 		}
 		return b.Score - a.Score
 	})
-	result := []Plan{}
+	// Vary layouts first, then offer another look. A locked dimension may repeat.
+	result := make([]Plan, 0, 3)
 	used, look := map[string]int{}, map[string]bool{}
-	for _, unique := range []bool{true, false} {
+	for pass := 0; pass < 2; pass++ {
 		for _, p := range ranked {
-			if fixed.LayoutID != "" || fixed.StyleID != "" {
-				if !unique {
-					continue
-				}
-			} else if used[p.LayoutID] >= 2 || unique && used[p.LayoutID] > 0 || look[p.StyleID] && withStyles || !withStyles && used[p.LayoutID] > 0 {
+			if fixed.LayoutID == "" && used[p.LayoutID] > pass {
+				continue
+			}
+			if withStyles && fixed.StyleID == "" && look[p.StyleID] {
+				continue
+			}
+			if pass > 0 && (!withStyles || fixed.StyleID != "" || fixed.LayoutID != "") {
 				continue
 			}
 			used[p.LayoutID]++
