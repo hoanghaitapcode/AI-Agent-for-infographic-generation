@@ -4,6 +4,7 @@ import { Modal } from "@/components/common/Modal";
 import { Button } from "@/components/ui/button";
 
 import type { Review, Draft, Group, Item } from "./useContentReview";
+import { editorialWarnings } from "./editorialWarnings";
 import css from "./contentReview.module.css";
 
 type Props = { review: Review; locked: boolean };
@@ -139,6 +140,7 @@ export function ReviewEditor({ review: r, locked }: Props) {
     </div>
     {d.sections.map((g, i) => {
       const expanded = active === i;
+      const warnings = editorialWarnings(g, vi);
       const patch = (changes: Partial<Group>) => sections(d.sections.map((x, n) => n === i ? { ...x, ...changes } : x));
       const items = (items: Item[]) => patch({ items });
       const count = g.excluded ? 0 : g.items.filter(item => !item.excluded).length;
@@ -156,6 +158,9 @@ export function ReviewEditor({ review: r, locked }: Props) {
             <ChevronDown size={17} />
           </button>
         </div>
+        {warnings.length > 0 && <p className="px-3 pb-2 text-sm text-muted-foreground" data-testid="editorial-warning">
+          {warnings.join(" · ")}
+        </p>}
         <div id={id} hidden={!expanded} className={css.body}>
           <div className={css.settings}>
             <details>

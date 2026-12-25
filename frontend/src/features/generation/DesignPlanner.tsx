@@ -78,7 +78,11 @@ export function DesignPlanner({project,artifact,review:r,locked,size,draft,layou
           const layout=layouts?.find(l=>l.id===p.layoutId);
           const style=styles?.find(s=>s.id===p.styleId);
           const active=JSON.stringify(selection(p))===JSON.stringify(selection(draft));
-          const why=p.reason==="flexible" ? (vi?"Linh hoạt cho các nhóm khác nhau":"Flexible grouping") :
+          const why=p.reason==="cycle" ? (vi?"Nối các bước thành vòng khép kín":"Show how the cycle repeats") :
+            p.reason==="timeline" ? (vi?"Sắp xếp theo mốc thời gian":"Follow the timeline") :
+            p.reason==="comparison" ? (vi?"Đối chiếu cùng tiêu chí":"Compare the same criteria") :
+            p.reason==="components" ? (vi?"Làm rõ từng thành phần":"Identify the components") :
+            p.reason==="flexible" ? (vi?"Linh hoạt cho các nhóm khác nhau":"Flexible grouping") :
             p.shape==="path" ? (vi?"Đọc theo trình tự":"Sequential flow") :
             p.shape==="radial" ? (vi?"Làm nổi bật chủ thể":"Central subject") :
             p.shape==="columns" ? (vi?"Đối chiếu song song":"Side by side") :
