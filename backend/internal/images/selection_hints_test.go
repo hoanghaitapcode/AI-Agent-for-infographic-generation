@@ -56,63 +56,16 @@ func TestReviewDiscardsStaleFlow(t *testing.T) {
 	}
 }
 
-func TestRoleScope(t *testing.T) {
-	for _, tc := range []struct {
-		in   contentInput
-		role bool
-	}{
-		{contentInput{Prompt: "  Software  Engineer infographic "}, true},
-		{contentInput{Prompt: "Nghề kỹ sư phần mềm"}, true},
-		{contentInput{Prompt: "Graphic Designer"}, true},
-		{contentInput{Prompt: "Data Analyst", Source: "Only this text"}, false},
-		{contentInput{Prompt: "Architect", Detail: "brief"}, false},
-		{contentInput{Prompt: "Kỹ sư phần mềm làm gì"}, false},
-		{contentInput{Prompt: "Skills for developers"}, false},
-		{contentInput{Prompt: "Kỹ sư phần mềm", SourceOnly: true}, false},
-		{contentInput{Prompt: "Ngành kỹ thuật phần mềm"}, false},
-	} {
-		s := editorialSchema(tc.in)["properties"].(map[string]any)["sections"].(map[string]any)
-		if (s["minItems"] == 5 && s["maxItems"] == 5) != tc.role {
-			t.Error(tc)
+func TestOpenBriefAllowsModelToChooseScope(t *testing.T) {
+	for _, q := range []string{"Software Engineer", "Ngành Công nghệ thông tin", "Lộ trình học AI trong 6 tháng", "Graphic Designer", "Lộ trình học AI 4 tuần 2 dự án", "Kỹ sư phần mềm làm gì"} {
+		schema := editorialSchema(contentInput{Prompt: q})["properties"].(map[string]any)
+		groups := schema["sections"].(map[string]any)
+		if groups["minItems"] != nil || groups["maxItems"] != nil {
+			t.Error("forced group count", q)
 		}
-	}
-}
-
-func TestFocusedOutlinePreservesUserScope(t *testing.T) {
-	for _, tc := range []struct {
-		in            contentInput
-		groups, items int
-	}{
-		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng cho người đã biết Python"}, 6, 0},
-		{contentInput{Prompt: "Lộ trình học AI trong 6 tháng theo 3 giai đoạn"}, 0, 0},
-		{contentInput{Prompt: "Lộ trình học AI 4 tuần 2 dự án"}, 0, 0},
-		{contentInput{Prompt: "Chia thành đúng 2 phần, 12 ý là hành động và kết quả, ngắn gọn"}, 2, 0},
-		{contentInput{Prompt: "Lộ trình học AI 6 tháng, chỉ nói về tuần 1"}, 0, 0},
-		{contentInput{Prompt: "Lộ trình học AI 6 tháng", Source: "Chỉ có một mốc"}, 0, 0},
-		{contentInput{Prompt: "Chia thành đúng 5 nhóm, hai ý là hành động và kết quả, ngắn gọn"}, 5, 2},
-		{contentInput{Prompt: "Chia thành đúng 5 nhóm, hành động và kết quả, ngắn gọn"}, 5, 0},
-		{contentInput{Prompt: "Chia thành đúng 5 nhóm", SourceOnly: true}, 0, 0},
-	} {
-		f := tc.in.focus()
-		if f.groups != tc.groups || f.maxItems != tc.items {
-			t.Errorf("%s => %+v", tc.in.Prompt, f)
-		}
-	}
-}
-
-func TestEditorialOverviewIntent(t *testing.T) {
-	for _, tc := range []struct {
-		in      contentInput
-		purpose string
-	}{
-		{contentInput{Prompt: "Software engineer"}, "career_overview"},
-		{contentInput{Prompt: "Ngành Công nghệ thông tin"}, "overview"},
-		{contentInput{Prompt: "Ngành CNTT có cần toán không"}, ""},
-		{contentInput{Prompt: "Software engineer", Source: "One sentence"}, ""},
-		{contentInput{Prompt: "Ngành CNTT", SourceOnly: true}, ""},
-	} {
-		if got := tc.in.overviewType(); got != tc.purpose {
-			t.Errorf("%s: %q", tc.in.Prompt, got)
+		intent := schema["designIntent"].(map[string]any)["properties"].(map[string]any)
+		if len(intent["structure"].(map[string]any)["enum"].([]string)) < 2 {
+			t.Error("forced intent", q)
 		}
 	}
 }

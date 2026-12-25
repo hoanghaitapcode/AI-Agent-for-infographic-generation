@@ -83,7 +83,7 @@ func TestQualityReplay(t *testing.T) {
 					t.Fatal("requires an unavailable original")
 				}
 			}
-			if run == "Direction" && !comparisonBrief.MatchString(c.Prompt) {
+			if run == "Direction" && c.ID != "C03" {
 				t.Skip("only remeasure comparisons")
 			}
 			if run == "Brief" && !shortWorkflow.MatchString(c.Prompt) {

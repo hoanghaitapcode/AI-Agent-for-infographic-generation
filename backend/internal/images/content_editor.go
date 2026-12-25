@@ -131,23 +131,16 @@ func editorialSchema(in contentInput) map[string]any {
 	sections := array(section)
 	sections["description"] = "One section per reader question, shared comparison criterion or requested period. Keep explicit deliverables. Preserve sparse evidence without padding. Use at most 10 groups."
 
-	focus := in.focus()
-	if purpose := in.overviewType(); purpose != "" {
-		intent["structure"].(schema)["enum"] = []string{"overview"}
-		intent["purpose"].(schema)["enum"] = []string{purpose}
-		if purpose == "overview" {
-			section["properties"].(schema)["relationship"].(schema)["enum"] = []string{"independent", "parts"}
-		}
-	}
+	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
 		// Generate the label before its optional elaboration.
 		item["propertyOrdering"] = []string{"label", "description", "origin", "quote"}
 	}
-	if focus.groups > 0 {
-		sections["minItems"], sections["maxItems"] = focus.groups, focus.groups
+	if groups > 0 {
+		sections["minItems"], sections["maxItems"] = groups, groups
 		items := section["properties"].(schema)["items"].(schema)
-		if focus.minItems > 0 {
-			items["minItems"], items["maxItems"] = focus.minItems, focus.maxItems
+		if perGroup > 0 {
+			items["minItems"], items["maxItems"] = perGroup, perGroup
 		}
 	}
 	fields := item["properties"].(schema)

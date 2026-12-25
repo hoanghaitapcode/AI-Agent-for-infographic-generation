@@ -4,100 +4,26 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 )
 
-// Only specialize unqualified role names. Longer requests and any supplied
-// evidence must remain free to define their own scope and grouping.
-var roleTitles = func() map[string]bool {
-	roles := map[string]bool{}
-	for _, name := range strings.Split(
-		"software engineer|software developer|web developer|frontend developer|backend developer|full stack developer|data engineer|data scientist|data analyst|business analyst|graphic designer|product designer|ux designer|ui designer|mechanical engineer|civil engineer|electrical engineer|"+
-			"engineer|developer|designer|accountant|architect|nurse|teacher|pharmacist|chef|photographer|journalist|dentist|veterinarian|"+
-			"kỹ sư|kỹ sư phần mềm|kỹ sư xây dựng|kỹ sư điện|kỹ sư cơ khí|kỹ sư dữ liệu|lập trình viên|lập trình viên web|nhà thiết kế đồ họa|nhà thiết kế nội thất|chuyên viên phân tích dữ liệu|giáo viên|bác sĩ|điều dưỡng|kế toán|kiến trúc sư|dược sĩ|đầu bếp|nhiếp ảnh gia", "|") {
-		roles[name] = true
-	}
-	return roles
-}()
-
-func roleOverview(q string) bool {
-	for _, prefix := range []string{"infographic about ", "infographic ", "nghề ", "giới thiệu nghề "} {
-		if title, ok := strings.CutPrefix(q, prefix); ok {
-			q = title
-			break
-		}
-	}
-	return roleTitles[strings.TrimSuffix(q, " infographic")]
-}
-
-// Specialize only clear requests. A reference, an explicit outline or a
-// focused question takes precedence over defaults for a whole subject.
 var twoItems = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:hai|2|two) (?:ý|items|points)(?:[[:space:],.?!]|$)`)
 var shortWorkflow = regexp.MustCompile(`(?i)(chữ ngắn|ngắn gọn|keep (it|text) short)`)
+var perGroup = regexp.MustCompile(`(?i)(?:mỗi (?:nhóm|phần)|(?:per|each) (?:group|section))`)
 var actionResult = regexp.MustCompile(`(?i)(?:hành động và (?:sản phẩm đầu ra|kết quả)|action and (?:deliverable|output))`)
-var learningPeriods = regexp.MustCompile(`(?i)^(?:lộ trình học|kế hoạch học|learning plan|roadmap to learn) .{0,80}?\b([2-6])[ -](?:tháng|tuần|months?|weeks?)(?: |$)`)
-var cycleBrief = regexp.MustCompile(`(?i)(?:vòng tuần hoàn|chu trình|vòng đời|life cycle|water cycle)`)
-var systemBrief = regexp.MustCompile(`(?i)(?:thành phần|components|modules).*(?:phối hợp|tương tác|interact|together|flow)`)
-var comparisonBrief = regexp.MustCompile(`(?i)^(?:so sánh |compare ).+(?: và | với | and | vs\.? ).+`)
-var programBrief = regexp.MustCompile(`(?i)^ngành [\p{L} ]+$`)
 
-type editorialFocus struct {
-	groups, minItems, maxItems int
-	outline, label, detail     string
-}
-
-func (in contentInput) overviewType() string {
-	if in.SourceOnly || in.Source != "" || in.Detail == "brief" {
-		return ""
-	}
-	q := strings.ToLower(strings.Join(strings.Fields(in.Prompt), " "))
-	switch {
-	case roleOverview(q):
-		return "career_overview"
-	case programBrief.MatchString(q) && len(strings.Fields(q)) <= 6 && !scopeOverride.MatchString(q):
-		return "overview"
-	}
-	return ""
-}
-
-func (in contentInput) focus() editorialFocus {
+// Only an explicit user constraint can fix the number of sections.
+func (in contentInput) requestedCounts() (groups, items int) {
 	if in.SourceOnly {
-		return editorialFocus{}
+		return 0, 0
 	}
 	if matches := exactSections.FindAllStringSubmatch(in.Prompt, 2); len(matches) == 1 {
-		n, _ := strconv.Atoi(matches[0][1])
-		if in.Source == "" && shortWorkflow.MatchString(in.Prompt) && actionResult.MatchString(in.Prompt) && twoItems.MatchString(in.Prompt) {
-			return editorialFocus{n, 2, 2, "One group per stage. Two items, the actual action then its deliverable. Name a precise artifact and keep the terminology consistent with its description. For software distinguish source files, compiled binaries, tests and running services. A source file is never the definition of an executable.", "Write a standalone action with object or a specific artifact in 3–7 words.", "A complete action or named artifact needs no explanation. Prefer an empty string. Add a qualifier only for clarity or required details."}
+		groups, _ = strconv.Atoi(matches[0][1])
+		if in.Source == "" && twoItems.MatchString(in.Prompt) && (perGroup.MatchString(in.Prompt) || actionResult.MatchString(in.Prompt)) {
+			items = 2
 		}
-		return editorialFocus{groups: n, outline: "One group per requested section, in order. For workflows distinguish the action from the deliverable. Use detail to explain how an action produces its result."}
 	}
-	if in.Detail == "brief" || in.Source != "" {
-		return editorialFocus{}
-	}
-	q := strings.ToLower(strings.Join(strings.Fields(in.Prompt), " "))
-	switch {
-	case in.overviewType() == "career_overview":
-		return editorialFocus{groups: 5,
-			outline: "Define the role by its real output in the subtitle. Five groups in order: responsibilities, skills, tools, workplaces and one possible career path. Allocate about half the page to tasks and applied skills. Show named tools with uses. List employers and stages as short names. Include intermediate career levels between entry and leadership.",
-			label:   "A specific task, skill, named tool, employer type or stage. Vary the item count with the importance of each group.",
-			detail:  "Task or skill: concrete output or example. Tool: short use. Workplace and stage: usually empty."}
-	case cycleBrief.MatchString(q):
-		return editorialFocus{outline: "Explain the complete cycle to the stated audience. Each transition should answer what changes and why. Include a practical consequence if useful. Connect the end back to the start in the visible copy.", label: "Name the stage or consequence in natural language.", detail: "Describe cause and effect in a short sentence. Explain the mechanism, not just a synonym for the stage."}
-	case systemBrief.MatchString(q):
-		return editorialFocus{outline: "Name the components, including the service coordinating the work. In a separate ordered flow, trace the event across those same components from input to outcome.", label: "Name a component or concrete action.", detail: "Name the actor and what it sends, receives, checks or changes. Distinguish storage, processing and external services."}
-	case comparisonBrief.MatchString(q):
-		return editorialFocus{outline: "Use one row per distinct criterion with the same alternatives in the same order. Cover responsibilities, inputs or data, and named technologies for technical comparisons. Use concrete examples in place of generic synonyms. Include a worked example of one situation as a criterion. Distinguish roles, inputs and results. Check the direction of each interaction. State who initiates a request, who receives it and what comes back. Separate a request to a service from its query to a data store.", label: "Name of one alternative, identical across criteria.", detail: "Show what this alternative does under this criterion. Use active verbs with an explicit sender and recipient for data transfers. In the example use exactly the same event across alternatives and explain their interaction."}
-	case in.overviewType() == "overview":
-		return editorialFocus{outline: "Define the field once in the subtitle. Include actual course names (not adjacent disciplines), hands-on skills, a concrete student project and distinct job options. Treat these groups as independent, not a hierarchy or career ladder.", label: "A specific subject, skill, project or occupation.", detail: "For subjects, explain what is learned. Demonstrate a skill or project by a concrete application or result. A familiar job title can stand alone."}
-	case learningPeriods.MatchString(q) && in.Detail != "detailed" && !strings.ContainsAny(q, ".,:;?!") && len(regexpPeriods.FindAllString(q, -1)) == 1 && !scopeOverride.MatchString(q):
-		n, _ := strconv.Atoi(learningPeriods.FindStringSubmatch(q)[1])
-		return editorialFocus{groups: n, outline: "One group per week or month in chronological order. Each period combines hands-on practice with a different demonstrable outcome. In each period show the method AND a real example of what to build. Name its input or expected output.", label: "Specific action or skill beyond the heading.", detail: "Give a specific deliverable with a testable result in every period. Use a concrete example such as an actual small project, never just a topic or a claim of understanding. Build on prior knowledge."}
-	}
-	return editorialFocus{}
+	return groups, items
 }
-
-var regexpPeriods = regexp.MustCompile(`(?i)[0-9]+[ -](?:tháng|tuần|months?|weeks?)`)
-var scopeOverride = regexp.MustCompile(`(?i)(?:\d+|hai|ba|bốn|năm|sáu|two|three|four|five|six)[ -](?:giai đoạn|chặng|nhóm|phần|bước|stages?|groups?|sections?|phases?|steps?|ý|ví dụ|dự án|examples?|projects?|items?)|(?:^| )(?:chia|gộp|chỉ|theo|only|split|từng|every|per|by|mỗi|riêng|nhưng|lương|nên|có|cần|và|so sánh|là|làm|với|tại|gồm|bao gồm|including|include|without|không|trong đó)(?: |$)`)
 
 func (in contentInput) editorialSystem() string {
 	return editorialInstructions + "\n" + in.pageBudget() + selectionHints
