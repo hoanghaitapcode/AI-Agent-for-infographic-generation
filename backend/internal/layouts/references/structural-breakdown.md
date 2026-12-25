@@ -75,6 +75,14 @@ Internal structure visualization with labeled parts or layers.
 - Legend for numbered systems
 - Depth/thickness if relevant
 
+## Guided Structure
+
+Use an integrated cutaway or system diagram with clear anchors for individual parts. For abstract systems show functional modules, not anatomical or mechanical parts. Anchor each caption to its corresponding component.
+
+## Guided Adaptation
+
+Keep any ordered transaction in its own strip. Use leader lines for identification. Only draw directional connections supported by the copy.
+
 ## Recommended Pairings
 
 - `technical-schematic`: Technical schematics
