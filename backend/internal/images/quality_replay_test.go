@@ -39,17 +39,22 @@ func TestQualityReplay(t *testing.T) {
 	if run == "" {
 		t.Skip("offline unless explicitly configured")
 	}
-	if run != "A" && run != "B" && run != "C" && run != "D" && run != "E" && run != "F" && run != "G" && run != "H" && run != "I" && run != "J" {
-		t.Fatal("unknown run")
-	}
 	root := "../../../output/quality"
 	var cases []struct{ ID, Prompt string }
 	casePath := "../../../scripts/quality/cases.json"
-	if run == "E" || run == "F" || run == "G" || run == "H" || run == "I" || run == "J" {
+	var locked map[string]layouts.Selection
+	switch run {
+	case "A", "B", "C", "D":
+	case "J", "F", "G", "K", "L":
 		root += "/p4"
 		if run == "F" {
 			casePath = "../../../scripts/quality/transfer.json"
 		}
+		if run == "K" {
+			qualityRead(t, "../../../scripts/quality/locked.json", &locked)
+		}
+	default:
+		t.Fatal("unknown run")
 	}
 	qualityRead(t, casePath, &cases)
 	for _, c := range cases {
@@ -58,7 +63,7 @@ func TestQualityReplay(t *testing.T) {
 			qualityCheck(t, os.MkdirAll(dir, 0700))
 			snap := contentSnapshot{Input: contentInput{Language: "vi", Aspect: "16:9", Detail: "standard", Prompt: c.Prompt}, Version: 1, Approved: true}
 			source := dir
-			if run == "G" {
+			if run == "G" || run == "K" {
 				source = filepath.Join(root, "..", "B", c.ID)
 			}
 			if run == "C" {
@@ -113,6 +118,13 @@ func TestQualityReplay(t *testing.T) {
 			}
 			if run == "D" {
 				sel = layouts.Selection{LayoutID: "bento-grid", StyleID: "corporate-memphis"}
+			}
+			if run == "K" {
+				var ok bool
+				sel, ok = locked[c.ID]
+				if !ok || !sel.Valid() {
+					t.Fatal("invalid locked pair")
+				}
 			}
 			p := designplanner.Compose(in, sel)
 			design.Contract = p.Contract(in.Intent)

@@ -26,6 +26,6 @@ test('stop on ambiguous POST and reserve at most 4000 VND',async t=>{
 test('one shared 3000 VND ceiling for the P4 campaign',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'quality-p4-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
- for(let i=1;i<=60;i++)assert.equal(reserve(root,'FGJ'[i%3]+'/test',i),i)
- for(const run of 'FGJ')assert.throws(()=>reserve(root,run+'/test',61),/Budget exhausted/)
+ for(let i=1;i<=60;i++)assert.equal(reserve(root,'FGJKL'[i%5]+'/test',i),i)
+ for(const run of 'FGJKL')assert.throws(()=>reserve(root,run+'/test',61),/Budget exhausted/)
 })
