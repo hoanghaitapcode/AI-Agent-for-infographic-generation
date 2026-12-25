@@ -2,6 +2,7 @@ package designplanner
 
 import (
 	"infocraft.local/api/internal/layouts"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,24 @@ func TestRegionPressureAndOrder(t *testing.T) {
 	in.Intent.Structure = "comparison"
 	in.Groups = append(in.Groups, Group{Kind: "comparison"})
 	if p = Recommend(in, true)[0]; p.LayoutID != "comparison-matrix" {
+		t.Fatal(p)
+	}
+}
+
+func TestDeepCopyReservesTextSpace(t *testing.T) {
+	in := Input{Aspect: "16:9", Hero: true, Intent: Intent{Hero: "large", Structure: "overview"}, Groups: []Group{
+		{Kind: "list", Items: 3, Descriptions: 1, PairStarts: []int{2}, Characters: 520},
+		{Kind: "list", Items: 4, Characters: 490},
+	}}
+	sel := layouts.Selection{LayoutID: "bento-grid", StyleID: "corporate-memphis"}
+	p := Compose(in, sel)
+	if p.Selection != sel || !p.Dense || !strings.Contains(p.Hero, "small") || !strings.Contains(p.Contract(in.Intent).Adaptive, "mapped description") || !strings.Contains(p.Blocks[0].Presentation, "2+3") {
+		t.Fatal(p)
+	}
+	in.Groups[0].Characters = 120
+	in.Groups[1].Characters = 90
+	p = Compose(in, sel)
+	if p.Dense || !strings.Contains(p.Hero, "large") {
 		t.Fatal(p)
 	}
 }

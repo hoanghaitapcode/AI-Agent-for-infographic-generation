@@ -68,3 +68,12 @@ func pairedRows(groups []Group) bool {
 	}
 	return true
 }
+
+func hasCopyDetails(groups []Group) bool {
+	for _, g := range groups {
+		if g.Descriptions > 0 {
+			return true
+		}
+	}
+	return false
+}

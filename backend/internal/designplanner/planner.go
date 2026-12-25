@@ -152,6 +152,11 @@ func compose(in Input, p Plan) Plan {
 		switch {
 		case p.Mismatch:
 			// Do not imply a relationship that the copy cannot support.
+		case p.Dense && hasCopyDetails(in.Groups):
+			// Keep text space ahead of a decorative hero in a crowded layout.
+			if p.LayoutID == "hub-spoke" {
+				p.Hero = "small symbol in central hub"
+			}
 		case p.LayoutID == "hub-spoke":
 			p.Hero = "central hub"
 			if in.Intent.Hero == "small" {
@@ -298,8 +303,8 @@ func (p Plan) Contract(i Intent) *Contract {
 		}
 	}
 	for _, b := range p.Blocks {
-		if strings.Contains(b.Presentation, "label-description pairs") {
-			adapt += " For paired text, each consecutive pair is one unit. Set its label in bold and its description directly underneath. Keep both in the same region."
+		if strings.Contains(b.Presentation, "label-description pairs") || strings.Contains(b.Presentation, "pair label and description") {
+			adapt += " In fully paired groups read text in consecutive label then description pairs. Keep each mapped description beside its bold label in the same region. Allocate area by line count. Keep standalone labels independent."
 			break
 		}
 	}
@@ -315,7 +320,11 @@ func (p Plan) Contract(i Intent) *Contract {
 	if p.Dense {
 		adapt += " Expand dense text regions and remove decoration first. Keep the focal region, readable type and all wording."
 		if p.Reading.Group > 0 {
-			adapt += fmt.Sprintf(" Reserve extra width for group%d.", p.Reading.Group)
+			if p.Reason == "comparison" || p.Reason == "timeline" || p.Reason == "sequence" {
+				adapt += fmt.Sprintf(" Allow extra lines in group%d without moving markers or breaking alignment.", p.Reading.Group)
+			} else {
+				adapt += fmt.Sprintf(" Reserve extra width for group%d.", p.Reading.Group)
+			}
 		}
 		if p.Reading.Pressure == "title" {
 			adapt += " Wrap the title at a natural phrase boundary."
