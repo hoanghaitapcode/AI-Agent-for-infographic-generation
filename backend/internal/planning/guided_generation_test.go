@@ -55,6 +55,7 @@ func guidedInput(t *testing.T, b *personalBatchHarness, prompt string, only bool
 }
 
 func TestGuidedEvaluationAndSource(t *testing.T) {
+	testutil.RequireDatabase(t)
 	const topic = "Câu lạc bộ Real Madrid"
 	for _, tc := range []struct{ prompt, decision string }{
 		{topic, "enrich"}, {topic, "source-only"}, {"Bóng đá", "clarify"}, {"Bước 1: Rửa tay. Bước 2: Lau khô. Bước 3: Đeo găng.", "proceed"},
@@ -303,6 +304,7 @@ func TestGuidedGeneration(t *testing.T) {
 }
 
 func TestGuidedProviderAndPageMapping(t *testing.T) {
+	testutil.RequireDatabase(t)
 	for _, tc := range []struct {
 		pages    int
 		provider imagebilling.Provider

@@ -382,39 +382,30 @@ test("S2: only the explicitly applied image version is marked when jobs share an
   expect(state.submissions).toHaveLength(2);
 });
 
-test("studio: choosing a new frame after generation keeps the result and allows another request", async ({ page, context, baseURL }) => {
+test("studio: regenerating in the project reuses its automatically selected frame", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const state = await studioAPI(page);
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
-  await page.getByLabel("What would you like to create?").fill("An illustrated coastal town");
+  const prompt = page.getByLabel("What would you like to create?");
+  await prompt.fill("An illustrated coastal town");
   await page.getByRole("button", { name: "Generate 1 image", exact: true }).click();
   const apply = page.getByRole("button", { name: "Apply to document", exact: true });
   await expect(apply).toBeEnabled();
-  const target = page.getByLabel("Add illustration to", { exact: true });
-  const originalFrame = await target.inputValue();
-  const generateAgain = page.getByRole("button", { name: "Regenerate 1 image", exact: true });
-  const completedJobReads = state.statusReads;
-  await target.selectOption("");
-  await expect(target).toBeEnabled();
-  await expect(generateAgain).toBeEnabled();
-  await expect(page.getByRole("img", { name: "Generated illustration", exact: true })).toBeVisible();
-  await expect(apply).toBeDisabled();
-  expect(state.commits).toBe(1);
-  expect(state.submissions).toHaveLength(1);
-  expect(state.statusReads).toBe(completedJobReads);
+  const firstFrame = state.submissions[0].targetId;
+  expect(firstFrame).toBeTruthy();
+  await expect(page.getByLabel("Add illustration to", { exact: true })).toHaveCount(0);
 
-  await target.selectOption(originalFrame);
+  await prompt.fill("An illustrated mountain town");
+  await page.getByRole("button", { name: "Regenerate 1 image", exact: true }).click();
+  await expect(apply).toBeEnabled();
+  expect(state.submissions).toHaveLength(2);
+  expect(state.submissions[1]).toMatchObject({ prompt: "An illustrated mountain town", targetId: firstFrame });
+  expect(state.commits).toBe(1);
   await apply.click();
   await page.getByRole("button", { name: "Apply and save", exact: true }).click();
   await expect(page.getByText("Applied", { exact: true })).toBeVisible();
-  await target.selectOption("");
-  await generateAgain.click();
-  await expect(apply).toBeEnabled();
-  expect(state.submissions).toHaveLength(2);
-  const newFrame = await target.inputValue();
-  expect(newFrame).not.toBe(originalFrame);
-  expect(state.submissions[1].targetId).toBe(newFrame);
-  expect(state.document.elements).toMatchObject([{ id: originalFrame, assetId }, { id: newFrame, assetId: null }]);
+  expect(state.commits).toBe(2);
+  expect(state.document.elements).toMatchObject([{ id: firstFrame, assetId }]);
 });
 
 test("studio: apply conflict preserves prompt and preview without automatic replay", async ({ page, context, baseURL }) => {
@@ -814,7 +805,7 @@ for (const [width, theme, locale] of [[390, "dark", "vi"], [1440, "light", "en"]
     await expect(input).toHaveValue(prompt);
     await panel.evaluate(element => element.scrollIntoView({ block: "center" }));
     await expect.poll(() => panel.locator("img").evaluateAll(images => images.filter(image =>
-      image instanceof HTMLImageElement && image.naturalWidth > 0 && image.getAttribute("src")?.startsWith("/styles/")).length)).toBe(3);
+      image instanceof HTMLImageElement && image.naturalWidth > 0 && image.getAttribute("src")?.startsWith("data:image/svg+xml")).length)).toBe(3);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: info.outputPath(`designs-${locale}-${width}.png`), style: "nextjs-portal { display: none; }" });

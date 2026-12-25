@@ -38,6 +38,13 @@ const dbCases = [
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
   ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
   ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
+  ["images", "TestPreviousDesignsDatabaseIntegration"],
+  ["planning", "TestContentAnalysisGuidedLifecycle"], ["planning", "TestContentAnalysisCacheScope"],
+  ["planning", "TestGuidedEvaluationAndSource"], ["planning", "TestGuidedSplitAndReload"],
+  ["planning", "TestGuidedFourReviewedIdeas"], ["planning", "TestGuidedStyleAfterRemovingAI"],
+  ["planning", "TestQuickWithGuidedDraft"], ["planning", "TestGuidedGeneration"],
+  ["planning", "TestGuidedProviderAndPageMapping"], ["planning", "TestStructuredLifecycle"],
+  ["planning", "TestStageContentReplacement"],
 ];
 const healthy = () => dbCases.flatMap(([pkg, name]) => [event(name, "run", `infocraft.local/api/internal/${pkg}`), event(name, "pass", `infocraft.local/api/internal/${pkg}`)]);
 function inventory(events, args = []) {
@@ -60,7 +67,7 @@ test("R04 PostgreSQL coverage is required rather than silently omitted", () => {
 });
 
 test("required DB mode rejects skipped image version tests", () => {
-  const imageVersionTests = ["TestImageVersionsBackfillIntegration", "TestImageVersionsDatabaseIntegration"];
+  const imageVersionTests = ["TestImageVersionsBackfillIntegration", "TestImageVersionsDatabaseIntegration", "TestPreviousDesignsDatabaseIntegration"];
   const result = inventory(healthy().map(value => value.Action === "pass" && imageVersionTests.includes(value.Test)
     ? { ...value, Action: "skip" }
     : value));

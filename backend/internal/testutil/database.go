@@ -12,12 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Database(t *testing.T) *pgxpool.Pool {
+// RequireDatabase skips an entire integration test group before it starts subtests.
+func RequireDatabase(t *testing.T) {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
+	if os.Getenv("TEST_DATABASE_URL") == "" {
 		t.Skip("set TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
+}
+
+func Database(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	RequireDatabase(t)
+	url := os.Getenv("TEST_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	pool, err := pgxpool.New(ctx, url)

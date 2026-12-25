@@ -41,6 +41,7 @@ func (a *studioCountingAnalyzer) Analyze(ctx context.Context, in promptpipeline.
 }
 
 func TestIntegrationStudioDesignSuggestAndPrivateGenerate(t *testing.T) {
+	testutil.RequireDatabase(t)
 	const source = "Hoạt động tái chế: 120 hộ gia đình tham gia tại 3 điểm thu gom."
 	t.Run("suggest-openai", func(t *testing.T) { runQuickFixture(t, imagebilling.OpenAI, true, source) })
 	t.Run("suggest-gemini", func(t *testing.T) { runQuickFixture(t, imagebilling.Gemini, true, source) })

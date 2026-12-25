@@ -39,5 +39,17 @@
   ["planning", "TestStyleBatch82"],
   ["planning", "TestIntegrationBatchRecoversRetriesAndAbandons"],
   ["planning", "TestIntegrationBatchCoordinatorAdvancesPastUnknownBatches"],
-  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"]
+  ["planning", "TestIntegrationBatchApplyConflictsAndOwnership"],
+  ["images", "TestPreviousDesignsDatabaseIntegration"],
+  ["planning", "TestContentAnalysisGuidedLifecycle"],
+  ["planning", "TestContentAnalysisCacheScope"],
+  ["planning", "TestGuidedEvaluationAndSource"],
+  ["planning", "TestGuidedSplitAndReload"],
+  ["planning", "TestGuidedFourReviewedIdeas"],
+  ["planning", "TestGuidedStyleAfterRemovingAI"],
+  ["planning", "TestQuickWithGuidedDraft"],
+  ["planning", "TestGuidedGeneration"],
+  ["planning", "TestGuidedProviderAndPageMapping"],
+  ["planning", "TestStructuredLifecycle"],
+  ["planning", "TestStageContentReplacement"]
 ]

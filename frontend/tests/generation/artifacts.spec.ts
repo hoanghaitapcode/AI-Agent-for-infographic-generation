@@ -221,7 +221,7 @@ test("project workspace manages independent artifacts and restores a generated r
   expect(errors).toEqual([]);
 });
 
-for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" }, { width: 390, example: "Cùng nhau học hỏi" }]) {
+for (const { width, draft } of [{ width: 1440, draft: "Một thành phố xanh" }, { width: 390, draft: "Học cùng bạn bè" }]) {
   test(`prompt autosave keeps the artifact layout stable at ${width}px`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: "infocraft_locale", value: "vi", url: baseURL! }]);
     await page.setViewportSize({ width, height: 844 });
@@ -233,21 +233,21 @@ for (const { width, example } of [{ width: 1440, example: "Thành phố xanh" },
       await route.fallback();
     });
     await page.goto(artifactPath);
-    const suggestion = page.getByRole("button", { name: example, exact: true });
     const prompt = page.getByRole("textbox", { name: "Bạn muốn tạo hình ảnh gì?" });
     const promptPosition = () => prompt.evaluate(node => ({
       top: node.getBoundingClientRect().top + window.scrollY,
       scrollY: window.scrollY,
     }));
-    await expect(suggestion).toBeEnabled();
-    await suggestion.scrollIntoViewIfNeeded();
+    await expect(prompt).toBeEditable();
+    await prompt.scrollIntoViewIfNeeded();
     const before = await promptPosition();
 
     const pending = page.waitForRequest(request =>
       request.method() === "PATCH" && new URL(request.url()).pathname === "/api/v1" + artifactPath);
     const ack = pending.then(request => request.response());
     try {
-      await suggestion.click();
+      await prompt.fill(draft);
+      await prompt.blur();
       const request = await pending;
       expect(request.postDataJSON().prompt).toBe(await prompt.inputValue());
       expect(state.items[0].prompt).toBe("");

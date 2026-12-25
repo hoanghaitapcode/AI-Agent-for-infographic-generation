@@ -222,6 +222,7 @@ func (failedEnrichment) Complete(context.Context, OutlineRequest) (OutlineRespon
 }
 
 func TestStageContentReplacement(t *testing.T) {
+	testutil.RequireDatabase(t)
 	t.Run("saved draft", func(t *testing.T) { stageReplacement(t, true) })
 	t.Run("unsaved candidate", func(t *testing.T) { stageReplacement(t, false) })
 }

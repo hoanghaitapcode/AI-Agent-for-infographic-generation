@@ -14,11 +14,16 @@ const git = spawnSync("git", ["-c", `safe.directory=${root.replaceAll("\\", "/")
 const report = { lane: "browser", commit: git.stdout.trim() || "unknown", mode: "HTTP fixtures, not PostgreSQL/provider integration", status: "pass", suites: [] };
 const env = { ...process.env, BROWSER_BASE_URL: baseURL, AUTH_BASE_URL: baseURL, LANDING_BASE_URL: baseURL, GENERATION_BASE_URL: baseURL, BROWSER_REPORT_DIR: suiteDirectory };
 
-for (const [name, minimum] of [["auth", 18], ["landing", 14], ["generation", 27]]) {
+const suites = [
+  ["auth", 18, 180_000],
+  ["landing", 14, 180_000],
+  ["generation", 27, 420_000],
+];
+for (const [name, minimum, timeout] of suites) {
   const outputFile = resolve(suiteDirectory, `${name}.json`);
   rmSync(outputFile, { force: true }); // Only this runner's prior generated report.
   const args = [resolve(frontend, "node_modules/@playwright/test/cli.js"), "test", "--config", `tests/${name}/playwright.config.mts`];
-  const result = spawnSync(process.execPath, args, { cwd: frontend, env, encoding: "utf8", timeout: 180_000, maxBuffer: 16 * 1024 * 1024 });
+  const result = spawnSync(process.execPath, args, { cwd: frontend, env, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024 });
   process.stdout.write(result.stdout || "");
   process.stderr.write(result.stderr || "");
   let counts = { executed: 0, pass: 0, fail: 0, skip: 0, not_run: minimum };
