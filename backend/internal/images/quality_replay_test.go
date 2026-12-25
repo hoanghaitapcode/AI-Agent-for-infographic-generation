@@ -46,6 +46,8 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
+	case "SLocked":
+		root += "/simplified"
 	case "SBase", "SHold", "SNew", "SExtra", "SRecover", "SBaseRecover", "SFinal", "SFinalH", "SAgain", "SAgainH":
 		root += "/simplified"
 		if run != "SNew" && run != "SRecover" && run != "SFinal" && run != "SAgain" {
@@ -71,6 +73,11 @@ func TestQualityReplay(t *testing.T) {
 		t.Fatal("unknown run")
 	}
 	qualityRead(t, casePath, &cases)
+	if run == "SLocked" {
+		var extra []struct{ ID, Prompt string }
+		qualityRead(t, "../../../scripts/quality/simplified.json", &extra)
+		cases = append(cases, extra...)
+	}
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
 			if original, ok := map[string]string{"SAgain": "SFinal", "SAgainH": "SFinalH", "SRecover": "SNew", "SExtra": "SHold", "SBaseRecover": "SBase"}[run]; ok {
@@ -99,10 +106,21 @@ func TestQualityReplay(t *testing.T) {
 					t.Fatal("availability run requires a failed measurement")
 				}
 			}
+			control := map[string]string{"C04": "../p5/Brief", "C05": "../p5/Final", "H03": "SBase"}[c.ID]
+			if run == "SLocked" && control == "" {
+				t.Skip("same design")
+			}
 			dir := filepath.Join(root, run, c.ID)
 			qualityCheck(t, os.MkdirAll(dir, 0700))
 			snap := contentSnapshot{Input: contentInput{Language: "vi", Aspect: "16:9", Detail: "standard", Prompt: c.Prompt}, Version: 1, Approved: true}
 			source := dir
+			if run == "SLocked" {
+				revision := "SFinal"
+				if c.ID == "H03" {
+					revision = "SFinalH"
+				}
+				source = filepath.Join(root, revision, c.ID)
+			}
 			if run == "G" || run == "K" {
 				source = filepath.Join(root, "..", "B", c.ID)
 			}
@@ -164,6 +182,13 @@ func TestQualityReplay(t *testing.T) {
 				t.Fatal("no plans")
 			}
 			sel := top[0].Selection
+			if run == "SLocked" {
+				sel = layouts.Selection{}
+				qualityRead(t, filepath.Join(root, control, c.ID, "selection.json"), &sel)
+				if !sel.Valid() || sel == top[0].Selection {
+					t.Fatal("invalid control")
+				}
+			}
 			if run == "C" || run == "G" {
 				qualityRead(t, filepath.Join(source, "selection.json"), &sel)
 			}

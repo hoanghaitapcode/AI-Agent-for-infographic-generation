@@ -40,7 +40,7 @@ test('P5 caps unresolved and paid requests together at 33 images',t=>{
 test('one shared 1200 VND ceiling for all simplified comparisons including pending charges',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'quality-s-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
- const runs=['SBase','SNew','SHold','SExtra','SRecover','SBaseRecover','SFinal','SFinalH','SAgain','SAgainH']
+ const runs=['SLocked','SBase','SNew','SHold','SExtra','SRecover','SBaseRecover','SFinal','SFinalH','SAgain','SAgainH']
  for(let i=1;i<=24;i++)assert.equal(reserve(root,runs[i%runs.length]+'/test',i),i)
  for(const run of runs)assert.throws(()=>reserve(root,run+'/test',25),/Budget exhausted/)
 })
