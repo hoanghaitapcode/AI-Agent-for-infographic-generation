@@ -9,6 +9,7 @@ import (
 )
 
 type Group struct {
+	Lines                                        []int // Rune lengths of visible heading, labels and descriptions.
 	Relationship                                 string
 	PairStarts                                   []int
 	Kind, Priority                               string
@@ -113,6 +114,12 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	exact := has(l.Structures, p.Structure)
 	flexible := has("bento-grid hub-spoke", sel.LayoutID)
 	mismatch := !free && !flexible && !exact
+	if sel.LayoutID == "binary-comparison" && p.Count > 2 {
+		mismatch = true
+	}
+	if sel.LayoutID == "hub-spoke" && p.Structure == "cycle" {
+		mismatch = true
+	}
 	if sel.LayoutID == "dashboard" && !in.Numeric || sel.LayoutID == "dense-modules" && (!in.Numeric || p.Count < 6 || p.Count > 7) {
 		mismatch = true
 	}
@@ -126,6 +133,9 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 		scores.ContentLayout = 0
 	}
 	reason := "flexible"
+	if sel.LayoutID == "hub-spoke" && has("sequence timeline", p.Structure) {
+		reason = "clockwise"
+	}
 	if exact {
 		reason = p.Structure
 	}
@@ -156,6 +166,10 @@ func compose(in Input, p Plan) Plan {
 		pos := fmt.Sprintf("reading order %d", j+1)
 		switch {
 		case p.Mismatch:
+		case p.LayoutID == "circular-flow" && g.Relationship == "cycle":
+			pos = "stages on the closed ring"
+		case p.LayoutID == "circular-flow" && hasNestedCycle(in.Groups):
+			pos = "separate explanatory inset outside the cycle"
 		case p.LayoutID == "bento-grid":
 			pos = fmt.Sprintf("tile %d in reading order", j+1)
 			if g.Kind == "process" && g.Items > 1 && !portrait(in.Aspect) {
@@ -276,6 +290,12 @@ func (p Plan) Contract(i Intent) *Contract {
 			adapt += " For paired text, each consecutive pair is one unit. Set its label in bold and its description directly underneath. Keep both in the same region."
 			break
 		}
+	}
+	if p.Reason == "clockwise" {
+		adapt += " Respect the supplied order clockwise from the top. Keep the final step distinct from the beginning."
+	}
+	if p.Reason == "comparison" && !p.Mismatch {
+		adapt += " Use matching attributes across alternatives. Never invent data for an empty cell."
 	}
 	if p.Dense {
 		adapt += " Expand dense text regions and remove decoration first. Keep the focal region, readable type and all wording."

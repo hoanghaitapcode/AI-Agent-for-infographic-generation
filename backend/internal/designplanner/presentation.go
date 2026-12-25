@@ -45,3 +45,12 @@ func presentation(g Group, p Plan) string {
 	}
 	return display
 }
+
+func hasNestedCycle(groups []Group) bool {
+	for _, g := range groups {
+		if g.Relationship == "cycle" && g.Items >= 2 {
+			return true
+		}
+	}
+	return false
+}

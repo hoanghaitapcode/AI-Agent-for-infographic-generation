@@ -105,13 +105,19 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 			body := strings.Join(part.TextLabels, " ")
 			in.Numeric = in.Numeric || hasMetric(body)
 			chars := 0
+			var lines []int
+			for _, line := range append([]string{part.Heading}, part.TextLabels...) {
+				if line != "" {
+					lines = append(lines, utf8.RuneCountInString(line))
+				}
+			}
 			if part.Heading != "" {
 				chars += 1 + utf8.RuneCountInString(part.Heading)
 			}
 			if body != "" {
 				chars += 1 + utf8.RuneCountInString(body)
 			}
-			in.Groups = append(in.Groups, designplanner.Group{Kind: group.Kind, Relationship: group.Relationship, PairStarts: paired, Priority: group.Priority, Items: count, Characters: chars, LongestItem: longest, Descriptions: descriptions})
+			in.Groups = append(in.Groups, designplanner.Group{Lines: lines, Kind: group.Kind, Relationship: group.Relationship, PairStarts: paired, Priority: group.Priority, Items: count, Characters: chars, LongestItem: longest, Descriptions: descriptions})
 			content.Sections = append(content.Sections, part)
 		}
 	}

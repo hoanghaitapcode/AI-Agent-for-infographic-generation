@@ -26,6 +26,7 @@ function readingAdvice(p:Plan,vi:boolean) {
   switch(r?.pressure){
     case "title": return vi?"Tiêu đề dài. Hãy chuyển ý phụ xuống phụ đề.":"Long title. Move supporting words to the subtitle.";
     case "item": return vi?label+" có một ý dài. Hãy rút gọn mô tả.":label+" has a long item. Shorten its description.";
+    case "wrap": return vi?label+" có thể xuống dòng nhiều. Rút gọn diễn giải hoặc chọn bố cục rộng hơn.":label+" may wrap across too many lines. Shorten the text or choose a wider layout.";
     case "group":
     case "uneven": return vi?label+" nhiều chữ. Hãy tách nhóm hoặc rút gọn diễn giải.":label+" is crowded. Split the group or shorten descriptions.";
     case "groups": return vi?"Nhiều nhóm cho bố cục này. Hãy thử bố cục lưới.":"Too many groups for this layout. Try a grid.";
