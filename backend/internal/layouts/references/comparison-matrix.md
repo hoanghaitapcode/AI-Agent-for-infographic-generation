@@ -52,6 +52,14 @@ Grid-based multi-factor comparison across multiple items.
 - Brief values in cells
 - Legend if using symbols
 
+## Guided Structure
+
+Use a common comparison grid. Keep alternatives in consistent columns across the rows. Each group heading introduces its own comparison criterion when the items name the alternatives.
+
+## Guided Adaptation
+
+Use aligned baselines. Keep each item with its own description. Only show ratings or numbers supplied in the copy. On narrow canvases repeat the same side order in stacked pairs.
+
 ## Recommended Pairings
 
 - `corporate-memphis`: Business tool comparisons
