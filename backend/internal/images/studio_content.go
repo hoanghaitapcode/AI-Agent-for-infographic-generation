@@ -32,8 +32,9 @@ type contentSnapshot struct {
 func (s contentSnapshot) respond(w http.ResponseWriter) {
 	httpapi.JSON(w, 200, struct {
 		contentSnapshot
-		Target int `json:"targetCharacters"`
-	}{s, s.Input.copyTarget()})
+		Target int       `json:"targetCharacters"`
+		Range  copyRange `json:"suggestedCharacters"`
+	}{s, s.Input.copyTarget(), s.Input.suggestedCopy()})
 }
 
 type contentScope struct{ owner, project, artifact string }

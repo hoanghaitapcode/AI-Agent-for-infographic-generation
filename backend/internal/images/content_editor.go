@@ -46,6 +46,24 @@ func (in contentInput) copyTarget() int {
 	return target
 }
 
+// Suggested range for drafting only. Never truncate or reject reviewed copy.
+type copyRange struct {
+	Low  int `json:"low,omitempty"`
+	High int `json:"high"`
+}
+
+func (in contentInput) suggestedCopy() copyRange {
+	target := in.copyTarget()
+	if in.Detail == "brief" || shortWorkflow.MatchString(in.Prompt) {
+		return copyRange{High: target}
+	}
+	r := copyRange{Low: target * 8 / 10, High: target * 12 / 10}
+	if in.SourceOnly || in.Source != "" {
+		r.Low = 0
+	}
+	return r
+}
+
 type contentDraft struct {
 	LayoutCandidates []designplanner.Candidate `json:"layoutCandidates,omitempty"`
 	StyleCandidates  []designplanner.Candidate `json:"styleCandidates,omitempty"`
@@ -231,8 +249,8 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	}
 	input, err := json.Marshal(struct {
 		contentInput
-		Target int `json:"targetCharacters"`
-	}{in, in.copyTarget()})
+		Range copyRange `json:"suggestedCharacters"`
+	}{in, in.suggestedCopy()})
 	if err != nil {
 		return contentDraft{}, err
 	}

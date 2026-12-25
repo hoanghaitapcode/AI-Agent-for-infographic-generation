@@ -75,7 +75,7 @@ func (in contentInput) focus() editorialFocus {
 	switch {
 	case in.overviewType() == "career_overview":
 		return editorialFocus{groups: 5,
-			outline: "Define the role by its real output in the subtitle. Five groups in order: responsibilities, skills, tools, workplaces and one possible career path. Give more space to the first two. Include intermediate career levels.",
+			outline: "Define the role by its real output in the subtitle. Five groups in order: responsibilities, skills, tools, workplaces and one possible career path. Give more space to the first two. Include intermediate career levels. Explain core skills with concrete techniques and examples specific to this occupation.",
 			label:   "A specific task, skill, named tool, employer type or stage. Vary the item count with the importance of each group.",
 			detail:  "Explain what the person does or produces for each task. Demonstrate skills using an example, and tools by their use. Short employer names and career stages can stand alone."}
 	case comparisonBrief.MatchString(q):
@@ -114,7 +114,7 @@ func (in contentInput) editorialSystem() string {
 
 const vietnameseEditing = `Dùng tiếng Việt tự nhiên, dễ quét mắt. Chỉ dẫn riêng của người dùng và bằng chứng được ưu tiên.
 - Phụ đề trả lời ngay câu hỏi chính trong khoảng 12 từ, hoặc để trống. Tránh khẩu hiệu và lời hứa tuyệt đối. Tiêu đề nhóm 2–5 từ.
-- Nhãn nêu một việc cụ thể. Ví dụ “Gỡ lỗi” thay cho “Gỡ lỗi và sửa lỗi hệ thống”. Mô tả bổ sung một ví dụ hoặc kết quả khác nhãn, khoảng 6–9 từ. Giữ đủ dữ kiện, đơn vị và điều kiện đi kèm.
+- Nhãn nêu một việc cụ thể. Ví dụ “Gỡ lỗi” thay cho “Gỡ lỗi và sửa lỗi hệ thống”. Với ý chính, dùng mô tả để giải thích bằng một hành động, kết quả hoặc ví dụ cụ thể. Chẳng hạn “Kiểm thử” có thể đi kèm “Viết ca thử để phát hiện lỗi trước khi phát hành”. Chỉ dùng ví dụ phù hợp với chủ đề. Tên và mốc đã rõ có thể đứng riêng. Giữ đủ dữ kiện, đơn vị và điều kiện đi kèm.
 - Kiểm tra nghĩa chuyên ngành. Ví dụ, precipitation trong khí tượng là giáng thủy, trong hóa học là kết tủa. Mô tả chu trình tự nhiên bằng hiện tượng quan sát được. Phân biệt báo cáo tổng hợp với phiếu lỗi, bộ phận xử lý với nơi lưu trữ.
 - Trình bày lộ trình nghề nghiệp như một ví dụ. Không xếp các nghề ngang hàng thành lộ trình. Nêu công cụ kèm công dụng. Không lặp cấp bậc bằng hai ngôn ngữ.
 - Không vẽ biểu đồ định lượng nếu thiếu số liệu. Chỉ dùng mũi tên cho quan hệ có thật.`

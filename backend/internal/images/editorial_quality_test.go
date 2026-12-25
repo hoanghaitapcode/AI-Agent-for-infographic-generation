@@ -23,3 +23,30 @@ func TestEditorialContract(t *testing.T) {
 		}
 	}
 }
+
+func TestDepthRangeIsGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		in   contentInput
+		want copyRange
+	}{
+		{contentInput{Detail: "standard", Aspect: "16:9"}, copyRange{520, 780}},
+		{contentInput{Detail: "brief"}, copyRange{0, 420}},
+		{contentInput{Detail: "detailed"}, copyRange{680, 1020}},
+		{contentInput{Detail: "standard", Aspect: "9:16"}, copyRange{468, 702}},
+		{contentInput{Prompt: "Giữ chữ ngắn gọn."}, copyRange{0, 650}},
+		{contentInput{Source: "Only a title", SourceOnly: true}, copyRange{0, 780}},
+	} {
+		if got := tc.in.suggestedCopy(); got != tc.want {
+			t.Error(tc, got)
+		}
+	}
+	if strings.Contains(editorialInstructions, "Aim below") || strings.Contains(editorialInstructions, "2–3 compact items") {
+		t.Fatal("old limits still active")
+	}
+	in := contentInput{Language: "vi", Detail: "brief", Prompt: "Test"}
+	draft := mockContent(in)
+	draft.Sections[0].Items = []contentItem{{Origin: "ai", Label: "A", Description: strings.Repeat("a", 250)}, {Origin: "ai", Label: "B", Description: strings.Repeat("b", 250)}}
+	if !draft.valid(in, true) {
+		t.Fatal("copy outside suggested range rejected")
+	}
+}
