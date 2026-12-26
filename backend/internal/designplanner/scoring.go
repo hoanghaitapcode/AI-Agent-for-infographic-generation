@@ -1,6 +1,10 @@
 package designplanner
 
-import "infocraft.local/api/internal/layouts"
+import (
+	"infocraft.local/api/internal/layouts"
+	"strings"
+	"unicode"
+)
 
 type Scores struct {
 	ContentLayout int `json:"contentLayout"`
@@ -14,10 +18,53 @@ func (s Scores) total() int {
 	return (45*s.ContentLayout + 25*s.Readability + 20*s.LayoutStyle + 10*s.ContentStyle + 50) / 100
 }
 
-func advice(candidates []Candidate, id string) int {
-	for index, c := range candidates {
-		if c.ID == id {
-			return max(0, 8-3*index)
+// The planner metadata in Markdown controls compatibility. Best For is
+// advisory: index complete words once, never use a substring to force a pick.
+type fitTerms map[string]bool
+
+func indexBestFor(text string) fitTerms {
+	terms := fitTerms{}
+	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		terms[word] = true
+	}
+	return terms
+}
+
+var layoutTerms, styleTerms = func() (map[string]fitTerms, map[string]fitTerms) {
+	l, s := map[string]fitTerms{}, map[string]fitTerms{}
+	for _, opt := range layouts.Options() {
+		l[opt.ID] = indexBestFor(layouts.BestFor(opt.ID))
+	}
+	for _, opt := range layouts.Styles() {
+		s[opt.ID] = indexBestFor(layouts.StyleBestFor(opt.ID))
+	}
+	return l, s
+}()
+
+var relatedTerms = map[string][]string{
+	"sequence":        {"workflow", "process", "processes", "steps", "instructions"},
+	"timeline":        {"milestones", "roadmaps", "chronology"},
+	"comparison":      {"contrast", "comparisons", "versus"},
+	"cycle":           {"cycles", "cyclical"},
+	"metrics":         {"dashboard", "statistics", "kpi"},
+	"components":      {"parts", "systems"},
+	"students":        {"student", "lessons", "educational"},
+	"education":       {"educational", "learning", "teaching"},
+	"career_overview": {"career", "careers", "jobs"},
+}
+
+func (terms fitTerms) bonus(tags ...string) int {
+	for _, tag := range tags {
+		if tag == "" || tag == "general" {
+			continue
+		}
+		if terms[tag] || terms[tag+"s"] {
+			return 8
+		}
+		for _, word := range relatedTerms[tag] {
+			if terms[word] {
+				return 8
+			}
 		}
 	}
 	return 0
@@ -70,7 +117,7 @@ func layoutFit(in Input, p Profile, sel layouts.Selection, l layouts.LayoutRule,
 	if p.Structure == "comparison" && sel.LayoutID == "comparison-matrix" && p.Count > 2 {
 		score += 5
 	}
-	return min(100, max(0, score+advice(in.LayoutCandidates, sel.LayoutID)))
+	return min(100, max(0, score+layoutTerms[sel.LayoutID].bonus(p.Structure, in.Intent.Purpose)))
 }
 
 func styleFit(in Input, s layouts.StyleRule, id string) int {
@@ -78,5 +125,5 @@ func styleFit(in Input, s layouts.StyleRule, id string) int {
 		return 60
 	}
 	i := in.Intent
-	return points(has(s.Domains, i.Domain) || i.Purpose == "career_overview" && has(s.Domains, "career"), 30) + points(has(s.Audiences, i.Audience), 22) + points(has(s.Tones, i.Tone), 20) + points(has(s.Traits, i.Visual), 20) + advice(in.StyleCandidates, id)
+	return points(has(s.Domains, i.Domain) || i.Purpose == "career_overview" && has(s.Domains, "career"), 30) + points(has(s.Audiences, i.Audience), 22) + points(has(s.Tones, i.Tone), 20) + points(has(s.Traits, i.Visual), 20) + styleTerms[id].bonus(i.Domain, i.Audience, i.Purpose, i.Structure)
 }

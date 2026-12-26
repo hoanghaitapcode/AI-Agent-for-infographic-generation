@@ -62,14 +62,15 @@ func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k con
 func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, designplanner.Input) {
 	d := s.Draft
 	content := promptpipeline.StructuredContent{Title: d.Title, Language: s.Input.Language, TextMode: "standard"}
-	if s.Input.SourceOnly {
+	if s.Input.SourceOnly || s.Input.Manual {
 		content.Language = "original source language"
 	}
-	in := designplanner.Input{LayoutCandidates: d.LayoutCandidates, StyleCandidates: d.StyleCandidates, Aspect: aspect, Header: utf8.RuneCountInString(d.Title), Hero: d.Hero != ""}
+	in := designplanner.Input{Aspect: aspect, Header: utf8.RuneCountInString(d.Title), Hero: d.Hero != ""}
 	in.Title = in.Header
 	if d.Subtitle != "" {
 		in.Header += 1 + utf8.RuneCountInString(d.Subtitle)
 	}
+	in.Intent = designplanner.ContentIntent("", "", "", "")
 	if d.Intent != nil {
 		in.Intent = *d.Intent
 	}
@@ -119,6 +120,13 @@ func (s contentSnapshot) planInput(aspect string) (promptpipeline.PromptDesign, 
 			}
 			in.Groups = append(in.Groups, designplanner.Group{Lines: lines, Kind: group.Kind, Relationship: group.Relationship, PairStarts: paired, Priority: group.Priority, Items: count, Characters: chars, LongestItem: longest, Descriptions: descriptions})
 			content.Sections = append(content.Sections, part)
+		}
+	}
+	// Derive illustration placement in code, only after counting visible copy.
+	if d.Hero == "" && in.Intent.Hero != "none" {
+		in.Hero = len(in.Groups) > 0
+		if in.Hero && designplanner.Analyze(in).Density == "light" {
+			in.Intent.Hero = "large"
 		}
 	}
 	return promptpipeline.PromptDesign{StructuredContent: content, DesignContext: "Audience: " + d.Audience + ". Purpose: " + d.Goal}, in

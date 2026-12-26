@@ -26,7 +26,7 @@ func (in contentInput) requestedCounts() (groups, items int) {
 }
 
 func (in contentInput) editorialSystem() string {
-	return editorialInstructions + "\n" + in.pageBudget() + selectionHints
+	return editorialInstructions + "\n" + in.pageBudget()
 }
 
 func (in contentInput) pageBudget() string {

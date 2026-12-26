@@ -75,8 +75,8 @@ func TestSingleEditorialPolicy(t *testing.T) {
 				t.Errorf("%s missing %s", q, term)
 			}
 		}
-		if strings.Count(system, "Layout catalog (selection only)") != 1 {
-			t.Fatal("catalog repeated")
+		if strings.Contains(system, "Layout catalog") {
+			t.Fatal("catalog leaked")
 		}
 	}
 }

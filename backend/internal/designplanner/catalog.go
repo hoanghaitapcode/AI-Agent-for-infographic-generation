@@ -33,3 +33,34 @@ func (i Intent) Valid() bool {
 	}
 	return true
 }
+
+// ContentIntent maps editorial classifications to local defaults. A chosen
+// style or layout remains authoritative in Compose.
+func ContentIntent(structure, domain, reader, purpose string) Intent {
+	i := Intent{Structure: structure, Domain: domain, Audience: reader, Purpose: purpose, Tone: "neutral", Visual: "graphic", Palette: "auto", Hero: "small"}
+	if structure == "" {
+		i.Structure = "overview"
+	}
+	if domain == "" {
+		i.Domain = "general"
+	}
+	if reader == "" {
+		i.Audience = "general"
+	}
+	if purpose == "" {
+		i.Purpose = "overview"
+	}
+	switch reader {
+	case "children":
+		i.Tone = "playful"
+		i.Visual = "character"
+	case "students":
+		i.Tone = "friendly"
+	case "experts", "professionals":
+		i.Tone = "professional"
+	}
+	if has("components comparison sequence cycle timeline", structure) {
+		i.Visual = "diagram"
+	}
+	return i
+}

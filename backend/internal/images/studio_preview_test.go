@@ -77,4 +77,19 @@ func TestIntegrationPreviewBeforeApproval(t *testing.T) {
 	if !approved.Crowded || approved.Plans[0].Selection != edited.Plans[0].Selection {
 		t.Fatal("approval changed recommendation")
 	}
+
+	r = chi.NewRouter()
+	h.ContentRoutes(r, db, nil, false)
+	raw := "Kỹ sư phần mềm\n\nCông cụ:\n- Git\n- Docker\n\nMôi trường:\n- Startup"
+	request := map[string]any{"version": snap.Version, "input": contentInput{Prompt: raw, Language: "vi"}}
+	call("POST", "/import", request, 200, &snap)
+	if snap.Approved || len(snap.Draft.Sections) != 2 || snap.Draft.Sections[0].Items[1].Label != "Docker" {
+		t.Fatalf("invalid import: %+v", snap)
+	}
+	call("POST", "/import", request, 409, nil)
+	opts["version"] = snap.Version
+	call("POST", "/plans", opts, 200, &before)
+	call("POST", "/approve", map[string]any{"version": snap.Version, "draft": snap.Draft}, 200, &snap)
+	request["version"] = snap.Version
+	call("POST", "/analyze", request, 502, nil) // manual draft must not be a cache hit for Gemini
 }

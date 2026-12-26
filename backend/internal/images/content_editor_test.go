@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"infocraft.local/api/internal/designplanner"
 )
 
 type editorialTransport func(*http.Request) (*http.Response, error)
@@ -18,9 +16,7 @@ func (f editorialTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestContentEditorSingleCall(t *testing.T) {
 	in := contentInput{Prompt: "Software engineer", Language: "vi"}
-	draft := mockContent(in)
-	draft.Title = "Kỹ sư phần mềm"
-	draft.LayoutCandidates = []designplanner.Candidate{{ID: "bento-grid"}, {ID: "invalid"}}
+	draft := map[string]any{"title": "Kỹ sư phần mềm", "audience": "Sinh viên", "goal": "Tìm hiểu nghề", "structure": "overview", "domain": "career", "reader": "students", "purpose": "career_overview", "sections": []any{map[string]any{"heading": "Công cụ", "kind": "list", "items": []any{map[string]string{"label": "Git", "origin": "ai"}}}}, "missing": []string{}}
 	for _, tc := range []struct {
 		name, stop string
 		status     int
@@ -39,8 +35,11 @@ func TestContentEditorSingleCall(t *testing.T) {
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.System == nil || req.Config["responseJsonSchema"] == nil || req.Config["thinkingConfig"] == nil || !strings.Contains(req.Contents[0].Parts[0].Text, in.Prompt) {
 					t.Fatal("missing instructions or schema")
 				}
-				if !strings.Contains(req.System.Parts[0].Text, "Best For:") || !strings.Contains(req.System.Parts[0].Text, "linear-progression |") {
-					t.Fatal("missing Markdown catalog in single analysis")
+				body, _ := json.Marshal(req)
+				for _, token := range []string{"Best For:", "layoutCandidates", "styleCandidates", "designIntent", "palette", "hero", "visual", "icon_grid", "aspect", "linear-progression"} {
+					if strings.Contains(string(body), token) {
+						t.Errorf("design leaked to Gemini: %s", token)
+					}
 				}
 				raw, _ := json.Marshal(draft)
 				if tc.name == "broken" {
@@ -51,7 +50,7 @@ func TestContentEditorSingleCall(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(reply))}, nil
 			})}
 			got, err := NewGeminiEnhancer(GeminiConfig{APIKey: "test", HTTPClient: client}).analyzeContent(context.Background(), in)
-			if calls != 1 || (err == nil) != tc.ok || tc.ok && (got.Title != draft.Title || len(got.LayoutCandidates) != 1 || got.LayoutCandidates[0].ID != "bento-grid") {
+			if calls != 1 || (err == nil) != tc.ok || tc.ok && (got.Title != "Kỹ sư phần mềm" || got.Intent == nil || got.Intent.Domain != "career" || got.Sections[0].Items[0].Label != "Git") {
 				t.Fatalf("calls=%d err=%v", calls, err)
 			}
 		})

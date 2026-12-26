@@ -20,6 +20,7 @@ import (
 var editorialInstructions string
 
 type contentInput struct {
+	Manual     bool   `json:"manual,omitempty"`
 	Prompt     string `json:"prompt"`
 	Source     string `json:"source"`
 	Language   string `json:"language"`
@@ -68,16 +69,14 @@ func (in contentInput) suggestedCopy() copyRange {
 }
 
 type contentDraft struct {
-	LayoutCandidates []designplanner.Candidate `json:"layoutCandidates,omitempty"`
-	StyleCandidates  []designplanner.Candidate `json:"styleCandidates,omitempty"`
-	Intent           *designplanner.Intent     `json:"designIntent,omitempty"`
-	Title            string                    `json:"title"`
-	Subtitle         string                    `json:"subtitle"`
-	Audience         string                    `json:"audience"`
-	Goal             string                    `json:"goal"`
-	Hero             string                    `json:"hero"`
-	Sections         []contentSection          `json:"sections"`
-	Missing          []string                  `json:"missing"`
+	Intent   *designplanner.Intent `json:"designIntent,omitempty"`
+	Title    string                `json:"title"`
+	Subtitle string                `json:"subtitle"`
+	Audience string                `json:"audience"`
+	Goal     string                `json:"goal"`
+	Hero     string                `json:"hero"`
+	Sections []contentSection      `json:"sections"`
+	Missing  []string              `json:"missing"`
 }
 type contentSection struct {
 	Relationship string        `json:"relationship,omitempty"`
@@ -118,20 +117,19 @@ func editorialSchema(in contentInput) map[string]any {
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
 		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Usually omit this field. Include a compact phrase for a mechanism, example, result or concrete distinction that the label cannot convey."},
+		"description": schema{"type": "string", "description": "Explain how, why or with which concrete result. Keep named examples, units and conditions. Omit only when the label is self-explanatory."},
 		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
 	})
 	// JSON may omit an explanation. Go still serializes a string for the Studio editor.
 	item["required"] = []string{"label", "origin", "quote"}
-	intent := schema{}
-	for key, values := range designplanner.Vocabulary {
-		intent[key] = schema{"type": "string", "enum": strings.Fields(values)}
+	taxonomy := func(key string) schema {
+		return schema{"type": "string", "enum": strings.Fields(designplanner.Vocabulary[key])}
 	}
 	section := object(schema{
 		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
-		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": sectionKinds}, "visual": schema{"type": "string", "description": "A drawable object or action without lettering."}, "items": array(item)})
+		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": []string{"definition", "list", "process", "comparison"}}, "items": array(item)})
 	sections := array(section)
-	sections["description"] = "One section per reader question, shared comparison criterion or requested period. Keep explicit deliverables. Preserve sparse evidence without padding. Use at most 10 groups."
+	sections["description"] = "Cover each distinct reader question once. For a profession cover work, skills, tools, workplaces and progression. For a degree include courses, skills, a student project and occupations. For a learning schedule give each period its own activity and demonstrable deliverable. Explicit scope takes priority. Use at most 10 groups."
 
 	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
@@ -152,12 +150,11 @@ func editorialSchema(in contentInput) map[string]any {
 	} else if in.SourceOnly {
 		fields["origin"].(schema)["enum"] = []string{"source"}
 	}
-	candidates := func(ids []string) schema {
-		a := array(object(schema{"id": schema{"type": "string", "enum": ids}, "reason": str}))
-		a["maxItems"] = 3
-		return a
-	}
-	return object(schema{"layoutCandidates": candidates(layoutIDs), "styleCandidates": candidates(styleIDs), "designIntent": object(intent), "title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."}, "hero": str, "goal": schema{"type": "string", "description": "The practical question this page answers, including all required angles."}, "audience": str, "sections": sections, "missing": array(str)})
+	result := object(schema{
+		"structure": taxonomy("structure"), "domain": taxonomy("domain"), "reader": taxonomy("audience"), "purpose": taxonomy("purpose"),
+		"title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."}, "goal": schema{"type": "string", "description": "State the concrete learning objective and list each question or period the sections will cover. A field of study needs actual courses, student work and job options. On a learning timeline enumerate one outcome per requested period."}, "audience": str, "sections": sections, "missing": array(str)})
+	result["propertyOrdering"] = []string{"title", "audience", "goal", "structure", "subtitle", "sections", "missing", "domain", "reader", "purpose"}
+	return result
 }
 
 func (in contentInput) valid() bool {
@@ -235,10 +232,10 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if g == nil {
 		return contentDraft{}, ErrGeminiKeyMissing
 	}
-	input, err := json.Marshal(struct {
-		contentInput
-		Range copyRange `json:"suggestedCharacters"`
-	}{in, in.suggestedCopy()})
+	// Send editorial inputs only. Canvas dimensions stay local.
+	input, err := json.Marshal(map[string]any{
+		"prompt": in.Prompt, "source": in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
+	})
 	if err != nil {
 		return contentDraft{}, err
 	}
@@ -252,14 +249,36 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if err != nil {
 		return contentDraft{}, err
 	}
-	var draft contentDraft
+	// Decode into a separate wire type so the model cannot set presentation
+	// fields, hidden flags or recommendations, even in an off-schema response.
+	var copy struct {
+		Title, Subtitle, Audience, Goal, Structure, Domain, Reader, Purpose string
+		Missing                                                             []string
+		Sections                                                            []struct {
+			Heading, Kind, Relationship, Priority string
+			Items                                 []struct{ Label, Description, Origin, Quote string }
+		}
+	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&draft) != nil || decoder.Decode(new(any)) != io.EOF || !draft.valid(in, true) {
+	if decoder.Decode(&copy) != nil || decoder.Decode(new(any)) != io.EOF || copy.Sections == nil {
+		return contentDraft{}, errors.New("invalid editorial response")
+	}
+	intent := designplanner.ContentIntent(copy.Structure, copy.Domain, copy.Reader, copy.Purpose)
+	draft := contentDraft{Title: copy.Title, Subtitle: copy.Subtitle, Audience: copy.Audience, Goal: copy.Goal, Intent: &intent, Missing: copy.Missing, Sections: []contentSection{}}
+	for _, s := range copy.Sections {
+		if s.Items == nil || s.Kind == "icon_grid" {
+			return contentDraft{}, errors.New("invalid content group")
+		}
+		group := contentSection{Heading: s.Heading, Kind: s.Kind, Relationship: s.Relationship, Priority: s.Priority, Items: []contentItem{}}
+		for _, v := range s.Items {
+			group.Items = append(group.Items, contentItem{Label: v.Label, Description: v.Description, Origin: v.Origin, Quote: v.Quote})
+		}
+		draft.Sections = append(draft.Sections, group)
+	}
+	if !draft.valid(in, true) {
 		return contentDraft{}, errors.New("invalid content draft")
 	}
-	draft.LayoutCandidates = filterCandidates(draft.LayoutCandidates, layoutIDs)
-	draft.StyleCandidates = filterCandidates(draft.StyleCandidates, styleIDs)
 	return draft, nil
 }
 

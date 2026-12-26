@@ -34,15 +34,16 @@ func TestCompatibilityMatrix(t *testing.T) {
 		}
 	}
 }
-func TestAdvisorySuggestions(t *testing.T) {
-	in := Input{Intent: Intent{Structure: "sequence"}, Groups: []Group{{Kind: "list"}, {Kind: "list"}, {Kind: "list"}}, LayoutCandidates: []Candidate{{ID: "dashboard"}}}
+func TestBestForIsLocalAndAdvisory(t *testing.T) {
+	if layoutTerms["linear-progression"].bonus("sequence") != 8 || styleTerms["hand-drawn-edu"].bonus("students") != 8 || indexBestFor("business").bonus("sin") != 0 {
+		t.Fatal("Markdown Best For terms")
+	}
+	in := Input{Intent: ContentIntent("sequence", "education", "students", "instructions"), Groups: []Group{{Kind: "process"}, {Kind: "process"}, {Kind: "process"}}}
 	if got := Recommend(in, true)[0]; got.LayoutID != "linear-progression" {
 		t.Fatal(got)
 	}
-	a := Compose(in, layouts.Selection{LayoutID: "bento-grid"})
-	in.LayoutCandidates = []Candidate{{ID: "bento-grid"}}
-	b := Compose(in, a.Selection)
-	if b.Scores.ContentLayout != a.Scores.ContentLayout+8 {
-		t.Fatal(a, b)
+	sel := layouts.Selection{LayoutID: "bento-grid", StyleID: "claymation"}
+	if Compose(in, sel).Selection != sel {
+		t.Fatal("changed locked pair")
 	}
 }

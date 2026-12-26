@@ -45,6 +45,7 @@ func (h *Handler) ContentRoutes(r chi.Router, pool *pgxpool.Pool, editor *Gemini
 	r.Get(base, h.studio.handle("read"))
 	r.Post(base+"/plans", h.studio.handle("plans"))
 	r.Post(base+"/analyze", h.studio.handle("analyze"))
+	r.Post(base+"/import", h.studio.handle("import"))
 	r.Put(base, h.studio.handle("save"))
 	r.Post(base+"/approve", h.studio.handle("approve"))
 }
@@ -162,8 +163,9 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			httpapi.JSON(w, 200, designplanner.Preview(in, s.styles, options.Selection))
 			return
 		}
-		if action == "analyze" {
+		if action == "analyze" || action == "import" {
 			in := req.Input
+			in.Manual = action == "import" || in.SourceOnly
 			in.Prompt = strings.TrimSpace(in.Prompt)
 			in.Source = strings.TrimSpace(in.Source)
 			if !in.valid() {
@@ -175,7 +177,9 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 				return
 			}
 			snap.Input = in
-			if s.mock {
+			if in.Manual {
+				snap.Draft = importCopy(in)
+			} else if s.mock {
 				snap.Draft = mockContent(in)
 			} else {
 				snap.Draft, err = s.editor.analyzeContent(ctx, in)
@@ -193,6 +197,10 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 		}
 		snap.Approved = action == "approve"
 		if !snap.Draft.valid(snap.Input, action != "save") {
+			if snap.Input.Manual && action == "import" {
+				httpapi.Error(w, 422, "import_too_large", "Check the text. Import at most 10 groups and 48 items.")
+				return
+			}
 			httpapi.Error(w, 422, "invalid_draft", "Check the title, item lengths and source excerpts.")
 			return
 		}
