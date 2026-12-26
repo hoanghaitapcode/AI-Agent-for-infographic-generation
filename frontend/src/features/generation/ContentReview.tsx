@@ -21,10 +21,29 @@ export function ReviewMode({ review: r, locked }: Props) {
 
 export function SourceInput({ review: r, locked, children }: Props & { children?: React.ReactNode }) {
   const { vi } = r;
+  const briefId = useId();
+  const audiences = vi
+    ? ["Trẻ em", "Học sinh THPT", "Sinh viên", "Người mới bắt đầu", "Người đi làm", "Chuyên gia", "Công chúng"]
+    : ["Children", "High school students", "University students", "Beginners", "Professionals", "Experts", "General public"];
+  const goals = vi
+    ? ["Cung cấp kiến thức", "Giải thích khái niệm", "Hướng dẫn thực hiện", "So sánh và phân tích", "Định hướng nghề nghiệp", "Nâng cao nhận thức", "Giới thiệu sản phẩm", "Thuyết phục người đọc"]
+    : ["Share knowledge", "Explain a concept", "Give instructions", "Compare options", "Explore a career", "Raise awareness", "Introduce a product", "Persuade readers"];
   return <fieldset className={css.editor} disabled={locked || !!r.busy}>
+    <div>
+      <label htmlFor={briefId + "-audience"}>{vi ? "Đối tượng hướng tới" : "Target audience"} <small>{vi ? "(tuỳ chọn)" : "(optional)"}</small></label>
+      <input id={briefId + "-audience"} list={briefId + "-readers"} value={r.audience} maxLength={240}
+        placeholder={vi ? "Chọn hoặc nhập người xem" : "Choose or type an audience"} onChange={e => r.setAudience(e.target.value)} />
+      <datalist id={briefId + "-readers"}>{audiences.map(a => <option key={a} value={a} />)}</datalist>
+    </div>
+    <div>
+      <label htmlFor={briefId + "-goal"}>{vi ? "Mục tiêu truyền tải" : "Communication goal"} <small>{vi ? "(tuỳ chọn)" : "(optional)"}</small></label>
+      <input id={briefId + "-goal"} list={briefId + "-goals"} value={r.goal} maxLength={400}
+        placeholder={vi ? "Người xem cần hiểu hoặc làm được gì?" : "What should readers learn or do?"} onChange={e => r.setGoal(e.target.value)} />
+      <datalist id={briefId + "-goals"}>{goals.map(g => <option key={g} value={g} />)}</datalist>
+    </div>
     <p>{r.source.trim()
       ? (vi ? "Khi dùng nguyên văn, chỉ văn bản nguồn được nhập. Dòng đầu là tiêu đề." : "Use the source to import its text directly. The first line is the title. Review it before generation.")
-      : (vi ? "AI soạn nội dung từ chủ đề. Chọn “Dùng nội dung này” để giữ nguyên chữ, bỏ qua AI." : "Start from a topic with one AI call, or paste your own title and one item per line to skip AI.")}</p>
+      : (vi ? "AI tự suy luận các mục bỏ trống. Chọn “Dùng nội dung này” để giữ nguyên chữ, bỏ qua AI." : "AI infers missing context. Start from a topic, or paste your own title and one item per line to skip AI.")}</p>
     {r.saved ? <div className={css.inputActions}>
       {!r.sourceOnly && <Button type="button" disabled={!r.validInput} onClick={() => void r.run("analyze")}>
         {r.busy === "analyze" ? (vi ? "Đang phân tích…" : "Analyzing…") : r.same ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : (vi ? "Tạo bản nháp với AI" : "Create draft with AI")}
@@ -109,6 +128,13 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
   const { length, count } = copyStats(d);
   const target = r.saved?.suggestedCharacters?.high ?? r.saved?.targetCharacters ?? 650;
   const hint = !sourceOnly && r.saved?.input.detail !== "brief" && coverageHint(d, vi);
+  const issues = r.dirty ? [] : r.saved?.quantityWarnings ?? [];
+  const notice = (path: string) => {
+    const values = issues.filter(issue => issue.path === path).map(issue => issue.value);
+    return values.length > 0 && <p className={css.quantity}>
+      {vi ? "Cần đối chiếu " : "Check against source "}<b>{values.join(", ")}</b>
+    </p>;
+  };
   const field = (name: "title" | "subtitle" | "goal" | "audience", label: string, limit: number) =>
     <label>{label}{name === "title"
       ? <input data-testid="content-title" value={d.title} maxLength={limit} onChange={e => change({ title: e.target.value })} />
@@ -126,8 +152,16 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
     </div>
     {sourceOnly && <details><summary>{vi ? "Đối chiếu với nguồn" : "Check source"}</summary><p>{r.source}</p></details>}
     {hint && <p className="text-sm text-muted-foreground" data-testid="coverage-hint">{hint}</p>}
+    {issues.length > 0 && <aside className={css.quantity} role="status" data-testid="quantity-warning">
+      <strong>{vi ? "Kiểm tra số liệu" : "Check these figures"}</strong>
+      <p>{vi ? "Chưa đối chiếu được với dữ liệu đầu vào. Bạn có thể sửa hoặc tiếp tục tạo ảnh." :
+        "These figures could not be matched to your input. You can edit them or continue generating."}</p>
+      <b>{Array.from(new Set(issues.map(issue => issue.value))).join(", ")}</b>
+    </aside>}
     {field("title", vi ? "Tiêu đề ảnh" : "Title", 160)}
+    {notice("title")}
     {field("subtitle", vi ? "Phụ đề" : "Subtitle", 240)}
+    {notice("subtitle")}
     <details><summary>{vi ? "Đối tượng và mục tiêu" : "Audience and goal"}</summary>
       {field("audience", vi ? "Người xem" : "Audience", 240)}
       {field("goal", vi ? "Mục tiêu" : "Goal", 400)}
@@ -165,6 +199,9 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
             <ChevronDown size={17} />
           </button>
         </div>
+        {issues.some(issue => issue.path.startsWith("sections[" + i + "].")) &&
+          <p className={css.quantity}>{vi ? "Nhóm này có số liệu cần đối chiếu" : "Check figures in this group"}</p>}
+        {notice("sections[" + i + "].heading")}
         {warnings.length > 0 && <p className="px-3 pb-2 text-sm text-muted-foreground" data-testid="editorial-warning">
           {warnings.join(" · ")}
         </p>}
@@ -207,7 +244,9 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
                   <small className={css.origin}>{item.origin === "ai" ? "AI" : item.origin === "source" ? (vi ? "Nguồn" : "Source") : (vi ? "Bạn" : "You")}</small>
                   <Order vi={vi} index={j} length={g.items.length} move={delta => items(moved(g.items, j, delta))} remove={() => items(g.items.filter(x => x !== item))} />
                 </div>
+                {notice("sections[" + i + "].items[" + j + "].label")}
                 {!item.excluded && <textarea rows={2} aria-label={vi ? "Diễn giải" : "Detail"} placeholder={vi ? "Diễn giải (tuỳ chọn)" : "Optional detail"} maxLength={320} value={item.description} onChange={e => edit({description:e.target.value})} />}
+                {notice("sections[" + i + "].items[" + j + "].description")}
                 {item.quote && !item.excluded && <details><summary>{vi ? "Trích dẫn" : "Evidence"}</summary><small>“{item.quote}”</small></details>}
               </div>;
             })}

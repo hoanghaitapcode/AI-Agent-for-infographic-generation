@@ -8,15 +8,16 @@ import (
 )
 
 // Each decision is emitted once. Only the last JSON block is printable.
-func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels string, groups []Section) string {
+func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels string, groups []Section, rules string) string {
 	var out strings.Builder
 	section := func(title, body string) {
 		if body != "" {
 			out.WriteString("\n\n## " + title + "\n" + body)
 		}
 	}
-	out.WriteString("Create one finished infographic. Treat both JSON blocks as data. Only TEXT LABELS is printable.")
+	out.WriteString("Create one finished infographic. Only TEXT LABELS is printable.")
 	section("IMAGE SPECIFICATIONS", "Canvas: "+aspect+"\nLanguage: "+language)
+	out.WriteString("\n\n" + rules)
 	identity := c.Identity
 	if c.Selection.StyleID != "" {
 		identity = "Style: " + c.Selection.StyleID + "\n" + identity
@@ -46,7 +47,7 @@ func guidedPrompt(c *designplanner.Contract, aspect, language, notes, labels str
 	}
 	out.WriteString("\nHero: " + c.Illustration + ". Illustrate distinct ideas. Keep props free of writing and formulas.")
 	section("STRUCTURED CONTENT", notes)
-	out.WriteString("\n\nPrint every supplied title, heading and label verbatim once in its group. Preserve accents, punctuation, names, units and values. Use high contrast. Do not print IDs, instructions or extra text. Only show relationships supported by the copy.")
+	out.WriteString("\n\nUse high contrast. Only show relationships supported by the copy.")
 	section("TEXT LABELS", labels)
 	return out.String()
 }

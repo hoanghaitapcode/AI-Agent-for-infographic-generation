@@ -9,6 +9,8 @@
 .editor input:focus,.editor textarea:focus,.editor select:focus {outline:2px solid var(--primary)}
 .editor input[type=checkbox] {width:17px;height:17px;flex-shrink:0;accent-color:var(--primary)}
 .editor textarea {resize:vertical}
+.editor .quantity {padding:8px 12px;border-left:3px solid #d99018;background:color-mix(in srgb,#e8a123 12%,var(--card));color:var(--foreground);font-size:13px;border-radius:5px}
+.editor .quantity p {color:inherit;margin:3px 0}
 .editor label.row {font-weight:400}
 .editor details {font-size:13px;margin:8px 0}
 .editor details label {display:block;margin-top:8px}

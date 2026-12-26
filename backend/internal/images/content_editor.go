@@ -20,6 +20,8 @@ import (
 var editorialInstructions string
 
 type contentInput struct {
+	Audience   string `json:"audience,omitempty"`
+	Goal       string `json:"goal,omitempty"`
 	Manual     bool   `json:"manual,omitempty"`
 	Prompt     string `json:"prompt"`
 	Source     string `json:"source"`
@@ -129,7 +131,7 @@ func editorialSchema(in contentInput) map[string]any {
 		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
 		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": []string{"definition", "list", "process", "comparison"}}, "items": array(item)})
 	sections := array(section)
-	sections["description"] = "Cover each distinct reader question once. For a profession cover work, skills, tools, workplaces and progression. For a degree include courses, skills, a student project and occupations. For a learning schedule give each period its own activity and demonstrable deliverable. Explicit scope takes priority. Use at most 10 groups."
+	sections["description"] = "At most 10 groups."
 
 	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
@@ -152,13 +154,17 @@ func editorialSchema(in contentInput) map[string]any {
 	}
 	result := object(schema{
 		"structure": taxonomy("structure"), "domain": taxonomy("domain"), "reader": taxonomy("audience"), "purpose": taxonomy("purpose"),
-		"title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."}, "goal": schema{"type": "string", "description": "State the concrete learning objective and list each question or period the sections will cover. A field of study needs actual courses, student work and job options. On a learning timeline enumerate one outcome per requested period."}, "audience": str, "sections": sections, "missing": array(str)})
+		"title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."}, "goal": schema{"type": "string", "description": "The reader outcome in one sentence."}, "audience": str, "sections": sections, "missing": array(str)})
 	result["propertyOrdering"] = []string{"title", "audience", "goal", "structure", "subtitle", "sections", "missing", "domain", "reader", "purpose"}
 	return result
 }
 
+func fits(s string, n int) bool {
+	return s == "" || (promptpipeline.ValidSource(s) && utf8.RuneCountInString(s) <= n)
+}
+
 func (in contentInput) valid() bool {
-	return slices.Contains([]string{"", "brief", "standard", "detailed"}, in.Detail) &&
+	return fits(in.Audience, 240) && fits(in.Goal, 400) && slices.Contains([]string{"", "brief", "standard", "detailed"}, in.Detail) &&
 		slices.Contains([]string{"", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2.35:1"}, in.Aspect) &&
 		(in.Source == "" || promptpipeline.ValidSource(in.Source)) &&
 		(in.Prompt == "" || promptpipeline.ValidSource(in.Prompt)) &&
@@ -168,9 +174,6 @@ func (in contentInput) valid() bool {
 }
 
 func (d contentDraft) valid(in contentInput, final bool) bool {
-	fits := func(s string, n int) bool {
-		return s == "" || (promptpipeline.ValidSource(s) && utf8.RuneCountInString(s) <= n)
-	}
 	printable := func(s string, n int) bool { return fits(s, n) && (!in.SourceOnly || strings.Contains(in.Source, s)) }
 	if d.Intent != nil && !d.Intent.Valid() {
 		return false
@@ -232,23 +235,31 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 	if g == nil {
 		return contentDraft{}, ErrGeminiKeyMissing
 	}
-	// Send editorial inputs only. Canvas dimensions stay local.
-	input, err := json.Marshal(map[string]any{
-		"prompt": in.Prompt, "source": in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
-	})
+	raw, err := g.requestEditorialJSON(ctx, in, in.editorialSystem(), editorialSchema(in))
 	if err != nil {
 		return contentDraft{}, err
 	}
-	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": editorialSchema(in), "maxOutputTokens": 8192}
+	return decodeContentDraft(in, raw)
+}
+
+func (g *GeminiEnhancer) requestEditorialJSON(ctx context.Context, in contentInput, system string, schema map[string]any) (string, error) {
+	// Send editorial inputs only. Canvas dimensions stay local.
+	input, err := json.Marshal(map[string]any{
+		"audience": in.Audience, "goal": in.Goal, "prompt": in.Prompt, "source": in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
+	})
+	if err != nil {
+		return "", err
+	}
+	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": schema, "maxOutputTokens": 8192}
 	if strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
 	editor := *g
 	editor.cfg.HTTPClient = g.editorialClient
-	raw, err := editor.structuredJSON(ctx, in.editorialSystem(), string(input), config)
-	if err != nil {
-		return contentDraft{}, err
-	}
+	return editor.structuredJSON(ctx, system, string(input), config)
+}
+
+func decodeContentDraft(in contentInput, raw string) (contentDraft, error) {
 	// Decode into a separate wire type so the model cannot set presentation
 	// fields, hidden flags or recommendations, even in an off-schema response.
 	var copy struct {
@@ -276,10 +287,21 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 		}
 		draft.Sections = append(draft.Sections, group)
 	}
+	in.applyBrief(&draft)
 	if !draft.valid(in, true) {
 		return contentDraft{}, errors.New("invalid content draft")
 	}
 	return draft, nil
+}
+
+// Preserve explicit context while keeping model inferences for omitted fields.
+func (in contentInput) applyBrief(d *contentDraft) {
+	if in.Audience != "" {
+		d.Audience = in.Audience
+	}
+	if in.Goal != "" {
+		d.Goal = in.Goal
+	}
 }
 
 // Local providers use input excerpts so the review path works without Gemini.
@@ -297,5 +319,5 @@ func mockContent(in contentInput) contentDraft {
 		items = append(items, contentItem{Label: label, Origin: origin, Quote: label})
 	}
 	title := string([]rune(text)[:min(80, utf8.RuneCountInString(text))])
-	return contentDraft{Title: title, Sections: []contentSection{{Kind: "list", Items: items}}, Missing: []string{}}
+	return contentDraft{Audience: in.Audience, Goal: in.Goal, Title: title, Sections: []contentSection{{Kind: "list", Items: items}}, Missing: []string{}}
 }

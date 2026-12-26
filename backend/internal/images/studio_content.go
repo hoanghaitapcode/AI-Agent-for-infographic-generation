@@ -32,9 +32,10 @@ type contentSnapshot struct {
 func (s contentSnapshot) respond(w http.ResponseWriter) {
 	httpapi.JSON(w, 200, struct {
 		contentSnapshot
-		Target int       `json:"targetCharacters"`
-		Range  copyRange `json:"suggestedCharacters"`
-	}{s, s.Input.copyTarget(), s.Input.suggestedCopy()})
+		Target   int               `json:"targetCharacters"`
+		Range    copyRange         `json:"suggestedCharacters"`
+		Warnings []quantityWarning `json:"quantityWarnings,omitempty"`
+	}{s, s.Input.copyTarget(), s.Input.suggestedCopy(), s.quantityWarnings()})
 }
 
 type contentScope struct{ owner, project, artifact string }
@@ -166,6 +167,8 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 		if action == "analyze" || action == "import" {
 			in := req.Input
 			in.Manual = action == "import" || in.SourceOnly
+			in.Audience = strings.TrimSpace(in.Audience)
+			in.Goal = strings.TrimSpace(in.Goal)
 			in.Prompt = strings.TrimSpace(in.Prompt)
 			in.Source = strings.TrimSpace(in.Source)
 			if !in.valid() {

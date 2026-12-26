@@ -20,7 +20,7 @@ func TestGuidedCopyAcrossDesigns(t *testing.T) {
 			text, err := promptpipeline.CompilePrompt(sel, "16:9", d)
 			_, labels, ok := strings.Cut(text, "## TEXT LABELS")
 			palette := map[string]string{"corporate-memphis": "#162849", "claymation": "#279D99", "hand-drawn-edu": "#183858"}
-			if err != nil || !ok || strings.Contains(text, "private") || strings.Count(text, "12 hồ sơ") != 1 || strings.Count(text, "## VISUAL IDENTITY") != 1 || !strings.Contains(text, palette[style]) || strings.Contains(text, "Minimal text") {
+			if err != nil || !ok || strings.Count(text, "Keep the source meaning intact") != 1 || strings.Contains(text, "private") || strings.Count(text, "12 hồ sơ") != 1 || strings.Count(text, "## VISUAL IDENTITY") != 1 || !strings.Contains(text, palette[style]) || strings.Contains(text, "Minimal text") {
 				t.Fatalf("bad prompt for %+v: %v", sel, err)
 			}
 			if first != "" && first != labels {
@@ -73,7 +73,7 @@ func TestMixedDescriptionsAfterExclusions(t *testing.T) {
 	p.Blocks[0].Presentation = "parallel entries"
 	design.Contract = p.Contract(in.Intent)
 	prompt, err := promptpipeline.CompilePrompt(p.Selection, "16:9", design)
-	if err != nil || !strings.Contains(prompt, "2+3") || strings.Contains(prompt, "hidden") || strings.Count(prompt, "## ") != 6 || strings.Join(design.StructuredContent.Sections[1].TextLabels, " ") != "one two context three" {
+	if err != nil || !strings.Contains(prompt, "2+3") || strings.Contains(prompt, "hidden") || strings.Count(prompt, "## ") != 8 || strings.Count(prompt, "## TEXT REQUIREMENTS") != 1 || strings.Join(design.StructuredContent.Sections[1].TextLabels, " ") != "one two context three" {
 		t.Fatal(p)
 	}
 }

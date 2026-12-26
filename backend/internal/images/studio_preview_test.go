@@ -40,6 +40,17 @@ func TestIntegrationPreviewBeforeApproval(t *testing.T) {
 	}
 	var snap contentSnapshot
 	call("POST", "/analyze", map[string]any{"input": contentInput{Prompt: "Bốn mùa trong năm", Language: "vi", Detail: "standard"}}, 200, &snap)
+	brief := snap.Input
+	brief.Audience = "Học sinh"
+	brief.Goal = "Nhận biết các mùa"
+	oldVersion := snap.Version
+	call("POST", "/analyze", map[string]any{"version": snap.Version, "input": brief}, 200, &snap)
+	if snap.Version <= oldVersion || snap.Draft.Audience != brief.Audience || snap.Draft.Goal != brief.Goal {
+		t.Fatal("new brief reused stale content")
+	}
+	invalid := brief
+	invalid.Goal = strings.Repeat("á", 401)
+	call("POST", "/analyze", map[string]any{"version": snap.Version, "input": invalid}, 400, nil)
 	opts := map[string]any{"version": snap.Version, "options": map[string]string{"size": "2560x1088", "styleId": "claymation"}}
 	type preview struct {
 		Aspect  string
@@ -81,15 +92,29 @@ func TestIntegrationPreviewBeforeApproval(t *testing.T) {
 	r = chi.NewRouter()
 	h.ContentRoutes(r, db, nil, false)
 	raw := "Kỹ sư phần mềm\n\nCông cụ:\n- Git\n- Docker\n\nMôi trường:\n- Startup"
-	request := map[string]any{"version": snap.Version, "input": contentInput{Prompt: raw, Language: "vi"}}
+	request := map[string]any{"version": snap.Version, "input": contentInput{Prompt: raw, Language: "vi", Audience: "Sinh viên", Goal: "Chọn nghề"}}
 	call("POST", "/import", request, 200, &snap)
-	if snap.Approved || len(snap.Draft.Sections) != 2 || snap.Draft.Sections[0].Items[1].Label != "Docker" {
+	if snap.Draft.Audience != "Sinh viên" || snap.Draft.Goal != "Chọn nghề" || snap.Approved || len(snap.Draft.Sections) != 2 || snap.Draft.Sections[0].Items[1].Label != "Docker" {
 		t.Fatalf("invalid import: %+v", snap)
 	}
 	call("POST", "/import", request, 409, nil)
 	opts["version"] = snap.Version
 	call("POST", "/plans", opts, 200, &before)
 	call("POST", "/approve", map[string]any{"version": snap.Version, "draft": snap.Draft}, 200, &snap)
-	request["version"] = snap.Version
+	snap.Draft.Title = "Kỹ sư phần mềm 70%"
+	var withIssues struct {
+		contentSnapshot
+		Warnings []quantityWarning `json:"quantityWarnings"`
+	}
+	call("POST", "/approve", map[string]any{"version": snap.Version, "draft": snap.Draft}, 200, &withIssues)
+	if !withIssues.Approved || len(withIssues.Warnings) != 1 {
+		t.Fatal("warning must not prevent approval")
+	}
+	withIssues.Warnings = nil
+	call("GET", "", nil, 200, &withIssues)
+	if len(withIssues.Warnings) != 1 || withIssues.Warnings[0].Path != "title" {
+		t.Fatal("reopen lost warning")
+	}
+	request["version"] = withIssues.Version
 	call("POST", "/analyze", request, 502, nil) // manual draft must not be a cache hit for Gemini
 }

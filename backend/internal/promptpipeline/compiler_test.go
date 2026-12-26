@@ -50,6 +50,9 @@ func TestCompilerMatrix(t *testing.T) {
 					t.Fatalf("%+v length %d: lost or duplicated %q", option, characters, required[:min(len(required), 32)])
 				}
 			}
+			if strings.Count(prompt, "Keep the source meaning intact") != 1 || strings.Contains(prompt, "Minimal text, maximum visual") {
+				t.Fatalf("copy conflict for %+v", option)
+			}
 			if !utf8.ValidString(prompt) || strings.Contains(prompt, "[Layout:") || strings.Contains(prompt, "[Visual style:") {
 				t.Fatalf("%+v: invalid encoding or legacy prompt wrapping", option)
 			}

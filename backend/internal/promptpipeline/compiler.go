@@ -99,6 +99,10 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 	if aspectRatio == "" {
 		aspectRatio = "provider default"
 	}
+	tmpl, err := loadPromptTemplate()
+	if err != nil {
+		return "", err
+	}
 	if c := design.Contract; c != nil {
 		if c.Selection != selection || content.TextMode != "standard" || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
 			return "", ErrInvalidPromptDesign
@@ -108,11 +112,11 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 				return "", ErrInvalidPromptDesign
 			}
 		}
-		return guidedPrompt(c, aspectRatio, content.Language, string(structured), textLabels, content.Sections), nil
-	}
-	tmpl, err := loadPromptTemplate()
-	if err != nil {
-		return "", err
+		var rules strings.Builder
+		if err := tmpl.ExecuteTemplate(&rules, "renderRules", promptTemplateData{TextMode: content.TextMode}); err != nil {
+			return "", err
+		}
+		return guidedPrompt(c, aspectRatio, content.Language, string(structured), textLabels, content.Sections, strings.TrimSpace(rules.String())), nil
 	}
 	var result bytes.Buffer
 	layout := selection.LayoutGuidance()

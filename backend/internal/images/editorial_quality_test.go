@@ -6,8 +6,8 @@ import (
 )
 
 func TestEditorialContract(t *testing.T) {
-	for _, phrase := range []string{"degree", "workplaces", "cycle", "components", "one comparison group per shared criterion", "same named alternatives in the same order", "units", "sourceOnly"} {
-		if !strings.Contains(editorialInstructions, phrase) {
+	for _, phrase := range []string{"degree", "workplaces", "cycle", "components", "one comparison group per shared criterion", "same named alternatives in the same order", "unit", "sourceOnly"} {
+		if !strings.Contains((contentInput{}).editorialSystem(), phrase) {
 			t.Error(phrase)
 		}
 	}
@@ -74,6 +74,9 @@ func TestSingleEditorialPolicy(t *testing.T) {
 			if !strings.Contains(system, term) {
 				t.Errorf("%s missing %s", q, term)
 			}
+		}
+		if strings.Count(system, "Evidence for quantities") != 1 || strings.Contains(system, "recommendations") {
+			t.Fatal("expected shared evidence rules without design choices")
 		}
 		if strings.Contains(system, "Layout catalog") {
 			t.Fatal("catalog leaked")

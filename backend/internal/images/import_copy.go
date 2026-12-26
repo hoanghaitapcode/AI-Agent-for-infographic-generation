@@ -38,7 +38,7 @@ func importCopy(in contentInput) contentDraft {
 	if in.Source != "" {
 		raw, origin = in.Source, "source"
 	}
-	d := contentDraft{Sections: []contentSection{}, Missing: []string{}}
+	d := contentDraft{Audience: in.Audience, Goal: in.Goal, Sections: []contentSection{}, Missing: []string{}}
 	var current *contentSection
 	addGroup := func(heading string) {
 		d.Sections = append(d.Sections, contentSection{Kind: "list", Heading: heading, Items: []contentItem{}})

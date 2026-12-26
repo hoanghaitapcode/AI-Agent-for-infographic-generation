@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+
+	"infocraft.local/api/internal/promptpipeline/references"
 )
 
 var twoItems = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:hai|2|two) (?:ý|items|points)(?:[[:space:],.?!]|$)`)
@@ -26,7 +28,7 @@ func (in contentInput) requestedCounts() (groups, items int) {
 }
 
 func (in contentInput) editorialSystem() string {
-	return editorialInstructions + "\n" + in.pageBudget()
+	return references.ContentPrinciples() + "\n" + editorialInstructions + "\n" + in.pageBudget()
 }
 
 func (in contentInput) pageBudget() string {

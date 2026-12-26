@@ -18,11 +18,6 @@ learning objectives, following the source order when it matters. Distinguish:
 - preservedFacts: exact source excerpts relevant to that section. Their union
   must be exactly the analysis preservedFacts set, even in no-text mode.
 
-For a process, show the action and its link to the next step. For comparisons,
-keep each value attached to its subject and criterion. For statistics, retain
-the unit, context and any stated baseline. In a hierarchy, keep the parent and
-level clear. For a story, separate dialogue from scene and character cues.
-
 ## textMode
 
 - standard (default): supply a title and at least one heading, label or dialogue

@@ -16,6 +16,9 @@ func (f editorialTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestContentEditorSingleCall(t *testing.T) {
 	in := contentInput{Prompt: "Software engineer", Language: "vi"}
+	if err := json.Unmarshal([]byte(`{"audience":"Học sinh THPT","goal":"Chọn ngành phù hợp"}`), &in); err != nil {
+		t.Fatal(err)
+	}
 	draft := map[string]any{"title": "Kỹ sư phần mềm", "audience": "Sinh viên", "goal": "Tìm hiểu nghề", "structure": "overview", "domain": "career", "reader": "students", "purpose": "career_overview", "sections": []any{map[string]any{"heading": "Công cụ", "kind": "list", "items": []any{map[string]string{"label": "Git", "origin": "ai"}}}}, "missing": []string{}}
 	for _, tc := range []struct {
 		name, stop string
@@ -35,6 +38,10 @@ func TestContentEditorSingleCall(t *testing.T) {
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.System == nil || req.Config["responseJsonSchema"] == nil || req.Config["thinkingConfig"] == nil || !strings.Contains(req.Contents[0].Parts[0].Text, in.Prompt) {
 					t.Fatal("missing instructions or schema")
 				}
+				var brief map[string]any
+				if json.Unmarshal([]byte(req.Contents[0].Parts[0].Text), &brief) != nil || brief["audience"] != "Học sinh THPT" || brief["goal"] != "Chọn ngành phù hợp" {
+					t.Fatal("missing audience and goal in Gemini input")
+				}
 				body, _ := json.Marshal(req)
 				for _, token := range []string{"Best For:", "layoutCandidates", "styleCandidates", "designIntent", "palette", "hero", "visual", "icon_grid", "aspect", "linear-progression"} {
 					if strings.Contains(string(body), token) {
@@ -50,7 +57,7 @@ func TestContentEditorSingleCall(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(reply))}, nil
 			})}
 			got, err := NewGeminiEnhancer(GeminiConfig{APIKey: "test", HTTPClient: client}).analyzeContent(context.Background(), in)
-			if calls != 1 || (err == nil) != tc.ok || tc.ok && (got.Title != "Kỹ sư phần mềm" || got.Intent == nil || got.Intent.Domain != "career" || got.Sections[0].Items[0].Label != "Git") {
+			if calls != 1 || (err == nil) != tc.ok || tc.ok && (got.Audience != "Học sinh THPT" || got.Goal != "Chọn ngành phù hợp" || got.Title != "Kỹ sư phần mềm" || got.Intent == nil || got.Intent.Domain != "career" || got.Sections[0].Items[0].Label != "Git") {
 				t.Fatalf("calls=%d err=%v", calls, err)
 			}
 		})

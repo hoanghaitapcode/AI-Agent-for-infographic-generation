@@ -235,7 +235,7 @@ it.each(["analyze", "import"] as const)("guided: %s, preview and submit the appr
   const draft = {title:"Bốn mùa", subtitle:"", sections:[{heading:"Mùa xuân",kind:"list",visual:"",items:[{label:"Hoa",description:"",origin:"ai",quote:""}]}], missing:[]};
   const view = await setup(async req => {
     if (req.path.endsWith("/content")) return Response.json({version:0,draft:{}});
-    if (req.path.endsWith("/content/"+action)) return Response.json({version:1,input,draft,approved:false});
+    if (req.path.endsWith("/content/"+action)) return Response.json({version:1,input,draft,approved:false,quantityWarnings:[{path:"sections[0].items[0].description",value:"70%"}]});
     if (req.path.endsWith("/content/plans")) return Response.json({plans:[],profile:{structure:"overview"},selected:{blocks:[],reading:{level:"balanced"}}});
     if (req.path.endsWith("/content/approve")) return Response.json({version:2,input,draft,approved:true});
     return new Promise(()=>{});
@@ -243,10 +243,15 @@ it.each(["analyze", "import"] as const)("guided: %s, preview and submit the appr
   fireEvent.change(promptInput(),{target:{value:input.prompt}});
   fireEvent.click(screen.getByRole("button",{name:/Duyệt nội dung trước/}));
   await tick(0);
+  const brief = { audience: "Học sinh lớp 5", goal: "Phân biệt bốn mùa qua cây cối" };
+  fireEvent.change(screen.getByLabelText(/Đối tượng hướng tới/), {target:{value:brief.audience}});
+  fireEvent.change(screen.getByLabelText(/Mục tiêu truyền tải/), {target:{value:brief.goal}});
   fireEvent.click(screen.getByRole("button",{name:action === "import" ? /Dùng nội dung này/ : /Tạo bản nháp/}));
   await tick(0);
   await tick(300);
   const count=(suffix:string)=>view.calls.filter(req=>req.path.endsWith(suffix));
+  expect(screen.getByTestId("quantity-warning").textContent).toContain("70%");
+  expect(count("/content/" + action)[0].body).toMatchObject({input:brief});
   expect(count("/content/plans")).toHaveLength(1);
   expect(count("/content/approve")).toHaveLength(0);
   fireEvent.click(screen.getByTestId("content-generate"));

@@ -53,9 +53,8 @@ Modular grid layout with varied cell sizes, like a bento box.
 
 - Main title at top
 - Cell titles within each cell
-- Brief content per cell
-- Minimal text, maximum visual
-- CTA or summary in prominent cell
+- Keep each cell visually concise. Fit its supplied copy by adjusting space and imagery.
+- Give an existing CTA or summary a prominent cell when supplied.
 
 ## Guided Structure
 
