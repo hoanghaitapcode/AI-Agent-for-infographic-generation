@@ -6,13 +6,14 @@ const fs = require('node:fs')
 const path = require('node:path')
 const baseURL=process.env.STUDIO_TEST_URL
 if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(baseURL)) throw Error('Set STUDIO_TEST_URL to an isolated loopback Studio')
-const dst=path.resolve(__dirname,'../../output/quality/simplified/ui')
+const dst=path.resolve(__dirname,'../../output/quality/content-only/ui')
 fs.mkdirSync(dst,{recursive:true})
-async function run(){
+async function run(mode){
+ const direct=mode!=='topic'
  const browser=await chromium.launch({channel:'chrome',headless:true})
  const page=await browser.newPage({baseURL,viewport:{width:1440,height:960},reducedMotion:'reduce'})
- page.setDefaultTimeout(15000)
- const capture=async name=>page.screenshot({path:path.join(dst,name+'.png'),animations:'disabled'})
+ page.setDefaultTimeout(45000)
+ const capture=async name=>page.screenshot({path:path.join(dst,mode+'-'+name+'.png'),animations:'disabled'})
  const post=async(endpoint,data)=>{
    const res=await page.request.post('/api/v1/'+endpoint,{data,headers:{Origin:baseURL}})
    assert(res.ok(),endpoint+' '+res.status())
@@ -36,15 +37,23 @@ async function run(){
    const btn=name=>page.getByRole('button',{name}).first()
    const id=name=>page.getByTestId(name).first()
    await btn(/Duyệt nội dung trước|Review content first/).click()
-   await page.locator('#generation-prompt').fill('Software Engineer')
-   await btn(/Tạo bản nháp|Create draft/).waitFor()
+   const copy='Kỹ sư phần mềm\nCông cụ:\n- Git\n- Docker\nMôi trường:\n- Startup'
+   await page.locator('#generation-prompt').fill(mode==='manual'?copy:'Software Engineer')
+   if(mode==='source'){
+    await page.getByLabel(/Văn bản nguồn|Source text/).fill(copy)
+    await page.getByLabel(/Chỉ dùng trích đoạn|Only allow verbatim/).check()
+   }
+   const action=btn(mode==='source'?/Dùng nguyên văn nguồn|Use source directly/:direct?/Dùng nội dung này|Use this content/:/Tạo bản nháp|Create draft/)
+   await action.waitFor()
    await page.evaluate(()=>document.fonts.ready)
+   await page.locator('#generation-prompt').evaluate(e=>{e.scrollTop=0})
+   await page.evaluate(()=>window.scrollTo(0,0))
    await capture('01-brief')
-   await btn(/Tạo bản nháp|Create draft/).click()
+   await action.click()
    await id('design-plan').waitFor()
    assert.equal(calls.filter(c=>c.url==='/content/approve').length,0)
    await capture('02-review')
-   const edited='Kỹ sư phần mềm.'
+   const edited=mode==='source'?'Kỹ sư phần mềm':'Kỹ sư phần mềm.'
    await id('content-title').fill(edited)
    await id('content-saved').waitFor()
    await id('design-plan').waitFor()
@@ -66,7 +75,12 @@ async function run(){
    const labels=JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))
    assert.equal(labels.title,edited)
    const one=s=>{const matches=calls.filter(c=>c.url===s);assert.equal(matches.length,1,s);return matches[0].data}
-   one('/content/analyze')
+   one(direct?'/content/import':'/content/analyze')
+   assert.equal(calls.filter(c=>c.url===(direct?'/content/analyze':'/content/import')).length,0)
+   if(direct){
+    assert.deepEqual(labels.sections.flatMap(s=>s.textLabels??[]),['Git','Docker','Startup'])
+    assert(!prompt.includes('Software Engineer'))
+   }
    const approval=one('/content/approve')
    const request=one('/images/generate')
    assert.equal(request.contentMode,'guided')
@@ -76,11 +90,11 @@ async function run(){
    await page.evaluate(()=>window.scrollTo(0,0))
    await capture('05-result')
    const trace={mode:'mock',requests:calls.map(c=>c.url),title:labels.title,layout:request.layoutId,style:request.styleId,version:request.contentVersion}
-   fs.writeFileSync(path.join(dst,'trace.json'),JSON.stringify(trace,null,2))
+   fs.writeFileSync(path.join(dst,mode+'-trace.json'),JSON.stringify(trace,null,2))
    console.log(trace)
  } catch(e) {
    await capture('diagnostic')
    throw e
  } finally {await browser.close()}
 }
-run().catch(e=>{console.error(e.message.slice(0,600),e.stack.split('\n').filter(s=>s.includes('s-studio.cjs')).slice(-2));process.exitCode=1})
+run('topic').then(()=>run('manual')).then(()=>run('source')).catch(e=>{console.error(e.message.slice(0,600),e.stack.split('\n').filter(s=>s.includes('s-studio.cjs')).slice(-2));process.exitCode=1})

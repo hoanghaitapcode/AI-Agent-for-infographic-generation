@@ -46,6 +46,8 @@ func TestQualityReplay(t *testing.T) {
 	var locked map[string]layouts.Selection
 	switch run {
 	case "A", "B", "C", "D":
+	case "ContentOnly", "Editorial":
+		root += "/content-only"
 	case "SLocked":
 		root += "/simplified"
 	case "SBase", "SHold", "SNew", "SExtra", "SRecover", "SBaseRecover", "SFinal", "SFinalH", "SAgain", "SAgainH":
@@ -173,7 +175,7 @@ func TestQualityReplay(t *testing.T) {
 					t.Fatal("P4 and P5 inputs differ")
 				}
 			}
-			if os.Getenv("QUALITY_TEXT_ONLY") == "1" {
+			if run == "ContentOnly" || run == "Editorial" || os.Getenv("QUALITY_TEXT_ONLY") == "1" {
 				return
 			}
 			design, in := snap.planInput("16:9")
