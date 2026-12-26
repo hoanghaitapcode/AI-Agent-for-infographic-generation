@@ -78,8 +78,8 @@ async function studioAPI(page: Page, privateEdit = false) {
       item.revision = state.document.revision;
       return route.fulfill({ json: state.document });
     }
-    if (path === `${artifact}/images/enhance-prompt`) return route.fulfill({
-      json: { originalPrompt: request.postDataJSON().prompt, enhancedPrompt: "A refined illustration of a coastal town" },
+    if (path === `${artifact}/content` && request.method() === "GET") return route.fulfill({
+      json: { version: 0, approved: false, input: {}, draft: {} },
     });
     if (privateEdit && path === "/api/v1/me/image-credentials") return route.fulfill({ json: { credentials: [
       { id: "openai-fixture", provider: "openai", label: "Personal keys", status: "active" },
@@ -291,15 +291,17 @@ test("studio: pin an older image during generation, reload history, and apply an
   expect(state.document.elements).toMatchObject([{ assetId: state.versions[1].assetId }]);
 });
 
-test("studio: artifact prompt, refinement, download, confirm apply and reload complete without adding an editor", async ({ page, context, baseURL }) => {
+test("studio: switching from review back to Quick preserves the prompt through download, apply and reload", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "infocraft_locale", value: "en", url: baseURL! }]);
   const state = await studioAPI(page);
   await page.goto(`/projects/${projectId}/artifacts/${artifactId}`);
   const prompt = page.getByLabel("What would you like to create?");
   await prompt.fill("An illustrated coastal town");
-  await page.getByRole("button", { name: "Refine with AI", exact: true }).click();
-  await expect(prompt).toHaveValue("A refined illustration of a coastal town");
-  await page.getByRole("button", { name: "Undo refinement", exact: true }).click();
+  await page.getByRole("button", { name: "Review content first", exact: true }).click();
+  await expect(page.getByLabel("Topic or existing content")).toHaveValue("An illustrated coastal town");
+  await expect(page.getByRole("button", { name: "Create draft with AI" })).toBeEnabled();
+  expect(state.submissions).toHaveLength(0);
+  await page.getByRole("button", { name: "Quick", exact: true }).click();
   await expect(prompt).toHaveValue("An illustrated coastal town");
   await page.getByRole("button", { name: "Generate illustration", exact: true }).click();
   const apply = page.getByRole("button", { name: "Apply to document", exact: true });
@@ -323,6 +325,7 @@ test("studio: artifact prompt, refinement, download, confirm apply and reload co
   await expect(prompt).toHaveValue("An illustrated coastal town");
   await expect(page.getByText("Applied", { exact: true })).toBeVisible();
   expect(state.submissions).toHaveLength(1);
+  expect(state.submissions[0]).toMatchObject({ contentMode: "quick", prompt: "An illustrated coastal town" });
   expect(state.commits).toBe(2);
   await expect(page.getByTestId("canvas-host-svg")).toHaveCount(0);
 });
