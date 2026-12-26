@@ -1,0 +1,97 @@
+{
+  "takeaway": "Bối cảnh chi tiết giúp cụ thể hóa hành động, nhưng cách nhập và việc bảo toàn dữ kiện vẫn cần kiểm tra. Tách riêng tỷ lệ tạo được bản nháp, độ bao phủ khi có kết quả, và chất lượng 4 ảnh. Một bản hợp lệ có thể bỏ sót dữ kiện.",
+  "scores": {
+    "B01": {
+      "B": "2012",
+      "I": "2022",
+      "R": "2222"
+    },
+    "B02": {
+      "B": "0110",
+      "I": "2222"
+    },
+    "B03": {
+      "B": "2221",
+      "I": "2222"
+    },
+    "B04": {
+      "B": "1022",
+      "I": "2222",
+      "R": "1222"
+    },
+    "B05": {
+      "B": "2220",
+      "I": "2222",
+      "R": "2212"
+    },
+    "B06": {
+      "B": "0121"
+    },
+    "B07": {
+      "B": "2220"
+    },
+    "B08": {
+      "B": "2221",
+      "I": "2222",
+      "R": "2221"
+    },
+    "B09": {
+      "B": "2120",
+      "I": "2222"
+    },
+    "B10": {
+      "B": "1120",
+      "I": "1221"
+    }
+  },
+  "errors": {
+    "B02-R": "Bản nháp không qua kiểm tra cấu trúc hoặc dữ kiện (invalid content draft)",
+    "B03-R": "Bản nháp không qua kiểm tra cấu trúc hoặc dữ kiện (invalid content draft)",
+    "B06-R": "Bản nháp không qua kiểm tra cấu trúc hoặc dữ kiện (invalid content draft)",
+    "B09-R": "Bản nháp không qua kiểm tra cấu trúc hoặc dữ kiện (invalid content draft)",
+    "B10-R": "Bản nháp không qua kiểm tra cấu trúc hoặc dữ kiện (invalid content draft)",
+    "B07-R": "Hết thời gian chờ sau 40 giây",
+    "B06-I": "Hết thời gian chờ sau 40 giây",
+    "B07-I": "Hết thời gian chờ sau 40 giây",
+    "P01": "Hết thời gian chờ sau 40 giây",
+    "P08": "Hết thời gian chờ sau 40 giây"
+  },
+  "images": {
+    "B01-R": "Nhìn rõ 4 chặng. Khi thu nhỏ, phần giữa chật chữ. Hình mô tả đúng vấn đề đặt sân, nhưng lời khẳng định nguyên nhân và cách sửa thiếu căn cứ có từ bản nháp.",
+    "B04-R": "Năm ô minh họa nhất quán, nhận ra đất mềm, gắn quai và hai lần nung. Phơi khô và nhúng men bị lược ngay khi soạn nội dung.",
+    "B05-R": "Phân cấp tốt, câu hỏi và câu trả lời dễ tìm. Đáp án chỉ nhắc lại phương pháp, thiếu hẳn “giá trị buổi xem phim”.",
+    "B08-R": "Phong cách hướng dẫn đồng nhất với B04. Nhìn rõ móc treo và thùng kín, giờ đổi hộp được giữ. Bản nháp thiếu địa điểm ở sân chung."
+  },
+  "notes": {
+    "B01": "B cho danh sách công việc và gợi ý học trên Codecademy. I giữ tên và giờ, thiếu bước thử lại. R có bài thử và tự đánh giá tốt nhưng đoán nguyên nhân, cho rằng thêm if/else là đủ khi có hai yêu cầu đồng thời. Đề chỉ quy định ai được giữ sân.",
+    "B02": "B giả định có máy quét và không theo một đơn cụ thể. I dùng đúng M18, XM, Lan, 2 áo và hành động sửa. Nên đối chiếu cả mã đơn trên nhãn. R bị từ chối.",
+    "B03": "B thêm mốc 3–5 ngày thiếu nguồn. I dùng đúng 7 ngày và hai chậu, có thử lại nhưng tự thêm chi tiết cây cứng cáp. R không có bản nháp.",
+    "B04": "B kể quy trình chung, thiếu quai. I giữ phơi khô và nhúng men. R gắn đúng hai lần nung nhưng bỏ hai thao tác trung gian.",
+    "B05": "B có ví dụ Marketing, chưa minh họa cách tự kiểm. I trả lời thẳng giá trị của buổi xem phim. R có câu hỏi và lỗi thường gặp, nhưng đáp án chỉ diễn giải cách chọn.",
+    "B06": "B giải thích được thoát nước và bề mặt thấm, thiếu đối chiếu hai phố cụ thể. Cả hai đề chi tiết đều thất bại nên chưa so được chất lượng.",
+    "B07": "B có bố trí và lấy nét, chưa chỉ cách chọn ảnh. I và R đều hết thời gian. Không có bằng chứng về khả năng xử lý lóa khi thêm dữ kiện.",
+    "B08": "B khuyên bỏ hộp giấy vào thùng tái chế chung khi chưa biết nội quy. I nêu sân chung và sáng Chủ nhật, đổi tên quầy thành quầy đổi quà. R đúng lịch nhưng thiếu nơi đổi, thêm túi giấy.",
+    "B09": "B tự thêm mức giảm 20% và đã bị cảnh báo. I có lời nói, chuyển demo COC01 và không bịa KPI, nhưng khẳng định thay thế hoàn toàn sổ giấy vượt phạm vi bản thử nghiệm. Các mốc chia thời gian cũng bị cảnh báo.",
+    "B10": "B thiếu khuyến nghị thử. I nêu được tai nghe và chỗ treo nhưng khuyên thử piano trước dù gia đình không còn chỗ đặt. R bị từ chối.",
+    "X01": "Giảm 30, tăng 60 đúng. 120 và 90 chỉ xuất hiện trong phép tính. Ô cao điểm có 150 lượt nhưng không ghi rõ tháng 3. Có cảnh báo thừa 150 lượt.",
+    "X02": "Đúng cả hai chiều, Đông +15 điểm và +25%, Tây −15 điểm và −20%. Các mốc gốc nằm trong công thức, thiếu cặp trước và sau đặt ngay cạnh tên nhóm.",
+    "X03": "Đúng khi chưa tính tỷ lệ tham dự. 84 và 81 chỉ nằm trong trích dẫn. Tổng hợp chữ không chứa hai số nên compiler không thể đưa chúng lên ảnh.",
+    "X04": "Hai ví dụ cho quyết định đúng, nhưng nhãn “Sau 18:01” mâu thuẫn với nội dung từ chối lúc 18:01. Nên dùng “Sau 18:00”. Layout dạng chuỗi chưa thể hiện rõ nhánh điều kiện.",
+    "P01": "Hết thời gian chờ trước khi có bản nháp. Không tự thử lại.",
+    "P02": "Chọn lớp Cọ theo lịch sáng thứ Bảy và nhắc giấy vẽ. Giữ được đánh đổi giữa sở thích và lịch học.",
+    "P03": "Giả thuyết và cách kiểm tra hợp lý. Bỏ kết quả quan trọng là khăn cạnh quạt khô hơn, dù trích dẫn chứa kết quả.",
+    "P04": "Giữ được số của hai cơ sở và tính đúng chênh lệch. Cả 4 cảnh báo đều liên quan cách viết đơn vị hoặc phép tính có thể đối chiếu từ nguồn.",
+    "P05": "G14 có đủ 2 gói mã XM, đúng tên Như. Chỉ dẫn dừng, sửa và kiểm lại cụ thể. Câu hứa chính xác tuyệt đối quá mạnh.",
+    "P06": "Gợi ý nhìn phản ứng của trẻ phù hợp nhưng tự chia lớp sáng và chiều dù nguồn chỉ ghi thứ Bảy. Tai nghe của lớp chỉ sử dụng tại lớp.",
+    "P07": "Giữ quan sát về hai khay sau 5 ngày và đề xuất đổi vị trí. Cần thận trọng hơn khi kết luận nguyên nhân.",
+    "P08": "Hết thời gian chờ. Không có bản nháp để đánh giá.",
+    "P09": "Có đúng thời lượng và lời dẫn B204 nhưng đa phần là dàn ý, chưa phải lời thoại hoàn chỉnh. Các thời lượng gợi ý bị cảnh báo."
+  },
+  "audit": [
+    "P0 · Ghi mã lỗi theo trường khi decode và phân biệt timeout. Không có dữ liệu thô của 5 lần invalid content draft đầu tiên. Không thể quy cả 5 cho trích dẫn. Bộ chẩn đoán có đầu vào khác và được báo cáo riêng.",
+    "P0 · So sánh dữ kiện được yêu cầu với phần chữ hiển thị. Nêu vị trí, đơn vị, chủ thể hoặc điều kiện cần xem lại. Cho phép duyệt tiếp. Không tự thêm câu hay số vào bản đã duyệt.",
+    "P1 · Thử cho Gemini tham chiếu ID đoạn nguồn do code cấp. Đối chiếu trên bản gốc và giữ nguyên ranh giới giữa nguồn, yêu cầu và kiến thức bổ sung. Không cần lượt AI thứ hai.",
+    "P1 · Kiểm tra khả năng thực hiện yêu cầu cụ thể như trả lời mẫu, xác định mốc biên hoặc nêu rõ điểm đến. Hạn chế gắn cảnh báo cho phần chia thời gian và biến thể đơn vị.",
+    "P2 · Giữ Markdown, Best For và quyền chọn của người dùng. Rà sơ đồ quyết định, mật độ chữ và khả năng đọc trên điện thoại. Bốn ảnh chưa đủ để xếp hạng toàn bộ layout, style hoặc đánh giá tác động nhân quả lên hình ảnh."
+  ]
+}

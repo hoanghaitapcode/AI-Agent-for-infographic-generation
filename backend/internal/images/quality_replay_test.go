@@ -41,13 +41,28 @@ func TestQualityReplay(t *testing.T) {
 		t.Skip("offline unless explicitly configured")
 	}
 	root := "../../../output/quality"
-	var cases []struct{ ID, Prompt string }
+	type benchmarkCase struct{ ID, Prompt, Audience, Goal, Source string }
+	var cases []benchmarkCase
 	casePath := "../../../scripts/quality/cases.json"
 	var locked map[string]layouts.Selection
+	contextRun := run == "SContext" || run == "SProbe"
+	withBrief := run == "Brief40" || run == "Brief20" || run == "Evidence" || contextRun
 	switch run {
+	case "SContext", "SProbe":
+		root += "/simplified"
+		casePath = "../../../scripts/quality/context.json"
 	case "A", "B", "C", "D":
 	case "ContentOnly", "Editorial":
 		root += "/content-only"
+	case "Evidence":
+		root += "/content-only"
+		casePath = "../../../scripts/quality/brief40.json"
+	case "Brief40", "Brief20":
+		root += "/content-only"
+		casePath = "../../../scripts/quality/brief40.json"
+	case "Diverse24":
+		root += "/content-only"
+		casePath = "../../../scripts/quality/diverse24.json"
 	case "SLocked":
 		root += "/simplified"
 	case "SBase", "SHold", "SNew", "SExtra", "SRecover", "SBaseRecover", "SFinal", "SFinalH", "SAgain", "SAgainH":
@@ -75,10 +90,80 @@ func TestQualityReplay(t *testing.T) {
 		t.Fatal("unknown run")
 	}
 	qualityRead(t, casePath, &cases)
+	if contextRun {
+		var controls []benchmarkCase
+		qualityRead(t, "../../../scripts/quality/brief40.json", &controls)
+		byID := map[string]benchmarkCase{}
+		for _, c := range controls {
+			byID[c.ID] = c
+		}
+		var paired []benchmarkCase
+		for i, c := range cases {
+			base, ok := byID[c.ID]
+			if !ok {
+				if !strings.HasPrefix(c.ID, "X") {
+					t.Fatal("missing control", c.ID)
+				}
+				if run == "SContext" {
+					paired = append(paired, c)
+				}
+				continue
+			}
+			c.Audience, c.Goal = base.Audience, base.Goal
+			if run == "SProbe" {
+				c.ID += "-I"
+				c.Prompt += "\n\nDữ kiện tình huống:\n" + c.Source
+				c.Source = ""
+				paired = append(paired, c)
+				continue
+			}
+			base.ID += "-B"
+			c.ID += "-R"
+			if i%2 == 0 {
+				paired = append(paired, c, base)
+			} else {
+				paired = append(paired, base, c)
+			}
+		}
+		cases = paired
+		if run == "SProbe" {
+			var extra []benchmarkCase
+			qualityRead(t, "../../../scripts/quality/context-probe.json", &extra)
+			cases = append(extra, cases...)
+		}
+	}
+	if run == "Evidence" {
+		var extra []benchmarkCase
+		qualityRead(t, "../../../scripts/quality/evidence.json", &extra)
+		cases = append(cases, extra...)
+	}
 	if run == "SLocked" {
-		var extra []struct{ ID, Prompt string }
+		var extra []benchmarkCase
 		qualityRead(t, "../../../scripts/quality/simplified.json", &extra)
 		cases = append(cases, extra...)
+	}
+	if run == "Brief40" || run == "Brief20" {
+		topics := cases
+		cases = nil
+		modes := []string{"T", "A", "G", "B"}
+		for i, topic := range topics {
+			for j := range modes {
+				// Rotate order across topics to distribute possible timeouts.
+				c := topic
+				mode := modes[(j+i)%len(modes)]
+				if run == "Brief20" && mode != "T" && mode != "B" {
+					continue
+				}
+				c.ID += "-" + mode
+				if mode == "T" || mode == "G" {
+					c.Audience = ""
+				}
+				if mode == "T" || mode == "A" {
+					c.Goal = ""
+				}
+				cases = append(cases, c)
+			}
+		}
 	}
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
@@ -115,7 +200,17 @@ func TestQualityReplay(t *testing.T) {
 			dir := filepath.Join(root, run, c.ID)
 			qualityCheck(t, os.MkdirAll(dir, 0700))
 			snap := contentSnapshot{Input: contentInput{Language: "vi", Aspect: "16:9", Detail: "standard", Prompt: c.Prompt}, Version: 1, Approved: true}
+			if withBrief {
+				snap.Input.Source = c.Source
+				snap.Input.Audience, snap.Input.Goal = c.Audience, c.Goal
+			}
+			if contextRun && !snap.Input.valid() {
+				t.Fatal("invalid benchmark input")
+			}
 			source := dir
+			if run == "Brief20" {
+				source = filepath.Join(root, "Brief40", c.ID)
+			}
 			if run == "SLocked" {
 				revision := "SFinal"
 				if c.ID == "H03" {
@@ -151,7 +246,20 @@ func TestQualityReplay(t *testing.T) {
 				})}
 				g := NewGeminiEnhancer(GeminiConfig{APIKey: env["GEMINI_API_KEY"], HTTPClient: client})
 				start := time.Now()
-				d, err := g.analyzeContent(context.Background(), snap.Input)
+				var d contentDraft
+				var err error
+				if contextRun {
+					// Record only the visible response for synthetic benchmark inputs.
+					in := snap.Input
+					var raw string
+					raw, err = g.requestEditorialJSON(context.Background(), in, in.editorialSystem(), editorialSchema(in))
+					if err == nil {
+						qualityCheck(t, os.WriteFile(filepath.Join(dir, "response.txt"), []byte(raw), 0600))
+						d, err = decodeContentDraft(in, raw)
+					}
+				} else {
+					d, err = g.analyzeContent(context.Background(), snap.Input)
+				}
 				qualitySave(t, filepath.Join(dir, "analysis.json"), map[string]any{"input": snap.Input, "draft": d, "model": g.cfg.Model, "calls": calls, "ms": time.Since(start).Milliseconds(), "success": err == nil, "revision": os.Getenv("QUALITY_REV")})
 				if err != nil || calls != 1 {
 					t.Fatalf("analysis failed (%v), no retry", err)
@@ -161,7 +269,10 @@ func TestQualityReplay(t *testing.T) {
 			} else {
 				qualityRead(t, file, &snap)
 			}
-			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt {
+			if contextRun {
+				qualitySave(t, filepath.Join(dir, "warnings.json"), snap.quantityWarnings())
+			}
+			if !snap.Approved || !snap.Draft.valid(snap.Input, true) || snap.Input.Prompt != c.Prompt || withBrief && (snap.Input.Source != c.Source || snap.Input.Audience != c.Audience || snap.Input.Goal != c.Goal) {
 				t.Fatal("not an approved fixture")
 			}
 			if run == "P5" || run == "Release" || run == "Final" || run == "Availability" || run == "Brief" || run == "Direction" {
@@ -175,7 +286,7 @@ func TestQualityReplay(t *testing.T) {
 					t.Fatal("P4 and P5 inputs differ")
 				}
 			}
-			if run == "ContentOnly" || run == "Editorial" || os.Getenv("QUALITY_TEXT_ONLY") == "1" {
+			if run == "ContentOnly" || run == "Editorial" || run == "Diverse24" || run == "Brief40" || run == "Evidence" || os.Getenv("QUALITY_TEXT_ONLY") == "1" {
 				return
 			}
 			design, in := snap.planInput("16:9")
@@ -194,7 +305,7 @@ func TestQualityReplay(t *testing.T) {
 			if run == "C" || run == "G" {
 				qualityRead(t, filepath.Join(source, "selection.json"), &sel)
 			}
-			if run == "D" {
+			if run == "D" || run == "Brief20" {
 				sel = layouts.Selection{LayoutID: "bento-grid", StyleID: "corporate-memphis"}
 			}
 			if run == "K" {
@@ -222,6 +333,59 @@ func TestQualityReplay(t *testing.T) {
 			qualityCheck(t, os.WriteFile(path, []byte(prompt), 0600))
 			t.Log(c.ID, sel.LayoutID, sel.StyleID, len(snap.Draft.Sections))
 		})
+	}
+}
+
+// Offline experiment on synthetic examples. Never modify the frozen files or submit a job.
+func TestContextEvidenceAudit(t *testing.T) {
+	if os.Getenv("QUALITY_CONTEXT_AUDIT") != "1" {
+		t.Skip("requires local SContext and SProbe results")
+	}
+	for _, run := range []string{"SContext", "SProbe"} {
+		files, err := filepath.Glob(filepath.Join("../../../output/quality/simplified", run, "*", "approved.json"))
+		qualityCheck(t, err)
+		if len(files) == 0 {
+			t.Fatal("missing results", run)
+		}
+		sourced, references := 0, 0
+		for _, f := range files {
+			var snap contentSnapshot
+			qualityRead(t, f, &snap)
+			if !snap.Input.valid() || !snap.Draft.valid(snap.Input, true) {
+				t.Fatal(f)
+			}
+			if snap.Input.Source == "" {
+				continue
+			}
+			sourced++
+			for _, group := range snap.Draft.Sections {
+				for i := range group.Items {
+					item := &group.Items[i]
+					if item.Origin != "source" {
+						continue
+					}
+					references++
+					before := *item
+					item.Quote = before.Quote + " [extra]"
+					if snap.Draft.valid(snap.Input, true) {
+						t.Fatal("unexpected acceptance of altered quote", f)
+					}
+					*item = before
+					item.Description = "Số liệu mới không có trong nguồn 98765%."
+					flagged := false
+					for _, issue := range snap.quantityWarnings() {
+						if issue.Value == "98765%" {
+							flagged = true
+						}
+					}
+					if !snap.Draft.valid(snap.Input, true) || !flagged {
+						t.Fatal("unexpected result for changed copy", f)
+					}
+					*item = before
+				}
+			}
+		}
+		t.Log(run, len(files), "approved drafts,", sourced, "with source,", references, "source items checked")
 	}
 }
 

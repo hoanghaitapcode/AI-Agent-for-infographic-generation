@@ -2,6 +2,12 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {preflight,reserve,render}=require('./bench.cjs')
 const rate=price_vnd=>({currency:'VND',tiers:[{size:'2560x1440',quality:'low',price_vnd}],model_pricing:{},prompt_tokens_per_char:{ascii:0.2,other:1},prompt_free_tokens:100})
+test('Brief20 permits only 20 reservations including unresolved requests',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'brief20-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ for(let i=1;i<=20;i++)assert.equal(reserve(root,'Brief20/test',i),i)
+ assert.throws(()=>reserve(root,'Brief20/test',21),/Budget exhausted/)
+})
 test('charge and surcharge guards',()=>{
  for(const price of [49,51,null])assert.throws(()=>preflight(rate(price),'hello'))
  assert.throws(()=>preflight({},'hello'))
@@ -40,7 +46,7 @@ test('P5 caps unresolved and paid requests together at 33 images',t=>{
 test('one shared 1200 VND ceiling for all simplified comparisons including pending charges',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'quality-s-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
- const runs=['SLocked','SBase','SNew','SHold','SExtra','SRecover','SBaseRecover','SFinal','SFinalH','SAgain','SAgainH']
+ const runs=['SLocked','SBase','SNew','SHold','SExtra','SRecover','SBaseRecover','SFinal','SFinalH','SAgain','SAgainH','SContext']
  for(let i=1;i<=24;i++)assert.equal(reserve(root,runs[i%runs.length]+'/test',i),i)
  for(const run of runs)assert.throws(()=>reserve(root,run+'/test',25),/Budget exhausted/)
 })

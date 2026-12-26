@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const baseURL=process.env.STUDIO_TEST_URL
 if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(baseURL)) throw Error('Set STUDIO_TEST_URL to an isolated loopback Studio')
-const dst=path.resolve(__dirname,'../../output/quality/content-only/ui')
+const dst=path.resolve(__dirname,'../../output/quality/content-only/Evidence/ui')
 fs.mkdirSync(dst,{recursive:true})
 async function run(mode){
  const direct=mode!=='topic'
@@ -39,6 +39,9 @@ async function run(mode){
    await btn(/Duyệt nội dung trước|Review content first/).click()
    const copy='Kỹ sư phần mềm\nCông cụ:\n- Git\n- Docker\nMôi trường:\n- Startup'
    await page.locator('#generation-prompt').fill(mode==='manual'?copy:'Software Engineer')
+   const audience='Học sinh THPT', goal='Tìm hiểu nghề qua công việc thực tế'
+   await page.getByLabel(/Đối tượng hướng tới|Target audience/).fill(audience)
+   await page.getByLabel(/Mục tiêu truyền tải|Communication goal/).fill(goal)
    if(mode==='source'){
     await page.getByLabel(/Văn bản nguồn|Source text/).fill(copy)
     await page.getByLabel(/Chỉ dùng trích đoạn|Only allow verbatim/).check()
@@ -52,10 +55,19 @@ async function run(mode){
    await action.click()
    await id('design-plan').waitFor()
    assert.equal(calls.filter(c=>c.url==='/content/approve').length,0)
+   assert.equal(await id('content-audience').inputValue(),audience)
+   assert.equal(await id('content-goal').inputValue(),goal)
    await capture('02-review')
-   const edited=mode==='source'?'Kỹ sư phần mềm':'Kỹ sư phần mềm.'
+   if(mode!=='source'){
+     await id('content-title').fill('Kỹ sư phần mềm 70%')
+     await id('quantity-warning').waitFor()
+     assert.match(await id('quantity-warning').innerText(),/70%/)
+     await capture('02-warning')
+   }
+   const edited=mode==='source'?'Kỹ sư phần mềm':mode==='topic'?'Kỹ sư phần mềm 70%':'Kỹ sư phần mềm.'
    await id('content-title').fill(edited)
    await id('content-saved').waitFor()
+   if(mode==='manual')await id('quantity-warning').waitFor({state:'hidden'})
    await id('design-plan').waitFor()
    await btn(/Xem thiết kế|View design/).click()
    await id('design-plan').click()
@@ -75,7 +87,9 @@ async function run(mode){
    const labels=JSON.parse(prompt.split('## TEXT LABELS\n').at(-1))
    assert.equal(labels.title,edited)
    const one=s=>{const matches=calls.filter(c=>c.url===s);assert.equal(matches.length,1,s);return matches[0].data}
-   one(direct?'/content/import':'/content/analyze')
+   const brief=one(direct?'/content/import':'/content/analyze').input
+   assert.equal(brief.audience,audience)
+   assert.equal(brief.goal,goal)
    assert.equal(calls.filter(c=>c.url===(direct?'/content/analyze':'/content/import')).length,0)
    if(direct){
     assert.deepEqual(labels.sections.flatMap(s=>s.textLabels??[]),['Git','Docker','Startup'])
