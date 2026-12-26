@@ -22,32 +22,37 @@ export function ReviewMode({ review: r, locked }: Props) {
 export function SourceInput({ review: r, locked, children }: Props & { children?: React.ReactNode }) {
   const { vi } = r;
   return <fieldset className={css.editor} disabled={locked || !!r.busy}>
+    <p>{r.source.trim()
+      ? (vi ? "Khi dùng nguyên văn, chỉ văn bản nguồn được nhập. Dòng đầu là tiêu đề." : "Use the source to import its text directly. The first line is the title. Review it before generation.")
+      : (vi ? "AI soạn nội dung từ chủ đề. Chọn “Dùng nội dung này” để giữ nguyên chữ, bỏ qua AI." : "Start from a topic with one AI call, or paste your own title and one item per line to skip AI.")}</p>
+    {r.saved ? <div className={css.inputActions}>
+      {!r.sourceOnly && <Button type="button" disabled={!r.validInput} onClick={() => void r.run("analyze")}>
+        {r.busy === "analyze" ? (vi ? "Đang phân tích…" : "Analyzing…") : r.same ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : (vi ? "Tạo bản nháp với AI" : "Create draft with AI")}
+      </Button>}
+      <Button type="button" variant={r.sourceOnly ? "default" : "outline"} disabled={!r.validInput} onClick={() => void r.run("import")}>
+        {r.busy === "import" ? (vi ? "Đang nhập…" : "Importing…") : r.sameManual ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : r.source.trim() ? (vi ? "Dùng nguyên văn nguồn" : "Use source directly") : (vi ? "Dùng nội dung này" : "Use this content")}
+      </Button>
+      {r.saved.version > 0 && !r.same && !r.sameManual && <Button type="button" variant="outline" onClick={r.reopen}>{vi ? "Mở lại bản nháp" : "Reopen draft"}</Button>}
+    </div> : <Button type="button" onClick={() => void r.run("read")}>{vi ? "Tải bản nháp" : "Load draft"}</Button>}
     <label>{vi ? "Văn bản nguồn (tuỳ chọn)" : "Source text (optional)"}
       <textarea rows={5} value={r.source} maxLength={24000} onChange={e => r.setSource(e.target.value)}
         placeholder={vi ? "Dán tài liệu hoặc số liệu cần giữ nguyên" : "Paste facts or notes to preserve"} />
     </label>
     <label className={css.row}><input type="checkbox" checked={r.sourceOnly} onChange={e => r.setSourceOnly(e.target.checked)} />
-      {vi ? "Chỉ trích nguyên văn từ nguồn" : "Use only verbatim excerpts from the source"}</label>
+      {vi ? "Chỉ dùng trích đoạn nguyên văn từ nguồn (không gọi AI)" : "Only allow verbatim source excerpts (no AI)"}</label>
     {!r.sourceOnly && <label>{vi ? "Ngôn ngữ trên ảnh" : "Image language"}
       <select value={r.language} onChange={e => r.setLanguage(e.target.value === "en" ? "en" : "vi")}>
         <option value="vi">Tiếng Việt</option><option value="en">English</option>
       </select>
     </label>}
     {children}
-    <label>{vi ? "Mức chi tiết" : "Detail level"}
+    {!r.sourceOnly && <label>{vi ? "Mức chi tiết cho AI" : "AI detail level"}
       <select value={r.detail} onChange={e => r.setDetail(e.target.value as Review["detail"])}>
         <option value="brief">{vi ? "Ngắn gọn" : "Brief"}</option>
         <option value="standard">{vi ? "Vừa đủ" : "Standard"}</option>
         <option value="detailed">{vi ? "Chi tiết" : "Detailed"}</option>
       </select>
-    </label>
-    <p>{vi ? "AI phân tích một lần. Bạn duyệt từng ý trước khi tạo ảnh." : "One analysis. Review individual items before generation."}</p>
-    {r.saved ? <>
-      <Button type="button" disabled={!r.validInput} onClick={() => void r.run("analyze")}>
-        {r.busy ? (vi ? "Đang phân tích…" : "Analyzing…") : r.same ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : (vi ? "Tạo bản nháp" : "Create draft")}
-      </Button>
-      {r.saved.version > 0 && <Button type="button" variant="outline" onClick={r.reopen}>{vi ? "Mở lại bản nháp" : "Reopen draft"}</Button>}
-    </> : <Button type="button" onClick={() => void r.run("read")}>{vi ? "Tải bản nháp" : "Load draft"}</Button>}
+    </label>}
   </fieldset>;
 }
 
@@ -104,7 +109,7 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
   const { length, count } = copyStats(d);
   const target = r.saved?.suggestedCharacters?.high ?? r.saved?.targetCharacters ?? 650;
   const hint = !sourceOnly && r.saved?.input.detail !== "brief" && coverageHint(d, vi);
-  const field = (name: "title" | "subtitle" | "hero" | "goal" | "audience", label: string, limit: number) =>
+  const field = (name: "title" | "subtitle" | "goal" | "audience", label: string, limit: number) =>
     <label>{label}{name === "title"
       ? <input data-testid="content-title" value={d.title} maxLength={limit} onChange={e => change({ title: e.target.value })} />
       : <textarea rows={2} data-testid={"content-" + name} value={d[name]} maxLength={limit}
@@ -123,10 +128,9 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
     {hint && <p className="text-sm text-muted-foreground" data-testid="coverage-hint">{hint}</p>}
     {field("title", vi ? "Tiêu đề ảnh" : "Title", 160)}
     {field("subtitle", vi ? "Phụ đề" : "Subtitle", 240)}
-    <details><summary>{vi ? "Đối tượng và minh họa" : "Audience and artwork"}</summary>
+    <details><summary>{vi ? "Đối tượng và mục tiêu" : "Audience and goal"}</summary>
       {field("audience", vi ? "Người xem" : "Audience", 240)}
       {field("goal", vi ? "Mục tiêu" : "Goal", 400)}
-      {field("hero", vi ? "Hình chính" : "Hero illustration", 600)}
     </details>
     <div className={css.toolbar}>
       <strong>{vi ? "Nhóm nội dung" : "Content groups"} · {d.sections.length}</strong>
@@ -175,9 +179,6 @@ export function ReviewEditor({ review: r, locked, onDesign }: Props & { onDesign
                 <select value={g.kind} onChange={e => patch({ kind: e.target.value })}>
                   {Object.entries(kinds).map(([id, text]) => <option key={id} value={id}>{vi ? text : id.replace("_"," ")}</option>)}
                 </select>
-              </label>
-              <label>{vi ? "Minh họa" : "Illustration"}
-                <textarea rows={2} maxLength={400} value={g.visual} onChange={e => patch({ visual: e.target.value })} />
               </label>
             </details>
             <Order vi={vi} index={i} length={d.sections.length} move={delta => {

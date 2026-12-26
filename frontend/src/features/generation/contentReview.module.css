@@ -145,3 +145,6 @@
 .selection { display:block; margin-top:8px; font-size:13px; font-weight:600; }
 .toolbar { flex-wrap:wrap; }
 .toolbar button svg { width:14px; height:14px; }
+
+.inputActions {display:flex; flex-wrap:wrap; gap:10px}
+.inputActions button {flex:1 1 185px; padding-inline:12px}

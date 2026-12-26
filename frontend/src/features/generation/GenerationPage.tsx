@@ -437,15 +437,15 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   });
                 }}>
                   {(!guided || review.step === "describe") && <>
-                  <label htmlFor="generation-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
+                  <label htmlFor="generation-prompt" className={styles.inputLabel}>{guided ? (review.vi ? "Chủ đề hoặc nội dung có sẵn" : "Topic or existing content") : t("promptLabel")}</label>
                   <div className={styles.promptBox}>
                     <textarea id="generation-prompt" rows={4} value={generation.prompt} disabled={locked || !!review.busy} placeholder={t("promptPlaceholder")} aria-describedby="prompt-help prompt-count"
                       onChange={event => generation.setPrompt(limitPrompt(event.target.value))} />
                     <div className={styles.promptTools}>{!artifactId && <Button type="button" variant="ghost" size="sm" disabled={locked || !generation.prompt.trim()} onClick={() => void generation.enhance()}>{busy === "enhance" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <WandSparkles />}{t("enhance")}</Button>}<span id="prompt-count">{promptLength(generation.prompt).toLocaleString("en-US")} / {PROMPT_MAX_LENGTH.toLocaleString("en-US")}</span></div>
                   </div>
                   {generation.originalPrompt !== null && <Button type="button" variant="ghost" size="sm" className="mt-2" disabled={locked} onClick={generation.undoEnhance}>{t("undoEnhance")}</Button>}
-                  <p id="prompt-help" className={styles.fieldHelp}>{s("promptHelp")}</p>
-                  {guided && capability.providerMode === "mock" && <p className={styles.notice}>{review.vi ? "Chế độ thử nghiệm dùng dữ liệu mẫu để kiểm tra thao tác. Gemini chưa được gọi." : "Mock mode uses sample copy. Gemini is not called."}</p>}
+                  <p id="prompt-help" className={styles.fieldHelp}>{guided ? (review.vi ? "Nếu đã có nội dung, đặt tiêu đề ở dòng đầu, kết thúc tên nhóm bằng dấu hai chấm và dùng gạch đầu dòng cho từng ý." : "Enter a topic or paste your copy. End headings with a colon and use bullets for items.") : s("promptHelp")}</p>
+                  {guided && !review.sourceOnly && capability.providerMode === "mock" && <p className={styles.notice}>{review.vi ? "Chế độ thử nghiệm dùng dữ liệu mẫu để kiểm tra thao tác. Gemini chưa được gọi." : "Mock mode uses sample copy. Gemini is not called."}</p>}
                   {guided && <SourceInput review={review} locked={locked}>
                     {useGpti2Settings && <label>{t("aspectRatio")}
                       <select value={aspectRatio} onChange={e => setAspectRatio(e.target.value as AspectRatio)}>

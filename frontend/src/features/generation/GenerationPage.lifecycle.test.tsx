@@ -41,7 +41,7 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
   return { calls };
 }
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
-const promptInput = () => screen.getByLabelText("Bạn muốn tạo hình ảnh gì?") as HTMLTextAreaElement;
+const promptInput = () => screen.getByLabelText(/Bạn muốn tạo hình ảnh gì|Chủ đề hoặc nội dung có sẵn/) as HTMLTextAreaElement;
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
@@ -230,12 +230,12 @@ it("studio: a rejected prompt stays editable instead of entering uncertain repla
   expect(submissions[1].body).toMatchObject({ prompt: "Quy trình tái chế giấy" });
 });
 
-it("guided: preview designs before approval and submit the approved version once", async () => {
+it.each(["analyze", "import"] as const)("guided: %s, preview and submit the approved version once", async (action) => {
   const input = {prompt:"Bốn mùa", language:"vi", sourceOnly:false, source:"", detail:"standard"};
   const draft = {title:"Bốn mùa", subtitle:"", sections:[{heading:"Mùa xuân",kind:"list",visual:"",items:[{label:"Hoa",description:"",origin:"ai",quote:""}]}], missing:[]};
   const view = await setup(async req => {
     if (req.path.endsWith("/content")) return Response.json({version:0,draft:{}});
-    if (req.path.endsWith("/content/analyze")) return Response.json({version:1,input,draft,approved:false});
+    if (req.path.endsWith("/content/"+action)) return Response.json({version:1,input,draft,approved:false});
     if (req.path.endsWith("/content/plans")) return Response.json({plans:[],profile:{structure:"overview"},selected:{blocks:[],reading:{level:"balanced"}}});
     if (req.path.endsWith("/content/approve")) return Response.json({version:2,input,draft,approved:true});
     return new Promise(()=>{});
@@ -243,7 +243,7 @@ it("guided: preview designs before approval and submit the approved version once
   fireEvent.change(promptInput(),{target:{value:input.prompt}});
   fireEvent.click(screen.getByRole("button",{name:/Duyệt nội dung trước/}));
   await tick(0);
-  fireEvent.click(screen.getByRole("button",{name:/Tạo bản nháp/}));
+  fireEvent.click(screen.getByRole("button",{name:action === "import" ? /Dùng nội dung này/ : /Tạo bản nháp/}));
   await tick(0);
   await tick(300);
   const count=(suffix:string)=>view.calls.filter(req=>req.path.endsWith(suffix));
@@ -251,7 +251,8 @@ it("guided: preview designs before approval and submit the approved version once
   expect(count("/content/approve")).toHaveLength(0);
   fireEvent.click(screen.getByTestId("content-generate"));
   await tick(10);
-  expect(count("/content/analyze")).toHaveLength(1);
+  expect(count("/content/analyze")).toHaveLength(action==="analyze" ? 1 : 0);
+  expect(count("/content/import")).toHaveLength(action==="import" ? 1 : 0);
   expect(count("/content/approve")).toHaveLength(1);
   expect(count("/images/generate")[0]?.body).toMatchObject({contentMode:"guided",contentVersion:2});
 });

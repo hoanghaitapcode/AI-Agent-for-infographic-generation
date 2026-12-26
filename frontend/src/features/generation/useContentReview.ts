@@ -6,7 +6,7 @@ import { APIError, readJsonObject, requestJson } from "@/lib/api/client";
 
 type Language = "vi" | "en";
 type Detail = "brief" | "standard" | "detailed";
-type Input = { prompt: string; source: string; language: Language; sourceOnly: boolean; aspect?: AspectRatio; detail?: Detail };
+type Input = { manual?: boolean; prompt: string; source: string; language: Language; sourceOnly: boolean; aspect?: AspectRatio; detail?: Detail };
 export type Item = { label: string; description: string; origin: "ai" | "source" | "user"; quote: string; excluded?: boolean };
 export type Group = { relationship?: string; priority?: "high" | "medium" | "low"; heading: string; visual: string; kind: string; items: Item[]; excluded?: boolean };
 export type Draft = { designIntent?: Record<string,string>; title: string; subtitle: string; hero: string; audience: string; goal: string; sections: Group[]; missing: string[] };
@@ -37,9 +37,12 @@ export function useContentReview(project: string, artifact: string | undefined, 
   const [dirty, setDirty] = useState(false);
   const vi = locale === "vi";
   const input = { prompt: prompt.trim(), source: source.trim(), language, sourceOnly, detail, aspect };
-  const same = Boolean(saved?.version && saved.input.prompt === input.prompt && saved.input.source === input.source &&
+  const sameInput = Boolean(saved?.version && saved.input.prompt === input.prompt && saved.input.source === input.source &&
     saved.input.sourceOnly === sourceOnly && saved.input.language === language &&
     (saved.input.detail ?? "standard") === detail && (!saved.input.aspect || saved.input.aspect === aspect));
+
+  const same = sameInput && !saved?.input.manual;
+  const sameManual = sameInput && !!saved?.input.manual;
 
   if (owner !== scope) {
     setOwner(scope);
@@ -56,27 +59,29 @@ export function useContentReview(project: string, artifact: string | undefined, 
 
   function report(reason: unknown) {
     const status = reason instanceof APIError ? reason.status : 0;
-    if (status === 409) setError(vi ? "Bản nháp đã đổi ở tab khác. Tải lại trang để mở bản mới." : "Changed in another tab. Reload to open the latest draft.");
+    if (reason instanceof APIError && reason.code === "import_too_large") setError(vi ? "Kiểm tra văn bản. Tối đa 10 nhóm, 48 ý và 160 ký tự mỗi nhãn. Bản nháp cũ vẫn được giữ." : "Check your text. Up to 10 groups, 48 items and 160 characters per label. Your previous draft is unchanged.");
+    else if (status === 409) setError(vi ? "Bản nháp đã đổi ở tab khác. Tải lại trang để mở bản mới." : "Changed in another tab. Reload to open the latest draft.");
     else if (status === 422 || status === 400) setError(vi ? "Kiểm tra tiêu đề, độ dài, thông tin nhạy cảm và các trích đoạn nguồn." : "Check title, lengths, sensitive data and source excerpts.");
     else setError(vi ? "Chưa thể xử lý bản nháp. Kiểm tra kết nối và thử lại." : "Could not process the draft. Check your connection and retry.");
   }
 
-  async function run(action: "read" | "analyze" | "approve") {
+  async function run(action: "read" | "analyze" | "import" | "approve") {
     if (busy) return;
-    if (action === "analyze" && same) { reopen(); return; }
-    if (action === "analyze" && saved?.version && !window.confirm(vi ? "Thay bản nháp hiện tại bằng phân tích mới?" : "Replace this draft with a new analysis?")) return;
+    const creating = action === "analyze" || action === "import";
+    if (creating && (action === "import" ? sameManual : same)) { reopen(); return; }
+    if (creating && saved?.version && !window.confirm(vi ? "Thay bản nháp hiện tại bằng nội dung mới?" : "Replace the current draft?")) return;
     setBusy(action);
     setError("");
     try {
       const next = await boundedImageRequest(action === "analyze" ? 45000 : 15000, signal => requestJson(path + (action === "read" ? "" : "/" + action),
         action === "read" ? { cache: "no-store", signal } : { method: "POST", signal,
-          body: { version: saved?.version ?? 0, ...(action === "analyze" ? { input } : { draft }) } }, readSnapshot));
+          body: { version: saved?.version ?? 0, ...(creating ? { input } : { draft }) } }, readSnapshot));
       if (sessionIdentity.getSnapshot().epoch !== scope) return;
       setSaved(next);
       if (action !== "read") {
         setDraft(next.draft);
         setDirty(false);
-        if (action === "analyze") setStep("review");
+        if (creating) setStep("review");
         if (action === "approve" && next.approved) return next;
       }
     } catch (reason) { if (sessionIdentity.getSnapshot().epoch === scope) report(reason); }
@@ -127,7 +132,7 @@ export function useContentReview(project: string, artifact: string | undefined, 
   }, [draft, saved, dirty, busy, path, error, vi]);
 
   return { vi, step, setStep, source, setSource, language, setLanguage, sourceOnly, setSourceOnly, detail, setDetail,
-    saved, draft, busy, error, dirty, same, run, update, reopen, retry: () => setError(""),
+    saved, draft, busy, error, dirty, same, sameManual, run, update, reopen, retry: () => setError(""),
     start: () => { setStep("describe"); if (!saved) void run("read"); },
     validInput: Boolean(input.source || (input.prompt && !sourceOnly)) };
 }
