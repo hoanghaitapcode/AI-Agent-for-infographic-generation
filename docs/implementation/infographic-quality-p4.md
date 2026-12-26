@@ -38,7 +38,7 @@ Các lệnh dưới đây dùng dữ liệu đóng băng trên máy phát triể
 node --test scripts/quality/bench.test.cjs scripts/quality/inspect.test.cjs
 $env:QUALITY_P4='1'
 $env:QUALITY_MATRIX='1'
-go -C backend test ./internal/images ./internal/layouts ./internal/designplanner ./internal/promptpipeline -count=1
+go -C backend test -tags quality_eval ./internal/images ./internal/layouts ./internal/designplanner ./internal/promptpipeline -count=1
 Remove-Item Env:QUALITY_P4, Env:QUALITY_MATRIX
 node scripts/quality/p4-report.cjs
 ```

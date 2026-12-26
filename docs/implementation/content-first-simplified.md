@@ -45,7 +45,7 @@ Chạy từ gốc repo để kiểm tra ngoại tuyến các bản đã lưu, kh
 $env:QUALITY_SIMPLE='1'
 $env:QUALITY_MATRIX='1'
 $env:QUALITY_SIMPLIFIED='1'
-go -C backend test ./internal/images -run '^(TestQualityCatalogMatrix|TestSimplifiedReviewReplay)$' -count=1
+go -C backend test -tags quality_eval ./internal/images -run '^(TestQualityCatalogMatrix|TestSimplifiedReviewReplay)$' -count=1
 node --test scripts/quality/bench.test.cjs scripts/quality/inspect.test.cjs
 node scripts/quality/s-report.cjs
 node scripts/quality/s-check.cjs

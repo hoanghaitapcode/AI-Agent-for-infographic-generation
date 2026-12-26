@@ -48,7 +48,7 @@ Chạy từ thư mục gốc với dữ liệu benchmark cục bộ. Báo cáo d
 node --test scripts/quality/bench.test.cjs scripts/quality/inspect.test.cjs
 $env:QUALITY_P5='1'
 $env:QUALITY_MATRIX='1'
-go -C backend test ./internal/images ./internal/layouts ./internal/designplanner ./internal/promptpipeline -count=1
+go -C backend test -tags quality_eval ./internal/images ./internal/layouts ./internal/designplanner ./internal/promptpipeline -count=1
 node scripts/quality/p5-report.cjs
 ```
 

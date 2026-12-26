@@ -1,3 +1,5 @@
+//go:build quality_eval
+
 package images
 
 import (

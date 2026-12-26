@@ -1,3 +1,5 @@
+//go:build quality_eval
+
 package images
 
 import (
@@ -15,12 +17,6 @@ import (
 	"time"
 )
 
-func qualityCheck(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 func qualityRead(t *testing.T, path string, out any) {
 	t.Helper()
 	b, e := os.ReadFile(path)
@@ -431,5 +427,51 @@ func TestSimplifiedReviewReplay(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestQuantityReplay(t *testing.T) {
+	if os.Getenv("QUALITY_EVIDENCE") != "1" {
+		t.Skip("requires local content benchmark results")
+	}
+	root := "../../../output/quality/content-only"
+	total := 0
+	results := map[string][]quantityWarning{}
+	for _, run := range []string{"Brief40", "Diverse24", "Combined10", "Evidence"} {
+		files, err := filepath.Glob(filepath.Join(root, run, "*", "analysis.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range files {
+			var a struct {
+				Input   contentInput
+				Draft   contentDraft
+				Success bool
+			}
+			qualityRead(t, path, &a)
+			if !a.Success {
+				continue
+			}
+			if run != "Evidence" {
+				total++
+			}
+			key := run + "/" + filepath.Base(filepath.Dir(path))
+			results[key] = (contentSnapshot{Input: a.Input, Draft: a.Draft}).quantityWarnings()
+		}
+	}
+	qualitySave(t, filepath.Join(root, "Evidence", "warnings.json"), results)
+	if total != 68 {
+		t.Fatalf("got %d historical drafts", total)
+	}
+	for k, want := range map[string]string{"Brief40/B09-B": "40% 20%", "Combined10/B09": "70% 40%"} {
+		var percentages []string
+		for _, w := range results[k] {
+			if strings.HasSuffix(w.Value, "%") {
+				percentages = append(percentages, w.Value)
+			}
+		}
+		if strings.Join(percentages, " ") != want {
+			t.Errorf("%s: %v", k, results[k])
+		}
 	}
 }

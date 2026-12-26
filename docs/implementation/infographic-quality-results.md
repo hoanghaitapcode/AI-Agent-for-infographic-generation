@@ -54,7 +54,7 @@ Codex chấm trực quan theo 9 tiêu chí. Mức ưu tiên là nhận định t
 ```powershell
 node --test scripts/quality/bench.test.cjs scripts/quality/inspect.test.cjs
 $env:QUALITY_MATRIX='1'
-go -C backend test ./internal/images -run '^TestQualityCatalogMatrix$' -count=1
+go -C backend test -tags quality_eval ./internal/images -run '^TestQualityCatalogMatrix$' -count=1
 Remove-Item Env:QUALITY_MATRIX
 node scripts/quality/report.cjs
 ```
