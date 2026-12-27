@@ -1,3 +1,22 @@
+---
+{
+  "order": 21,
+  "id": "retro-pop-grid",
+  "vi": "Retro hình học",
+  "en": "retro pop grid",
+  "group": 5,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "general business",
+    "audiences": "general",
+    "tones": "bold",
+    "traits": "graphic",
+    "shapes": "grid columns",
+    "legibility": 2,
+    "identity": "Rust, mustard and pool blue on warm paper. Black display headings and simple captions. Confine print texture to illustrations within the assigned layout."
+  }
+}
+---
 # retro-pop-grid
 
 A vintage print treatment with thick dividers and rhythmic geometric patterns.

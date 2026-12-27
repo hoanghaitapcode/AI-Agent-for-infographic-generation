@@ -1,0 +1,22 @@
+[
+  {
+    "id": "E01",
+    "prompt": "Tóm tắt hoạt động thư viện, nêu tháng cao nhất và biến động giữa các tháng. Chỉ dựa trên nguồn.",
+    "source": "Tháng 1 có 120 lượt mượn sách. Tháng 2 có 90 lượt mượn sách. Tháng 3 có 150 lượt mượn sách."
+  },
+  {
+    "id": "E02",
+    "prompt": "Nêu số lượng và tỷ lệ thành viên theo môn.",
+    "source": "Cầu lông: 32/80 thành viên. Bóng đá: 28/80 thành viên. Bơi: 20/80 thành viên. Mỗi người chọn một môn."
+  },
+  {
+    "id": "E03",
+    "prompt": "Phân biệt điểm phần trăm và mức tăng tương đối kèm phép tính.",
+    "source": "Tỷ lệ đúng hạn từ 60% lên 75%."
+  },
+  {
+    "id": "E04",
+    "prompt": "Viết mở đầu 60 giây cho buổi bảo vệ đồ án. Chỉ dùng nội dung có căn cứ.",
+    "source": "Đồ án theo dõi tồn kho tại cửa hàng. Chưa đo mức giảm sai sót hoặc chi phí."
+  }
+]

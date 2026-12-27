@@ -1,3 +1,22 @@
+---
+{
+  "order": 12,
+  "id": "lego-brick",
+  "vi": "Khối lắp ghép",
+  "en": "lego brick",
+  "group": 3,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "technology education",
+    "audiences": "children students",
+    "tones": "playful",
+    "traits": "soft_3d craft",
+    "shapes": "map grid stack",
+    "legibility": 1,
+    "identity": "Cobalt, lime and tangerine blocks on pale bases. Square headings and smooth labels, studs confined to objects. Keep text front-facing."
+  }
+}
+---
 # lego-brick
 
 An interlocking toy-block model that shows how smaller units form a whole.

@@ -1,3 +1,22 @@
+---
+{
+  "order": 1,
+  "id": "craft-handmade",
+  "vi": "Cắt giấy",
+  "en": "craft handmade",
+  "group": 1,
+  "recommendedLayout": "circular-flow",
+  "planner": {
+    "domains": "education general",
+    "audiences": "children general",
+    "tones": "friendly",
+    "traits": "craft",
+    "shapes": "radial grid",
+    "legibility": 2,
+    "identity": "Warm paper, moss, marigold and plum layers. Ink-dark upright lettering on plain cutouts. Leave space for accents and contain paper shadows."
+  }
+}
+---
 # craft-handmade
 
 A paper craft collage in which layered shapes separate ideas at a glance.

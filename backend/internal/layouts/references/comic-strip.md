@@ -1,3 +1,21 @@
+---
+{
+  "order": 16,
+  "id": "comic-strip",
+  "vi": "Khung truyện",
+  "en": "Comic strip",
+  "instruction": "Chia thành các khung truyện liên tiếp theo trình tự sự kiện, giữ lời dẫn ngắn gọn.",
+  "planner": {
+    "structures": "narrative sequence",
+    "kinds": "process list",
+    "shape": "grid",
+    "min": 1,
+    "max": 6,
+    "characters": 400,
+    "hero": true
+  }
+}
+---
 # comic-strip
 
 Sequential narrative panels telling a story or explaining a concept.
@@ -34,8 +52,16 @@ Sequential narrative panels telling a story or explaining a concept.
 - Sound effects integrated
 - Panel numbers if needed
 
+## Guided Structure
+
+Frame the supplied events in reading order. Repeat the same subject, scale and viewpoint across panels so the action changes are visible.
+
+## Guided Adaptation
+
+Use plain caption bands for the approved words. Vary panel widths by copy length and leave margins between scenes.
+
 ## Recommended Pairings
 
-- `graphic-novel`: Dramatic narratives
+- `bold-graphic`: Dramatic narratives
 - `kawaii`: Cute character stories
-- `cartoon-hand-drawn`: Friendly explanations
+- `hand-drawn-edu`: Friendly explanations

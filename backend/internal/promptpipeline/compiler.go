@@ -8,8 +8,9 @@ import (
 	"sync"
 	"text/template"
 
-	"infocraft.local/api/internal/promptpipeline/references"
+	"infocraft.local/api/internal/designplanner"
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline/references"
 )
 
 const CompilerVersion = 1
@@ -17,10 +18,13 @@ const CompilerVersion = 1
 var ErrInvalidPromptDesign = errors.New("invalid prompt design")
 
 type PromptDesign struct {
-	StructuredContent StructuredContent `json:"structuredContent"`
-	PreservedFacts    []string          `json:"preservedFacts,omitempty"`
-	DesignContext     string            `json:"designContext,omitempty"`
-	SourceLanguage    string            `json:"sourceLanguage,omitempty"`
+	Contract          *designplanner.Contract `json:"-"`
+	StudioPrompt      string                  `json:"studioPrompt,omitempty"`
+	ContentVersion    int64                   `json:"contentVersion,omitempty"`
+	StructuredContent StructuredContent       `json:"structuredContent"`
+	PreservedFacts    []string                `json:"preservedFacts,omitempty"`
+	DesignContext     string                  `json:"designContext,omitempty"`
+	SourceLanguage    string                  `json:"sourceLanguage,omitempty"`
 }
 
 type promptTemplateData struct {
@@ -99,10 +103,26 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 	if err != nil {
 		return "", err
 	}
+	if c := design.Contract; c != nil {
+		if c.Selection != selection || content.TextMode != "standard" || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
+			return "", ErrInvalidPromptDesign
+		}
+		for i, block := range c.Blocks {
+			if block.ID != sections[i+1].ID {
+				return "", ErrInvalidPromptDesign
+			}
+		}
+		var rules strings.Builder
+		if err := tmpl.ExecuteTemplate(&rules, "renderRules", promptTemplateData{TextMode: content.TextMode}); err != nil {
+			return "", err
+		}
+		return guidedPrompt(c, aspectRatio, content.Language, string(structured), textLabels, content.Sections, strings.TrimSpace(rules.String())), nil
+	}
 	var result bytes.Buffer
+	layout := selection.LayoutGuidance()
 	err = tmpl.Execute(&result, promptTemplateData{
 		Layout: selection.LayoutID, Variant: selection.VariantID, Style: selection.StyleID, AspectRatio: aspectRatio,
-		Language: content.Language, TextMode: content.TextMode, LayoutGuidance: selection.LayoutGuidance(),
+		Language: content.Language, TextMode: content.TextMode, LayoutGuidance: layout,
 		StyleGuidance: selection.StyleGuidance(), Content: string(structured), TextLabels: textLabels,
 	})
 	if err != nil {

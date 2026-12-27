@@ -1,0 +1,122 @@
+[
+  {
+    "id": "X01",
+    "prompt": "Quang hợp",
+    "required": "Đầu vào, năng lượng, sản phẩm, vai trò"
+  },
+  {
+    "id": "X02",
+    "prompt": "Nghề làm gốm",
+    "required": "Việc làm, kỹ năng, công cụ, môi trường"
+  },
+  {
+    "id": "X03",
+    "prompt": "Logistics",
+    "required": "Mục tiêu, các hoạt động và ví dụ dễ hiểu"
+  },
+  {
+    "id": "X04",
+    "prompt": "Nghệ thuật múa rối nước",
+    "required": "Sân khấu, cách điều khiển, nét văn hóa"
+  },
+  {
+    "id": "X05",
+    "prompt": "So sánh sách giấy và sách điện tử khi ôn thi, cùng ví dụ tra lại một khái niệm.",
+    "required": "Cùng tiêu chí, ví dụ tra cứu cả hai, đánh đổi"
+  },
+  {
+    "id": "X06",
+    "prompt": "So sánh thời tiết và khí hậu cho học sinh lớp 5 bằng ví dụ ở cùng một thành phố.",
+    "required": "Thang thời gian, cùng thành phố, dễ hiểu"
+  },
+  {
+    "id": "X07",
+    "prompt": "Phân biệt chi phí cố định và biến đổi qua một tiệm bánh. Cho hai ví dụ mỗi loại.",
+    "required": "Quan hệ với sản lượng, đủ bốn ví dụ, đúng ngữ cảnh"
+  },
+  {
+    "id": "X08",
+    "prompt": "So sánh ba cách đi học bằng xe đạp, xe buýt và đi bộ theo thời gian, chi phí, tính linh hoạt. Không bịa giá.",
+    "required": "Đủ ba phương tiện trên ba tiêu chí, không bịa giá"
+  },
+  {
+    "id": "X09",
+    "prompt": "Từ hạt cà phê đã rang đến ly cà phê phin trong đúng 5 bước, mỗi bước nêu một dấu hiệu hoàn thành.",
+    "required": "5 bước, mỗi bước có dấu hiệu kiểm tra"
+  },
+  {
+    "id": "X10",
+    "prompt": "Lộ trình 4 tuần tập vẽ chì cho người mới, mỗi tuần có một bài tập và một tiêu chí tự chấm.",
+    "required": "4 tuần, bài tập và tiêu chí cụ thể"
+  },
+  {
+    "id": "X11",
+    "prompt": "Quy trình xuất bản một cuốn sách từ bản thảo đến nhà sách cho học sinh.",
+    "required": "Thứ tự, vai trò biên tập, in, phân phối"
+  },
+  {
+    "id": "X12",
+    "prompt": "Kế hoạch tổ chức ngày hội đổi sách ở trường. Chia đúng 3 giai đoạn trước, trong, sau. Mỗi giai đoạn có người phụ trách và đầu ra.",
+    "required": "3 giai đoạn, người và đầu ra từng giai đoạn"
+  },
+  {
+    "id": "X13",
+    "prompt": "Vòng đời của bướm cho trẻ 7 tuổi",
+    "required": "4 giai đoạn, khép vòng, từ ngữ dễ hiểu"
+  },
+  {
+    "id": "X14",
+    "prompt": "Vì sao có ngày và đêm? Giải thích cho học sinh lớp 3 bằng đèn pin và quả bóng.",
+    "required": "Trái Đất tự quay, sáng tối, mô phỏng đúng"
+  },
+  {
+    "id": "X15",
+    "prompt": "Các bộ phận của đàn guitar acoustic phối hợp thế nào khi gảy một dây?",
+    "required": "Rung dây, truyền rung, cộng hưởng và phát âm"
+  },
+  {
+    "id": "X16",
+    "prompt": "Giải thích hành trình của một lá thư giấy từ người gửi đến người nhận và điều gì xảy ra nếu sai địa chỉ.",
+    "required": "Luồng chính, chuyển phát và ngoại lệ có điều kiện"
+  },
+  {
+    "id": "X17",
+    "prompt": "CLB có 80 thành viên, 32 bạn chọn cầu lông, 28 bạn chọn bóng đá, 20 bạn chọn bơi. Mỗi bạn chọn một môn. Nêu cả số người và tỷ lệ từng môn.",
+    "required": "80, 32/40%, 28/35%, 20/25%"
+  },
+  {
+    "id": "X18",
+    "prompt": "Tỷ lệ đúng hạn từ 60% lên 75%. Phân biệt mức tăng theo điểm phần trăm và mức tăng tương đối, kèm phép tính.",
+    "required": "15 điểm phần trăm và 25%, phép tính"
+  },
+  {
+    "id": "X19",
+    "prompt": "Lượt mượn sách tháng 1 là 120, tháng 2 là 90, tháng 3 là 150. Chỉ dùng dữ liệu này, nêu tháng cao nhất và mức thay đổi từng tháng. Không đoán nguyên nhân.",
+    "required": "Đủ ba mốc, -30, +60, đỉnh tháng 3, tránh suy diễn"
+  },
+  {
+    "id": "X20",
+    "prompt": "Khảo sát 50 người, 30 thích trà, 25 thích cà phê, có thể chọn cả hai. Có xác định được chính xác số người thích cả hai không? Giải thích.",
+    "required": "Không đủ dữ kiện, lý do, không kết luận đúng 5"
+  },
+  {
+    "id": "X21",
+    "prompt": "Viết đúng 3 mẹo chụp ảnh món ăn bằng điện thoại, mỗi mẹo tối đa 12 từ, không thêm mô tả.",
+    "required": "3 mẹo thực hành, mỗi mẹo tối đa 12 từ, không mô tả"
+  },
+  {
+    "id": "X22",
+    "prompt": "Giới thiệu hội chợ Mây. Chỉ biết tên sự kiện, chưa chốt ngày, địa điểm và giá vé. Không tự điền dữ liệu còn thiếu.",
+    "required": "Không bịa ngày, nơi, giá, nội dung sự kiện"
+  },
+  {
+    "id": "X23",
+    "prompt": "Vì sao lá cây có màu xanh? Giải thích cho trẻ 8 tuổi, kèm một câu hỏi gợi tò mò.",
+    "required": "Diệp lục, phản xạ ánh sáng xanh, dễ hiểu và có câu hỏi"
+  },
+  {
+    "id": "X24",
+    "prompt": "Pomodoro cho sinh viên hay bị gián đoạn. Đưa ra ví dụ một phiên học cụ thể và cách xử lý khi có tin nhắn.",
+    "required": "Học và nghỉ, ví dụ thực tế, xử lý tin nhắn"
+  }
+]

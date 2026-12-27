@@ -1,0 +1,11 @@
+{
+  "C01": [[9,9,8,8,7,9,9,6,9], "Có thêm Docker, công dụng của từng công cụ và bốn nấc nghề nghiệp. Hai nhóm nhiệm vụ và kỹ năng được ưu tiên. Hàng dưới dày chữ, nhất là phần mô tả từng cấp."],
+  "C02": [[9,9,8,9,8,9,9,7,8], "Giải thích từng môn, nêu ví dụ quản lý chi tiêu và công cụ thực hành. Chỉ còn một ví dụ dự án. Cụm “ổn định mọi môi trường” khẳng định quá mức."],
+  "C03": [[7,9,9,9,9,9,9,8,7], "Ví dụ đăng nhập cụ thể hơn và dễ đọc. Dữ liệu chỉ được nhắc ở phía Backend, chưa so sánh song song. Cụm “xử lý truy vấn từ server” vẫn mơ hồ. Cần biên tập trước khi dùng để dạy."],
+  "ambiguous": [[8,9,9,9,8,9,9,7,7], "Đặt hai phía trong cùng tình huống đăng nhập. Cụm “truy vấn từ máy chủ cơ sở dữ liệu” mơ hồ về bên nhận yêu cầu. Cần làm rõ trước khi dùng để dạy."],
+  "C04": [[9,9,9,9,9,9,9,8,9], "Giữ đúng năm giai đoạn và mỗi giai đoạn hai ý. Tệp mã nguồn và dịch vụ đang chạy cụ thể hơn bản cũ. Bước cuối nêu triển khai trong nội dung, tiêu đề chỉ ghi vận hành."],
+  "C05": [[8,9,9,9,8,9,9,7,8], "Tách động lực Mặt trời khỏi bốn giai đoạn nên dễ hiểu nguyên nhân. “Thu thập” và “đổ ngược” kém tự nhiên hơn “tích tụ” và “chảy về đại dương”."],
+  "C06": [[9,9,8,8,7,9,9,6,8], "Có dịch vụ điều phối, kiểm tra tồn kho, thanh toán, lưu đơn và thông báo. Hai hàng lớn dễ theo dõi nhưng liên kết trong sơ đồ kém trực tiếp hơn bản cũ. Phần mô tả cần phóng to trên điện thoại."],
+  "C07": [[9,9,9,9,8,9,9,7,8], "Mỗi tháng gắn với một sản phẩm. Tháng ba dự đoán giá nhà, tháng bốn phân loại chữ số MNIST. Thiếu dự án tích hợp cuối kỳ so với P4. Hình minh họa thêm công thức hồi quy ngoài danh sách chữ đã duyệt."],
+  "long": [[8,9,8,8,7,9,9,6,8], "Đủ hành động và đầu ra nhưng dài 881 ký tự dù đề yêu cầu viết ngắn. Bản sửa ưu tiên câu ngắn khi đề chỉ định rõ."]
+}

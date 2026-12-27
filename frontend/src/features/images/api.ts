@@ -23,6 +23,8 @@ export type GenerateOptions = {
   imageBilling?: ImageBilling;
   locale?: "vi" | "en";
   analysisId?: string;
+  contentMode?: "quick" | "guided";
+  contentVersion?: number;
 };
 
 export type GenerateJobRequest = LayoutSelection & GenerateOptions & {
@@ -90,7 +92,15 @@ export type JobResponse = {
   versionId?: string;
 };
 
+export type ApprovedCopy = {
+  contentVersion: number;
+  title: string;
+  sections: {heading?: string; textLabels?: string[]}[];
+};
+
 export type JobStatusResponse = {
+  approvedCopy?: ApprovedCopy;
+  compiledPrompt?: string;
   jobId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   projectId: string;
@@ -128,6 +138,7 @@ export function getLatestImageGeneration(projectId: string, artifactId: string, 
 }
 
 export type ImageVersion = {
+  jobId?: string;
   versionId: string;
   versionNumber: number;
   parentVersionId: string | null;

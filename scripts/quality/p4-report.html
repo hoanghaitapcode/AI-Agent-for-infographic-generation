@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P4 · Kiểm tra nội dung và thiết kế infographic</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f6f2;color:#182f35;font:16px/1.52 system-ui;margin:0}header{background:#103c40;color:white;padding:32px max(4vw,calc((100vw - 1550px)/2))}h1,h2,p,figure{margin:0}h1{font-size:clamp(28px,3.4vw,52px);line-height:1.15;letter-spacing:-.035em;margin:8px 0 22px}header small{color:#b2e4cf;letter-spacing:.13em}main{margin:auto;padding:0 4vw 48px;max-width:1690px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.stats b{display:block;color:#c7f3c4;font-size:clamp(21px,2.15vw,34px)}.stats span{color:#e0ebe7;font-size:14px}
+nav{display:flex;flex-wrap:wrap;gap:7px;padding:22px 0 12px}button{border-radius:30px;border:1px solid #b5c7c2;background:white;padding:9px 15px;font:inherit;font-size:15px;cursor:pointer;color:#183937}button[aria-pressed=true]{color:white;background:#106855;border-color:#106855}
+article{margin:16px 0;padding:clamp(12px,1.8vw,28px);border:1px solid #d8e0dd;border-radius:18px;background:white}h2{font-size:22px;line-height:1.25;margin-bottom:12px}.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:14px 0}figcaption{font-weight:650;margin-bottom:7px}img{width:100%;height:auto;border-radius:9px;display:block}a{color:#086155;text-underline-offset:3px}figure div,aside{display:flex;flex-wrap:wrap;gap:5px 15px;font-size:14px}figure small{color:#526363;display:block;margin:8px 0}p{max-width:106ch;margin:8px 0;overflow-wrap:anywhere}
+details{padding:10px 0}summary{cursor:pointer;font-weight:600}table{border-collapse:collapse;margin:12px 0;width:min(520px,100%)}th,td{padding:6px;text-align:left;border-bottom:1px solid #e0e7e6}#about{color:#43565a}section{min-width:0}
+@media(max-width:850px){.stats{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr}body{font-size:15px}h2{font-size:19px}button{font-size:14px;padding:8px 12px}}
+</style>
+<header><small>GUIDED STUDIO  /  P4</small>
+<h1>Nội dung rõ hơn ở đâu?</h1>
+<div class="stats"><div><span>Nội dung · 6 cặp</span><b>@@oldContent@@ → @@content@@</b></div><div><span>Điểm ảnh · 6 cặp</span><b>@@old@@ → @@now@@</b></div><div><span>GPT Image 2 Low</span><b>@@images@@ ảnh × 50đ</b></div><div><span>Đã chi · còn @@remaining@@đ</span><b>@@spent@@ / 3.000đ</b></div></div></header>
+<main>
+<nav><button>Trước và sau</button><button>Khóa layout và style</button><button>Đề mở rộng</button><button>Bản thử</button><button>Nhật ký phân tích</button></nav>
+<p id="about" aria-live="polite"></p>
+<details><summary>Cách chấm và giới hạn</summary>
+<p>Codex đọc ảnh và đối chiếu bản nháp theo 9 tiêu chí đã dùng ở P3. Điểm nội dung có trọng số 20% trong điểm ảnh. Một ảnh mỗi cấu hình, seed không cố định. Chưa có thử nghiệm người dùng.</p>
+<p>Trung bình chỉ gồm C02–C07 của vòng L. C01 của L bị timeout. C01 ở vòng N dùng cùng đề gốc với giới hạn chờ mới, báo riêng. Tất cả ảnh P3 dùng lại từ đợt trước.</p>
+<p>Con số px là chiều cao trung vị hộp từ OCR quy đổi về màn hình rộng 390px. OCR có thể báo nhầm. Mở ảnh gốc để đối chiếu. Đã kiểm tra 36.036 prompt ngoại tuyến, bao gồm cả bản nháp chưa đạt.</p>
+<p>Gemini 3.1 Flash Lite trả về @@successful@@/@@analyses@@ bản nháp hợp lệ trong toàn bộ các vòng. Mỗi lượt phân tích gửi một yêu cầu. Chi phí text nằm ngoài ngân sách ảnh. Không tự gọi lại khi lỗi.</p>
+<aside><a href="cost.json">Chi phí và điểm</a><a href="matrix.json">Ma trận kiểm thử</a><a href="catalog.json">Danh mục P4</a></aside></details>
+@@panels@@
+</main>
+<script>
+const hints=[
+ 'Sáu cặp cùng đề C02–C07. C01 được đo riêng. Chọn ảnh để xem ở kích thước gốc.',
+ 'Giữ nguyên từng chữ đã dùng ở P3, thử bảy lựa chọn thủ công khác nhau. Mỗi cặp có thể thay cả bố cục và phong cách.',
+ 'Bốn cách mô tả nghề, hai câu hỏi hẹp và ba chủ đề ngoài bộ chính. Đề rau mầm bị loại trước khi mua ảnh vì lịch gieo trồng thiếu hợp lý.',
+ 'Bốn ảnh vòng J giúp xác định chỗ lặp ý, chữ nhỏ và chi tiết trang trí gây hiểu nhầm. Điểm chính không bao gồm các ảnh này.',
+ 'E, H, I và J là các vòng hiệu chỉnh. L chạy bộ chính, F chạy đề mở rộng, M kiểm tra nghề nghiệp. N kiểm tra lại năm ca sau điều chỉnh. Dấu × là lượt thất bại. F/T03, F/T04 và N/T03 chưa qua duyệt nội dung.'
+]
+const buttons=[...document.querySelectorAll('button')]
+function show(i){
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+ document.querySelectorAll('.panel').forEach((p,j)=>p.hidden=i!==j)
+ document.getElementById('about').textContent=hints[i]
+}
+buttons.forEach((b,i)=>b.addEventListener('click',()=>show(i)))
+show(0)
+</script></html>

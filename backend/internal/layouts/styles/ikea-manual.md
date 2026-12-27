@@ -1,3 +1,22 @@
+---
+{
+  "order": 16,
+  "id": "ikea-manual",
+  "vi": "Sổ hướng dẫn",
+  "en": "ikea manual",
+  "group": 4,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "technology education",
+    "audiences": "general professionals",
+    "tones": "neutral",
+    "traits": "diagram",
+    "shapes": "path map",
+    "legibility": 3,
+    "identity": "Use white paper, carbon #191D20 lettering and silhouettes, cool grey shading and a single amber #F7B832 highlight for the active part. Bold practical sans headings, square-on captions and consistent isometric angles. Keep supplied warnings near the depicted actions."
+  }
+}
+---
 # ikea-manual
 
 An assembly leaflet that explains actions with clear contour drawings.

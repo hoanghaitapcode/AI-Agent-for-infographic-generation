@@ -1,3 +1,50 @@
+---
+{
+  "order": 21,
+  "id": "dense-modules",
+  "vi": "Các nhóm chi tiết",
+  "en": "Dense modules",
+  "instruction": "Chia thành các cụm thông tin nhỏ có tiêu đề rõ, căn lưới và giữ khoảng cách dễ đọc.",
+  "planner": {
+    "structures": "metrics collection",
+    "kinds": "list comparison icon_grid",
+    "shape": "grid",
+    "min": 6,
+    "max": 7,
+    "characters": 1500,
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak"
+    }
+  },
+  "variants": {
+    "coordinate-labeled": {
+      "vi": "Đánh dấu tọa độ",
+      "instruction": "Gắn mã tọa độ cho từng cụm, dùng thước và vạch trục để định vị.",
+      "rules": {
+        "Module boundary markers (thick lines, dotted frames, or coordinate grids)": "Module boundary markers (coordinate grids)",
+        "Each module identified by coordinate label or section marker (e.g., MOD-1, SEC-A)": "Each module identified by coordinate label"
+      }
+    },
+    "grid-cell": {
+      "vi": "Lưới ô cố định",
+      "instruction": "Chia cụm thành các ô chữ nhật căn thẳng, phân cách bằng nét đậm.",
+      "rules": {
+        "Module boundary markers (thick lines, dotted frames, or coordinate grids)": "Module boundary markers (thick lines)",
+        "Each module identified by coordinate label or section marker (e.g., MOD-1, SEC-A)": "Each module identified by section marker (e.g., MOD-1, SEC-A)"
+      }
+    },
+    "free-flowing": {
+      "vi": "Bố cục tự do",
+      "instruction": "Sắp các cụm lớn nhỏ như trang tạp chí, dùng khung chấm và mũi tên liên kết.",
+      "rules": {
+        "Module boundary markers (thick lines, dotted frames, or coordinate grids)": "Module boundary markers (dotted frames)",
+        "Each module identified by coordinate label or section marker (e.g., MOD-1, SEC-A)": "Each module identified by section marker (e.g., MOD-1, SEC-A)"
+      }
+    }
+  }
+}
+---
 # dense-modules
 
 High-density modular layout with 6-7 typed information modules packed with concrete data.
@@ -62,6 +109,14 @@ High-density modular layout with 6-7 typed information modules packed with concr
 - Text size may be reduced to fit more content—information over font size
 - Each module must have specific data points, not generic descriptions
 - Balance between density and readability: dense but organized
+
+## Guided Structure
+
+Compact modular grid with clear boundaries, inset headings and aligned highlights for supplied figures. Give longer groups wider modules.
+
+## Guided Adaptation
+
+Keep units and qualifiers with their numbers. Allow wrap space, use consistent insets and keep decoration outside the data.
 
 ## Recommended Pairings
 

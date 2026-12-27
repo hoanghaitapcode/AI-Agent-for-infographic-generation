@@ -1,0 +1,30 @@
+{
+  "criteria": {
+    "Nội dung": 20,
+    "Phân cấp": 15,
+    "Trực quan hóa": 15,
+    "Bố cục": 10,
+    "Dễ đọc": 10,
+    "Mạch đọc": 10,
+    "Nhất quán": 10,
+    "Tiếp cận": 5,
+    "Chính xác": 5
+  },
+  "anchors": {
+    "0": "Sai hoặc không dùng được",
+    "5": "Cần đọc kỹ",
+    "8": "Rõ, còn lỗi nhỏ",
+    "10": "Đủ và đúng nhiệm vụ"
+  },
+  "veto": [
+    "sai số hoặc đơn vị",
+    "đảo quan hệ",
+    "thiếu ý bắt buộc",
+    "sai nguồn",
+    "sai lựa chọn đã khóa"
+  ],
+  "calibration": {
+    "SC08/after/6": "Trục 5 bước dễ so sánh hành động và kết quả, còn lặp hình minh họa.",
+    "SC08/before/4": "Kiểm tra lỗi nhãn Rà soát lỗi ở nhánh 4, không suy ra đúng chữ từ prompt."
+  }
+}

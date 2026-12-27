@@ -1,0 +1,30 @@
+{
+  "C01": {
+    "layoutId": "bento-grid",
+    "styleId": "knolling"
+  },
+  "C02": {
+    "layoutId": "hub-spoke",
+    "styleId": "craft-handmade"
+  },
+  "C03": {
+    "layoutId": "comparison-matrix",
+    "styleId": "subway-map"
+  },
+  "C04": {
+    "layoutId": "winding-roadmap",
+    "styleId": "pixel-art"
+  },
+  "C05": {
+    "layoutId": "circular-flow",
+    "styleId": "origami"
+  },
+  "C06": {
+    "layoutId": "structural-breakdown",
+    "styleId": "lego-brick"
+  },
+  "C07": {
+    "layoutId": "winding-roadmap",
+    "styleId": "storybook-watercolor"
+  }
+}

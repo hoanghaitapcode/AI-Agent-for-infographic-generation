@@ -1,3 +1,22 @@
+---
+{
+  "order": 14,
+  "id": "pop-laboratory",
+  "vi": "Phòng thí nghiệm",
+  "en": "pop laboratory",
+  "group": 4,
+  "recommendedLayout": "dense-modules",
+  "planner": {
+    "domains": "science education",
+    "audiences": "students experts",
+    "tones": "bold",
+    "traits": "diagram",
+    "shapes": "grid columns",
+    "legibility": 2,
+    "identity": "Petrol ink on cool white with lime highlights and coral exceptions. Bold grotesk headings, aligned numerals and adjacent units. No invented lab data."
+  }
+}
+---
 # pop-laboratory
 
 A lively specimen sheet that makes evidence and comparisons easy to inspect.

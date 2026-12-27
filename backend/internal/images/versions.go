@@ -36,6 +36,7 @@ func (s *Service) attachImageVersion(ctx context.Context, job *Job) error {
 }
 
 type ImageVersion struct {
+	JobID           string    `json:"jobId,omitempty"`
 	VersionID       string    `json:"versionId"`
 	VersionNumber   int32     `json:"versionNumber"`
 	ParentVersionID *string   `json:"parentVersionId"`
@@ -50,6 +51,9 @@ func imageVersion(row dbgen.ImageVersion) ImageVersion {
 		VersionID: row.ID.String(), VersionNumber: row.VersionNumber,
 		Operation: row.Operation, AssetID: row.AssetID.String(),
 		AssetURL: "/api/v1/assets/" + row.AssetID.String(), CreatedAt: row.CreatedAt.Time,
+	}
+	if row.JobID.Valid && row.Operation == "generate" {
+		version.JobID = row.JobID.String()
 	}
 	if row.ParentVersionID.Valid {
 		id := row.ParentVersionID.String()

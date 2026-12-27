@@ -1,3 +1,22 @@
+---
+{
+  "order": 4,
+  "id": "chalkboard",
+  "vi": "Bảng phấn",
+  "en": "chalkboard",
+  "group": 2,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "education science",
+    "audiences": "students",
+    "tones": "friendly",
+    "traits": "sketch",
+    "shapes": "radial stack path",
+    "legibility": 2,
+    "identity": "Dark slate board with ivory chalk text, honey accents and sky-blue rules. Upright open lettering with distinct diacritics. Use chalk lines only for supported links."
+  }
+}
+---
 # chalkboard
 
 A teacher’s board with chalk sketches and an easy-to-follow explanation.

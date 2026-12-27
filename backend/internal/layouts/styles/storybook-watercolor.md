@@ -1,3 +1,22 @@
+---
+{
+  "order": 3,
+  "id": "storybook-watercolor",
+  "vi": "Màu nước",
+  "en": "storybook watercolor",
+  "group": 1,
+  "recommendedLayout": "circular-flow",
+  "planner": {
+    "domains": "nature education",
+    "audiences": "children general",
+    "tones": "calm friendly",
+    "traits": "character",
+    "shapes": "path grid",
+    "legibility": 1,
+    "identity": "Apricot, cornflower and leaf washes. Dark book serif headings and clear body type on unpainted paper. Reserve soft edges for scenery."
+  }
+}
+---
 # storybook-watercolor
 
 Soft painted scenes that link a narrative through recurring characters and settings.

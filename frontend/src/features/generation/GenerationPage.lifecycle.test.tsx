@@ -41,19 +41,23 @@ async function setup(handle: (request: Incoming) => Promise<Response>) {
   return { calls };
 }
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
-const promptInput = () => screen.getByLabelText("Bạn muốn tạo hình ảnh gì?") as HTMLTextAreaElement;
+const promptInput = () => screen.getByLabelText(/Bạn muốn tạo hình ảnh gì|Chủ đề hoặc nội dung có sẵn/) as HTMLTextAreaElement;
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
-it("studio: a hung prompt enhancement releases controls at 15s and preserves the idea", async () => {
-  await setup(() => new Promise(() => {}));
+it("studio: a hung content analysis releases controls at 45s and preserves the idea", async () => {
+  const view = await setup(async req => req.path.endsWith("/content")
+    ? Response.json({ version: 0, draft: {} }) : new Promise(() => {}));
   fireEvent.change(promptInput(), { target: { value: "Keep my coastal town" } });
-  fireEvent.click(screen.getByRole("button", { name: /Tinh chỉnh bằng AI/ }));
-  await tick(14999);
+  fireEvent.click(screen.getByRole("button", { name: /Duyệt nội dung trước/ }));
+  await tick(0);
+  fireEvent.click(screen.getByRole("button", { name: /Tạo bản nháp/ }));
+  await tick(44999);
   expect(promptInput().disabled).toBe(true);
   await tick(1);
   expect(promptInput().disabled).toBe(false);
   expect(promptInput().value).toBe("Keep my coastal town");
+  expect(view.calls.filter(req => req.path.endsWith("/content/analyze"))).toHaveLength(1);
 });
 
 it("studio: uncertain enqueue times out at 15s and retries the identical request without another document write", async () => {
@@ -224,4 +228,36 @@ it("studio: a rejected prompt stays editable instead of entering uncertain repla
   const submissions = view.calls.filter(req => req.path.endsWith("/images/generate"));
   expect(submissions).toHaveLength(2);
   expect(submissions[1].body).toMatchObject({ prompt: "Quy trình tái chế giấy" });
+});
+
+it.each(["analyze", "import"] as const)("guided: %s, preview and submit the approved version once", async (action) => {
+  const input = {prompt:"Bốn mùa", language:"vi", sourceOnly:false, source:"", detail:"standard"};
+  const draft = {title:"Bốn mùa", subtitle:"", sections:[{heading:"Mùa xuân",kind:"list",visual:"",items:[{label:"Hoa",description:"",origin:"ai",quote:""}]}], missing:[]};
+  const view = await setup(async req => {
+    if (req.path.endsWith("/content")) return Response.json({version:0,draft:{}});
+    if (req.path.endsWith("/content/"+action)) return Response.json({version:1,input,draft,approved:false,quantityWarnings:[{path:"sections[0].items[0].description",value:"70%"}]});
+    if (req.path.endsWith("/content/plans")) return Response.json({plans:[],profile:{structure:"overview"},selected:{blocks:[],reading:{level:"balanced"}}});
+    if (req.path.endsWith("/content/approve")) return Response.json({version:2,input,draft,approved:true});
+    return new Promise(()=>{});
+  });
+  fireEvent.change(promptInput(),{target:{value:input.prompt}});
+  fireEvent.click(screen.getByRole("button",{name:/Duyệt nội dung trước/}));
+  await tick(0);
+  const brief = { audience: "Học sinh lớp 5", goal: "Phân biệt bốn mùa qua cây cối" };
+  fireEvent.change(screen.getByLabelText(/Đối tượng hướng tới/), {target:{value:brief.audience}});
+  fireEvent.change(screen.getByLabelText(/Mục tiêu truyền tải/), {target:{value:brief.goal}});
+  fireEvent.click(screen.getByRole("button",{name:action === "import" ? /Dùng nội dung này/ : /Tạo bản nháp/}));
+  await tick(0);
+  await tick(300);
+  const count=(suffix:string)=>view.calls.filter(req=>req.path.endsWith(suffix));
+  expect(screen.getByTestId("quantity-warning").textContent).toContain("70%");
+  expect(count("/content/" + action)[0].body).toMatchObject({input:brief});
+  expect(count("/content/plans")).toHaveLength(1);
+  expect(count("/content/approve")).toHaveLength(0);
+  fireEvent.click(screen.getByTestId("content-generate"));
+  await tick(10);
+  expect(count("/content/analyze")).toHaveLength(action==="analyze" ? 1 : 0);
+  expect(count("/content/import")).toHaveLength(action==="import" ? 1 : 0);
+  expect(count("/content/approve")).toHaveLength(1);
+  expect(count("/images/generate")[0]?.body).toMatchObject({contentMode:"guided",contentVersion:2});
 });

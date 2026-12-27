@@ -1,3 +1,22 @@
+---
+{
+  "order": 9,
+  "id": "origami",
+  "vi": "Gấp giấy",
+  "en": "origami",
+  "group": 1,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "general education",
+    "audiences": "students general",
+    "tones": "calm",
+    "traits": "craft",
+    "shapes": "stack path",
+    "legibility": 2,
+    "identity": "Indigo, pale gold and coral facets. Use flat geometric lettering on front-facing surfaces. Keep complete words away from folds."
+  }
+}
+---
 # origami
 
 Faceted folded-paper symbols with crease lines that reveal how forms connect.

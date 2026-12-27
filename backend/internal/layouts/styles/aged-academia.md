@@ -1,3 +1,22 @@
+---
+{
+  "order": 8,
+  "id": "aged-academia",
+  "vi": "Học thuật cổ",
+  "en": "aged academia",
+  "group": 2,
+  "recommendedLayout": "winding-roadmap",
+  "planner": {
+    "domains": "history education",
+    "audiences": "students experts",
+    "tones": "formal",
+    "traits": "editorial",
+    "shapes": "path grid columns",
+    "legibility": 3,
+    "identity": "Linen paper, walnut text, mulberry markers. Old-style serif headings, upright notes and tabular dates. Keep hatching in the margins."
+  }
+}
+---
 # aged-academia
 
 A scholarly archive page with engraved subjects and carefully set annotations.

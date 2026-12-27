@@ -1,3 +1,22 @@
+---
+{
+  "order": 11,
+  "id": "kawaii",
+  "vi": "Dễ thương",
+  "en": "kawaii",
+  "group": 3,
+  "recommendedLayout": "circular-flow",
+  "planner": {
+    "domains": "education general",
+    "audiences": "children",
+    "tones": "playful",
+    "traits": "character",
+    "shapes": "grid radial",
+    "legibility": 1,
+    "identity": "Melon, lavender and aqua shapes on cream with dark aubergine contours. Rounded open lettering. Keep the character small beside long captions."
+  }
+}
+---
 # kawaii
 
 A bright, friendly illustration built around endearing miniature figures.

@@ -57,3 +57,19 @@ func TestCompiledStylesRetainRenderingSectionsOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestGuidedCatalogHasDedicatedRecipes(t *testing.T) {
+	for _, l := range Options() {
+		ref := current.sections[l.ID]
+		if ref["Guided Structure"] == "" || ref["Guided Adaptation"] == "" {
+			t.Error(l.ID)
+		}
+		for _, s := range Styles() {
+			sel := Selection{LayoutID: l.ID, StyleID: s.ID}
+			identity := sel.GuidedIdentity()
+			if StylePlanning(s.ID).Identity == "" || identity == "" || strings.Contains(identity, "Best For") {
+				t.Error(sel)
+			}
+		}
+	}
+}

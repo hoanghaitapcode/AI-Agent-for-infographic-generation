@@ -21,6 +21,7 @@ const dbCases = [
   ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
   ["promptpipeline", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
   ["images", "TestIntegrationStudioDesignSuggestAndPrivateGenerate"],
+  ["images", "TestIntegrationPreviewBeforeApproval"],
   ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["images", "TestImageVersionsBackfillIntegration"], ["images", "TestImageVersionsDatabaseIntegration"],
   ["versions", "TestVersionAPIIntegration"], ["platform/httpserver", "TestMCPPostgreSQLIntegration"], ["integration", "TestIntegrationWeek2CrossTrackAcceptance"],
@@ -57,6 +58,14 @@ test("R04 PostgreSQL coverage is required rather than silently omitted", () => {
   assert.equal(result.status, 1);
   assert.equal(result.report.required.not_run, 1);
   assert.ok(result.report.tests.some(value => value.test === "TestR04_PostgreSQL_Integration" && value.status === "not_run"));
+});
+
+test("the Studio preview must run with PostgreSQL", () => {
+  const preview = "TestIntegrationPreviewBeforeApproval";
+  const missing = inventory(healthy().filter(value => value.Test !== preview));
+  assert.equal(missing.status, 1);
+  assert.equal(missing.report.required.not_run, 1);
+  assert.ok(missing.report.tests.some(value => value.test === preview && value.status === "not_run"));
 });
 
 test("required DB mode rejects skipped image version tests", () => {

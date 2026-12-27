@@ -1,3 +1,25 @@
+---
+{
+  "order": 6,
+  "id": "comparison-matrix",
+  "vi": "Ma trận so sánh",
+  "en": "Comparison matrix",
+  "instruction": "Dùng bảng, mỗi cột một đối tượng, mỗi hàng một tiêu chí. Chỉ điền dữ liệu có trong nguồn.",
+  "planner": {
+    "structures": "comparison",
+    "kinds": "comparison list",
+    "shape": "grid",
+    "min": 1,
+    "max": 6,
+    "characters": 1050,
+    "hero": false,
+    "compatibility": {
+      "subway-map": "weak",
+      "ikea-manual": "weak"
+    }
+  }
+}
+---
 # comparison-matrix
 
 Grid-based multi-factor comparison across multiple items.
@@ -34,8 +56,16 @@ Grid-based multi-factor comparison across multiple items.
 - Brief values in cells
 - Legend if using symbols
 
+## Guided Structure
+
+Use a common comparison grid. Keep alternatives in consistent columns across the rows. Each group heading introduces its own comparison criterion when the items name the alternatives.
+
+## Guided Adaptation
+
+Use aligned baselines. Keep each item with its own description. Only show ratings or numbers supplied in the copy. On narrow canvases repeat the same side order in stacked pairs.
+
 ## Recommended Pairings
 
 - `corporate-memphis`: Business tool comparisons
 - `ui-wireframe`: Technical feature matrices
-- `blueprint`: Specification comparisons
+- `technical-schematic`: Specification comparisons

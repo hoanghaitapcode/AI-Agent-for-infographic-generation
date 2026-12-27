@@ -1,3 +1,22 @@
+---
+{
+  "order": 13,
+  "id": "ui-wireframe",
+  "vi": "Khung giao diện",
+  "en": "ui wireframe",
+  "group": 4,
+  "recommendedLayout": "dense-modules",
+  "planner": {
+    "domains": "technology business",
+    "audiences": "professionals experts",
+    "tones": "neutral",
+    "traits": "diagram",
+    "shapes": "grid path",
+    "legibility": 3,
+    "identity": "White surface, graphite containers, charcoal type and ultramarine emphasis. Compact sans on a common inset. Keep UI elements unlettered unless supplied."
+  }
+}
+---
 # ui-wireframe
 
 A low-fidelity interface sketch that distinguishes controls, content and flow.

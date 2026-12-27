@@ -32,12 +32,12 @@ func TestRecommendationReferences(t *testing.T) {
 }
 
 func TestStyleMetadataMatchesReferences(t *testing.T) {
-	const metadata = `{"id":"test-style","vi":"Mẫu","en":"Sample","group":1,"recommendedLayout":"bento-grid"}`
+	const metadata = `{"order":1,"planner":{"domains":"general","audiences":"students","tones":"calm","traits":"flat","shapes":"grid","legibility":3},"id":"test-style","vi":"Mẫu","en":"Sample","group":1,"recommendedLayout":"bento-grid"}`
 	const doc = "# test-style (DEFAULT)\r\n\r\nBrief description\r\n\r\n## Color Palette\r\nBlue\r\n## Visual Elements\r\nDots\r\n## Typography\r\nBold\r\n## Best For\r\nTutorials"
 	load := func(meta, markdown string, extra bool) (*styleCatalog, error) {
-		data := fstest.MapFS{"styles.json": {Data: []byte("[" + meta + "]")}}
+		data := fstest.MapFS{}
 		if markdown != "" {
-			data["styles/test-style.md"] = &fstest.MapFile{Data: []byte(markdown)}
+			data["styles/test-style.md"] = &fstest.MapFile{Data: []byte("---\n" + meta + "\n---\n" + markdown)}
 		}
 		if extra {
 			data["styles/orphan.md"] = &fstest.MapFile{Data: []byte(doc)}

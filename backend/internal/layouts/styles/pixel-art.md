@@ -1,3 +1,22 @@
+---
+{
+  "order": 20,
+  "id": "pixel-art",
+  "vi": "Điểm ảnh",
+  "en": "pixel art",
+  "group": 5,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "gaming technology",
+    "audiences": "students children",
+    "tones": "playful",
+    "traits": "graphic",
+    "shapes": "grid path",
+    "legibility": 1,
+    "identity": "Forest green, wheat, lake blue and aubergine sprites. Use stepped silhouettes for objects. Use a clean sans for small text and accented scripts."
+  }
+}
+---
 # pixel-art
 
 A deliberately low-resolution scene constructed on a shared square grid.

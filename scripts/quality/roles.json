@@ -1,0 +1,6 @@
+[
+ {"id":"R01","prompt":"software engineer infographic","required":"Nhiệm vụ, kỹ năng, công cụ, nơi làm việc, lộ trình"},
+ {"id":"R02","prompt":"Nghề kỹ sư phần mềm","required":"Nhiệm vụ, kỹ năng, công cụ, nơi làm việc, lộ trình"},
+ {"id":"R03","prompt":"Nhà thiết kế đồ họa","required":"Nhiệm vụ, kỹ năng, công cụ, nơi làm việc, lộ trình"},
+ {"id":"R04","prompt":"Data Analyst","required":"Nhiệm vụ, kỹ năng, công cụ, nơi làm việc, lộ trình"}
+]

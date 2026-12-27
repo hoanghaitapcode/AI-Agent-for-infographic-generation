@@ -1,3 +1,22 @@
+---
+{
+  "order": 15,
+  "id": "subway-map",
+  "vi": "Bản đồ tuyến",
+  "en": "subway map",
+  "group": 4,
+  "recommendedLayout": "linear-progression",
+  "planner": {
+    "domains": "career technology",
+    "audiences": "students professionals",
+    "tones": "neutral",
+    "traits": "diagram",
+    "shapes": "path stack",
+    "legibility": 2,
+    "identity": "Keep stone #F8F6EF, ink #152E37 and teal #006362 throughout. Reserve burnt orange #A44320 and violet #63418C for secondary routes. White circular stations with solid outlines, horizontal sans labels, a bold title and consistent line weight. Avoid implied geographic scale or transfers."
+  }
+}
+---
 # subway-map
 
 A transit-diagram treatment for sequences, shared milestones and branching paths.

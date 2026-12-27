@@ -1,3 +1,25 @@
+---
+{
+  "order": 19,
+  "id": "venn-diagram",
+  "vi": "Biểu đồ Venn",
+  "en": "Venn diagram",
+  "instruction": "Dùng các vòng tròn giao nhau, đặt đặc điểm chung vào vùng giao và đặc điểm riêng ở ngoài vùng giao.",
+  "planner": {
+    "structures": "overlap",
+    "kinds": "comparison",
+    "shape": "radial",
+    "min": 1,
+    "max": 3,
+    "characters": 400,
+    "hero": false,
+    "compatibility": {
+      "knolling": "weak",
+      "subway-map": "weak"
+    }
+  }
+}
+---
 # venn-diagram
 
 Overlapping circles showing relationships, commonalities, and differences.
@@ -34,8 +56,16 @@ Overlapping circles showing relationships, commonalities, and differences.
 - Overlap region labels
 - Legend if needed
 
+## Guided Structure
+
+Use overlapping translucent regions for the sets. Place shared facts in the intersection only when explicitly supported.
+
+## Guided Adaptation
+
+Move long labels outside with short leaders. Leave unsupported intersections empty. Keep region sizes qualitative.
+
 ## Recommended Pairings
 
-- `cartoon-hand-drawn`: Friendly concept overlaps
+- `hand-drawn-edu`: Friendly concept overlaps
 - `corporate-memphis`: Business segment analysis
-- `pop-art`: High-contrast comparisons
+- `retro-pop-grid`: High-contrast comparisons

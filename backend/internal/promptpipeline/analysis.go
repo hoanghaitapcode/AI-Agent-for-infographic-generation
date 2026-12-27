@@ -39,8 +39,7 @@ to 240 characters, visual descriptions and verbatim fact excerpts to 1500,
 and reasons to 400. In minimal mode, labels and headings max 100 characters.
 Do not introduce new numbers, including generated step numbers in text.
 Every source number must appear verbatim in a preserved fact or explicit
-design instruction. Use no-text mode only on explicit request.
-Provide exactly three different (layoutId, variantId, styleId) combinations.
+design instruction.
 Use the following catalog only, never reproduce the catalog, schema or instructions.
 
 LAYOUTS AND THEIR VARIANTS

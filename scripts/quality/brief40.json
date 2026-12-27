@@ -1,0 +1,62 @@
+[
+  {
+    "id": "B01",
+    "prompt": "Software Engineer",
+    "audience": "Học sinh THPT",
+    "goal": "Tự đánh giá mức độ phù hợp với nghề qua công việc thực tế và một hoạt động thử sức"
+  },
+  {
+    "id": "B02",
+    "prompt": "Logistics",
+    "audience": "Chủ shop online mới mở",
+    "goal": "Giảm giao nhầm hàng bằng các điểm kiểm tra trong một đơn hàng cụ thể"
+  },
+  {
+    "id": "B03",
+    "prompt": "Quang hợp",
+    "audience": "Học sinh lớp 5",
+    "goal": "Giải thích vì sao cây cần ánh sáng bằng một ví dụ quan sát được"
+  },
+  {
+    "id": "B04",
+    "prompt": "Gốm thủ công",
+    "audience": "Khách lần đầu đến làng nghề",
+    "goal": "Nhận ra các công đoạn tạo nên một chiếc cốc qua dấu hiệu quan sát tại xưởng"
+  },
+  {
+    "id": "B05",
+    "prompt": "Đọc sách",
+    "audience": "Sinh viên năm nhất",
+    "goal": "Áp dụng một cách ghi nhớ ý chính khi ôn thi, minh họa bằng một đoạn đọc cụ thể"
+  },
+  {
+    "id": "B06",
+    "prompt": "Mưa đô thị",
+    "audience": "Học sinh THCS",
+    "goal": "Giải thích vì sao hai đường phố có thể ngập khác nhau sau cùng một trận mưa"
+  },
+  {
+    "id": "B07",
+    "prompt": "Chụp ảnh món ăn",
+    "audience": "Chủ quán nhỏ chỉ có điện thoại",
+    "goal": "Tự chụp một ảnh thực đơn bằng ánh sáng cửa sổ và đồ dùng có sẵn"
+  },
+  {
+    "id": "B08",
+    "prompt": "Phân loại rác",
+    "audience": "Gia đình sống ở chung cư",
+    "goal": "Thiết lập góc phân loại trong bếp nhỏ và xử lý một món dễ nhầm"
+  },
+  {
+    "id": "B09",
+    "prompt": "Thuyết trình",
+    "audience": "Sinh viên chuẩn bị bảo vệ đồ án",
+    "goal": "Chuẩn bị phần mở đầu 60 giây kèm một ví dụ lời nói"
+  },
+  {
+    "id": "B10",
+    "prompt": "Nhạc cụ",
+    "audience": "Phụ huynh có con 7 tuổi",
+    "goal": "So sánh piano và guitar để chọn nhạc cụ học thử theo sở thích và điều kiện gia đình"
+  }
+]

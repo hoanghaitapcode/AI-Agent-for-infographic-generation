@@ -4,7 +4,7 @@ package layouts
 
 import (
 	"embed"
-	"encoding/json"
+
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-//go:embed metadata.json references/*.md
+//go:embed references/*.md
 var files embed.FS
 
 type Layout struct {
@@ -23,7 +23,9 @@ type Layout struct {
 }
 
 type metadata struct {
-	Layouts  []Layout `json:"layouts"`
+	Layout
+	Order    int
+	Planner  LayoutRule
 	Variants map[string]struct {
 		Rules       map[string]string `json:"rules"`
 		VI          string            `json:"vi"`
@@ -32,6 +34,7 @@ type metadata struct {
 }
 
 type catalog struct {
+	rules    map[string]LayoutRule
 	options  []Option
 	sections map[string]reference
 }
@@ -48,21 +51,8 @@ func mustLoadCatalog() *catalog {
 }
 
 func loadCatalog(source fs.FS) (*catalog, error) {
-	raw, err := fs.ReadFile(source, "metadata.json")
-	if err != nil {
-		return nil, err
-	}
-	var m metadata
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("metadata.json: %w", err)
-	}
 	order := map[string]int{}
-	for i, item := range m.Layouts {
-		if _, exists := order[item.ID]; exists || !layoutID.MatchString(item.ID) || strings.TrimSpace(item.VI) == "" || strings.TrimSpace(item.EN) == "" || strings.TrimSpace(item.Instruction) == "" {
-			return nil, fmt.Errorf("invalid or duplicate layout metadata: %q", item.ID)
-		}
-		order[item.ID] = i
-	}
+	seen := map[int]bool{}
 	paths, err := fs.Glob(source, "references/*.md")
 	if err != nil {
 		return nil, err
@@ -70,18 +60,21 @@ func loadCatalog(source fs.FS) (*catalog, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no layout references")
 	}
-	result := &catalog{sections: make(map[string]reference)}
+	result := &catalog{rules: map[string]LayoutRule{}, sections: make(map[string]reference)}
 	for _, path := range paths {
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "references/"), ".md")
-		index, ok := order[id]
-		if !ok {
-			return nil, fmt.Errorf("%s: missing layout metadata", path)
-		}
-		raw, err := fs.ReadFile(source, path)
+		var m metadata
+		body, err := readRecipe(source, path, &m)
 		if err != nil {
 			return nil, err
 		}
-		parts, err := parseReference(id, string(raw), "Structure", "Best For", "Visual Elements", "Text Placement")
+		if m.ID != id || !layoutID.MatchString(id) || strings.TrimSpace(m.VI) == "" || strings.TrimSpace(m.EN) == "" || strings.TrimSpace(m.Instruction) == "" || m.Order < 1 || seen[m.Order] || !m.Planner.valid() {
+			return nil, fmt.Errorf("%s: invalid metadata or duplicate order", path)
+		}
+		order[id] = m.Order
+		seen[m.Order] = true
+		result.rules[id] = m.Planner
+		parts, err := parseReference(id, body, summary, "Structure", "Best For", "Visual Elements", "Text Placement")
 		if err != nil {
 			return nil, err
 		}
@@ -89,13 +82,11 @@ func loadCatalog(source fs.FS) (*catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		result.sections[id] = parts
-		result.options = append(result.options, Option{Layout: m.Layouts[index], Variants: variants})
-	}
-	for id := range order {
-		if result.sections[id] == nil {
-			return nil, fmt.Errorf("missing layout reference: %s", id)
+		if len(variants) != len(m.Variants) {
+			return nil, fmt.Errorf("%s: unmatched variants", path)
 		}
+		result.sections[id] = parts
+		result.options = append(result.options, Option{Layout: m.Layout, Variants: variants})
 	}
 	// Preserve the public picker order independently of filesystem order.
 	sort.Slice(result.options, func(i, j int) bool { return order[result.options[i].ID] < order[result.options[j].ID] })

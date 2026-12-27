@@ -66,6 +66,13 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 	aspect := imageAspectRatio(job.Size)
 	var prepared promptpipeline.PromptDesign
 	if design.Approved != nil {
+		if prompt := design.Approved.StudioPrompt; prompt != "" {
+			if code := compiledPromptError(job, prompt); code != "" {
+				return GenerateRequest{}, designFailure(code)
+			}
+			req.Prompt, req.Compiled = prompt, true
+			return req, nil
+		}
 		aspect = "2:3"
 		prepared = *design.Approved
 	} else {
@@ -137,6 +144,10 @@ func imageAspectRatio(size string) string {
 	a, b := x, y
 	for b != 0 {
 		a, b = b, a%b
+	}
+	// The UI exposes cinema dimensions (1280x544 and multiples) as 2.35:1.
+	if x/a == 40 && y/a == 17 {
+		return "2.35:1"
 	}
 	return strconv.Itoa(x/a) + ":" + strconv.Itoa(y/a)
 }

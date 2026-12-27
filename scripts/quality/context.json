@@ -1,0 +1,82 @@
+[
+  {
+    "id":"B01",
+    "prompt":"Ngày hội hướng nghiệp ở trường. Hãy theo chân một Software Engineer sửa lỗi đặt sân trùng, giải thích từ lúc nhận phản ánh đến lúc kiểm tra bản sửa. Kết thúc bằng bài thử trên giấy và cách tự nhận xét mình có thích công việc này.",
+    "source":"Ứng dụng của CLB cho phép đặt sân. An và Bình cùng đặt sân A lúc 16:00 thứ Sáu. Cả hai đều thấy thông báo thành công. Luật của CLB là ai đặt thành công trước thì giữ sân, người còn lại phải chọn khung khác. Học sinh chưa học code.",
+    "checks":["Nhiệm vụ cụ thể của kỹ sư","Có cách kiểm tra kết quả","Bài thử học sinh tự làm được","Cách tự đánh giá sở thích"]
+  },
+  {
+    "id":"B02",
+    "prompt":"Tờ hướng dẫn treo ở bàn đóng gói cho ca đầu tiên của nhân viên. Theo đơn M18 từ lúc lấy hàng đến lúc bàn giao. Chỉ rõ khi nào phải dừng, sửa và kiểm lại trước khi giao.",
+    "source":"M18 gồm 2 áo xanh cỡ M, mã XM, giao cho Lan. M81 gồm 1 áo xanh cỡ L, mã XL, giao cho Lâm. Hai khay để cạnh nhau. Phiếu và nhãn vận chuyển đều in mã đơn và tên người nhận. Chỉ một người đóng gói, không có máy quét.",
+    "checks":["Một đơn xuyên suốt","Đối chiếu đúng hàng và số lượng","Khớp nhãn và người nhận","Xử lý sai lệch trước bàn giao"]
+  },
+  {
+    "id":"B08",
+    "prompt":"Viết hướng dẫn dán bên trong tủ bếp về phân loại rác tại nhà. Chỉ theo nội quy tòa nhà bên dưới. Minh họa cách xử lý hộp sữa giấy và cách sắp chỗ khi bếp chật.",
+    "source":"Tủ chỉ vừa một thùng nhỏ. Có móc treo túi sau cửa. Điểm thu gom tại sảnh chỉ nhận chai nhựa và lon sạch, khô. Hộp sữa giấy nhiều lớp không được nhận tại sảnh. Cư dân gấp gọn và mang đến quầy đổi hộp ở sân chung vào sáng Chủ nhật. Rác thức ăn cho vào thùng đậy kín.",
+    "checks":["Sắp xếp trong diện tích nhỏ","Tách rác thức ăn","Có ví dụ dễ nhầm","Quyết định đúng nơi xử lý"]
+  },
+  {
+    "id":"B10",
+    "prompt":"Giúp cha mẹ chọn buổi học thử piano điện hoặc guitar cho con. So sánh cả hai theo cùng tiêu chí và đề xuất thử môn nào trước, nêu dấu hiệu nên đổi sang môn kia.",
+    "source":"Bé 7 tuổi thích hát và muốn tự đệm. Nhà chung cư phải giữ yên tĩnh buổi tối, chỉ còn chỗ treo đàn trên tường. Lớp A cho mượn piano điện có tai nghe, cần giá đặt. Lớp B cho mượn guitar thùng cỡ nhỏ, không có tai nghe. Cả hai lớp đều cho thử miễn phí.",
+    "checks":["So sánh cùng tiêu chí","Gắn với sở thích của trẻ","Điều kiện gia đình","Cách chọn buổi thử"]
+  },
+  {
+    "id":"B03",
+    "prompt":"Lớp em quan sát hai chậu đậu để tìm hiểu quang hợp. Hãy giải thích kết quả bằng lời dễ hiểu, phân biệt điều mắt thấy với điều mình suy ra và gợi ý cách kiểm tra lại.",
+    "source":"Hai chậu cùng giống đậu, cùng lượng đất và nước. Chậu A gần cửa sổ, chậu B ở góc tối. Sau 7 ngày, lá A xanh, lá B vàng nhạt. Lớp chưa đo lượng đường trong lá hoặc nhiệt độ từng vị trí.",
+    "checks":["Ánh sáng tham gia tạo thức ăn","Có ví dụ cụ thể","Có dấu hiệu quan sát được","Giải thích dễ hiểu cho lớp 5"]
+  },
+  {
+    "id":"B04",
+    "prompt":"Làm bảng chỉ dẫn cho khách đi qua các bàn ở xưởng gốm Mây. Kể hành trình chiếc cốc từ đất đến thành phẩm theo đúng quy trình xưởng. Mỗi chặng có một dấu hiệu để nhận ra và giải thích vì sao cần hai lần nung.",
+    "source":"Bàn đất nhào đất đuổi bọt. Bàn xoay tạo thân cốc, đất còn mềm. Khi thân se cứng, thợ gắn quai. Cốc phơi khô rồi nung sơ lần đầu, bề mặt xốp. Thợ nhúng men và nung lần hai để men chảy thành lớp phủ bóng. Khách chỉ quan sát.",
+    "checks":["Đúng trình tự làm cốc","Có bước gắn quai","Dấu hiệu nhìn thấy","Giải thích chuyển biến vật liệu"]
+  },
+  {
+    "id":"B05",
+    "prompt":"Minh họa cách tự kiểm tra sau khi đọc đoạn về chi phí cơ hội. Cho một câu hỏi khi đã che sách, câu trả lời mẫu và cách phát hiện một câu trả lời sai. Dùng đúng ví dụ trong đoạn.",
+    "source":"Chi phí cơ hội là giá trị của phương án tốt nhất bị bỏ qua. Mai dùng tối thứ Bảy để ôn thi. Nếu không ôn, Mai thích đi xem phim nhất, sau đó mới tới đi cà phê. Chi phí cơ hội là giá trị buổi xem phim, không phải tổng hai lựa chọn.",
+    "checks":["Kỹ thuật ghi nhớ áp dụng được","Có đoạn đọc hay nội dung cụ thể","Thực hiện mẫu trên đoạn đọc","Cách tự kiểm tra"]
+  },
+  {
+    "id":"B06",
+    "prompt":"Dùng ghi chép sau cơn mưa ở hai phố để giải thích vì sao mức ngập khác nhau. Đặt hai phố cạnh nhau, nối dấu hiệu quan sát với cách nước di chuyển. Nêu một điều chưa thể kết luận và một cách kiểm tra.",
+    "source":"Cùng trận mưa, phố Sen có vỉa hè lát kín và miệng cống bị lá che, nước đọng gần cống. Phố Trúc có dải đất trồng cây, miệng cống thông, nước rút nhanh hơn. Chưa đo độ dốc hoặc công suất cống.",
+    "checks":["Cùng điều kiện mưa","So sánh hai đường phố","Giải thích cơ chế","Giải thích kết quả quan sát"]
+  },
+  {
+    "id":"B07",
+    "prompt":"Tờ nhắc cạnh cửa sổ quán phở. Hướng dẫn tự chụp một bát phở cho thực đơn ảnh vuông, từ bố trí đến chọn ảnh. Chỉ dùng đồ có sẵn. Nếu mặt nước bị lóa và bên kia bát quá tối thì làm gì?",
+    "source":"Cửa sổ bên trái có rèm trắng mỏng. Có điện thoại, bàn gỗ, tờ bìa trắng, bát phở. Không có chân máy, đèn rời hoặc ứng dụng trả phí. Ảnh cần thấy thịt và hành, không cắt mất miệng bát.",
+    "checks":["Đặt món theo ánh cửa sổ","Dùng vật dụng sẵn có","Thao tác trên điện thoại","Tiêu chí chọn ảnh"]
+  },
+  {
+    "id":"B09",
+    "prompt":"Chuẩn bị lời mở đầu 60 giây trước hội đồng cho đồ án Sổ Kho. Chia nhịp theo thời gian và viết lời thoại liền mạch có thể đọc thành tiếng, kết bằng câu chuyển vào demo. Không suy đoán hiệu quả.",
+    "source":"Sinh viên tên Mai. Cửa hàng ghi nhập và xuất bằng hai sổ giấy nên cuối ngày phải đối chiếu thủ công. Sổ Kho là bản thử nghiệm ghi nhập, ghi xuất và hiện số tồn của từng mã hàng. Demo dùng mã COC01. Chưa đo thời gian tiết kiệm, chi phí hoặc mức giảm sai sót.",
+    "checks":["Khung 60 giây","Lời nói dùng được","Vấn đề và giải pháp","Chuyển sang phần tiếp"]
+  },
+  {
+    "id":"X01","audience":"Ban quản lý thư viện","goal":"Đối chiếu kết quả từng tháng trước khi họp",
+    "prompt":"Tóm tắt lượt mượn quý I. Đưa lên ảnh số tuyệt đối và đơn vị của cả ba tháng, chênh lệch so với tháng liền trước kèm chiều tăng giảm và tháng cao nhất. Chỉ dùng nguồn cho sẵn.",
+    "source":"Tháng 1 có 120 lượt mượn sách. Tháng 2 có 90 lượt mượn sách. Tháng 3 có 150 lượt mượn sách. Một cuốn có thể được mượn nhiều lần."
+  },
+  {
+    "id":"X02","audience":"Điều phối viên hai nhóm giao hàng","goal":"Tránh nhầm tỷ lệ với điểm phần trăm",
+    "prompt":"Đối chiếu tỷ lệ đúng hẹn của từng nhóm trước và sau. Nêu cả mức thay đổi theo điểm phần trăm và theo phần trăm tương đối cho mỗi nhóm. Cho thấy cách tính, không đoán nguyên nhân.",
+    "source":"Nhóm Đông từ 60% lên 75%. Nhóm Tây từ 75% xuống 60%. Không có số lượng đơn từng nhóm."
+  },
+  {
+    "id":"X03","audience":"Ban tổ chức ngày hội","goal":"Biết dữ liệu nào có thể công bố và cần hỏi lại gì",
+    "prompt":"Soạn bảng cập nhật đăng ký sau buổi tổng duyệt. Nếu chưa tính được tỷ lệ tham dự thì giải thích lý do. Giữ rõ cả hai số đăng ký đang lệch và nêu bước đối soát.",
+    "source":"Cùng mốc 17:00, bảng của lớp ghi 84 người đăng ký, danh sách của ban tổ chức ghi 81 người đăng ký. Chưa có danh sách điểm danh. Có thể có đăng ký trùng nhưng chưa kiểm tra."
+  },
+  {
+    "id":"X04","audience":"Người trực quầy đổi vé lần đầu","goal":"Ra quyết định đúng ở ranh giới thời gian",
+    "prompt":"Tạo sơ đồ quyết định xử lý đổi vé theo quy định bên dưới. Dùng ví dụ đúng 18:00 và 18:01 cho suất 20:00, thêm trường hợp vé đã quét và trường hợp không xác định được giờ mua.",
+    "source":"Vé đã quét không được đổi. Vé chưa quét được đổi nếu yêu cầu đến trước hoặc đúng thời điểm cách giờ diễn 2 giờ. Muộn hơn thì từ chối. Quy định chỉ xét giờ yêu cầu, không xét giờ mua."
+  }
+]

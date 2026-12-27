@@ -1,0 +1,17 @@
+[
+  {
+    "id": "H01",
+    "prompt": "Nghề thiết kế âm thanh trong sản xuất phim cho học sinh định hướng nghề nghiệp",
+    "required": "Công việc, kỹ năng, công cụ và ví dụ âm thanh gắn với cảnh phim"
+  },
+  {
+    "id": "H02",
+    "prompt": "So sánh đi tàu và đi máy bay cho người lần đầu đi du lịch tự túc. Minh họa cùng một chuyến đi.",
+    "required": "Cùng tiêu chí thời gian toàn hành trình, hành lý hoặc tiếp cận, cùng tình huống, không bịa giá"
+  },
+  {
+    "id": "H03",
+    "prompt": "Giải thích vòng đời của một lon nhôm sau khi được bỏ vào thùng tái chế cho học sinh lớp 6",
+    "required": "Thu gom, phân loại, xử lý, tạo vật liệu hoặc lon mới, quay lại sử dụng, không cam kết tuyệt đối"
+  }
+]

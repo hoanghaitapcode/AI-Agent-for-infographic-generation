@@ -1,3 +1,22 @@
+---
+{
+  "order": 5,
+  "id": "bold-graphic",
+  "vi": "Pop art",
+  "en": "bold graphic",
+  "group": 5,
+  "recommendedLayout": "bento-grid",
+  "planner": {
+    "domains": "business general",
+    "audiences": "general professionals",
+    "tones": "bold",
+    "traits": "graphic",
+    "shapes": "grid stack columns",
+    "legibility": 3,
+    "identity": "Near-black, lemon and raspberry on white. Condensed heavy headlines above plain sans labels. Keep high-energy crops within illustration areas."
+  }
+}
+---
 # bold-graphic
 
 A punchy screen-printed poster with comic energy and a strong focal point.

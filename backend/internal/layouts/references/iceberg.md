@@ -1,3 +1,24 @@
+---
+{
+  "order": 11,
+  "id": "iceberg",
+  "vi": "Tảng băng",
+  "en": "Iceberg",
+  "instruction": "Chia hình thành phần nổi và phần chìm để phân biệt biểu hiện và yếu tố ẩn.",
+  "planner": {
+    "structures": "contrast",
+    "kinds": "comparison definition",
+    "shape": "stack",
+    "min": 1,
+    "max": 2,
+    "characters": 520,
+    "hero": false,
+    "compatibility": {
+      "knolling": "weak"
+    }
+  }
+}
+---
 # iceberg
 
 Surface vs hidden depths, visible vs underlying factors.
@@ -34,8 +55,16 @@ Surface vs hidden depths, visible vs underlying factors.
 - Waterline label optional
 - Depth indicators for layers
 
+## Guided Structure
+
+Divide visible and underlying factors at a clear waterline with differentiated regions above and below.
+
+## Guided Adaptation
+
+Keep both regions legible, expand the margin for detailed explanations. Area does not denote a measured fraction.
+
 ## Recommended Pairings
 
-- `cartoon-hand-drawn`: Friendly metaphor
+- `hand-drawn-edu`: Friendly metaphor
 - `storybook-watercolor`: Artistic depth
-- `graphic-novel`: Dramatic revelation
+- `bold-graphic`: Dramatic revelation

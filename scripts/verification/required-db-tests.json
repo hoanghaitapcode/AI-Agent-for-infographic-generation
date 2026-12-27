@@ -22,6 +22,7 @@
   ["images", "TestBYOKPostgresDurableSelectionAndRevokedReplay"],
   ["promptpipeline", "TestIntegrationDesignCacheScopeConcurrencyAndExpiry"],
   ["images", "TestIntegrationStudioDesignSuggestAndPrivateGenerate"],
+  ["images", "TestIntegrationPreviewBeforeApproval"],
   ["images/credentials", "TestPostgresVaultOwnerScopeAndRevocation"],
   ["versions", "TestVersionAPIIntegration"],
   ["platform/httpserver", "TestMCPPostgreSQLIntegration"],

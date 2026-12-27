@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thử nghiệm chất lượng infographic · P0–P3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#192d40;font:16px/1.54 system-ui,"Segoe UI",sans-serif}main{width:min(96%,1540px);margin:0 auto 60px}header{padding:36px 0 18px}h1,h2,h3,p{margin:0 0 10px}h1,h2{letter-spacing:-.035em;line-height:1.2}h1{font-size:clamp(28px,3.4vw,51px)}h2{font-size:23px}a{color:#145ea0;text-underline-offset:4px}header p,article>p{max-width:1040px}.label{font-size:13px;color:#08695b;letter-spacing:.12em;font-weight:750}section,article,aside{border:1px solid #dbe3e8;margin:0 0 18px;padding:22px;border-radius:15px;background:#fff}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.metrics b{display:block;font-size:24px;color:#132b43}.metrics div,small,figcaption,.note{font-size:14px;color:#455b6e}button,select{font:inherit;padding:9px 13px;background:white;border:1px solid #ced9df;border-radius:9px;color:#192d40;cursor:pointer}nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;position:sticky;top:0;padding:12px 0;background:#f3f5f6f5;z-index:1}select{margin-left:auto}button[aria-pressed=true]{background:#12354a;color:white;border-color:#12354a}.row{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0}.large .row{grid-template-columns:1fr}.wide{grid-column:1/-1}figure{margin:0;min-width:0}figcaption,.cap{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}figcaption b,.cap b{color:#096955}.cap h2{margin:0}.cap b{background:#e3f4ed;padding:4px 10px;border-radius:7px;font-size:14px}img{display:block;width:100%;height:auto;border-radius:9px;border:1px solid #e3e9eb}.links{display:flex;flex-wrap:wrap;gap:12px;font-size:14px;margin-top:7px}details{margin-top:14px}summary{cursor:pointer;font-weight:650;color:#1d4c66}details p{margin:8px 0}.missing{border:1px dashed #9fb3bf;border-radius:10px;background:#f7f9fa;display:grid;align-content:center;padding:24px}table{border-collapse:collapse;width:100%;max-width:870px;margin-top:10px;font-size:14px}td,th{padding:6px 10px;border-bottom:1px solid #e1e6eb;text-align:right}td:first-child,th:first-child{text-align:left}p:last-child{margin-bottom:0}.note{margin-top:8px}article:target{outline:2px solid #509283}article{scroll-margin:96px}
+@media(max-width:850px){nav{position:static}main{width:94%}header{padding-top:20px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics b{font-size:19px}.row{grid-template-columns:minmax(0,1fr)}article,aside,section{padding:13px}button,select{font-size:13px;max-width:100%;padding:8px}select{margin:0}h2{font-size:19px}td,th{padding:5px;font-size:12px}figcaption{font-size:13px}}
+</style>
+<main>
+<header><p class="label">INFOCRAFT &nbsp; / &nbsp; GUIDED STUDIO &nbsp; / &nbsp; P0–P3</p>
+<h1>Người đọc hiểu được gì từ một ảnh?</h1>
+<p>7 chủ đề tiếng Việt, cùng 7 đề bài ở hai phiên bản. Mỗi bản nháp được phân tích một lần. Bấm vào ảnh để mở bản gốc 2560 × 1440.</p></header>
+<aside><div class="metrics"><div>Điểm trên 6 cặp ảnh<b>7,16 → 8,08</b></div><div>Bản được ưu tiên<b>4 sau · 1 trước · 1 hòa</b></div><div>Ảnh thực tế<b>23 × 50đ</b></div><div>Đã chi cho ảnh<b>1.150 / 4.000đ</b></div></div>
+<details><summary>Đọc kết quả và giới hạn phép đo</summary>
+<p><b>A</b> dùng phiên bản SC08. <b>B</b> dùng P1 và P2. Mỗi đề sử dụng bản đầu tiên và chọn phương án đầu tiên. <b>C</b> giữ nguyên chữ, layout, variant và style của A với compiler mới. <b>D</b> lặp cùng prompt B/C01 hai lần, sau đó giữ Bento Grid × Corporate Memphis cho hai chủ đề khác.</p>
+<p>Codex chấm ảnh theo 9 tiêu chí, chưa thử với người đọc thực tế. Mỗi ô A/B có tối đa một ảnh, seed không cố định. C05 được xem là tương đương dù A cao hơn 0,10 điểm. Không dùng điểm nội bộ của planner làm điểm ảnh. C04 không có ảnh trước vì bản nháp sai kỹ thuật. Không tính ca này vào trung bình. Điểm tăng 0,92 nhưng chưa đạt mục tiêu ưu tiên B ở 5/7 đề.</p>
+<p>OCR cục bộ đôi khi đọc sai dấu. Số trường cần xem lại không phải số lỗi thật. Chiều cao chữ là trung vị hộp từ OCR khi quy đổi về chiều rộng màn hình, không phải cỡ font. Tương phản là tỷ số giữa phân vị sáng 95 và 5 trong hộp từ, không chứng minh đạt WCAG. Điểm tiếp cận xét phần ảnh.</p>
+<div class="links"><a href="cost.json">Chi phí và số lượt gọi</a><a href="matrix.json">19.404 ca ngoại tuyến</a><a href="catalog-after.json">Danh mục sau</a><a href="catalog-before.json">Danh mục trước</a></div></details></aside>
+<nav><button id="ab">Trước / sau</button><button id="ac">Giữ nguyên chữ</button><button id="dd">Độ nhất quán</button><select aria-label="Chọn đề" id="topic"><option value="">Tất cả đề</option></select><button id="size" aria-pressed="false">Xem khổ lớn</button></nav>
+<div id="gallery"></div>
+<footer class="note">GPT Image 2 Low · 16:9 · Đánh giá trên ảnh ngang. Tiền ảnh không bao gồm phí tài khoản Gemini.</footer>
+</main>
+<script src="data.js"></script>
+<script>
+const el=id=>document.getElementById(id)
+const score=n=>n==null?"—":n.toFixed(2).replace(".",",")
+const link=(url,name)=>'<a target="_blank" rel="noopener" href="'+url+'">'+name+'</a>'
+const esc=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
+function fig(key,caption,points){
+ const m=qa.audit[key]
+ if(!m)return '<div class="missing"><b>Đã dừng trước khi mua ảnh</b><p>“Sản phẩm thực thi (Source code)” đánh đồng mã nguồn với chương trình thực thi.</p>'+link('A/C04/analysis.json','Xem bản nháp lỗi')+'</div>'
+ const info=m.read
+ const urls=[['original.png','Ảnh gốc'],['prompt.txt','Prompt'],['plan.json','Planner'],['audit.json','Đối chiếu chữ'],['ocr.json','OCR']]
+ if(key.startsWith('A/')||key.startsWith('B/'))urls.push(['analysis.json','Gemini'])
+ return '<figure><figcaption><b>'+caption+(points!=null?' · '+score(points)+'/10':'')+'</b><span>'+m.layout+' × '+m.style+'</span></figcaption><a target="_blank" rel="noopener" href="'+key+'/original.png"><img width="960" height="540" src="'+key+'/preview.jpg" alt="'+caption+' · '+qa.reviews[Number(key[4])-1].title+'"></a><div class="links">'+urls.map(([f,name])=>link(key+'/'+f,name)).join('')+'</div><div class="note">OCR cần xem lại '+m.alerts+'/'+m.fields+' trường · Chữ ở khổ 390px ≈ '+info.medianGlyphHeight[390]+'px · '+m.level+'</div></figure>'
+}
+let mode="ab"
+function table(i){
+ const r=qa.reviews[i]
+ return '<details><summary>Điểm từng tiêu chí và đề gốc</summary><p>'+esc(qa.cases[i].prompt)+'</p><p><b>Cần kiểm tra</b> · '+qa.cases[i].required+'</p><table><thead><tr><th>Tiêu chí</th><th>Trọng số</th><th>Trước</th><th>Sau</th></tr></thead><tbody>'+Object.entries(qa.rubric.criteria).map(([k,w],j)=>'<tr><td>'+k+'</td><td>'+w+'%</td><td>'+(r.A?.[j]??'—')+'</td><td>'+r.B[j]+'</td></tr>').join('')+'</tbody></table></details>'
+}
+function render(){
+ for(const id of ['ab','ac','dd'])el(id).setAttribute('aria-pressed',id===mode)
+ el('topic').hidden=mode==='dd'
+ if(mode==='dd'){
+ el('gallery').innerHTML='<article><h2>Ba lượt cùng một prompt</h2><p>Tiêu đề ở trên trái, nhân vật trên phải, hai khối ở giữa và lộ trình phía dưới xuất hiện cả ba lần. Hình nhân vật, màu ô và hình bậc thang thay đổi. Cả ba đều thiếu công cụ và nơi làm việc vì dùng chung bản nháp.</p><div class="row">'+fig('B/C01','Lượt gốc')+fig('D/C01','Lượt 2')+fig('D/C01-repeat','Lượt 3')+'</div></article><article><h2>Khác chủ đề, giữ cùng nhận diện</h2><p>Hai chủ đề giữ được tông kem, cam và xanh mint. Bố cục thẻ làm mờ trục so sánh của Frontend và Backend. Hệ thống đặt hàng vẫn đọc tốt nhờ chia thành phần và giao dịch thành hai hàng.</p><div class="row">'+fig('D/C03','So sánh')+fig('D/C06','Thành phần')+'</div></article>'
+ return
+ }
+ el('gallery').innerHTML=qa.reviews.map((r,i)=>{
+ const c=qa.cases[i],s=qa.scores[i],ab=mode==='ab'
+ if(el('topic').value&&el('topic').value!==c.id||!ab&&!r.A)return ''
+ return '<article id="'+c.id+'"><div class="cap"><h2>'+c.id+' · '+r.title+'</h2><b>'+(ab?({A:"Ưu tiên bản trước",B:"Ưu tiên bản sau","=":"Tương đương","–":"Chỉ chấm bản sau"})[r.winner]:"Cố định chữ và thiết kế")+'</b></div><p>'+c.question+'</p><div class="row">'+fig('A/'+c.id,'A · Trước',ab?s.A:null)+(ab?fig('B/'+c.id,'B · Sau',s.B):fig('C/'+c.id,'C · Cùng nội dung'))+'</div><p>'+(ab?r.note:r.control)+'</p>'+(ab?table(i):'')+'</article>'
+ }).join('')
+}
+qa.cases.forEach((c,i)=>el('topic').add(new Option(c.id+' · '+qa.reviews[i].title,c.id)))
+for(const name of ['ab','ac','dd'])el(name).onclick=()=>{mode=name;el('topic').value='';el('topic').querySelector('[value="C04"]').disabled=mode==='ac';render()}
+el('topic').onchange=render
+el('size').onclick=()=>{const big=document.body.classList.toggle('large');el('size').setAttribute('aria-pressed',big);el('size').textContent=big?'Xem cạnh nhau':'Xem khổ lớn'}
+render()
+</script></html>
