@@ -23,9 +23,10 @@ const (
 )
 
 type gpti2EditResponse struct {
+	Model    string            `json:"model"`
 	ID       string            `json:"id"`
 	Status   string            `json:"status"`
-	PriceVND int               `json:"price_vnd"`
+	PriceVND *int64            `json:"price_vnd"`
 	Expired  bool              `json:"expired"`
 	Error    *gpti2ErrorDetail `json:"error"`
 	Data     []struct {
@@ -119,25 +120,48 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 	if err != nil {
 		return images.ImageResult{}, err
 	}
+	submitted := response.PriceVND
+	model := response.Model
+	if response.Error != nil {
+		return images.ImageResult{}, gpti2EditError(http.StatusBadRequest, response.Error)
+	}
+	if req.OnAccepted != nil {
+		if err := req.OnAccepted(response.ID, submitted); err != nil {
+			return images.ImageResult{}, err
+		}
+	}
 	if response.ID != "" && (response.Status == "queued" || response.Status == "running") {
 		if a.personalBilling && (pollKey == nil || len(response.ID) > 200 || strings.IndexFunc(response.ID, func(r rune) bool {
 			return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
 		}) >= 0) {
 			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not check the GPTi2 edit status."}
 		}
-		initialPrice := response.PriceVND
+
 		response, err = a.pollEdit(ctx, &client, baseURL, response.ID, pollKey)
 		if err != nil {
 			return images.ImageResult{}, err
 		}
-		if response.PriceVND == 0 {
-			response.PriceVND = initialPrice
-		}
 	}
+	if response.Status != "" && response.Status != "succeeded" {
+		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Unconfirmed edit result."}
+	}
+	actualID := response.ID
 	if response.ID == "" && providerKey != "" {
 		response.ID = "gpti2-edit-" + providerKey
 	}
-	return gpti2EditedImage(ctx, &client, baseURL, a.cfg.ResultOrigins, response)
+	result, err := gpti2EditedImage(ctx, &client, baseURL, a.cfg.ResultOrigins, response)
+	if err != nil && response.Error != nil {
+		return images.ImageResult{}, err
+	}
+	result.ActualProviderJobID = actualID
+	if response.Model != "" {
+		model = response.Model
+	}
+	result.ProviderModel = model
+	result.SubmittedPriceVND = submitted
+	result.FinalPriceVND = response.PriceVND
+	result.PriceVND = displayPrice(response.PriceVND, submitted)
+	return result, err
 }
 
 func gpti2EditImageExtension(mime string) (string, bool) {
@@ -175,6 +199,9 @@ func (a *GPTi2Adapter) pollEdit(ctx context.Context, client *http.Client, baseUR
 		if err == nil {
 			switch response.Status {
 			case "succeeded":
+				if response.ID != "" && response.ID != id {
+					return gpti2EditResponse{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Provider returned a different job."}
+				}
 				response.ID = id
 				return response, nil
 			case "failed":
@@ -275,7 +302,7 @@ func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, 
 	if err != nil || (mime != "image/png" && mime != "image/jpeg") || len(edited) > maxResultBytes {
 		return images.ImageResult{}, noImage
 	}
-	return images.ImageResult{ProviderJobID: response.ID, ImageBytes: edited, MIMEType: mime, PriceVND: response.PriceVND}, nil
+	return images.ImageResult{ProviderJobID: response.ID, ImageBytes: edited, MIMEType: mime}, nil
 }
 
 func downloadGPTi2ResultImage(ctx context.Context, client *http.Client, baseURL string, resultOrigins []string, assetURL string, maxResultBytes int64) ([]byte, error) {
