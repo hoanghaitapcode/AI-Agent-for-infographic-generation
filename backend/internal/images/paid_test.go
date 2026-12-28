@@ -1,10 +1,13 @@
 package images_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -71,7 +74,7 @@ func TestIntegrationPaidImages(t *testing.T) {
 	stage := images.NewFileStagingStore(t.TempDir())
 	exec := &paidExecutor{}
 	var live *images.Service
-	setup := func() (*images.Handler, *images.JobWorker, http.Handler) {
+	setup := func() (*images.JobWorker, http.Handler) {
 		repo := images.NewDBRepository(pool)
 		svc := images.NewService(store, &artifactScopeAdapter{}, repo)
 		svc.SetProviderMode("real")
@@ -80,20 +83,28 @@ func TestIntegrationPaidImages(t *testing.T) {
 		worker := images.NewJobWorker(svc, repo, exec, store, stage, images.DefaultWorkerConfig())
 		h := images.NewHandler(svc)
 		r := chi.NewRouter()
+		r.Route("/api/v1", func(r chi.Router) { wallet.Routes(r, h.PrepareQuote, nil) })
+		r.Post("/projects/{id}/images/generate", h.GenerateImageHandler)
 		r.Post("/projects/{id}/artifacts/{artifactId}/images/generate", h.GenerateImageHandler)
 		r.Mount("/", editTestRouter(svc))
-		return h, worker, r
+		return worker, r
 	}
-	h, _, router := setup()
+	_, router := setup()
 	quote := func(operation string, body map[string]any) string {
-		raw, _ := json.Marshal(body)
-		items, err := h.PrepareQuote(ctx, billing.Request{Operation: operation, ProjectID: project, ArtifactID: artifact, Input: raw})
+		t.Helper()
+		fields := maps.Clone(body)
+		fields["operation"], fields["projectId"], fields["artifactId"] = operation, project, artifact
+		raw, err := json.Marshal(fields)
 		if err != nil {
 			t.Fatal(err)
 		}
-		q, err := wallet.Quote(ctx, owner.String(), project, operation, items)
-		if err != nil {
-			t.Fatal(err)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/billing/quotes", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var q billing.Quote
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &q) != nil || q.QuoteToken == "" {
+			t.Fatalf("quote failed %d: %s", rec.Code, rec.Body)
 		}
 		return q.QuoteToken
 	}
@@ -124,6 +135,13 @@ func TestIntegrationPaidImages(t *testing.T) {
 	token := quote("generate", gen)
 	gen["idempotencyKey"] = "gen"
 	post("generate", gen, 400)
+	projectBody := maps.Clone(gen)
+	projectBody["artifactId"] = artifact
+	projectBody["imageBilling"] = map[string]string{"source": "platform"}
+	response := editTestRequest(t, router, owner, "POST", "/projects/"+project+"/images/generate", projectBody, 400)
+	if !strings.Contains(response.Body.String(), "quote_required") {
+		t.Fatalf("project route bypassed quote: %s", response.Body)
+	}
 	gen["quoteToken"] = token
 	gen["prompt"] = "This input was not approved"
 	post("generate", gen, 409)
@@ -133,7 +151,7 @@ func TestIntegrationPaidImages(t *testing.T) {
 	gen["idempotencyKey"] = "reuse"
 	post("generate", gen, 409)
 	gen["idempotencyKey"] = "gen"
-	h, w, router := setup()
+	w, router := setup()
 	run := func(id string) images.Job {
 		t.Helper()
 		if ok, err := w.ProcessOne(ctx); err != nil || !ok {
