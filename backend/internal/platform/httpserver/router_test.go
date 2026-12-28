@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/platform/config"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/platform/textprovider"
 )
@@ -84,6 +85,29 @@ func TestUnimplementedFeatureReturnsNotFound(t *testing.T) {
 	New(nil, nil).ServeHTTP(response, httptest.NewRequest("GET", "/missing", nil))
 	if response.Code != 404 {
 		t.Fatalf("status: %d", response.Code)
+	}
+}
+
+func TestImagePricingRequiresSessionAndRealProvider(t *testing.T) {
+	for _, test := range []struct {
+		mode string
+		want int
+	}{
+		{config.ProviderModeReal, http.StatusUnauthorized},
+		{config.ProviderModeMock, http.StatusNotFound},
+		{config.ProviderModeUnavailable, http.StatusNotFound},
+	} {
+		cfg := config.DefaultRuntimeConfig()
+		cfg.ImageProviderMode = test.mode
+		req := httptest.NewRequest("GET", "/api/v1/images/pricing", nil)
+		if test.mode != config.ProviderModeReal {
+			req = req.WithContext(identity.WithUserID(req.Context(), pgtype.UUID{Bytes: [16]byte{1}, Valid: true}))
+		}
+		rec := httptest.NewRecorder()
+		NewRouter(nil, nil, cfg, Adapters{}).ServeHTTP(rec, req)
+		if rec.Code != test.want {
+			t.Fatalf("%s: got %d, want %d", test.mode, rec.Code, test.want)
+		}
 	}
 }
 
