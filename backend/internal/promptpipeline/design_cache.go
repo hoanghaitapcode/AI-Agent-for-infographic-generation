@@ -96,6 +96,46 @@ func (c *DesignCache) analyze(ctx context.Context, in Input) (Design, error) {
 	return d, nil
 }
 
+// Lookup never starts an analysis. Pricing a legacy design may only use
+// a previously prepared snapshot owned by the current project.
+func (c *DesignCache) Lookup(ctx context.Context, sc DesignScope, in Input) (DesignSnapshot, error) {
+	in = NormalizeInput(in)
+	if err := ValidateInput(in); err != nil {
+		return DesignSnapshot{}, err
+	}
+	if c == nil || c.pool == nil {
+		return DesignSnapshot{}, ErrAnalysisUnavailable
+	}
+	result, ready, err := lookupDesign(ctx, c.pool, sc, in, designInputHash(in))
+	if err != nil {
+		return DesignSnapshot{}, err
+	}
+	if !ready {
+		return DesignSnapshot{}, ErrAnalysisUnavailable
+	}
+	return result, nil
+}
+
+func lookupDesign(ctx context.Context, tx interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, sc DesignScope, in Input, hash string) (DesignSnapshot, bool, error) {
+	var result DesignSnapshot
+	var cached []byte
+	err := tx.QueryRow(ctx, `
+		SELECT a.id::text, a.design FROM public.image_design_analyses a
+		JOIN public.projects p ON p.id = a.project_id AND p.owner_id = a.owner_id
+		WHERE a.owner_id = $1 AND a.project_id = $2 AND a.input_hash = $3
+		  AND a.schema_version = $4 AND a.expires_at > statement_timestamp()
+	`, sc.OwnerID, sc.ProjectID, hash, designSchemaVersion).Scan(&result.ID, &cached)
+	if err == nil && json.Unmarshal(cached, &result.Design) == nil && ValidateDesign(in, result.Design) == nil {
+		return result, true, nil
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return DesignSnapshot{}, false, errors.Join(ErrAnalysisUnavailable, err)
+	}
+	return DesignSnapshot{}, false, nil
+}
+
 func (c *DesignCache) resolveLocked(ctx context.Context, sc DesignScope, in Input, hash, lockKey string) (DesignSnapshot, bool, error) {
 	tx, err := c.pool.Begin(ctx)
 	if err != nil {
@@ -112,19 +152,9 @@ func (c *DesignCache) resolveLocked(ctx context.Context, sc DesignScope, in Inpu
 		return DesignSnapshot{}, false, err
 	}
 
-	var result DesignSnapshot
-	var cached []byte
-	err = tx.QueryRow(ctx, `
-		SELECT a.id::text, a.design FROM public.image_design_analyses a
-		JOIN public.projects p ON p.id = a.project_id AND p.owner_id = a.owner_id
-		WHERE a.owner_id = $1 AND a.project_id = $2 AND a.input_hash = $3
-		  AND a.schema_version = $4 AND a.expires_at > statement_timestamp()
-	`, sc.OwnerID, sc.ProjectID, hash, designSchemaVersion).Scan(&result.ID, &cached)
-	if err == nil && json.Unmarshal(cached, &result.Design) == nil && ValidateDesign(in, result.Design) == nil {
-		return result, true, nil
-	}
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return DesignSnapshot{}, false, errors.Join(ErrAnalysisUnavailable, err)
+	result, ready, err := lookupDesign(ctx, tx, sc, in, hash)
+	if err != nil || ready {
+		return result, ready, err
 	}
 
 	var ownsProject bool
