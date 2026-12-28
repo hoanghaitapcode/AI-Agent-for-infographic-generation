@@ -3,58 +3,68 @@ package images
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/designplanner"
-	"infocraft.local/api/internal/platform/httpapi"
+	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/promptpipeline"
 )
 
-func (s studioContent) prepare(w http.ResponseWriter, ctx context.Context, k contentScope, req GenerateImageReq) *promptpipeline.PromptDesign {
-	invalid := func() *promptpipeline.PromptDesign {
-		httpapi.Error(w, 400, "design_content_invalid", "Invalid Studio request.")
-		return nil
+// Replays must not depend on a mutable Studio draft. The request fingerprint
+// is checked again by GenerateImageAdvanced before any reservation.
+func (h *Handler) prepareSubmission(ctx context.Context, k contentScope, req GenerateImageReq, source *imagebilling.Selection) (*promptpipeline.PromptDesign, error) {
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" && h.service.wallet.Enabled() && (source == nil || source.Source == imagebilling.Platform) && h.service.repo.VerifyProjectOwner(ctx, k.project, k.owner) {
+		existing, err := h.service.repo.GetJobByIdempotencyKey(ctx, k.project, key)
+		if err == nil && existing != nil && existing.paid != nil {
+			if existing.paid.Owner != k.owner || existing.DocumentID != k.artifact || existing.design == nil || existing.design.Approved == nil || existing.design.Approved.ContentVersion != req.ContentVersion || (req.ContentMode == "quick") != (req.ContentVersion == 0) || (req.ContentMode != "quick" && req.ContentMode != "guided") {
+				return nil, billing.NewError(409, "idempotency_conflict")
+			}
+			return existing.design.Approved, nil
+		}
 	}
+	return h.studio.prepare(ctx, k, req)
+}
+
+func (s studioContent) prepare(ctx context.Context, k contentScope, req GenerateImageReq) (*promptpipeline.PromptDesign, error) {
+	invalid := &billing.Error{Status: 400, Code: "design_content_invalid", Message: "Invalid Studio request."}
 	if k.artifact == "" || (req.ContentMode == "guided" && req.AnalysisID != "") {
-		return invalid()
+		return nil, invalid
 	}
 	aspect := imageAspectRatio(req.Size)
 	switch req.ContentMode {
 	case "quick":
 		if req.ContentVersion != 0 || promptpipeline.ValidateInput(promptpipeline.Input{Prompt: req.Prompt, Locale: req.Locale}) != nil {
-			return invalid()
+			return nil, invalid
 		}
 		if aspect == "" {
 			aspect = "provider default"
 		}
-		return &promptpipeline.PromptDesign{StudioPrompt: fmt.Sprintf("Create one finished infographic. Use concise, legible copy in %s unless the request specifies another language. Preserve names and numbers. Avoid unsupported claims. Canvas: %s.\n%s\n%s\nUser request:\n%s", req.Locale, aspect, req.LayoutGuidance(), req.StyleGuidance(), req.Prompt)}
+		return &promptpipeline.PromptDesign{StudioPrompt: fmt.Sprintf("Create one finished infographic. Use concise, legible copy in %s unless the request specifies another language. Preserve names and numbers. Avoid unsupported claims. Canvas: %s.\n%s\n%s\nUser request:\n%s", req.Locale, aspect, req.LayoutGuidance(), req.StyleGuidance(), req.Prompt)}, nil
 	case "guided":
 		snap, err := s.load(ctx, k)
 		if err != nil {
-			httpapi.Error(w, 503, "content_unavailable", "Cannot read approved content.")
-			return nil
+			return nil, &billing.Error{Status: 503, Code: "content_unavailable", Message: "Cannot read approved content."}
 		}
 		expected := snap.Input.Prompt
 		if expected == "" {
 			expected = snap.Draft.Title
 		}
 		if !snap.Approved || req.ContentVersion != snap.Version || strings.TrimSpace(expected) != strings.TrimSpace(req.Prompt) {
-			staleContent(w)
-			return nil
+			return nil, &billing.Error{Status: 409, Code: "content_changed", Message: "Content changed. Reopen the current draft and approve it again."}
 		}
 		design, in := snap.planInput(aspect)
 		plan := designplanner.Compose(in, req.Selection)
 		design.Contract = plan.Contract(in.Intent)
 		prompt, err := promptpipeline.CompilePrompt(req.Selection, aspect, design)
 		if err != nil {
-			return invalid()
+			return nil, invalid
 		}
-		return &promptpipeline.PromptDesign{StudioPrompt: prompt, ContentVersion: snap.Version}
+		return &promptpipeline.PromptDesign{StudioPrompt: prompt, ContentVersion: snap.Version}, nil
 	default:
-		return invalid()
+		return nil, invalid
 	}
 }
 

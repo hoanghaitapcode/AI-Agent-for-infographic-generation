@@ -10,12 +10,26 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/platform/dbgen"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
 
 func (s *Service) attachImageVersion(ctx context.Context, job *Job) error {
+	if job.paid != nil {
+		if !s.wallet.Enabled() {
+			return billing.Unavailable
+		}
+		charge, err := s.wallet.Charge(ctx, job.ID)
+		if err != nil {
+			return err
+		}
+		if charge == nil {
+			return billing.Unavailable
+		}
+		job.CreditCharge = charge
+	}
 	repo, ok := s.repo.(*DBRepository)
 	if !ok || job.Status != "succeeded" {
 		return nil

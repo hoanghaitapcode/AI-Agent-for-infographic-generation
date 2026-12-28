@@ -13,11 +13,12 @@ import (
 )
 
 type generationDesign struct {
-	Version  int                          `json:"version"`
-	OwnerID  string                       `json:"ownerId"`
-	Locale   string                       `json:"locale,omitempty"`
-	Language string                       `json:"language,omitempty"`
-	Approved *promptpipeline.PromptDesign `json:"approved,omitempty"`
+	AnalysisID string                       `json:"analysisId,omitempty"`
+	Version    int                          `json:"version"`
+	OwnerID    string                       `json:"ownerId"`
+	Locale     string                       `json:"locale,omitempty"`
+	Language   string                       `json:"language,omitempty"`
+	Approved   *promptpipeline.PromptDesign `json:"approved,omitempty"`
 }
 
 func (s *Service) SetDesignCache(cache *promptpipeline.DesignCache) {
@@ -37,6 +38,13 @@ func (s *Service) SuggestDesign(ctx context.Context, ownerID, projectID string, 
 }
 
 func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateRequest, error) {
+	if job.paid != nil {
+		return GenerateRequest{Prompt: job.paid.Prompt, Compiled: job.paid.Compiled, Styled: job.StyleID != "", IllustrationOnly: job.IllustrationOnly, Size: job.Size, Quality: job.Quality, IdempotencyKey: job.ProviderRequestKey}, nil
+	}
+	return prepareProviderInput(ctx, s, job, true)
+}
+
+func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalysis bool) (GenerateRequest, error) {
 	req := GenerateRequest{
 		Styled: job.StyleID != "", IllustrationOnly: job.IllustrationOnly, IdempotencyKey: job.ProviderRequestKey, Size: job.Size, Quality: job.Quality,
 	}
@@ -79,10 +87,14 @@ func prepareImageRequest(ctx context.Context, s *Service, job *Job) (GenerateReq
 		if s == nil {
 			return GenerateRequest{}, designFailure("design_analysis_unavailable")
 		}
-		result, err := s.designCache.Resolve(ctx, promptpipeline.DesignScope{
+		resolve := s.designCache.Resolve
+		if !allowAnalysis {
+			resolve = s.designCache.Lookup
+		}
+		result, err := resolve(ctx, promptpipeline.DesignScope{
 			OwnerID: design.OwnerID, ProjectID: job.ProjectID,
 		}, promptpipeline.Input{Prompt: job.Prompt, Locale: design.Locale, OutputLanguage: design.Language})
-		if err != nil {
+		if err != nil || (!allowAnalysis && design.AnalysisID != "" && result.ID != design.AnalysisID) {
 			if errors.Is(err, promptpipeline.ErrInvalidInput) {
 				return GenerateRequest{}, designFailure("design_content_invalid")
 			}

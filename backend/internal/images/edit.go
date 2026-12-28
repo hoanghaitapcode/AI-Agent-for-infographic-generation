@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
@@ -27,6 +27,8 @@ const (
 var errInvalidEdit = errors.New("invalid image edit request")
 
 type EditImageParams struct {
+	web        bool
+	QuoteToken string
 	layouts.Selection
 	OwnerID         pgtype.UUID
 	ProjectID       pgtype.UUID
@@ -39,6 +41,7 @@ type EditImageParams struct {
 }
 
 type editImageRequest struct {
+	QuoteToken string `json:"quoteToken"`
 	layouts.Selection
 	SourceAssetID   string          `json:"sourceAssetId"`
 	SourceVersionID string          `json:"sourceVersionId"`
@@ -74,6 +77,8 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params := EditImageParams{Selection: req.Selection, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
+	params.web = true
+	params.QuoteToken = req.QuoteToken
 	if len(req.ImageBilling) > 0 {
 		var billing imagebilling.Selection
 		if err := json.Unmarshal(req.ImageBilling, &billing); err != nil {
@@ -94,6 +99,8 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		httpapi.JSON(w, http.StatusAccepted, jobResponse(job))
+	case credits.WriteError(w, err):
+		return
 	case errors.Is(err, errInvalidEdit):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Enter a prompt and a valid request key.")
 	case errors.Is(err, imagebilling.ErrInvalidSelection):
@@ -122,6 +129,10 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	if err != nil {
 		return nil, err
 	}
+	metered := s.metered(params.web, billing)
+	if params.QuoteToken != "" && !metered {
+		return nil, credits.InvalidRequest
+	}
 	key := strings.TrimSpace(params.IdempotencyKey)
 	if strings.TrimSpace(params.Prompt) == "" || (params.SourceAssetID.Valid == params.SourceVersionID.Valid) ||
 		(params.IdempotencyKey != "" && (key == "" || len(params.IdempotencyKey) > 200)) {
@@ -140,7 +151,7 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	// Hash the public request before resolving the source or checking current
 	// provider availability so an accepted edit can always be replayed.
 	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
-	input := NormalizedGenerationInput{Selection: params.Selection, Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, billing: billing}
+	input := NormalizedGenerationInput{web: params.web, Selection: params.Selection, Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, billing: billing}
 	if billing.Source == imagebilling.User {
 		input.billingOwnerID = owner
 		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
@@ -166,6 +177,9 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	} else if !errors.Is(err, ErrJobNotFound) {
 		return nil, err
 	}
+	if metered && params.QuoteToken == "" {
+		return nil, credits.QuoteRequired
+	}
 	s.mu.Lock()
 	worker := s.worker
 	s.mu.Unlock()
@@ -178,29 +192,13 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	} else if !platformEditAvailable(worker, provider.ProviderMode) {
 		return nil, ErrProviderUnavailable
 	}
-	input.SourceAssetID = params.SourceAssetID.String()
-	if params.SourceVersionID.Valid {
-		version, err := s.ResolveSourceVersion(ctx, params.OwnerID, params.ProjectID, params.ArtifactID, params.SourceVersionID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrAssetNotFound
-		}
-		if err != nil {
-			return nil, err
-		}
-		input.SourceAssetID, input.SourceVersionID = version.AssetID, version.VersionID
-	}
-	asset, err := s.repo.GetAssetByIDAndOwner(ctx, input.SourceAssetID, owner)
-	if err != nil {
+	if err := s.resolveEditSource(ctx, params, &input); err != nil {
 		return nil, err
 	}
-	if asset.ProjectID != project {
-		return nil, ErrAssetNotFound
-	}
-	if !isSupportedImageMIME(asset.MIMEType) {
-		return nil, ErrInvalidMediaType
-	}
-	if asset.SizeBytes > maxEditSourceBytes {
-		return nil, ErrFileTooLarge
+	if metered {
+		if err := s.approve(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, &input, params.IdempotencyKey, params.QuoteToken, nil); err != nil {
+			return nil, err
+		}
 	}
 	result, err := s.repo.ReserveGeneration(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, input, provider)
 	if err != nil {

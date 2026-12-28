@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
@@ -66,6 +67,8 @@ type Asset struct {
 
 // Job record metadata.
 type Job struct {
+	CreditCharge *credits.Charge `json:"creditCharge,omitempty"`
+	paid         *paidExecution
 	layouts.Selection
 	ID                 string     `json:"jobId"`
 	ProjectID          string     `json:"projectId"`
@@ -135,6 +138,10 @@ type GenerationScope struct {
 }
 
 type NormalizedGenerationInput struct {
+	web      bool
+	approval *credits.Approval
+	page     *credits.Page
+	paid     *paidExecution
 	layouts.Selection
 	Kind             string
 	ArtifactID       string
@@ -157,6 +164,10 @@ type NormalizedGenerationInput struct {
 }
 
 type GenerateImageParams struct {
+	web            bool
+	QuoteToken     string
+	AnalysisID     string
+	BatchPage      *credits.Page
 	stylesDisabled bool
 	layouts.Selection
 	OwnerID          string
@@ -824,6 +835,7 @@ type DB interface {
 
 // DBRepository quản lý metadata qua PostgreSQL.
 type DBRepository struct {
+	wallet *credits.Service
 	// OnJobSuccess runs in the same transaction as the worker's terminal write.
 	OnJobSuccess func(context.Context, pgx.Tx, dbgen.Job) error
 	queries      *dbgen.Queries
@@ -1406,6 +1418,14 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		payloadMap["imageBilling"] = input.billing
 		payloadMap["imageBillingOwnerId"] = input.billingOwnerID
 	}
+	if input.web && r.wallet.Enabled() && provider.ProviderMode == "real" && input.billing.Source != imagebilling.User {
+		if input.paid == nil || input.paid.Owner != scope.OwnerID || (input.approval == nil) == (input.page == nil) {
+			return nil, credits.QuoteRequired
+		}
+		payloadMap["creditExecution"] = input.paid
+	} else if input.paid != nil {
+		return nil, credits.Unavailable
+	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
 	provReqKey := "req-" + jobID
@@ -1443,11 +1463,20 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		return nil, fmt.Errorf("failed to reserve job: %w", err)
 	}
 
+	job := mapDBJobToJob(createdRow)
+	if input.paid != nil {
+		job.CreditCharge, err = r.wallet.Hold(ctx, tx, scope.OwnerID, scope.ProjectID, input.ArtifactID, jobID, input.approval, input.page)
+		if err != nil {
+			return nil, err
+		}
+		if job.CreditCharge == nil || job.paid == nil {
+			return nil, credits.Unavailable
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("failed to commit reservation: %w", err)
 	}
-
-	return &ReservationResult{Job: mapDBJobToJob(createdRow), Created: true}, nil
+	return &ReservationResult{Job: job, Created: true}, nil
 }
 
 func (r *DBRepository) ClaimDispatch(ctx context.Context, jobID string, expectedPhase string) (bool, error) {
@@ -1599,6 +1628,9 @@ func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, lea
 			return false, err
 		}
 	}
+	if err := r.finishPaid(ctx, tx, job, true); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
@@ -1606,6 +1638,10 @@ func (r *DBRepository) FinalizeJobSuccess(ctx context.Context, jobID string, lea
 }
 
 func (r *DBRepository) FinalizeJobFailure(ctx context.Context, jobID string, leaseToken string, errorCode string, errorMessage string) (bool, error) {
+	return r.finalizeFailure(ctx, jobID, leaseToken, errorCode, errorMessage, nil)
+}
+
+func (r *DBRepository) finalizeFailure(ctx context.Context, jobID, leaseToken, errorCode, errorMessage string, result *ImageResult) (bool, error) {
 	var jobUUID pgtype.UUID
 	if err := jobUUID.Scan(jobID); err != nil {
 		return false, fmt.Errorf("invalid job UUID: %w", err)
@@ -1618,7 +1654,12 @@ func (r *DBRepository) FinalizeJobFailure(ctx context.Context, jobID string, lea
 	if errorMessage != "" {
 		eMsg = pgtype.Text{String: errorMessage, Valid: true}
 	}
-	_, err := r.queries.FinalizeJobFailure(ctx, dbgen.FinalizeJobFailureParams{
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(context.Background())
+	job, err := r.queries.WithTx(tx).FinalizeJobFailure(ctx, dbgen.FinalizeJobFailureParams{
 		ID:           jobUUID,
 		LeaseToken:   pgtype.Text{String: leaseToken, Valid: true},
 		ErrorCode:    eCode,
@@ -1630,23 +1671,48 @@ func (r *DBRepository) FinalizeJobFailure(ctx context.Context, jobID string, lea
 		}
 		return false, err
 	}
+	if result != nil && result.FinalPriceVND != nil {
+		// Even undeliverable output may have cost the platform money.
+		if err := r.wallet.Stage(ctx, tx, jobID, result.ActualProviderJobID, result.SubmittedPriceVND, result.FinalPriceVND, result.ProviderModel); err != nil {
+			return false, err
+		}
+	}
+	if err := r.finishPaid(ctx, tx, job, false); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
 func (r *DBRepository) ReconcileJobs(ctx context.Context) (int, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(context.Background())
+	q := r.queries.WithTx(tx)
 	reconciled := 0
-	r1, err := r.queries.ReconcileExpiredDispatchingJobs(ctx)
+	r1, err := q.ReconcileExpiredDispatchingJobs(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("failed to reconcile expired dispatching jobs: %w", err)
 	}
 	reconciled += len(r1)
 
-	r2, err := r.queries.ReconcileLegacyOrphanedJobs(ctx)
+	r2, err := q.ReconcileLegacyOrphanedJobs(ctx)
 	if err != nil {
-		return reconciled, fmt.Errorf("failed to reconcile legacy orphaned jobs: %w", err)
+		return 0, fmt.Errorf("failed to reconcile legacy orphaned jobs: %w", err)
 	}
 	reconciled += len(r2)
-
+	if r.wallet.Enabled() {
+		if err := r.wallet.ReleaseFailed(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
 	return reconciled, nil
 }
 
@@ -1695,6 +1761,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	var illustrationOnly bool
 	var promptStr, sizeStr, qualityStr, billingOwnerID string
 	var sourceAssetID, sourceVersionID string
+	var paid *paidExecution
 	var design *generationDesign
 	var billing imagebilling.Selection
 	privateProvider := strings.HasPrefix(row.Provider, privateProviderPrefix)
@@ -1706,6 +1773,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	if len(row.RequestPayload) > 0 {
 		var payload struct {
 			layouts.Selection
+			Paid             *paidExecution  `json:"creditExecution"`
 			Prompt           string          `json:"prompt"`
 			Size             string          `json:"size"`
 			Quality          string          `json:"quality"`
@@ -1718,6 +1786,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 			Design           json.RawMessage `json:"generationDesign"`
 		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
+			paid = payload.Paid
 			selection = payload.Selection
 			illustrationOnly = payload.IllustrationOnly
 			if len(payload.Design) > 0 {
@@ -1789,6 +1858,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 
 	return &Job{
 		ID:                 idStr,
+		paid:               paid,
 		ProjectID:          projStr,
 		DocumentID:         uuidToString(row.DocumentID),
 		Kind:               row.Kind,
@@ -1836,6 +1906,7 @@ type ReconciliationRecord struct {
 
 // Service chứa nghiệp vụ xử lý Asset và Job sinh ảnh.
 type Service struct {
+	wallet                *credits.Service
 	store                 AssetStore
 	adapter               ImageAdapter
 	repo                  Repository
@@ -2114,6 +2185,11 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	if err != nil {
 		return nil, err
 	}
+	web := params.web || params.BatchPage != nil
+	metered := s.metered(web, billing)
+	if params.QuoteToken != "" && !metered {
+		return nil, credits.InvalidRequest
+	}
 	if billing.Source == imagebilling.User && params.OwnerID == "" {
 		return nil, ErrProjectNotFound
 	}
@@ -2172,32 +2248,14 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 2. Freeze the normalized options and billing identity, but no key.
-	scope := GenerationScope{
-		OwnerID:   params.OwnerID,
-		ProjectID: params.ProjectID,
+	scope := GenerationScope{OwnerID: params.OwnerID, ProjectID: params.ProjectID}
+	if !metered {
+		// Historical unmetered job fingerprints omit the analysis ID.
+		params.AnalysisID = ""
 	}
-	input := NormalizedGenerationInput{
-		ArtifactID:        resolvedDocID,
-		TargetID:          params.TargetID,
-		BaseRevision:      params.BaseRevision,
-		Selection:         params.Selection,
-		Prompt:            params.Prompt,
-		IdempotencyKey:    idempotencyKey,
-		DocumentSpec:      docSpec,
-		Size:              params.Size,
-		Quality:           params.Quality,
-		IllustrationOnly:  params.IllustrationOnly,
-		billing:           billing,
-		legacyFingerprint: computeRequestFingerprint(params.ProjectID, resolvedDocID, params.TargetID, params.BaseRevision, params.Prompt),
-	}
-	if billing.Source == imagebilling.User {
-		input.billingOwnerID = params.OwnerID
-	}
-	if params.DesignLocale != "" || params.OutputLanguage != "" || params.ApprovedDesign != nil {
-		normalized := promptpipeline.NormalizeInput(promptpipeline.Input{Locale: params.DesignLocale, OutputLanguage: params.OutputLanguage})
-		input.design = &generationDesign{Version: promptpipeline.CompilerVersion, OwnerID: params.OwnerID, Locale: normalized.Locale, Language: normalized.OutputLanguage, Approved: params.ApprovedDesign}
-	}
-	input.Fingerprint = computeGenerationFingerprint(params.ProjectID, input)
+	input := generationInput(params, resolvedDocID, billing)
+	input.web = web
+	input.IdempotencyKey, input.DocumentSpec = idempotencyKey, docSpec
 
 	// 3. Replay precedes live availability, current revision and revocation
 	// checks. A retry never becomes a new provider call.
@@ -2214,6 +2272,9 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 4. Validate current document and selected billing only for new jobs.
+	if metered && params.BatchPage == nil && params.QuoteToken == "" {
+		return nil, credits.QuoteRequired
+	}
 	if params.StyleID != "" && (params.stylesDisabled || !layouts.ValidStyle(params.StyleID)) {
 		return nil, ErrProviderUnavailable
 	}
@@ -2234,6 +2295,12 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 			if err := promptpipeline.ValidateInput(promptpipeline.NormalizeInput(promptpipeline.Input{Prompt: params.Prompt, Locale: input.design.Locale, OutputLanguage: input.design.Language})); err != nil {
 				return nil, err
 			}
+		}
+	}
+
+	if metered {
+		if err := s.approve(ctx, scope, &input, params.IdempotencyKey, params.QuoteToken, params.BatchPage); err != nil {
+			return nil, err
 		}
 	}
 
@@ -2269,7 +2336,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 
 	// A worker can disappear after reservation during shutdown. Preserve the
 	// reserved private job for a later worker; never use the platform adapter.
-	if job.isBYOK() || billing.Source == imagebilling.User {
+	if job.paid != nil || job.isBYOK() || billing.Source == imagebilling.User {
 		return job, nil
 	}
 
@@ -2359,7 +2426,7 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 		return nil, "", fmt.Errorf("failed to query job status: %w", err)
 	}
 
-	if !job.isBYOK() {
+	if !job.isBYOK() && job.paid == nil {
 		log.Printf("[ImagesService] GetJobStatus: jobID=%s status=%s phase=%s providerJobID=%q", job.ID, job.Status, job.ExecutionPhase, job.ProviderJobID)
 	}
 
@@ -2368,7 +2435,7 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 	s.mu.Unlock()
 
 	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
-	if (job.Kind == "" || job.Kind == JobKindGenerate) && !hasWorker && !job.isBYOK() && s.adapter != nil &&
+	if (job.Kind == "" || job.Kind == JobKindGenerate) && job.paid == nil && !hasWorker && !job.isBYOK() && s.adapter != nil &&
 		(job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
