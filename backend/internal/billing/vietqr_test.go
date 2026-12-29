@@ -40,8 +40,10 @@ func TestQRWebhookSchedulesOnlyVerifiedMoney(t *testing.T) {
 		name   string
 		amount int
 		want   string
+		noCode bool
 	}{
-		{"verified", 37500, "paid"}, {"wrong amount", 37501, "review"},
+		{"verified", 37500, "paid", false}, {"wrong amount", 37501, "review", false},
+		{"signed notification with empty code", 37500, "paid", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, owner := paymentFixture(t)
@@ -59,6 +61,9 @@ func TestQRWebhookSchedulesOnlyVerifiedMoney(t *testing.T) {
 			now = now.Add(time.Second)
 			notify := func(ts int64, secret, account string) int {
 				body := fmt.Sprintf(`{"id":92704,"gateway":"ACB","accountNumber":%q,"code":%q,"transferType":"in","transferAmount":37500}`, account, code)
+				if tc.noCode {
+					body = strings.Replace(body, `"code":"`+code+`"`, `"code":null,"content":"CK. `+code+` - nap tien"`, 1)
+				}
 				req := httptest.NewRequest("POST", "/api/payments/sepay/webhook", strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("X-SePay-Timestamp", fmt.Sprint(ts))
@@ -100,6 +105,9 @@ func TestQRWebhookSchedulesOnlyVerifiedMoney(t *testing.T) {
 			}
 			order("pending")
 			api.body = fmt.Sprintf(`{"status":"success","data":[{"id":"f9407819-bb07-4dcb-a544-4e38f52a89ef","transaction_date":"2026-01-02 10:04:01","account_number":"00123456","transfer_type":"in","amount_in":%d,"amount_out":0,"code":%q,"bank_brand_name":"ACB"}]}`, tc.amount, code)
+			if tc.noCode {
+				api.body = strings.Replace(api.body, `"code":"`+code+`"`, `"code":null,"transaction_content":"CK. `+code+` - nap tien"`, 1)
+			}
 			now = now.Add(2 * time.Second)
 			check(true)
 			order(tc.want)

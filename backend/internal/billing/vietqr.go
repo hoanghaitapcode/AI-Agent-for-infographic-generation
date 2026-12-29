@@ -75,15 +75,15 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var n struct {
-		ID                                         int64 `json:"id"`
-		Gateway, AccountNumber, Code, TransferType string
-		TransferAmount                             int64 `json:"transferAmount"`
+		ID                                                  int64 `json:"id"`
+		Gateway, AccountNumber, Code, Content, TransferType string
+		TransferAmount                                      int64 `json:"transferAmount"`
 	}
 	if !sepay.ValidJSON(data) || json.Unmarshal(data, &n) != nil || n.ID <= 0 || n.TransferAmount <= 0 {
 		invalidPaymentRequest(w)
 		return
 	}
-	if n.TransferType == "in" && n.Code != "" {
+	if code := sepay.TransferCode(n.Code, n.Content); n.TransferType == "in" && code != "" {
 		// Persist the first delivery in the same update as the wake-up. A retry
 		// must not bypass the bank API's backoff. Even a mismatched amount
 		// should be reconciled so that it can be flagged for manual review.
@@ -91,7 +91,7 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
             next_check_at=LEAST(next_check_at,$1)
             WHERE environment=$3 AND merchant_id=$4 AND invoice_number=$5
               AND upper(qr_bank)=upper($6) AND qr_account=$7 AND qr_notification_id IS NULL
-              AND status='pending'`, now, n.ID, s.cfg.Environment, s.cfg.MerchantID, strings.ToUpper(n.Code), n.Gateway, n.AccountNumber)
+              AND status='pending'`, now, n.ID, s.cfg.Environment, s.cfg.MerchantID, code, n.Gateway, n.AccountNumber)
 		if err != nil {
 			paymentUnavailable(w)
 			return
