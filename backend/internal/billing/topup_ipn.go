@@ -78,7 +78,7 @@ func (s *Service) recordNotification(ctx context.Context, n paymentNotice, id pg
 	// quarantines both affected orders, including an already credited one.
 	rows, err := tx.Query(ctx, `SELECT id,invoice_number,customer_id,amount_vnd,status,
             expires_at,provider_order_id,transaction_id
-        FROM payment_orders WHERE environment=$1 AND merchant_id=$2
+        FROM payment_orders WHERE environment=$1 AND merchant_id=$2 AND qr_bank IS NULL
         AND (invoice_number=$3 OR transaction_id=$4 OR id IN (
             SELECT order_id FROM payment_events WHERE transaction_id=$4))
         ORDER BY id FOR NO KEY UPDATE`, s.cfg.Environment, s.cfg.MerchantID, n.Order.Invoice, id)
@@ -111,7 +111,7 @@ func (s *Service) recordNotification(ctx context.Context, n paymentNotice, id pg
 	}{n.Order, n.Transaction, n.Customer.ID})
 	var conflict bool
 	err = tx.QueryRow(ctx, `WITH target AS (
-            SELECT id FROM payment_orders WHERE environment=$1 AND merchant_id=$2 AND invoice_number=$3
+            SELECT id FROM payment_orders WHERE environment=$1 AND merchant_id=$2 AND invoice_number=$3 AND qr_bank IS NULL
         )
         INSERT INTO payment_events AS e
             (environment,merchant_id,invoice_number,order_id,transaction_id,notification_type,received_at,sent_at,evidence,review_reason)

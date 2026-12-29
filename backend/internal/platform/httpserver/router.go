@@ -366,6 +366,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
 	if adapters.Billing != nil {
 		router.Post("/api/payments/sepay/ipn", adapters.Billing.IPN)
+		router.Post("/api/payments/sepay/webhook", adapters.Billing.Webhook)
 	}
 	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
 		if adapters.MCPIntegrations.PlanJSON == nil && cfg.MCPGeminiPlanning && cfg.GeminiAPIKey != "" {

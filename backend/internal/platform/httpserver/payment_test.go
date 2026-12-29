@@ -27,10 +27,10 @@ func TestWalletRoutes(t *testing.T) {
 			a.Billing = testkit.Service(db)
 		}
 		router := NewRouter(db, auth, cfg, a)
-		for _, path := range []string{"/api/v1/billing/account", "/api/v1/billing/entries", "/api/v1/billing/orders", "/api/v1/capabilities", "/api/payments/sepay/ipn"} {
+		for _, path := range []string{"/api/v1/billing/account", "/api/v1/billing/entries", "/api/v1/billing/orders", "/api/v1/capabilities", "/api/payments/sepay/ipn", "/api/payments/sepay/webhook"} {
 			rec := httptest.NewRecorder()
 			method := "GET"
-			if strings.HasSuffix(path, "ipn") {
+			if strings.HasPrefix(path, "/api/payments/") {
 				method = "POST"
 			}
 			router.ServeHTTP(rec, httptest.NewRequest(method, path, nil))

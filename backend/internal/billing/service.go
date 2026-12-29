@@ -15,6 +15,7 @@ type PaymentConfig = sepay.Config
 
 type Config struct {
 	PaymentConfig
+	QR                   QRConfig
 	SpendingEnabled      bool
 	Model, Size, Quality string
 	QuoteKey             []byte
@@ -43,7 +44,7 @@ func (s *Service) Capabilities() *Capabilities {
 	if s == nil {
 		return nil
 	}
-	return &Capabilities{s.cfg.Environment, s.cfg.TopupsEnabled, s.cfg.SpendingEnabled}
+	return &Capabilities{s.cfg.Environment, s.acceptsTopups(), s.cfg.SpendingEnabled}
 }
 
 type Error struct {

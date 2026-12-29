@@ -3,6 +3,8 @@ package billing
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -49,6 +51,7 @@ func (s *Service) PaymentRoutes(r chi.Router) {
 		r.Use(httpapi.RequireUser)
 		r.Get("/billing/orders", s.listOrders)
 		r.Get("/billing/orders/{id}", s.getOrder)
+		r.Post("/billing/orders/{id}/refresh", s.refreshOrder)
 		r.Post("/billing/orders", s.createOrder)
 	})
 }
@@ -90,23 +93,29 @@ func paymentBody(w http.ResponseWriter, r *http.Request, max int64, dst any, all
 }
 
 type topupOrder struct {
-	ID         pgtype.UUID `json:"id"`
-	Invoice    string      `json:"invoiceNumber"`
-	Amount     int64       `json:"amountVnd"`
-	Credits    int64       `json:"credits"`
-	Status     string      `json:"status"`
-	CreditedAt *time.Time  `json:"creditedAt"`
-	CreatedAt  time.Time   `json:"createdAt"`
-	ExpiresAt  time.Time   `json:"expiresAt"`
+	ID         pgtype.UUID          `json:"id"`
+	Invoice    string               `json:"invoiceNumber"`
+	Amount     int64                `json:"amountVnd"`
+	Credits    int64                `json:"credits"`
+	Status     string               `json:"status"`
+	CreditedAt *time.Time           `json:"creditedAt"`
+	CreatedAt  time.Time            `json:"createdAt"`
+	ExpiresAt  time.Time            `json:"expiresAt"`
+	Transfer   *TransferDestination `json:"transfer,omitempty"`
 	customer   string
 	origin     string
 }
 
-const orderFields = `id, invoice_number, amount_vnd, credits, status, credited_at, created_at, expires_at, customer_id, return_origin`
+const orderFields = `id, invoice_number, amount_vnd, credits, status, credited_at, created_at, expires_at, customer_id, return_origin,
+    COALESCE(qr_bank,''),COALESCE(qr_account,'')`
 
 func scanOrder(row pgx.Row) (topupOrder, error) {
 	var o topupOrder
-	err := row.Scan(&o.ID, &o.Invoice, &o.Amount, &o.Credits, &o.Status, &o.CreditedAt, &o.CreatedAt, &o.ExpiresAt, &o.customer, &o.origin)
+	var dst TransferDestination
+	err := row.Scan(&o.ID, &o.Invoice, &o.Amount, &o.Credits, &o.Status, &o.CreditedAt, &o.CreatedAt, &o.ExpiresAt, &o.customer, &o.origin, &dst.Bank, &dst.Account)
+	if dst.Bank != "" && o.Status == "pending" {
+		o.Transfer = &dst
+	}
 	o.CreatedAt, o.ExpiresAt = o.CreatedAt.UTC(), o.ExpiresAt.UTC()
 	if o.CreditedAt != nil {
 		v := o.CreditedAt.UTC()
@@ -132,6 +141,27 @@ func (s *Service) getOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, 200, o)
+}
+
+// A manual refresh schedules at most one early verification. Neither the
+// browser nor polling GETs can mark a transfer as paid or skip API backoff.
+func (s *Service) refreshOrder(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	owner, _ := identity.UserID(r.Context())
+	_, err := s.pool.Exec(r.Context(), `UPDATE payment_orders SET next_check_at=$1
+        WHERE owner_id=$2 AND id=$3 AND environment=$4 AND merchant_id=$5
+          AND qr_bank IS NOT NULL AND status='pending' AND expires_at>$1
+          AND next_check_at>$1 AND lease_id IS NULL AND attempts=0
+          AND COALESCE(last_check_at,created_at)<=$1::timestamptz-interval '4 seconds'`,
+		s.now(), owner, id, s.cfg.Environment, s.cfg.MerchantID)
+	if err != nil {
+		paymentUnavailable(w)
+		return
+	}
+	s.getOrder(w, r)
 }
 
 func paymentPage(w http.ResponseWriter, r *http.Request) (int32, int32, bool) {
@@ -219,7 +249,7 @@ func (s *Service) createOrder(w http.ResponseWriter, r *http.Request) {
 	o, err := lookup()
 	status := http.StatusOK
 	if errors.Is(err, pgx.ErrNoRows) {
-		if !c.TopupsEnabled {
+		if !s.acceptsTopups() {
 			httpapi.Error(w, 503, "topups_disabled", "New top-ups are disabled.")
 			return
 		}
@@ -233,11 +263,21 @@ func (s *Service) createOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		now := s.now().UTC().Truncate(time.Microsecond)
+		var bank, account string
+		delay := 30 * time.Second
+		code := make([]byte, 16)
+		if s.cfg.QR.ready() {
+			bank, account = s.cfg.QR.Bank, s.cfg.QR.Account
+			code = code[:8]
+			delay = 10 * time.Second
+		}
+		rand.Read(code)
+		invoice := "IC" + strings.ToUpper(hex.EncodeToString(code))
 		o, err = scanOrder(tx.QueryRow(ctx, `INSERT INTO payment_orders
-            (owner_id,environment,merchant_id,customer_id,return_origin,idempotency_key,amount_vnd,credits,created_at,expires_at,next_check_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10)
+            (owner_id,environment,merchant_id,customer_id,return_origin,idempotency_key,amount_vnd,credits,created_at,expires_at,next_check_at,invoice_number,qr_bank,qr_account)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''))
             ON CONFLICT(owner_id,idempotency_key) DO NOTHING RETURNING `+orderFields,
-			owner, c.Environment, c.MerchantID, customer, c.ReturnOrigin, k, amount, now, now.Add(15*time.Minute), now.Add(30*time.Second)))
+			owner, c.Environment, c.MerchantID, customer, c.ReturnOrigin, k, amount, now, now.Add(15*time.Minute), now.Add(delay), invoice, bank, account))
 		if errors.Is(err, pgx.ErrNoRows) {
 			o, err = lookup()
 		} else {
@@ -257,7 +297,7 @@ func (s *Service) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var checkout *sepay.Form
-	if o.Status == "pending" && s.now().Before(o.ExpiresAt) && c.TopupsEnabled {
+	if o.Transfer == nil && o.Status == "pending" && s.now().Before(o.ExpiresAt) && c.TopupsEnabled {
 		c.ReturnOrigin = o.origin
 		form := c.Checkout(o.ID.String(), o.Invoice, o.customer, o.Amount)
 		checkout = &form

@@ -39,6 +39,7 @@ type paymentClaim struct {
 	id, lease         pgtype.UUID
 	invoice, customer string
 	amount            int64
+	transfer          sepay.Transfer
 }
 
 func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTripper) (bool, time.Duration, error) {
@@ -50,21 +51,29 @@ func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTrip
             SELECT id FROM payment_orders
             WHERE environment=$1 AND merchant_id=$2 AND next_check_at<=$3
               AND (lease_until IS NULL OR lease_until<=$3)
-            ORDER BY next_check_at,id FOR UPDATE SKIP LOCKED LIMIT 1
+            ORDER BY (qr_notified_at IS NOT NULL AND status='pending') DESC,next_check_at,id FOR UPDATE SKIP LOCKED LIMIT 1
         )
         UPDATE payment_orders o SET lease_id=gen_random_uuid(),lease_until=$4
         FROM candidate WHERE o.id=candidate.id
-        RETURNING o.id,lease_id,invoice_number,customer_id,amount_vnd`,
-		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(30*time.Second)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount)
+        RETURNING o.id,lease_id,invoice_number,customer_id,amount_vnd,COALESCE(qr_bank,''),COALESCE(qr_account,''),created_at,expires_at`,
+		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(30*time.Second)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount, &c.transfer.Bank, &c.transfer.Account, &c.transfer.Created, &c.transfer.Expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, 0, nil
 	}
 	if err != nil {
 		return false, 0, err
 	}
-	v := s.cfg.PaymentConfig.Verify(ctx, transport, c.invoice, c.customer, c.amount)
-	observed := s.now()
+	var v sepay.Verification
 	pause := time.Duration(0)
+	if c.transfer.Bank != "" {
+		c.transfer.Amount, c.transfer.Code = c.amount, c.invoice
+		v = c.transfer.Verify(ctx, transport, s.cfg.QR.Token)
+		// SePay v2 permits three transaction requests per second.
+		pause = 350 * time.Millisecond
+	} else {
+		v = s.cfg.PaymentConfig.Verify(ctx, transport, c.invoice, c.customer, c.amount)
+	}
+	observed := s.now()
 	switch v.HTTPCode {
 	case 400, 401, 403:
 		slog.ErrorContext(ctx, "check SePay merchant configuration", "status", v.HTTPCode)
@@ -97,8 +106,9 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 	}
 	var o paymentState
 	var leaseUntil time.Time
-	err := tx.QueryRow(ctx, `SELECT owner_id,transaction_id,status,provider_order_id,created_at,expires_at,attempts,lease_until
-        FROM payment_orders WHERE id=$1 AND lease_id=$2 FOR UPDATE`, c.id, c.lease).Scan(&o.owner, &o.transaction, &o.status, &o.gatewayID, &o.created, &o.expires, &o.failures, &leaseUntil)
+	var notified *time.Time
+	err := tx.QueryRow(ctx, `SELECT owner_id,transaction_id,status,provider_order_id,created_at,expires_at,attempts,lease_until,qr_notified_at
+        FROM payment_orders WHERE id=$1 AND lease_id=$2 FOR UPDATE`, c.id, c.lease).Scan(&o.owner, &o.transaction, &o.status, &o.gatewayID, &o.created, &o.expires, &o.failures, &leaseUntil, &notified)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A newer worker or a reversal invalidated this lease.
 		return nil
@@ -128,6 +138,9 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		(o.transaction.Valid && txn.Valid && txn != o.transaction) {
 		return quarantinePayment(ctx, tx, c.id, "conflicting_evidence")
 	}
+	if c.transfer.Bank != "" {
+		firstPaid = notified
+	}
 	timely := firstPaid != nil && firstPaid.Before(o.expires)
 	deadline := o.created.Add(24 * time.Hour)
 	status := o.status
@@ -139,7 +152,7 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 			return quarantinePayment(ctx, tx, c.id, "order_id_mismatch")
 		}
 		if !o.transaction.Valid {
-			if status != "pending" || (!timely && !observed.Before(o.expires)) || observed.After(deadline) {
+			if status != "pending" || (c.transfer.Bank == "" && !timely && !observed.Before(o.expires)) || observed.After(deadline) {
 				return quarantinePayment(ctx, tx, c.id, "late_payment")
 			}
 			if err = grant(ctx, tx, o.owner, c.id, c.amount); err != nil {
@@ -181,6 +194,12 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		next = &at
 	case status == "pending":
 		at := now.Add(time.Minute)
+		if c.transfer.Bank != "" {
+			at = now.Add(10 * time.Second)
+			if notified != nil && now.Before(notified.Add(30*time.Second)) {
+				at = now.Add(2 * time.Second)
+			}
+		}
 		if !now.Before(o.expires) {
 			at = now.Add(5 * time.Minute)
 		}

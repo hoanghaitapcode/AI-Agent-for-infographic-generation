@@ -66,6 +66,12 @@ func ConfigureBilling(ctx context.Context, pool *pgxpool.Pool, c config.RuntimeC
 	prices := imgprovider.NewGPTi2Pricing(c.GPTI2Model, c.GPTI2Size, c.GPTI2Quality)
 	model, size, quality := prices.Defaults()
 	cfg := billing.Config{PaymentConfig: p, QuoteKey: []byte(key), SpendingEnabled: spending, Model: model, Size: size, Quality: quality, FormatPrompt: imgprovider.FormatGenerationPrompt, Pricing: prices.Current}
+	if p.Environment == "production" {
+		cfg.QR = billing.QRConfig{
+			Bank: strings.TrimSpace(env("SEPAY_QR_BANK")), Account: strings.TrimSpace(env("SEPAY_QR_ACCOUNT")),
+			WebhookSecret: strings.TrimSpace(env("SEPAY_WEBHOOK_SECRET")), Token: strings.TrimSpace(env("SEPAY_API_TOKEN")),
+		}
+	}
 	if c.ImageProviderMode == config.ProviderModeReal {
 		gateway := imgprovider.NewGPTi2Adapter(imgprovider.Config{APIKey: c.GPTI2APIKey, BaseURL: c.GPTI2BaseURL})
 		cfg.LookupCost = gateway.LookupCost
