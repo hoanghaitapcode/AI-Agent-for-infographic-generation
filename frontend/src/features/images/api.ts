@@ -38,10 +38,21 @@ export type ImageEditSource =
   | { sourceAssetId: string; sourceVersionId?: never }
   | { sourceVersionId: string; sourceAssetId?: never };
 
-export type EditImageRequest = ImageEditSource & LayoutSelection & { prompt: string; idempotencyKey: string; imageBilling?: ImageBilling };
+export type RegionShape = "rectangle" | "square" | "circle" | "ellipse" | "freehand";
+export type RegionPoint = { x: number; y: number };
+export type EditRegion = {
+  composition?: { mode: "references"; assetIds: string[]; regionNumbers?: number[] };
+  additional?: EditRegion[];
+  left: number; top: number; right: number; bottom: number;
+  shape?: RegionShape;
+  points?: RegionPoint[];
+};
+
+export type EditImageRequest = ImageEditSource & LayoutSelection & { region?: EditRegion; prompt: string; idempotencyKey: string; imageBilling?: ImageBilling };
 
 export type ImageEditJob = LayoutSelection & {
   kind: "edit_image";
+  region?: EditRegion;
   jobId: string;
   projectId: string;
   artifactId: string;
@@ -191,7 +202,7 @@ export type CapabilitiesResponse = {
     styles?: VisualStyle[];
     providerMode: "mock" | "real" | "unavailable";
   };
-  imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };
+  imageEdit?: { defaults?: { size: string; quality: string }; available: boolean; byokProviders?: ImageProvider[] };
 };
 
 export class ImageAPIError extends APIError {

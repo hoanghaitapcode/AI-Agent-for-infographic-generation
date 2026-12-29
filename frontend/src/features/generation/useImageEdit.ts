@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
-import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditImageRequest, type ImageEditJob, type ImageEditSource, type LayoutSelection } from "@/features/images/api";
+import { editImage, getImageEditStatus, getLatestImageEdit, imageAPI, type EditRegion, type EditImageRequest, type ImageEditJob, type ImageEditSource, type LayoutSelection } from "@/features/images/api";
 import { boundedImageRequest } from "@/features/images/request-lifetime";
 import { defaultDeadlines } from "@/features/images/workflow";
 import type { ImageBilling } from "@/features/image-billing/model";
@@ -14,6 +14,11 @@ import { promptLength, PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/const
 export type EditDraftSource = ImageEditSource | { file: File };
 
 type Attempt = { request: EditImageRequest; jobId?: string };
+
+function validAssignments(numbers: number[], count: number, areas: number) {
+  return Array.isArray(numbers) && count > 0 && count <= 7 && numbers.length === count &&
+    new Set(numbers).size === count && numbers.every(n => Number.isInteger(n) && n >= 1 && n <= areas);
+}
 type SubmitOutcome = "accepted" | "recoverable" | "keep-draft";
 type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
 type EditState = {
@@ -38,8 +43,28 @@ function readAttempt(key: string): Attempt | null {
     const source = sourceVersionId ? { sourceVersionId } : { sourceAssetId };
     const imageBilling = req.imageBilling === undefined ? undefined : parseImageBilling(req.imageBilling);
     if (imageBilling === null) return null;
+    const additional = req.region?.additional ?? [];
+    if (!Array.isArray(additional) || additional.length > 7 || additional.some(r => !r || r.additional !== undefined)) return null;
+    for (const region of [req.region, ...additional]) {
+      if (region !== undefined && (!region || ![region.left, region.right, region.top, region.bottom].every(
+        n => Number.isInteger(n) && n >= 0 && n <= 10000) || region.left >= region.right || region.top >= region.bottom)) return null;
+      if (region?.shape === "freehand") {
+        const points = region.points;
+        if (!Array.isArray(points) || points.length < 3 || points.length > 512 ||
+          !points.every(p => p && Number.isInteger(p.x) && Number.isInteger(p.y) &&
+            p.x >= region.left && p.x <= region.right && p.y >= region.top && p.y <= region.bottom)) return null;
+      } else if (region && (region.points !== undefined ||
+        ![undefined, "rectangle", "circle", "ellipse", "square"].includes(region.shape))) return null;
+    }
+    const region = req.region;
+    const composition = region?.composition;
+    if (composition !== undefined && (!composition || composition.mode !== "references" ||
+      !Array.isArray(composition.assetIds) || (composition.regionNumbers === undefined
+        ? additional.length > 6 || composition.assetIds.length !== additional.length + 1
+        : !validAssignments(composition.regionNumbers, composition.assetIds.length, additional.length + 1)) ||
+      !composition.assetIds.every((id: unknown) => typeof id === "string" && id.length > 0))) return null;
     return {
-      request: { ...source, ...selectionOf(req), prompt: req.prompt, idempotencyKey: req.idempotencyKey, ...(imageBilling ? { imageBilling } : {}) },
+      request: { ...source, ...(region ? { region } : {}), ...selectionOf(req), prompt: req.prompt, idempotencyKey: req.idempotencyKey, ...(imageBilling ? { imageBilling } : {}) },
       jobId: saved.jobId,
     };
   } catch { return null; }
@@ -131,7 +156,8 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     const activeJobId = pollJobId;
     const activeArtifactId = artifactId;
     const controller = new AbortController();
-    const deadline = Date.now() + defaultDeadlines.budgetMs;
+    const slowAfter = Date.now() + defaultDeadlines.budgetMs;
+    const deadline = Date.now() + 24 * 60 * 60 * 1000;
     let timer: ReturnType<typeof setTimeout>;
     const active = () => !current.controller.signal.aborted && !controller.signal.aborted && sessionIdentity.getSnapshot().epoch === sessionScope;
 
@@ -144,7 +170,11 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
         checkJob(job, projectId, activeArtifactId, { jobId: activeJobId, idempotencyKey: pollRequestKey });
         if (!isPending(job)) saveAttempt(current!.key, null);
         setState(previous => ({ ...previous, job: { ...selectionOf(previous.job ?? {}), ...job, prompt: job.prompt ?? previous.job?.prompt }, error: null }));
-        if (isPending(job)) timer = setTimeout(() => void refresh(), defaultDeadlines.intervalMs);
+        if (isPending(job)) {
+          // An accepted edit can outlive the foreground wait. Keep reading the
+          // same job at a lower frequency without sending another paid edit.
+          timer = setTimeout(() => void refresh(), Date.now() >= slowAfter ? 15000 : defaultDeadlines.intervalMs);
+        }
       } catch {
         if (active()) setState(previous => ({ ...previous, error: "statusFailed" }));
       }
@@ -154,7 +184,7 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string, selection: LayoutSelection = {}): Promise<SubmitOutcome> {
+  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string, selection: LayoutSelection = {}, region?: EditRegion, referenceFiles?: { file: File; regionNumber: number }[]): Promise<SubmitOutcome> {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return "keep-draft";
     const { controller, key } = current;
@@ -182,8 +212,21 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
           if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected source image");
           selected = { sourceAssetId: uploaded.assetId };
         } else selected = source;
+        if (referenceFiles) {
+          const regionNumbers = referenceFiles.map(item => item.regionNumber);
+          if (!region || !validAssignments(regionNumbers, referenceFiles.length, 1 + (region.additional?.length ?? 0))) return "keep-draft";
+          setState(previous => ({ ...previous, busy: "uploading", attempt: null, error: null }));
+          const assetIds: string[] = [];
+          for (const { file } of referenceFiles) {
+            const uploaded = await boundedImageRequest(REQUEST_TIMEOUT_MS,
+              signal => imageAPI.uploadAsset(projectId, file, undefined, signal), controller.signal);
+            if (!active()) return "keep-draft";
+            assetIds.push(uploaded.assetId);
+          }
+          region = { ...region, composition: { mode: "references", assetIds, regionNumbers } };
+        }
         attempt = { request: {
-          ...selected, ...selectedLayout, prompt: description, idempotencyKey: crypto.randomUUID(),
+          ...selected, ...selectedLayout, ...(region ? { region } : {}), prompt: description, idempotencyKey: crypto.randomUUID(),
           ...(selectedBilling ? { imageBilling: selectedBilling } : {}),
         } };
       }

@@ -19,7 +19,6 @@ import (
 	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
-	"infocraft.local/api/internal/promptpipeline"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
@@ -27,6 +26,7 @@ import (
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/versions"
 )
 
@@ -359,6 +359,16 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	}
 
 	imageHandler := images.NewHandler(imageService)
+	if cfg.ImageProviderMode == config.ProviderModeReal && (cfg.GPTI2Model == "" || cfg.GPTI2Model == "gpt-image-2") {
+		size, quality := cfg.GPTI2Size, cfg.GPTI2Quality
+		if size == "" {
+			size = "1024x1024"
+		}
+		if quality == "" {
+			quality = "low"
+		}
+		imageHandler.EditDefaults = &images.EditDefaults{Size: size, Quality: quality}
+	}
 	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
 	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
 		if adapters.MCPIntegrations.PlanJSON == nil && cfg.MCPGeminiPlanning && cfg.GeminiAPIKey != "" {

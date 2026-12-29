@@ -5,7 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
-import type { ImageLayout, ImageVersion } from "@/features/images/api";
+import { IMAGE_PRICING, formatPriceVnd } from "@/features/images/sizes";
+import { ReferenceImages, useReferences } from "./ReferenceImages";
+import { RegionPicker } from "./RegionPicker";
+import type { EditRegion, ImageLayout, ImageVersion } from "@/features/images/api";
 import { LayoutPicker } from "./LayoutPicker";
 import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageBillingSelectProps, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
@@ -16,6 +19,14 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const PLATFORM = { source: "platform" } as const;
 const failureMessages = {
+  provider_error: "providerEditFailed",
+  invalid_image: "invalidEditInput",
+  images_too_large: "invalidEditInput",
+  image_truncated: "invalidEditInput",
+  invalid_source_image: "invalidEditInput",
+  source_image_unavailable: "missingEditInput",
+  prompt_too_long: "editPromptTooLong",
+  content_policy_violation: "editPolicy",
   provider_outcome_unknown: "outcomeUnknown",
   image_credential_not_found: "credentialUnavailable",
   invalid_api_key: "credentialRejected",
@@ -24,7 +35,8 @@ const failureMessages = {
   rate_limit_exceeded: "rateLimit",
 } as const;
 
-export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+  editDefaults?: { size: string; quality: string };
   layouts?: ImageLayout[];
   generatedAssetId?: string | null;
   generatedDraft?: ImageDraft;
@@ -42,7 +54,10 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
 }) {
   const t = useTranslations("generation.imageEdit");
   const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const references = useReferences();
+  const [ratio, setRatio] = useState(1);
   const [choice, setChoice] = useState<ImageBillingSelection>(PLATFORM);
+  const [pickedRegion, setRegion] = useState<EditRegion | null>();
   const [pickedSource, setPickedSource] = useState<EditDraftSource>();
   const [pickedPrompt, setPickedPrompt] = useState<ImageDraft | null>(null);
   const [recoverable, setRecoverable] = useState(false);
@@ -60,7 +75,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
   const source: EditDraftSource | undefined = (edit.pending || edit.error === "unconfirmed" ? undefined : pickedSource) ??
     (sourceVersionId ? { sourceVersionId } : sourceAssetId ? { sourceAssetId } : undefined);
   const previous = frozen ?? edit.job;
-  const restored = readImageDraft({ prompt: previous?.prompt ?? "", ...selectionOf(previous ?? {}) });
+  const restored = readImageDraft({ prompt: previous?.region?.composition && !edit.pending && edit.error !== "unconfirmed" ? "" : previous?.prompt ?? "", ...selectionOf(previous ?? {}) });
   const draft = edit.pending || edit.error === "unconfirmed" ? restored : pickedPrompt ?? restored;
   const file = source && "file" in source ? source.file : undefined;
   const sourceVersion = source && "sourceVersionId" in source ? versions.find(version => version.versionId === source.sourceVersionId) : undefined;
@@ -72,24 +87,38 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
     previewAssetId && previewAssetId === generatedAssetId;
   const imageDraft = inherit && generatedDraft ? { prompt: "", ...selectionOf(readImageDraft(generatedDraft)) } : draft;
   const { prompt } = imageDraft;
-  const dirty = (pickedSource !== undefined || pickedPrompt !== null) && !(retrying && recoverable);
+  const selectedRegion = (edit.pending || retrying || (pickedRegion === undefined && !pickedSource) ? previous?.region : pickedRegion) ?? undefined;
+  const locked = Boolean(edit.busy || edit.pending || retrying);
+  const savedComposition = locked ? frozen?.region?.composition ?? edit.job?.region?.composition : undefined;
+  const region = selectedRegion?.composition && !locked ? undefined : selectedRegion;
+  const count = region ? 1 + (region.additional?.length ?? 0) : 0;
+  const composing = references.items.length > 0;
+  const description = composing && !prompt.trim() ? t("referencePrompt") : prompt;
+  const inputCount = 1 + references.items.length;
+  const referenceSize = ratio >= 1.65 ? "1280x720" : ratio >= 1.42 ? "1536x1024" : ratio >= 1.15 ? "1024x768"
+    : ratio <= 0.61 ? "720x1280" : ratio <= 0.71 ? "1024x1536" : ratio <= 0.87 ? "768x1024" : "1024x1024";
+  const dirty = (composing || pickedRegion !== undefined || pickedSource !== undefined || pickedPrompt !== null) && !(retrying && recoverable);
   useEffect(() => { onDraftDirtyChange(dirty); }, [dirty, onDraftDirtyChange]);
   useEffect(() => () => onDraftDirtyChange(false), [onDraftDirtyChange]);
 
   const uncertainJobId = edit.unknownJob?.jobId;
   const startsAnotherPaidEdit = Boolean(uncertainJobId && !retrying);
-  const locked = Boolean(edit.busy || edit.pending || retrying);
   const billing = resolveImageBilling(choice, credentials, platformAvailable).billing;
   const billingAvailable = billing !== null && (billing.source === "platform" || providers.includes(billing.provider));
-  const disabled = !platformAvailable && providers.length === 0;
+  const canAI = platformAvailable || providers.length > 0;
+  const disabled = !canAI;
   const displayed = locked && frozen ? frozen.imageBilling ?? PLATFORM : choice;
   // A job recovered by status alone does not expose the payer. Do not
   // present the next-edit default as the payer of that running job.
   const showBilling = (!locked || Boolean(frozen) || edit.busy === "uploading") &&
     (providers.length > 0 || displayed.source === "user");
+  const quality = editDefaults?.quality;
+  const baseCost = platformAvailable && displayed.source === "platform" && editDefaults &&
+    (quality === "low" || quality === "medium" || quality === "high")
+    ? IMAGE_PRICING[composing ? referenceSize : region ? "1024x1024" : editDefaults.size]?.[quality] : undefined;
   const canSubmit = !edit.busy && !edit.pending && (retrying ||
-    (!fileError && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
-      source && prompt.trim() && promptLength(prompt) <= PROMPT_MAX_LENGTH));
+    (!fileError && !references.error && references.items.every(item => item.regionNumber > 0 && item.regionNumber <= count) && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
+      source && description.trim() && promptLength(description) <= PROMPT_MAX_LENGTH));
   const failure = edit.job?.errorCode;
   const failureMessage = failure && Object.hasOwn(failureMessages, failure)
     ? failureMessages[failure as keyof typeof failureMessages] : "editFailed";
@@ -101,9 +130,13 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
     if (!canSubmit) return;
     const confirmation = confirmedNewEditForJob;
     setConfirmedNewEditForJob(undefined);
-    const outcome = await edit.submit(source, prompt, billingAvailable ? billing : null, confirmation, imageDraft);
+    const outcome = await edit.submit(source, description, billingAvailable ? billing : null,
+      confirmation, composing ? {} : imageDraft, region,
+      composing ? references.items : undefined);
     setRecoverable(outcome === "recoverable");
     if (outcome === "accepted") {
+      references.remove();
+      setRegion(undefined);
       setPickedSource(undefined);
       setPickedPrompt(null);
       setFilePreview(undefined);
@@ -127,12 +160,16 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
           if (next.size > MAX_IMAGE_BYTES) { setFileError("fileTooLarge"); return; }
           if (!next.size || (next.type && !["image/png", "image/jpeg"].includes(next.type))) { setFileError("invalidFile"); return; }
           setFileError(null);
+          setRegion(null);
+          references.remove();
           setPickedSource({ file: next });
           setFilePreview(URL.createObjectURL(next));
         }} />
         {(selectedVersion || assetId) && <Button type="button" size="sm" variant="outline" disabled={disabled || locked} onClick={() => {
           setFileError(null);
           setFilePreview(undefined);
+          setRegion(null);
+          references.remove();
           if (selectedVersion) setPickedSource({ sourceVersionId: selectedVersion.versionId });
           else if (assetId) setPickedSource({ sourceAssetId: assetId });
         }}><Pencil />{t("fromPreview")}</Button>}
@@ -140,22 +177,34 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
       <p id="image-edit-file-help" className={styles.fieldHelp}>{t("uploadHelp")}</p>
       {fileError && <p className={styles.error} role="alert">{t(fileError)}</p>}
       {source && <div className={styles.imageEditSource}>
-        {/* Local uploads and authenticated assets cannot use this application's image optimizer. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {previewUrl && <img src={previewUrl} alt="" width={54} height={54} />}
         <span>{t("source")} <strong>{file?.name ?? (sourceVersion ? t("sourceVersion", { number: sourceVersion.versionNumber }) : t("selectedImage"))}</strong></span>
       </div>}
+      {source && !locked && <ReferenceImages refs={references} count={count} />}
+      {previewUrl && <RegionPicker key={previewUrl} url={previewUrl} value={region} onChange={next => {
+        if (!next && composing) references.unassign();
+        setRegion(next);
+      }}
+        onRatio={setRatio}
+        onRemove={index => { if (composing) references.unassign(index); }}
+        disabled={locked || disabled} />}
       {source && <div className={styles.imageEditPrompt}>
         <label htmlFor="image-edit-prompt" className={styles.inputLabel}>{t("promptLabel")}</label>
-        <textarea id="image-edit-prompt" rows={3} placeholder={t("promptPlaceholder")} value={prompt}
+        <textarea id="image-edit-prompt" rows={3} placeholder={t(composing ? "referencePrompt" : "promptPlaceholder")} value={prompt}
           disabled={disabled || locked} onChange={event => setPickedPrompt({ ...imageDraft, prompt: limitPrompt(event.target.value) })} />
-        <LayoutPicker layouts={layouts} draft={imageDraft} disabled={disabled || locked} onChange={setPickedPrompt} />
+        {!composing && !savedComposition && <LayoutPicker layouts={layouts} draft={imageDraft} disabled={disabled || locked} onChange={setPickedPrompt} />}
       </div>}
       {showBilling && <ImageBillingSelect value={displayed} onChange={setChoice}
         credentials={credentials} platformAvailable={platformAvailable} availableProviders={providers}
         providerUnavailable={t("providerUnavailable")} disabled={locked}
         onManageCredentials={onManageCredentials} onRetryCredentials={onRetryCredentials}
         labels={{ ...labels, source: t("billingSource") }} />}
+      {source && typeof baseCost === "number" && !locked && <div>
+        <div className={styles.priceEstimateRow}>
+          <span>{t("editEstimate")}</span>
+          <strong className={styles.priceEstimateValue}>{formatPriceVnd(baseCost + 60 * inputCount)}</strong>
+        </div>
+        <p className={styles.fieldHelp}>{t("editCostInfo", { base: formatPriceVnd(baseCost), count: inputCount, extra: formatPriceVnd(60 * inputCount) })}</p>
+      </div>}
       {progress && <p className={styles.fieldHelp} role="status"><LoaderCircle size={15} className="inline animate-spin motion-reduce:animate-none" /> {t(progress)}</p>}
       {edit.error && <p className={styles.error} role="alert">{t(edit.error)}</p>}
       {(startsAnotherPaidEdit || edit.error === "statusFailed" || edit.error === "lookupFailed") &&
@@ -171,7 +220,7 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
         {t("confirmNewCharge")}
       </label>}
       {(source || retrying) && <Button type="submit" size="sm" disabled={!canSubmit}>
-        {retrying ? t("retryRequest") : startsAnotherPaidEdit ? t("submitNewEdit") : t("submit")}
+        {retrying ? t("retryRequest") : startsAnotherPaidEdit ? t("submitNewEdit") : composing ? t("applyReferences") : t("submit")}
       </Button>}
       {edit.job?.status === "succeeded" && edit.job.resultAssetId && <div className={styles.imageEditActions}>
         <span className={styles.fieldHelp} role="status">{t("succeeded")}</span>

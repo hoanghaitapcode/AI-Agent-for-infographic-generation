@@ -36,7 +36,7 @@ function stubWorkspace(handle: (request: Incoming) => Response | Promise<Respons
     if (request.path === path) return Response.json({ artifact: { id: artifactId, prompt: "" } });
     if (request.path === `${path}/jobs/latest`) return Response.json({ job: null });
     if (request.path === "/api/v1/capabilities") {
-      const response = capabilities?.() ?? { providerMode: "real", imageGeneration: { available: true, providerMode: "real" } };
+      const response = capabilities?.() ?? { imageEdit: { available: true, defaults: { size: "1024x1024", quality: "low" } }, providerMode: "real", imageGeneration: { available: true, providerMode: "real" } };
       return response instanceof Response ? response : Response.json(response);
     }
     if (request.path.startsWith("/api/v1/assets/") && request.method === "GET") return new Response(new Blob(["test"], { type: "image/png" }));
@@ -190,6 +190,7 @@ it("edits a selected version, respects the version viewed during processing, and
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Phiên bản 1" }));
   fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  expect(screen.getByText("110 đ")).toBeTruthy();
   inputPrompt("Đổi nền sang xanh");
   submit();
   submit();
@@ -345,6 +346,17 @@ it.each([false, true])("freezes private Edit separately from Generate and replay
   expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "Gemini API" }).disabled).toBe(true);
   expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "GPTi2 mặc định của InfoCraft" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  const canvas = screen.getByRole("button", { name: "Ảnh gốc để khoanh vùng chỉnh sửa" });
+  canvas.setPointerCapture = vi.fn();
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 400, 200));
+  fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 310, clientY: 170 });
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 110, clientY: 70 });
+  fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 110, clientY: 70 });
+  expect(screen.getByRole("button", { name: "Bỏ vùng chọn" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Tròn" }));
+  fireEvent.pointerDown(canvas, { pointerId: 2, button: 0, clientX: 10, clientY: 20 });
+  fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 50, clientY: 60 });
+  expect(screen.getByRole("button", { name: "Xóa vùng 2" })).toBeTruthy();
   inputPrompt("Đổi nền");
   if (withLayout) {
     const form = within(editSubmit().closest("form")!);
@@ -367,7 +379,8 @@ it.each([false, true])("freezes private Edit separately from Generate and replay
   await tick();
   const requests = calls.filter(call => call.path === `${path}/images/edit`);
   expect(requests).toHaveLength(2);
-  expect(requests[0].body).toEqual({ sourceVersionId: first.versionId, prompt: "Đổi nền", idempotencyKey: expect.any(String),
+  expect(requests[0].body).toEqual({ sourceVersionId: first.versionId, prompt: "Đổi nền",
+    region: { left: 2500, top: 2500, right: 7500, bottom: 7500, additional: [{ shape: "circle", left: 0, top: 0, right: 1000, bottom: 2000 }] }, idempotencyKey: expect.any(String),
     ...(withLayout ? { layoutId: "linear-progression", variantId: "process" } : {}),
     imageBilling: { source: "user", provider: "openai", credentialId } });
   expect(requests[1].body).toEqual(requests[0].body);
@@ -436,3 +449,61 @@ it.each([[false, "Thêm khóa"], [true, "Quản lý khóa"]])(
     expect(document.activeElement).toBe(opener);
   },
 );
+
+it("maps uploaded references to chosen areas and charges only for images", async () => {
+  const first = version(1);
+  const uploads: string[] = [];
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(path + "/image-versions?")) return Response.json({ items: [first], nextBefore: null });
+    if (request.path === path + "/jobs/latest?kind=edit_image") return Response.json({ job: null });
+    if (request.path === "/api/v1/assets/upload") {
+      const file = (request.body as FormData).get("file") as File;
+      uploads.push(file.name);
+      return Response.json({ assetId: "id-" + file.name, projectId });
+    }
+    if (request.path === path + "/images/edit") return Response.json({ ...request.body as EditImageRequest,
+      kind: "edit_image", jobId, projectId, artifactId, status: "queued" });
+    return new Response("", { status: 404 });
+  });
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  const files = ["red.png", "blue.png"].map(name => new File(["image"], name, { type: "image/png" }));
+  expect(screen.getByText("110 đ")).toBeTruthy();
+  for (const file of files) {
+    fireEvent.change(screen.getByLabelText("Thêm ảnh tham chiếu"), { target: { files: [file] } });
+    if (file === files[0]) expect(screen.getByText("170 đ")).toBeTruthy();
+  }
+  expect(screen.getByText("230 đ")).toBeTruthy();
+  const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Chỉnh bằng ảnh tham chiếu" });
+  expect(save().disabled).toBe(true);
+  const canvas = screen.getByRole("button", { name: "Ảnh gốc để khoanh vùng chỉnh sửa" });
+  canvas.setPointerCapture = vi.fn();
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  for (const x of [0, 100, 200, 300]) {
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: x, clientY: 0 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: x + 100, clientY: 100 });
+  }
+  const red = screen.getByLabelText<HTMLSelectElement>("Vùng cho red.png");
+  const blue = screen.getByLabelText<HTMLSelectElement>("Vùng cho blue.png");
+  expect(red.options.length).toBe(5);
+  expect(red.value).toBe("0");
+  expect(save().disabled).toBe(true);
+  fireEvent.change(red, { target: { value: "2" } });
+  fireEvent.change(blue, { target: { value: "4" } });
+  fireEvent.change(red, { target: { value: "4" } });
+  expect(blue.value).toBe("2");
+  fireEvent.click(screen.getByRole("button", { name: "Xóa vùng 2" }));
+  expect(red.value).toBe("3");
+  expect(blue.value).toBe("0");
+  expect(save().disabled).toBe(true);
+  fireEvent.change(blue, { target: { value: "1" } });
+  expect(screen.getByText("230 đ")).toBeTruthy();
+  expect(canvas.querySelectorAll("img")).toHaveLength(1);
+  fireEvent.click(save());
+  await tick();
+  expect(uploads).toEqual(["red.png", "blue.png"]);
+  expect(calls.find(c => c.path === path + "/images/edit")?.body).toMatchObject({
+    sourceVersionId: first.versionId, region: { left: 0, additional: [{ left: 5000 }, { left: 7500 }],
+      composition: { mode: "references", assetIds: ["id-red.png", "id-blue.png"], regionNumbers: [3, 1] } },
+  });
+});

@@ -612,7 +612,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {savedDocument && <SavedDocumentExport key={`export:${generation.sessionScope}`} document={savedDocument} disabled={busy === "apply"} />}
                 {artifactId && generation.sessionOwnerId && <div key={generation.sessionOwnerId}
                   className={generation.sessionReady ? "contents" : undefined} hidden={!generation.sessionReady}>
-                  <ImageEditForm edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                  <ImageEditForm edit={edit} editDefaults={capability.imageEdit?.defaults} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
                     layouts={capability.layouts} generatedAssetId={job?.resultAssetId} generatedDraft={attempt ?? undefined}
                     platformAvailable={capability.status === "ready" && (capability.imageEdit?.available ?? platformAvailable)}
                     providers={editProviders} credentials={credentials.state}

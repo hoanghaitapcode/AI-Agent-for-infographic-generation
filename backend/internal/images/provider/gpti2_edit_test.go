@@ -27,7 +27,7 @@ func TestGPTi2EditUsesMultipartAndKeepsPrompt(t *testing.T) {
 	source := []byte("\x89PNG\r\n\x1a\ntest-source")
 	result := []byte("\x89PNG\r\n\x1a\ntest-result")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost || req.URL.Path != "/v1/images/edits" {
+		if req.Method != http.MethodPost || req.URL.Path != "/v1/images/jobs/edits" {
 			t.Errorf("wrong edit request: %s %s", req.Method, req.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -173,7 +173,7 @@ func TestGPTi2EditResultMatchesWorkerLimits(t *testing.T) {
 					_, _ = w.Write(tc.result)
 					return
 				}
-				if req.Method != http.MethodPost || req.URL.Path != "/images/edits" {
+				if req.Method != http.MethodPost || req.URL.Path != "/images/jobs/edits" {
 					http.NotFound(w, req)
 					return
 				}
@@ -291,5 +291,60 @@ func TestPersonalGPTi2HighEditRechecksRevocationAndNeverReposts(t *testing.T) {
 				t.Fatalf("wanted one submit and one poll; got %d and %d", posts.Load(), polls.Load())
 			}
 		})
+	}
+}
+
+func TestGPTi2EditTimeoutDoesNotResubmit(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":{"type":"upstream_timeout","message":"private"}}`)
+	}))
+	defer server.Close()
+	adapter := provider.NewGPTi2Adapter(provider.Config{BaseURL: server.URL + "/v1", APIKey: "test"})
+	_, err := adapter.Edit(context.Background(), images.GenerateRequest{Prompt: "test"}, "test", []byte("\x89PNG\r\n\x1a\nbase"), "image/png")
+	var classified *images.ClassifiedError
+	if !errors.As(err, &classified) || classified.Code != "provider_outcome_unknown" || calls.Load() != 1 || strings.Contains(err.Error(), "private") {
+		t.Fatalf("expected one submission with uncertain outcome, got %v", err)
+	}
+}
+
+func TestGPTi2SeparateReferences(t *testing.T) {
+	inputs := [][]byte{[]byte("\x89PNG\r\n\x1a\nbase"), []byte("\x89PNG\r\n\x1a\nhead"), []byte("\x89PNG\r\n\x1a\nfeet")}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		files := r.MultipartForm.File["image[]"]
+		prompt := r.FormValue("prompt")
+		if prompt != "Use input image 2 only for region 6. Use input image 3 only for region 2." || r.URL.Path != "/v1/images/jobs/edits" {
+			t.Error("missing image mapping")
+		}
+		if len(files) != 3 {
+			t.Error("expected base plus two files")
+			return
+		}
+		for i, h := range files {
+			f, err := h.Open()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			data, _ := io.ReadAll(f)
+			f.Close()
+			if !bytes.Equal(data, inputs[i]) {
+				t.Errorf("incorrect file %d", i)
+			}
+		}
+		fmt.Fprintf(w, `{"data":[{"b64_json":%q}],"price_vnd":230}`, base64.StdEncoding.EncodeToString(inputs[0]))
+	}))
+	defer server.Close()
+	adapter := provider.NewGPTi2Adapter(provider.Config{BaseURL: server.URL + "/v1", APIKey: "test"})
+	got, err := adapter.Edit(context.Background(), images.GenerateRequest{Prompt: "Use input image 2 only for region 6. Use input image 3 only for region 2.", EditReferences: inputs[1:]}, "test", inputs[0], "image/png")
+	if err != nil || got.PriceVND != 230 {
+		t.Fatal(err, got.PriceVND)
 	}
 }

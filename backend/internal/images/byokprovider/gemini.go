@@ -57,6 +57,13 @@ func (g *Gemini) request(ctx context.Context, key string, opts Options, source *
 			return Result{}, failure(InvalidImage)
 		}
 		input = append(input, geminiBlock{Type: "image", MIME: imageMIME(source.Bytes), Data: source.Bytes})
+		for _, ref := range opts.EditReferences {
+			mime := imageMIME(ref)
+			if mime == "" {
+				return Result{}, failure(InvalidImage)
+			}
+			input = append(input, geminiBlock{Type: "image", MIME: mime, Data: ref})
+		}
 	}
 	payload := struct {
 		Model  string        `json:"model"`
