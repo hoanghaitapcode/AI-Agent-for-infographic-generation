@@ -8,6 +8,8 @@ import { defaultDeadlines } from "@/features/images/workflow";
 import type { ImageBilling } from "@/features/image-billing/model";
 import { immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
+import { isQuoteError } from "@/features/billing/api";
+import { refreshWallet } from "@/features/billing/wallet";
 import { selectionOf } from "./layoutPrompt";
 import { promptLength, PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 
@@ -15,7 +17,7 @@ export type EditDraftSource = ImageEditSource | { file: File };
 
 type Attempt = { request: EditImageRequest; jobId?: string };
 type SubmitOutcome = "accepted" | "recoverable" | "keep-draft";
-type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
+type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "quoteRejected" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
 type EditState = {
   busy: "checking" | "uploading" | "submitting" | null;
   job: ImageEditJob | null;
@@ -47,7 +49,7 @@ function readAttempt(key: string): Attempt | null {
 
 function saveAttempt(key: string, attempt: Attempt | null) {
   try {
-    if (attempt) sessionStorage.setItem(key, JSON.stringify(attempt));
+    if (attempt) sessionStorage.setItem(key, JSON.stringify({ ...attempt, request: { ...attempt.request, quoteToken: undefined } }));
     else sessionStorage.removeItem(key);
     return true;
   } catch {
@@ -154,7 +156,8 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string, selection: LayoutSelection = {}): Promise<SubmitOutcome> {
+  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null,
+    confirmedNewEditForJob?: string, selection: LayoutSelection = {}, payment?: { token?: string; onUpload: (source: ImageEditSource) => void }): Promise<SubmitOutcome> {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return "keep-draft";
     const { controller, key } = current;
@@ -181,9 +184,16 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
           if (!active()) return "keep-draft";
           if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected source image");
           selected = { sourceAssetId: uploaded.assetId };
+          if (payment) {
+            // A quote must bind a persisted source. Upload alone never starts an edit.
+            payment.onUpload(selected);
+            setState(previous => ({ ...previous, busy: null }));
+            return "keep-draft";
+          }
         } else selected = source;
         attempt = { request: {
           ...selected, ...selectedLayout, prompt: description, idempotencyKey: crypto.randomUUID(),
+          ...(payment?.token && { quoteToken: payment.token }),
           ...(selectedBilling ? { imageBilling: selectedBilling } : {}),
         } };
       }
@@ -204,7 +214,8 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
       const rejected = error instanceof APIError && ([400, 401, 403, 404, 409, 413, 415, 422].includes(error.status) ||
         (error.status === 503 && code === "provider_unavailable"));
       if (!attempt || rejected) saveAttempt(key, null);
-      const reason = code === "image_credential_not_found" ? "credentialUnavailable" :
+      if (isQuoteError(code)) refreshWallet();
+      const reason = isQuoteError(code) ? "quoteRejected" : code === "image_credential_not_found" ? "credentialUnavailable" :
         code === "provider_unavailable" ? "providerUnavailable" : "submitFailed";
       setState(previous => ({ ...previous, busy: null, attempt: rejected ? null : attempt,
         error: !attempt ? "uploadFailed" : rejected ? reason : "unconfirmed" }));
@@ -246,5 +257,5 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     setLookup(previous => previous + 1);
   }
 
-  return { ...state, pending, submit, retryStatus, unknownJob };
+  return { ...state, pending, submit, retryStatus, unknownJob, projectId, artifactId };
 }

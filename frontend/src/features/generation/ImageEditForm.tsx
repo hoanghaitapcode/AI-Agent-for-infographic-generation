@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import type { ImageLayout, ImageVersion } from "@/features/images/api";
 import { formatPriceVnd } from "@/features/images/sizes";
+import type { CapabilityState } from "@/features/images/useCapability";
+import { QuoteSummary, useQuote } from "@/features/billing/QuoteSummary";
+import { ChargeReceipt } from "@/features/billing/ChargeReceipt";
 import { LayoutPicker } from "./LayoutPicker";
 import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageBillingSelectProps, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
@@ -25,7 +28,8 @@ const failureMessages = {
   rate_limit_exceeded: "rateLimit",
 } as const;
 
-export function ImageEditForm({ edit, editPriceVnd, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+export function ImageEditForm({ edit, editPriceVnd, capability, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+  capability: CapabilityState;
   editPriceVnd?: number;
   layouts?: ImageLayout[];
   generatedAssetId?: string | null;
@@ -43,7 +47,8 @@ export function ImageEditForm({ edit, editPriceVnd, selectedVersion, versions, a
   onDraftDirtyChange: (dirty: boolean) => void;
 }) {
   const t = useTranslations("generation.imageEdit");
-  const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const vi = useLocale() === "vi";
+  const labels = imageBillingCopy[vi ? "vi" : "en"];
   const [choice, setChoice] = useState<ImageBillingSelection>(PLATFORM);
   const [pickedSource, setPickedSource] = useState<EditDraftSource>();
   const [pickedPrompt, setPickedPrompt] = useState<ImageDraft | null>(null);
@@ -89,7 +94,12 @@ export function ImageEditForm({ edit, editPriceVnd, selectedVersion, versions, a
   // present the next-edit default as the payer of that running job.
   const showBilling = (!locked || Boolean(frozen) || edit.busy === "uploading") &&
     (providers.length > 0 || displayed.source === "user");
-  const canSubmit = !edit.busy && !edit.pending && (retrying ||
+  const metered = !!capability.billing && capability.providerMode === "real" && displayed.source === "platform";
+  const layout = { layoutId: imageDraft.layoutId, variantId: imageDraft.variantId };
+  const quote = useQuote(!locked && edit.artifactId && billingAvailable && prompt.trim() && source && !("file" in source)
+    ? { operation: "edit", projectId: edit.projectId, artifactId: edit.artifactId,
+      input: { ...source, ...layout, prompt: prompt.trim() } } : null, displayed.source === "user", capability);
+  const canSubmit = !edit.busy && !edit.pending && !quote.blocked && (retrying ||
     (!fileError && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
       source && prompt.trim() && promptLength(prompt) <= PROMPT_MAX_LENGTH));
   const failure = edit.job?.errorCode;
@@ -102,8 +112,9 @@ export function ImageEditForm({ edit, editPriceVnd, selectedVersion, versions, a
     event.preventDefault();
     if (!canSubmit) return;
     const confirmation = confirmedNewEditForJob;
-    setConfirmedNewEditForJob(undefined);
-    const outcome = await edit.submit(source, prompt, billingAvailable ? billing : null, confirmation, imageDraft);
+    if (!metered || !file) setConfirmedNewEditForJob(undefined);
+    const outcome = await edit.submit(source, prompt, billingAvailable ? billing : null, confirmation, layout,
+      metered ? { token: quote.token, onUpload: selected => { setFilePreview(undefined); setPickedSource(selected); } } : undefined);
     setRecoverable(outcome === "recoverable");
     if (outcome === "accepted") {
       setPickedSource(undefined);
@@ -172,10 +183,13 @@ export function ImageEditForm({ edit, editPriceVnd, selectedVersion, versions, a
           onChange={event => setConfirmedNewEditForJob(event.target.checked ? uncertainJobId : undefined)} />
         {t("confirmNewCharge")}
       </label>}
-      {source && !locked && platformAvailable && displayed.source === "platform" && editPriceVnd !== undefined &&
+      <ChargeReceipt charge={edit.job?.creditCharge} />
+      {source && !locked && <QuoteSummary quote={quote} />}
+      {source && !locked && !metered && platformAvailable && displayed.source === "platform" && editPriceVnd !== undefined &&
         <p className={styles.fieldHelp}>{t("estimatedPrice", { price: formatPriceVnd(editPriceVnd) })}</p>}
       {(source || retrying) && <Button type="submit" size="sm" disabled={!canSubmit}>
-        {retrying ? t("retryRequest") : startsAnotherPaidEdit ? t("submitNewEdit") : t("submit")}
+        {retrying ? t("retryRequest") : metered && file ? (vi ? "Tải ảnh lên và xem giá" : "Upload and get quote") : startsAnotherPaidEdit ? t("submitNewEdit") : t("submit")}
+        {quote.credits && " · " + quote.credits}
       </Button>}
       {edit.job?.status === "succeeded" && edit.job.resultAssetId && <div className={styles.imageEditActions}>
         <span className={styles.fieldHelp} role="status">{t("succeeded")}</span>

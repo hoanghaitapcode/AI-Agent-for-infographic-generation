@@ -65,6 +65,37 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
+it("uploads a new reference first, then quotes the saved asset before a paid edit", async () => {
+  const billing = { paymentEnvironment: "sandbox" as const, topupsEnabled: true, spendingEnabled: true };
+  const calls = stubWorkspace(request => {
+    if (request.path.endsWith("/billing/account")) return Response.json({ ...billing, available: 5000, held: 0, minTopupVnd: 10000, maxTopupVnd: 5000000 });
+    if (request.path.endsWith("/assets/upload")) return Response.json({ projectId, assetId: artifactId });
+    if (request.path.endsWith("/billing/quotes")) return Response.json({
+      operation: "edit", projectId, units: 1, quoteToken: "edit-signed", totalCredits: 450, expiresAt: new Date(Date.now()+2000),
+      lines: [{ index: 1, baseVnd: 400, editSurchargeVnd: 50, promptSurchargeVnd: 0, credits: 450 }],
+    });
+    if (request.path.endsWith("/images/edit")) return Response.json({ ...request.body as object, jobId, projectId, artifactId, kind: "edit_image", status: "queued" });
+    if (request.path.endsWith("kind=edit_image")) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  }, () => ({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" }, billing }));
+  await mount();
+  fireEvent.change(screen.getByLabelText("Tải ảnh nguồn"), { target: { files: [new File(["test"], "draft.png", { type: "image/png" })] } });
+  inputPrompt("Đổi màu");
+  fireEvent.click(screen.getByRole("button", { name: /Tải ảnh lên và xem giá/ }));
+  await tick();
+  await tick(700);
+  expect(calls.find(c => c.path.endsWith("/billing/quotes"))?.body).toEqual({ operation: "edit", projectId, artifactId, sourceAssetId: artifactId, prompt: "Đổi màu" });
+  expect(calls.some(c => c.path.endsWith("/images/edit"))).toBe(false);
+  await tick(2000);
+  fireEvent.click(screen.getByRole("button", { name: "Cập nhật báo giá" }));
+  await tick(700);
+  fireEvent.click(screen.getByRole("button", { name: /Chỉnh ảnh.*450/ }));
+  await tick();
+  expect(calls.find(c => c.path.endsWith("/images/edit"))?.body).toMatchObject({ sourceAssetId: artifactId, quoteToken: "edit-signed" });
+  expect(calls.filter(c => c.path.endsWith("/assets/upload"))).toHaveLength(1);
+  expect(JSON.stringify(sessionStorage)).not.toContain("edit-signed");
+});
+
 it("uses the selected GPTi2 tier for generation and the server default plus one reference for Edit", async () => {
   let refresh = false;
   const calls = stubWorkspace(request => {
