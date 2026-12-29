@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { Modal } from "@/components/common/Modal";
 import Image from "next/image";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { imageErrorKey } from "../errors";
 import { getPromptErrorTitle, getPromptErrorDescription } from "../language";
 import { useCapability, type CapabilityFetcher } from "../useCapability";
+import { useImagePricing } from "../useImagePricing";
 import type { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement } from "../../editor/types";
 import { applyImageResult, type ApplyImageResultConflict } from "../../editor/adapters/imageLayerAdapter";
@@ -21,7 +22,6 @@ import {
   RESOLUTION_TIERS,
   QUALITY_OPTIONS,
   getImageDimensions,
-  getImagePriceVnd,
   formatPriceVnd,
   type AspectRatio,
   type ResolutionTier,
@@ -62,6 +62,7 @@ function ImageGenerationSession({
   onApplied,
 }: ImageGenerationPanelProps) {
   const t = useTranslations("imagePanel");
+  const vi = useLocale() === "vi";
   const tc = useTranslations("capability");
   const mounted = useRef(false);
   const lifetime = useRef(new AbortController());
@@ -107,6 +108,8 @@ function ImageGenerationSession({
     [api]
   );
   const capability = useCapability(capabilityFetcher ?? capabilityFetch, capabilityFetcher ?? api.getCapabilities ?? imageAPI.getCapabilities);
+  const pricing = useImagePricing(available && targetElement && capability.providerMode === "real" ? sessionEpoch : null);
+  const estimate = pricing?.generate(currentSize, quality);
   const generationLocked =
     capability.status === "ready" && capability.providerMode === "unavailable";
 
@@ -423,7 +426,7 @@ function ImageGenerationSession({
       <div className="grid grid-cols-3 gap-1">
         {QUALITY_OPTIONS.map(q => {
           const isSelected = quality === q.id;
-          const price = getImagePriceVnd(currentSize, q.id);
+          const price = pricing?.generate(currentSize, q.id);
           return (
             <button
               key={q.id}
@@ -435,19 +438,20 @@ function ImageGenerationSession({
                   ? "border-primary bg-primary/10 text-primary font-semibold"
                   : "border-border bg-background text-muted-foreground hover:bg-muted"
               }`}
-              title={q.detailVi}
+              title={vi ? q.detailVi : q.detailEn}
             >
-              <span className="block font-medium">{q.labelVi.replace(/\s*\(\d+đ\)/, "")}</span>
-              <span className="block text-[9px] opacity-80 font-mono">({formatPriceVnd(price)})</span>
+              <span className="block font-medium">{vi ? q.labelVi : q.labelEn}</span>
+              {price !== undefined && <span className="block text-[9px] opacity-80 font-mono">({formatPriceVnd(price)})</span>}
             </button>
           );
         })}
       </div>
 
-      <div className="flex items-center justify-between rounded bg-muted/50 px-2 py-1.5 text-xs">
+      {estimate !== undefined && <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-muted/50 px-2 py-1.5 text-xs">
         <span className="text-muted-foreground">{t("estimatedPrice")}</span>
-        <span className="font-bold text-primary font-mono">{formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>
-      </div>
+        <span className="font-bold text-primary font-mono">{formatPriceVnd(estimate)}</span>
+        <span className="text-muted-foreground">{t("priceNote")}</span>
+      </div>}
     </div>
 
     {attemptView && <p className="text-xs text-muted-foreground">{t("frozen")}</p>}

@@ -65,6 +65,61 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
+it("uses the selected GPTi2 tier for generation and the server default plus one reference for Edit", async () => {
+  let refresh = false;
+  const calls = stubWorkspace(request => {
+    if (request.path === "/api/v1/images/pricing") {
+      if (refresh) return new Response("", { status: 503 });
+      return Response.json({
+        model: "gpt-image-2", defaultSize: "1536x1536", defaultQuality: "medium",
+        validUntil: new Date(Date.now() + 5000).toISOString(), editSurchargeVnd: 63,
+        tiers: [
+          { size: "1024x1024", quality: "low", priceVnd: 57 },
+          { size: "1024x1024", quality: "medium", priceVnd: 351 },
+          { size: "768x1024", quality: "medium", priceVnd: 237 },
+          { size: "1536x1536", quality: "medium", priceVnd: 481 },
+        ],
+      });
+    }
+    if (request.path === "/api/v1/me/image-credentials") return Response.json({ credentials: [] });
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [version(1)], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  }, () => ({
+    providerMode: "real", imageGeneration: { available: true, providerMode: "real", byokProviders: ["gpti2"] },
+    imageEdit: { available: true, byokProviders: ["gpti2"] },
+  }));
+  await mount();
+  expect(screen.getByText("57 đ")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Cân bằng/ }));
+  expect(screen.getByText("351 đ")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Sinh nền và chèn chữ" }));
+  expect(screen.getByRole("option", { name: "Cân bằng · 237 đ" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Sinh nguyên tấm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  expect(screen.getByText(/Ước tính 544 đ/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: "gpti2" } });
+  expect(screen.queryByText("351 đ")).toBeNull();
+  expect(screen.getByText(/Ước tính 544 đ/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "Nguồn thanh toán chỉnh ảnh" }), { target: { value: "gpti2" } });
+  expect(screen.queryByText(/Ước tính 544 đ/)).toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: "platform" } });
+  refresh = true;
+  await tick(5000);
+  expect(calls.filter(request => request.path === "/api/v1/images/pricing")).toHaveLength(2);
+  expect(screen.queryByText("351 đ")).toBeNull();
+  expect(screen.queryByText("340 đ")).toBeNull();
+});
+
+it("does not request GPTi2 prices in mock mode", async () => {
+  const calls = stubWorkspace(() => new Response("", { status: 404 }), () => ({
+    providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" },
+  }));
+  await mount();
+  expect(calls.some(request => request.path === "/api/v1/images/pricing")).toBe(false);
+  expect(screen.queryByText("Chi phí ước tính:")).toBeNull();
+});
+
 it("preserves the Edit draft across a cross-tab recheck of the same account", async () => {
   const calls = stubWorkspace(request => {
     if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [version(1)], nextBefore: null });

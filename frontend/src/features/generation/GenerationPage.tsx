@@ -34,12 +34,12 @@ import {
 } from "@/features/image-billing";
 import { useImageCredentials } from "@/features/image-billing/useImageCredentials";
 import { getPromptErrorTitle, getPromptErrorDescription } from "@/features/images/language";
+import { useImagePricing } from "@/features/images/useImagePricing";
 import {
   ASPECT_RATIOS,
   RESOLUTION_TIERS,
   QUALITY_OPTIONS,
   getImageDimensions,
-  getImagePriceVnd,
   formatPriceVnd,
   type AspectRatio,
   type ResolutionTier,
@@ -142,8 +142,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     ? platformAvailable
     : canSelectPrivate && privateProviders.includes(selected.provider) && billingResolution.billing !== null;
   const useGpti2Settings = displayedBilling.source === "platform" || displayedBilling.provider === "gpti2";
-  // The existing formula is InfoCraft's GPTi2 estimate, not a quote for a personal account.
-  const showEstimate = displayedBilling.source === "platform" && capability.providerMode === "real";
+  // Generation and editing select a payer independently.
+  const platformPricing = useImagePricing(capability.providerMode === "real" ? generation.sessionScope : null);
+  const generationPricing = displayedBilling.source === "platform" ? platformPricing : null;
   const canManage = credentials.visible && (hasPrivateProviders || editProviders.length > 0);
   const managerProvider = manager && manager.scope === accountScope && canManage ? manager.provider : null;
   const generationLocked = !platformAvailable && !showBilling;
@@ -220,6 +221,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const [resolution, setResolution] = useState<ResolutionTier>("1k");
   const [quality, setQuality] = useState<ImageQuality>("low");
   const currentSize = getImageDimensions(aspectRatio, resolution);
+  const estimate = generationPricing?.generate(currentSize, quality);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const fallbackAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const editFallback = !job || job.status !== "succeeded" ? editedJob?.resultAssetId : undefined;
@@ -395,12 +397,17 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {useGpti2Settings ? <div className={styles.optionsSection}>
                     <label className={styles.optionLabel}>{t("quality")} · 768 × 1024
                       <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => setQuality(e.target.value as ImageQuality)}>
-                        {QUALITY_OPTIONS.map(q => <option key={q.id} value={q.id}>
-                          {(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}
-                          {showEstimate && " · " + formatPriceVnd(getImagePriceVnd("768x1024", q.id))}
-                        </option>)}
+                        {QUALITY_OPTIONS.map(q => {
+                          const price = generationPricing?.generate("768x1024", q.id);
+                          return <option key={q.id} value={q.id}>
+                            {locale === "vi" ? q.labelVi : q.labelEn}
+                            {price !== undefined && " · " + formatPriceVnd(price)}
+                          </option>;
+                        })}
                       </select>
                     </label>
+                    {generationPricing?.generate("768x1024", quality) !== undefined &&
+                      <p className={styles.fieldHelp}>{t("priceNote")}</p>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
                   {generationLocked && <p className={styles.notice}>{tc("unavailableLock")}</p>}
                 </>}
@@ -523,7 +530,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       <span id="generation-quality-label" className={styles.optionLabel}>{t("quality")}</span>
                       <div className={styles.optionPills} role="group" aria-labelledby="generation-quality-label">
                         {QUALITY_OPTIONS.map(q => {
-                          const price = getImagePriceVnd(currentSize, q.id);
+                          const price = generationPricing?.generate(currentSize, q.id);
                           return (
                             <button
                               key={q.id}
@@ -534,22 +541,23 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               onClick={() => setQuality(q.id)}
                               title={locale === "vi" ? q.detailVi : q.detailEn}
                             >
-                              <span>{(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}</span>
-                              {showEstimate && <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>}
+                              <span>{locale === "vi" ? q.labelVi : q.labelEn}</span>
+                              {price !== undefined && <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>}
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {showEstimate && <div className={styles.priceEstimateRow}>
+                    {estimate !== undefined && <div className={styles.priceEstimateRow}>
                       <div className={styles.priceEstimateLabel}>
                         <Coins size={15} />
                         <span>{t("estimatedPrice")}</span>
                       </div>
                       <span className={styles.priceEstimateValue}>
-                        {formatPriceVnd(getImagePriceVnd(currentSize, quality))}
+                        {formatPriceVnd(estimate)}
                       </span>
+                      <span className={styles.fieldHelp}>{t("priceNote")}</span>
                     </div>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
 
@@ -567,7 +575,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     >
                       {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
                       <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : reviewing ? (review.vi ? "Duyệt và tạo ảnh" : "Approve and generate") : job ? t("generateAgain") : t("generate")}</span>
-                      {showEstimate && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>}
+                      {estimate !== undefined && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(estimate)}</span>}
                     </Button>
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
@@ -613,6 +621,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {artifactId && generation.sessionOwnerId && <div key={generation.sessionOwnerId}
                   className={generation.sessionReady ? "contents" : undefined} hidden={!generation.sessionReady}>
                   <ImageEditForm edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                    editPriceVnd={platformPricing?.edit}
                     layouts={capability.layouts} generatedAssetId={job?.resultAssetId} generatedDraft={attempt ?? undefined}
                     platformAvailable={capability.status === "ready" && (capability.imageEdit?.available ?? platformAvailable)}
                     providers={editProviders} credentials={credentials.state}

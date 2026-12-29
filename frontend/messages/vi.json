@@ -120,6 +120,7 @@
     "quality": "Chất lượng ảnh",
     "pixelDimensions": "Kích thước",
     "estimatedPrice": "Chi phí ước tính:",
+    "priceNote": "Chưa gồm phụ phí mô tả dài.",
     "enhance": "Tối ưu với AI",
     "enhanced": "Đã tối ưu bằng AI",
     "undo": "Hoàn tác prompt gốc",
@@ -691,6 +692,7 @@
     "qualityHelp": "Mức độ chi tiết và thời gian xử lý",
     "pixelDimensions": "Kích thước xuất ra",
     "estimatedPrice": "Chi phí ước tính:",
+    "priceNote": "Giá ước tính chưa gồm phụ phí mô tả dài.",
     "statuses": {
       "queued": "Hình minh họa đang chờ xử lý",
       "running": "Đang tạo hình minh họa…",
@@ -745,6 +747,7 @@
       "rateLimit": "Nhà cung cấp từ chối lượt chỉnh ảnh do giới hạn tần suất.",
       "title": "Chỉnh sửa ảnh",
       "defaultProvider": "GPTi2 mặc định",
+      "estimatedPrice": "Ước tính {price} cho một ảnh nguồn, chưa gồm phụ phí mô tả dài.",
       "upload": "Tải ảnh nguồn",
       "uploadHelp": "PNG hoặc JPEG, tối đa 8 MB.",
       "fileTooLarge": "Ảnh vượt quá giới hạn 8 MB.",

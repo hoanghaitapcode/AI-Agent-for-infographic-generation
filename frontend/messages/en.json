@@ -120,6 +120,7 @@
     "quality": "Quality",
     "pixelDimensions": "Dimensions",
     "estimatedPrice": "Estimated cost:",
+    "priceNote": "Excludes long prompt fees.",
     "enhance": "Enhance with AI",
     "enhanced": "Enhanced with AI",
     "undo": "Undo prompt enhancement",
@@ -691,6 +692,7 @@
     "qualityHelp": "Quality level and generation time",
     "pixelDimensions": "Output dimensions",
     "estimatedPrice": "Estimated cost:",
+    "priceNote": "Estimates exclude long prompt fees.",
     "statuses": {
       "queued": "Your illustration is in the queue",
       "running": "Creating your illustration…",
@@ -745,6 +747,7 @@
       "rateLimit": "The selected provider rejected the edit due to a rate limit.",
       "title": "Edit an image",
       "defaultProvider": "Default GPTi2",
+      "estimatedPrice": "Estimated {price} for one source image, excluding long prompt fees.",
       "upload": "Upload source image",
       "uploadHelp": "PNG or JPEG, up to 8 MB.",
       "fileTooLarge": "The image exceeds the 8 MB limit.",

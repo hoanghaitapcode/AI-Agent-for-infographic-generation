@@ -6,6 +6,7 @@ import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import type { ImageLayout, ImageVersion } from "@/features/images/api";
+import { formatPriceVnd } from "@/features/images/sizes";
 import { LayoutPicker } from "./LayoutPicker";
 import { readImageDraft, selectionOf, type ImageDraft } from "./layoutPrompt";
 import { ImageBillingSelect, imageBillingCopy, resolveImageBilling, type ImageBillingSelection, type ImageBillingSelectProps, type ImageCredentialsState, type ImageProvider } from "@/features/image-billing";
@@ -24,7 +25,8 @@ const failureMessages = {
   rate_limit_exceeded: "rateLimit",
 } as const;
 
-export function ImageEditForm({ edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+export function ImageEditForm({ edit, editPriceVnd, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+  editPriceVnd?: number;
   layouts?: ImageLayout[];
   generatedAssetId?: string | null;
   generatedDraft?: ImageDraft;
@@ -170,6 +172,8 @@ export function ImageEditForm({ edit, selectedVersion, versions, assetId, platfo
           onChange={event => setConfirmedNewEditForJob(event.target.checked ? uncertainJobId : undefined)} />
         {t("confirmNewCharge")}
       </label>}
+      {source && !locked && platformAvailable && displayed.source === "platform" && editPriceVnd !== undefined &&
+        <p className={styles.fieldHelp}>{t("estimatedPrice", { price: formatPriceVnd(editPriceVnd) })}</p>}
       {(source || retrying) && <Button type="submit" size="sm" disabled={!canSubmit}>
         {retrying ? t("retryRequest") : startsAnotherPaidEdit ? t("submitNewEdit") : t("submit")}
       </Button>}
