@@ -82,10 +82,6 @@ type Verification struct {
 
 func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice, customer string, amount int64) Verification {
 	v := Verification{Status: "retry", Reason: "gateway_unavailable"}
-	client := http.Client{
-		Timeout: 5 * time.Second, Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint("pgapi")+"order/detail/"+url.PathEscape(invoice), nil)
 	if err != nil {
 		return v
@@ -93,26 +89,11 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 	req.SetBasicAuth(c.MerchantID, c.SecretKey)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return v
-	}
-	defer resp.Body.Close()
-	v.HTTPCode = resp.StatusCode
-	retry := resp.Header.Get("Retry-After")
-	if seconds, err := strconv.ParseUint(retry, 10, 31); err == nil {
-		v.RetryAfter = time.Duration(seconds) * time.Second
-	} else if ts, err := http.ParseTime(retry); err == nil {
-		v.RetryAfter = max(0, time.Until(ts))
-	}
-	if resp.StatusCode == 404 {
+	v, data := fetchVerification(req, transport)
+	if v.HTTPCode == 404 {
 		v.Status, v.Reason = "pending", "not_found"
 	}
-	if resp.StatusCode != 200 {
-		return v
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
-	if err != nil {
+	if v.HTTPCode != 200 || data == nil {
 		return v
 	}
 	var result struct {
@@ -164,4 +145,32 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 		v.Reason = "conflicting_evidence"
 	}
 	return v
+}
+
+func fetchVerification(req *http.Request, transport http.RoundTripper) (Verification, []byte) {
+	v := Verification{Status: "retry", Reason: "gateway_unavailable"}
+	client := http.Client{
+		Timeout: 5 * time.Second, Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return v, nil
+	}
+	defer resp.Body.Close()
+	v.HTTPCode = resp.StatusCode
+	retry := resp.Header.Get("Retry-After")
+	if seconds, err := strconv.ParseUint(retry, 10, 31); err == nil {
+		v.RetryAfter = time.Duration(seconds) * time.Second
+	} else if ts, err := http.ParseTime(retry); err == nil {
+		v.RetryAfter = max(0, time.Until(ts))
+	}
+	if v.HTTPCode != 200 {
+		return v, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
+	if err != nil {
+		return v, nil
+	}
+	return v, data
 }
