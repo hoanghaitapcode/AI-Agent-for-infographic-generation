@@ -36,6 +36,10 @@ it("keeps all signed fields ordered and refuses a different gateway or amount", 
   expect((await createOrder(10000, id, "sandbox", signal)).checkout).toMatchObject({ fields });
   await expect(createOrder(20000, id, "sandbox", signal)).rejects.toThrow();
   await expect(createOrder(10000, id, "production", signal)).rejects.toThrow();
+  const live = { ...checkout, action: "https://pay.sepay.vn/v1/checkout/init" };
+  reply({ order, checkout: live });
+  expect((await createOrder(10000, id, "production", signal)).checkout).toMatchObject({ action: live.action, fields });
+  await expect(createOrder(10000, id, "sandbox", signal)).rejects.toThrow();
   reply({ order, checkout: { ...checkout, action: "https://example.org" } });
   await expect(createOrder(10000, id, "sandbox", signal)).rejects.toThrow();
 });

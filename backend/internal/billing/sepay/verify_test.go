@@ -54,6 +54,32 @@ func TestVerifyTransferRequiresUniqueMatchingRESTPayment(t *testing.T) {
 	}
 }
 
+func TestProductionTransferUsesLiveHosts(t *testing.T) {
+	c := example()
+	c.Environment = "production"
+	c.SecretKey = "spsk_test_example"
+	if c.Validate() == nil {
+		t.Fatal("production accepted a sandbox secret")
+	}
+	c.SecretKey = "example-only"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	form := c.Checkout("099a4f55-2c50-4490-8517-be4e38b9dbf1", "IC0001", "IC_CUS_01", 50000)
+	if form.Action != "https://pay.sepay.vn/v1/checkout/init" || form.Method != "POST" {
+		t.Fatal("incorrect production checkout")
+	}
+	result := c.Verify(t.Context(), fakeSePay(func(r *http.Request) *http.Response {
+		if r.URL.String() != "https://pgapi.sepay.vn/v1/order/detail/IC0001" || r.Method != "GET" {
+			t.Error("incorrect production order lookup")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(paidDetail))}
+	}), "IC0001", "IC_CUS_01", 50000)
+	if result.Status != "paid" {
+		t.Fatal("expected paid status for matching transfer")
+	}
+}
+
 func TestVerifyTransferRetry(t *testing.T) {
 	for _, code := range []int{302, 404, 429, 503} {
 		count := 0
