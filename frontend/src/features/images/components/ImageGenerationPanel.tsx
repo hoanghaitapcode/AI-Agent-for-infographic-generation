@@ -4,6 +4,9 @@ import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/ge
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
+import { isQuoteError } from "@/features/billing/api";
+import { ChargeReceipt } from "@/features/billing/ChargeReceipt";
+import { QuoteSummary, useQuote } from "@/features/billing/QuoteSummary";
 import { Modal } from "@/components/common/Modal";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
@@ -139,6 +142,13 @@ function ImageGenerationSession({
   // Derived from the shared workflow — no mirrored state effect (avoids update loops).
   const attemptView = workflowState.attempt;
   const polling = workflowState.phase === "polling";
+  const isContentLocked = targetElement?.locks?.content ?? false;
+  const input = { prompt: prompt.trim(), targetId: targetElement?.id, size: currentSize, quality };
+  const quote = useQuote(available && capability.providerMode === "real" && !isContentLocked &&
+    !attemptView && input.targetId && input.prompt
+    ? { operation: "generate", projectId, artifactId: artifactId ?? undefined, input: { ...input, baseRevision } }
+    : null, false, capability);
+  const quoteBlocked = !attemptView && quote.blocked;
   const pollError = (() => {
     if (workflowState.error?.kind !== "poll") return null;
     if (workflowState.error.code === "poll_timed_out" || workflowState.error.code === "budget") return "budget";
@@ -179,10 +189,8 @@ function ImageGenerationSession({
     </section>;
   }
 
-  const isContentLocked = targetElement.locks?.content ?? false;
-
   const handleGenerate = async () => {
-    if (!available || !isCurrent() || (!attemptView && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || workflowState.phase === "polling" || workflowState.phase === "submitting" || mutationPending.current || isContentLocked) return;
+    if (!available || !isCurrent() || quoteBlocked || (!attemptView && (!prompt.trim() || promptLength(prompt) > PROMPT_MAX_LENGTH)) || workflowState.phase === "polling" || workflowState.phase === "submitting" || mutationPending.current || isContentLocked) return;
     mutationPending.current = true;
 
     setSubmitting(true);
@@ -191,31 +199,20 @@ function ImageGenerationSession({
 
     if (!attemptView) attemptDocumentId.current = persistence.snapshot().draft?.documentId ?? null;
     try {
-      await workflow.start({
-        prompt: prompt.trim(),
-        targetId: targetElement.id,
-        size: currentSize,
-        quality,
-      });
+      // The workflow replays the frozen payload and key for uncertain attempts.
+      await workflow.start({ ...input, quoteToken: quote.token });
       if (!isCurrent()) return;
       const next = workflow.getState();
-      if (next.error?.kind === "submit") {
-        setSubmitError(t(imageErrorKey({ status: next.error.status, code: next.error.code })));
-      } else if (next.attempt && !next.attempt.jobId && next.error) {
+      if (!next.attempt && next.error && isQuoteError(next.error.code)) {
+        quote.refresh();
+        setSubmitError(vi ? "Vui lòng kiểm tra báo giá mới trước khi thử lại." : "Check the latest quote before trying again.");
+      } else if (next.error?.kind === "submit" || (next.attempt && !next.attempt.jobId && next.error)) {
         setSubmitError(t(imageErrorKey({ status: next.error.status, code: next.error.code })));
       }
     } finally {
       mutationPending.current = false;
       if (isCurrent()) setSubmitting(false);
     }
-  };
-
-  const handleRetry = () => {
-    // Retrying uses the same idempotency key to prevent duplicate job creation
-    const attempt = workflow.getState().attempt;
-    if (!attempt) return;
-    workflow.recover(attempt);
-    setSubmitError(null);
   };
 
   const handleNewJob = () => {
@@ -447,18 +444,22 @@ function ImageGenerationSession({
         })}
       </div>
 
-      {estimate !== undefined && <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-muted/50 px-2 py-1.5 text-xs">
+      {!capability.billing && estimate !== undefined && <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-muted/50 px-2 py-1.5 text-xs">
         <span className="text-muted-foreground">{t("estimatedPrice")}</span>
         <span className="font-bold text-primary font-mono">{formatPriceVnd(estimate)}</span>
         <span className="text-muted-foreground">{t("priceNote")}</span>
       </div>}
     </div>
 
+    {!attemptView && <QuoteSummary quote={quote} />}
+    {job?.creditCharge && <ChargeReceipt charge={job.creditCharge} />}
     {attemptView && <p className="text-xs text-muted-foreground">{t("frozen")}</p>}
     {generationLocked && <p role="status" className="text-xs text-muted-foreground break-words">{tc("unavailableLock")}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={button} disabled={!prompt.trim() || busy || polling || Boolean(activeJobId) || isContentLocked || generationLocked} onClick={handleGenerate}>{t(submitting ? "submitting" : "generate")}</button>
-      {submitError && attemptView && !activeJobId && <button type="button" className={button} disabled={busy || isContentLocked} onClick={handleRetry}>{t("retry")}</button>}
+      <button type="button" className={button} disabled={!prompt.trim() || busy || polling || Boolean(activeJobId) || isContentLocked || generationLocked || quoteBlocked} onClick={handleGenerate}>
+        {t(submitting ? "submitting" : "generate")}{!attemptView && quote.credits && ` · ${quote.credits}`}
+      </button>
+      {submitError && attemptView && !activeJobId && <button type="button" className={button} disabled={busy || isContentLocked} onClick={handleGenerate}>{t("retry")}</button>}
       {attemptView && <button type="button" className={button} disabled={busy} onClick={() => setConfirmNew(true)}>{t("newAttempt")}</button>}
       {polling && <button type="button" className={button} onClick={handleStopTracking}>{t("stop")}</button>}
       {(pollError || job?.errorCode === "outcome_unknown") && activeJobId && !polling && <button type="button" className={button} disabled={busy} onClick={handleCheckStatus}>{t("check")}</button>}
