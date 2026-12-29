@@ -8,6 +8,7 @@
 .chip:hover,.choice:hover,.chip:focus-visible { box-shadow:inset 0 0 0 1px var(--primary) }
 .link { padding:.4rem .1rem; color:color-mix(in srgb,var(--primary) 48%,var(--foreground)); text-decoration:underline; text-underline-offset:.2rem }
 .primary { background:#007937; color:white; width:100%; min-height:2.85rem }
+.primary[hidden] { display:none }
 .primary:enabled:hover { background:#00632e }
 .primary:disabled,.choice:disabled { opacity:.55 }
 .panel { display:grid; gap:.9rem; min-width:0; font-size:.9rem; line-height:1.5; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }

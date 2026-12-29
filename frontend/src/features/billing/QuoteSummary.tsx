@@ -57,6 +57,15 @@ export function QuoteSummary({ quote: q }: { quote: ReturnType<typeof useQuote> 
   const locale = useLocale(), vi = locale === "vi";
   if (q.byok) return <p className={s.hint}>{vi ? "Dùng API cá nhân. Nhà cung cấp tính phí trực tiếp, ví InfoCraft không bị trừ credit." : "Your provider bills your API key directly. No InfoCraft credits are used."}</p>;
   if (!q.active && !q.checking) return null;
+  // Keep the open payment sheet alive even if the quote expires during checkout.
+  return <div className={s.quote}>
+    <QuoteBody quote={q} />
+    {q.account?.topupsEnabled && <WalletButton topup hidden={!q.missing} />}
+  </div>;
+}
+
+function QuoteBody({ quote: q }: { quote: ReturnType<typeof useQuote> }) {
+  const locale = useLocale(), vi = locale === "vi";
   const { value, account, error } = q;
   if (error) {
     const message = error === "quote_expired" ? (vi ? "Báo giá đã hết hạn." : "Quote expired.")
@@ -69,7 +78,7 @@ export function QuoteSummary({ quote: q }: { quote: ReturnType<typeof useQuote> 
   if (!value || !account) return <p role="status" className={s.hint}>{vi ? "Đang tính chi phí…" : "Calculating cost…"}</p>;
   const line = value.lines[0], batch = value.lines.length > 1;
   const row = (label: string, n: number) => <div key={label} className={s.row}><span>{label}</span><b>{n.toLocaleString(locale)}</b></div>;
-  return <div className={s.quote}>
+  return <>
     <div className={s.row} aria-live="polite"><strong>{vi ? "Tối đa" : "Maximum"}</strong><strong>{q.credits}</strong></div>
     <details><summary>{vi ? "Chi tiết báo giá" : "Price breakdown"}</summary>
       {batch ? value.lines.map((item, i) => row((vi ? "Trang " : "Page ") + (i + 1), item.credits)) : <>
@@ -82,7 +91,7 @@ export function QuoteSummary({ quote: q }: { quote: ReturnType<typeof useQuote> 
     {batch && <p className={s.hint}>{vi ? "Tạm giữ riêng từng trang. Các trang sau có thể tạm dừng nếu thiếu credit." : "Credits are held per page. Later pages may pause if credits run low."}</p>}
     {q.missing ? <>
       <p className={s.warn}>{vi ? "Còn thiếu " : "Short by "}{q.missing.toLocaleString(locale)} credit{batch && (vi ? " cho toàn bộ các trang" : " for all pages")}.</p>
-      {account.topupsEnabled ? <WalletButton topup /> : <p>{vi ? "Tạm dừng nạp tiền." : "Top-ups are paused."}</p>}
+      {!account.topupsEnabled && <p>{vi ? "Tạm dừng nạp tiền." : "Top-ups are paused."}</p>}
     </> : <p className={s.hint}>{vi ? "Sau khi tạm giữ tối đa còn " : "After maximum hold, "}{(account.available - value.total).toLocaleString(locale)} credit. {vi ? "Phần dư được trả lại vào ví." : "Any unused amount is returned."}</p>}
-  </div>;
+  </>;
 }

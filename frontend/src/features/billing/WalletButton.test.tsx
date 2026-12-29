@@ -23,7 +23,8 @@ it("bounds top-ups using the account and retries an uncertain order with its ori
     }
     return Response.json({ items: [], hasMore: false });
   });
-  renderWithI18n(<WalletButton />);
+  const generate = vi.fn((e: React.FormEvent) => e.preventDefault());
+  renderWithI18n(<form onSubmit={generate}><WalletButton /></form>);
   fireEvent.click(await screen.findByRole("button", { name: /400 credit/ }));
   const input = await screen.findByRole("textbox");
   fireEvent.change(input, { target: { value: "9999" } });
@@ -35,6 +36,7 @@ it("bounds top-ups using the account and retries an uncertain order with its ori
   await waitFor(() => expect(attempts).toHaveLength(2));
   expect(attempts[0]).toEqual({ idempotencyKey: expect.any(String), amountVnd: 50000 });
   expect(attempts[1]).toEqual(attempts[0]);
+  expect(generate).not.toHaveBeenCalled();
 });
 
 it("only credits after the order endpoint confirms payment", async () => {

@@ -11,7 +11,7 @@ import { refreshWallet, useWallet } from "./wallet";
 import { OrderStatus, orderLabel } from "./OrderStatus";
 import s from "./billing.module.css";
 
-export function WalletButton({ topup = false }: { topup?: boolean }) {
+export function WalletButton({ topup = false, hidden = false }: { topup?: boolean; hidden?: boolean }) {
   const locale = useLocale(), vi = locale === "vi";
   const { billing } = useCapability();
   const { data, failed, epoch, userId } = useWallet(!!billing);
@@ -19,7 +19,7 @@ export function WalletButton({ topup = false }: { topup?: boolean }) {
   const label = vi ? "Nạp credit" : "Top up";
   return <Sheet key={epoch} onOpenChange={open => { if (open) refreshWallet(); }}>
     <SheetTrigger asChild>
-      <button type="button" className={topup ? s.primary : s.chip} aria-label={topup ? label :
+      <button type="button" hidden={hidden} className={topup ? s.primary : s.chip} aria-label={topup ? label :
         (vi ? "Ví credit" : "Credit wallet") + (data ? ", " + data.available.toLocaleString(locale) + " credit" : "")}>
         <Wallet size={17} aria-hidden />
         {topup ? label : data ? <span>{data.available.toLocaleString(locale)}<span className={s.unit}> credit</span></span> : vi ? "Ví" : "Wallet"}
@@ -79,7 +79,11 @@ function WalletPanel({ data }: { data: Account }) {
     {order ? <>
       {order.checkout && !sent && data.topupsEnabled ?
         <form className={s.panel} method="post" target="_blank" rel="noopener noreferrer" action={order.checkout.action}
-          onSubmit={() => window.setTimeout(() => setSent(true), 0)}>
+          onSubmit={event => {
+            // A portal still bubbles through the Studio form in the React tree.
+            event.stopPropagation();
+            window.setTimeout(() => setSent(true), 0);
+          }}>
           {order.checkout.fields.map(field => <input key={field.name} type="hidden" name={field.name} value={field.value} />)}
           <div className={s.row}><span>{vi ? "Mã đơn" : "Invoice"}</span><b>{order.order.invoice}</b></div>
           <p className={s.hint}>{vi ? "Trang chuyển khoản sẽ mở ở tab mới. Giữ tab này để theo dõi đơn." : "Checkout opens in a new tab. Keep this one open to track payment."}</p>
@@ -88,7 +92,7 @@ function WalletPanel({ data }: { data: Account }) {
         : <OrderStatus initial={order.order} id={order.order.id} key={order.order.id} />}
       <button type="button" className={s.link} onClick={() => { setOrder(undefined); setSent(false); }}>{vi ? "Quay lại ví" : "Back to wallet"}</button>
     </> : data.topupsEnabled ?
-      <form className={s.panel} onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <form className={s.panel} onSubmit={e => { e.stopPropagation(); e.preventDefault(); void submit(); }}>
         <div><h3 className="text-base font-bold">{vi ? "Nạp qua chuyển khoản" : "Bank transfer"}</h3>
           <p className={s.hint}>{(1000).toLocaleString(locale)} đ = {(1000).toLocaleString(locale)} credit</p></div>
         <label>{vi ? "Số tiền (VND)" : "Amount (VND)"}
