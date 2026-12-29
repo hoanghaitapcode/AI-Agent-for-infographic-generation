@@ -73,13 +73,24 @@ function readOrder(value: unknown) {
   const status = statuses.find(s => s === o.status);
   const id = string(o.id);
   if (!uuid.test(id) || !status || !amount(o.amountVnd) || o.credits !== o.amountVnd) throw new TypeError("Invalid order");
-  return { id, status, invoice: string(o.invoiceNumber), amount: amount(o.amountVnd), created: time(o.createdAt),
+  const invoice = string(o.invoiceNumber);
+  let transfer: { bank: string; account: string } | undefined;
+  if (o.transfer != null) {
+    const destination = readJsonObject(o.transfer);
+    const bank = string(destination.bank), account = string(destination.account);
+    if (status !== "pending" || o.creditedAt != null || !/^IC[A-F0-9]{16}$/.test(invoice) ||
+        !/^[a-zA-Z0-9]{2,32}$/.test(bank) || !/^[a-zA-Z0-9]{3,32}$/.test(account)) throw new TypeError("Invalid transfer");
+    transfer = { bank, account };
+  }
+  return { id, status, invoice, transfer, amount: amount(o.amountVnd), created: time(o.createdAt),
     credited: o.creditedAt != null && !!time(o.creditedAt), expires: time(o.expiresAt) };
 }
 export type Order = ReturnType<typeof readOrder>;
-export function getOrder(id: string, signal: AbortSignal) {
+export function getOrder(id: string, signal: AbortSignal, refresh = false) {
   if (!uuid.test(id)) throw new TypeError("Invalid order ID");
-  return requestJson(base + "/orders/" + id, { signal, timeoutMs: 10000 }, value => {
+  return requestJson(base + "/orders/" + id + (refresh ? "/refresh" : ""), {
+    method: refresh ? "POST" : "GET", signal, timeoutMs: 10000,
+  }, value => {
     const order = readOrder(value);
     if (order.id !== id) throw new TypeError("Unexpected order");
     return order;
@@ -112,6 +123,7 @@ export function createOrder(amountVnd: number, idempotencyKey: string, environme
     const order = readOrder(response.order);
     if (order.amount !== amountVnd) throw new TypeError("Unexpected order amount");
     if (response.checkout === null) return { order, checkout: null };
+    if (order.transfer) throw new TypeError("Ambiguous payment instructions");
     const form = readJsonObject(response.checkout);
     const action = environment === "sandbox" ? "https://pay-sandbox.sepay.vn/v1/checkout/init" : "https://pay.sepay.vn/v1/checkout/init";
     if (order.status !== "pending" || form.method !== "POST" || form.action !== action ||

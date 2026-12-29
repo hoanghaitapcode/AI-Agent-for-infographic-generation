@@ -11,6 +11,34 @@ const pending = { id, status: "pending", amountVnd: 50000, credits: 50000, invoi
   createdAt: new Date(), expiresAt: new Date(Date.now()+900000), creditedAt: null };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionIdentity.end(); });
 
+it("shows the bank QR in the wallet and waits for the backend before refreshing credit", async () => {
+  sessionIdentity.begin(id);
+  const order = { ...pending, invoiceNumber: "ICABCDEF1234567890", transfer: { bank: "ACB", account: "00123456" } };
+  const live = { ...billing, paymentEnvironment: "production" };
+  let paid = false;
+  vi.stubGlobal("fetch", async (path: string, opts: RequestInit) => {
+    if (path.endsWith("/capabilities")) return Response.json({ providerMode: "real", billing: live });
+    if (path.endsWith("/account")) return Response.json({ ...live, available: paid ? 51100 : 1100, held: 0, minTopupVnd: 10000, maxTopupVnd: 90000 });
+    if (path.endsWith("/orders")) return Response.json({ order, checkout: null });
+    if (path.endsWith("/refresh") && opts.method === "POST") paid = true;
+    if (path.includes("/orders/" + id)) return Response.json(paid ? { ...order, transfer: undefined, status: "paid", creditedAt: new Date() } : order);
+    return Response.json({ items: [], hasMore: false });
+  });
+  renderWithI18n(<WalletButton topup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Nạp credit" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Tạo đơn nạp/ }));
+  const qr = await screen.findByRole("img", { name: /VietQR/ });
+  const url = new URL(qr.getAttribute("src")!);
+  expect(url.origin).toEqual("https://vietqr.app");
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({ acc: "00123456", bank: "ACB", amount: "50000", des: order.invoiceNumber });
+  expect(document.querySelector("form[target='_blank']")).toBeNull();
+  expect(screen.queryByText("Đã cộng credit")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /đã chuyển khoản/i }));
+  await screen.findByText("Đã cộng credit");
+  expect(screen.queryByRole("img", { name: /VietQR/ })).toBeNull();
+  await screen.findByText("51.100 credit");
+});
+
 it("bounds top-ups using the account and retries an uncertain order with its original key", async () => {
   sessionIdentity.begin(id);
   const attempts: object[] = [];
@@ -48,4 +76,18 @@ it("only credits after the order endpoint confirms payment", async () => {
   order = { ...pending, status: "paid", creditedAt: new Date().toISOString() };
   fireEvent.click(screen.getByRole("button", { name: "Kiểm tra lại" }));
   await screen.findByText("Đã cộng credit");
+});
+
+it("reopens pending transfers without double polling and removes the QR when it expires", async () => {
+  const order = { ...pending, invoiceNumber: "ICFFEE1111FFEE1111", transfer: { bank: "ACB", account: "00123456" },
+    expiresAt: new Date(Date.now() + 60000) };
+  const fetchOrder = vi.fn(async () => Response.json(order));
+  vi.stubGlobal("fetch", fetchOrder);
+  renderWithI18n(<OrderStatus id={id} />);
+  await screen.findByRole("img", { name: /VietQR/ });
+  expect(fetchOrder).toHaveBeenCalledTimes(1);
+  order.expiresAt = new Date(Date.now() - 1);
+  fireEvent.click(screen.getByRole("button", { name: /đã chuyển khoản/i }));
+  await screen.findByText("Mã QR đã hết hạn");
+  expect(screen.queryByRole("img", { name: /VietQR/ })).toBeNull();
 });

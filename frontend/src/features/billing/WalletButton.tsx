@@ -89,7 +89,7 @@ function WalletPanel({ data }: { data: Account }) {
           <p className={s.hint}>{vi ? "Trang chuyển khoản sẽ mở ở tab mới. Giữ tab này để theo dõi đơn." : "Checkout opens in a new tab. Keep this one open to track payment."}</p>
           <button className={s.primary} type="submit">{vi ? "Chuyển khoản" : "Transfer"} {money(order.order.amount)} · SePay <ArrowUpRight size={16}/></button>
         </form>
-        : <OrderStatus initial={order.order} id={order.order.id} key={order.order.id} />}
+        : <OrderStatus initial={sent ? undefined : order.order} id={order.order.id} key={order.order.id} />}
       <button type="button" className={s.link} onClick={() => { setOrder(undefined); setSent(false); }}>{vi ? "Quay lại ví" : "Back to wallet"}</button>
     </> : data.topupsEnabled ?
       <form className={s.panel} onSubmit={e => { e.stopPropagation(); e.preventDefault(); void submit(); }}>

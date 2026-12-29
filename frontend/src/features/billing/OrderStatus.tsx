@@ -8,6 +8,7 @@ import { APIError } from "@/lib/api/client";
 import { sessionIdentity } from "@/features/auth/session-identity";
 import { getOrder, type Order } from "./api";
 import { refreshWallet } from "./wallet";
+import { TransferPanel } from "./TransferPanel";
 import s from "./billing.module.css";
 
 export function orderLabel(o: Order, vi: boolean) {
@@ -23,7 +24,15 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
   const vi = locale === "vi";
   const [order, setOrder] = useState(initial);
   const [failure, setFailure] = useState<number>();
-  const [retry, setRetry] = useState(0);
+  const [request, setRequest] = useState({ manual: false });
+  const [now, setNow] = useState(() => Date.now());
+  const [checkAfter, setCheckAfter] = useState(0);
+  const qr = !!order?.transfer && !order.credited;
+  useEffect(() => {
+    if (!qr) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [qr]);
   useEffect(() => {
     const controller = new AbortController();
     const epoch = sessionIdentity.getSnapshot().epoch;
@@ -34,30 +43,40 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
       setFailure(401);
     });
     let timer: ReturnType<typeof setTimeout>;
-    async function check() {
+    let retryUntil = initial?.expires ?? Date.now() + 30000;
+    async function check(manual = false) {
       if (controller.signal.aborted) return;
       try {
-        const o = await getOrder(id, controller.signal);
+        const o = await getOrder(id, controller.signal, manual);
         if (controller.signal.aborted) return;
         setOrder(o);
+        retryUntil = o.expires;
+        setNow(Date.now());
         setFailure(undefined);
         if (o.credited) refreshWallet();
         else if ((o.status === "pending" || o.status === "paid") && Date.now() < o.expires + 60000) {
-          timer = setTimeout(check, 4000);
+          timer = setTimeout(check, o.transfer ? 2000 : 4000);
         }
       } catch (error) {
-        if (!controller.signal.aborted) setFailure(error instanceof APIError ? error.status : 0);
+        if (controller.signal.aborted) return;
+        const status = error instanceof APIError ? error.status : 0;
+        setFailure(status);
+        if (status === 401 || status === 403 || status === 404) setOrder(undefined);
+        else if (Date.now() < retryUntil) timer = setTimeout(check, 4000);
       }
     }
-    void check();
+    void check(request.manual);
     return () => { unsubscribe(); controller.abort(); clearTimeout(timer); };
-  }, [id, retry]);
+  }, [id, request, initial?.expires]);
   const waiting = order && !order.credited && (order.status === "pending" || order.status === "paid");
+  const seconds = order ? Math.max(0, Math.ceil((order.expires - now) / 1000)) : 0;
+  const transferring = qr && seconds > 0;
   return <div className={s.panel} aria-live="polite">
-    {order && <>
+    {order && transferring && <TransferPanel order={order} seconds={seconds} />}
+    {order && !transferring && <>
       <div className={s.balance}>
         {order.credited ? <CheckCircle2 /> : <Clock3 />}
-        <strong>{orderLabel(order, vi)}</strong>
+        <strong>{qr ? (vi ? "Mã QR đã hết hạn" : "QR code expired") : orderLabel(order, vi)}</strong>
         {order.credited ? "+" + order.amount.toLocaleString(locale) + " credit" : order.amount.toLocaleString(locale) + " đ"}
       </div>
       <div className={s.row}><span>{vi ? "Mã đơn" : "Invoice"}</span><strong>{order.invoice}</strong></div>
@@ -68,7 +87,13 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
     {failure === 401 ? <Link className={s.link} href={"/login?next=" + encodeURIComponent("/billing/orders/" + id)}>{vi ? "Đăng nhập để xem đơn" : "Sign in to view order"}</Link>
       : <>
         {failure !== undefined && <p className={s.warn}>{vi ? "Chưa đọc được trạng thái đơn nạp." : "Could not retrieve order status."}</p>}
-        {(waiting || failure !== undefined || order?.status === "review") && <button type="button" className={s.link} onClick={() => setRetry(n => n + 1)}>{vi ? "Kiểm tra lại" : "Check again"}</button>}
+        {(waiting || failure !== undefined || order?.status === "review") && <button type="button"
+          className={transferring ? s.primary : s.link} disabled={transferring && now < checkAfter}
+          onClick={() => { setCheckAfter(Date.now() + 4000); setRequest({ manual: transferring }); }}>
+          {transferring ? now < checkAfter ? (vi ? "Đang xác minh…" : "Verifying…") : (vi ? "Tôi đã chuyển khoản" : "I’ve transferred the money")
+            : (vi ? "Kiểm tra lại" : "Check again")}
+        </button>}
+        {transferring && <p className={s.hint}>{vi ? "Ví tự cập nhật khi tiền về. Chỉ chuyển khoản một lần." : "Your wallet updates automatically. Transfer only once."}</p>}
       </>}
   </div>;
 }

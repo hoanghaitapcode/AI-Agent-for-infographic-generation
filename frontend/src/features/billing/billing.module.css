@@ -31,6 +31,13 @@
 .quote .hint,.balance small {color:color-mix(in srgb,var(--foreground) 78%,transparent)}
 .receipt { display:flex; align-items:center; gap:.45rem; font-size:.85rem; padding:.65rem 0; color:var(--foreground) }
 .receipt svg { flex:none }
+.transfer { display:grid; gap:.8rem; min-width:0 }
+.countdown { padding:.2rem .6rem; border-radius:.55rem; background:var(--accent); font-weight:650; font-size:.82rem }
+.qr { display:block; justify-self:center; width:min(100%,14rem); height:auto; padding:.75rem; background:white; border:1px solid var(--border); border-radius:.9rem }
+.details { display:grid; gap:.3rem; border-block:1px solid var(--border); padding:.55rem 0 }
+.detail { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.1rem .6rem; color:var(--muted-foreground); font-size:.84rem }
+.detail button { display:flex; align-items:center; gap:.45rem; min-height:2.25rem; color:var(--foreground); font-variant-numeric:tabular-nums; user-select:text; text-align:right; min-width:0 }
+.detail button svg { color:color-mix(in srgb,var(--primary) 65%,var(--foreground)); flex:none }
 @media(max-width:640px) {
   .unit,.add { display:none }
   .chip { padding:.4rem .55rem; gap:.3rem; font-size:.8rem }
