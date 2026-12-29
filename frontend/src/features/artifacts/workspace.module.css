@@ -16,7 +16,8 @@
 .heading { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .heading p { font-size: .75rem; color: var(--muted-foreground); }
 .heading h1 { font-size: 1.125rem; font-weight: 650; }
-.theme button { width: 2.75rem; height: 2.75rem; }
+.theme { display:flex; align-items:center; gap:.5rem; }
+.theme > div button { width: 2.75rem; height: 2.75rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border: 1px solid var(--border); border-radius: .75rem; }
 .tabs button { min-height: 2.75rem; padding: .5rem 1rem; border-radius: .5rem; cursor: pointer; }
 .tabs button[aria-current="page"] { background: var(--primary); color: var(--primary-foreground); }

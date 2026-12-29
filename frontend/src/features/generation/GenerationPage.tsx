@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { WalletButton } from "@/features/billing/WalletButton";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
 import { useContentReview } from "./useContentReview";
@@ -341,7 +342,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       {!embedded && <header className={styles.header}>
         <div className={styles.mobileBrand}><Brand href="/projects" /></div>
         <div className={styles.breadcrumb}><Link href="/projects">{t("backProjects")}</Link><span>/</span><span>{generation.project?.name ?? s("untitled")}</span></div>
-        <div className={styles.headerActions}><LanguageSwitcher /><ThemeSwitcher /></div>
+        <div className={styles.headerActions}><WalletButton /><LanguageSwitcher /><ThemeSwitcher /></div>
       </header>}
 
       {loading ? <Content className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</Content>

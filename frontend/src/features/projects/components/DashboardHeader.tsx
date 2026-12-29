@@ -5,6 +5,7 @@ import type { User } from "@/features/auth/types";
 import { Brand } from "@/components/common/Brand";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { WalletButton } from "@/features/billing/WalletButton";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { APP_THEME_CLASS } from "@/lib/constants/ui";
@@ -35,7 +36,7 @@ export function DashboardHeader({ user, query, onQueryChange, onSettings, showSe
     {showSearch ? <label className={styles.search}><Search size={18} aria-hidden="true" /><span className="sr-only">{t("search")}</span>
       <input type="search" value={query} maxLength={PROJECT_NAME_MAX_LENGTH} onChange={event => onQueryChange(event.target.value)} placeholder={t("searchPlaceholder")} />
     </label> : <p className={styles.headerTitle}>{title}</p>}
-    <div className={styles.headerActions}><div className={styles.preferences}><LanguageSwitcher /><ThemeSwitcher /></div>
+    <div className={styles.headerActions}><WalletButton /><div className={styles.preferences}><LanguageSwitcher /><ThemeSwitcher /></div>
       <Button variant="ghost" className={styles.accountButton} onClick={onSettings} aria-label={t("openAccount")} aria-haspopup="dialog">
         <span className={styles.avatar}>{Array.from(name.trim())[0]?.toLocaleUpperCase() || "?"}</span><span className={styles.accountName}>{name}</span><ChevronDown className={styles.accountChevron} />
       </Button>
