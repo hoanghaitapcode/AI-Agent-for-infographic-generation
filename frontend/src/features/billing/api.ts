@@ -1,0 +1,121 @@
+import { readJsonObject, requestJson } from "@/lib/api/client";
+
+const base = "/api/v1/billing";
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function amount(value: unknown, signed = false): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || (!signed && value < 0)) throw new TypeError("Invalid amount");
+  return value;
+}
+function string(value: unknown) {
+  if (typeof value !== "string" || !value) throw new TypeError("Missing field");
+  return value;
+}
+function time(value: unknown) {
+  const ms = Date.parse(string(value));
+  if (!Number.isFinite(ms)) throw new TypeError("Invalid timestamp");
+  return ms;
+}
+
+export type BillingCapability = { paymentEnvironment: "sandbox" | "production"; topupsEnabled: boolean; spendingEnabled: boolean };
+export type CreditCharge = { state: "held" | "captured" | "released"; reservedCredits: number; chargedCredits: number | null };
+export function readCapability(input: unknown): BillingCapability {
+  const { paymentEnvironment, topupsEnabled, spendingEnabled } = readJsonObject(input);
+  if ((paymentEnvironment !== "sandbox" && paymentEnvironment !== "production") ||
+      typeof topupsEnabled !== "boolean" || typeof spendingEnabled !== "boolean") throw new TypeError("Invalid billing capability");
+  return { paymentEnvironment, topupsEnabled, spendingEnabled };
+}
+export function account(signal: AbortSignal) {
+  return requestJson(base + "/account", { signal, timeoutMs: 10000 }, value => {
+    const a = readJsonObject(value);
+    const min = amount(a.minTopupVnd), max = amount(a.maxTopupVnd);
+    if (!min || max < min) throw new TypeError("Invalid limits");
+    return { ...readCapability(a), available: amount(a.available), held: amount(a.held), min, max };
+  });
+}
+export type Account = Awaited<ReturnType<typeof account>>;
+
+export type QuoteRequest = { operation: "generate" | "edit" | "batch"; projectId: string; artifactId?: string; input: object };
+export function isQuoteError(code?: string) {
+  return !!code && ["quote_expired", "quote_mismatch", "quote_reused", "quote_required", "insufficient_credits", "pricing_unavailable", "billing_unavailable"].includes(code);
+}
+export function quote({ operation, projectId, artifactId, input }: QuoteRequest, signal: AbortSignal) {
+  return requestJson(base + "/quotes", {
+    method: "POST", body: { ...input, operation, projectId, artifactId }, signal, timeoutMs: 15000,
+  }, value => {
+    const q = readJsonObject(value);
+    if (q.projectId !== projectId || q.operation !== operation || !Array.isArray(q.lines) || !q.lines.length ||
+        q.lines.length !== q.units || (operation !== "batch" && q.units !== 1)) throw new TypeError("Invalid quote");
+    const lines = q.lines.map((item, i) => {
+      const line = readJsonObject(item);
+      const base = amount(line.baseVnd), edit = amount(line.editSurchargeVnd), prompt = amount(line.promptSurchargeVnd);
+      if (line.index !== i + 1 || !base || base + edit + prompt !== amount(line.credits)) throw new TypeError("Invalid quote line");
+      return { base, edit, prompt, credits: base + edit + prompt };
+    });
+    const total = amount(q.totalCredits), expires = time(q.expiresAt);
+    if (total !== lines.reduce((sum, line) => sum + line.credits, 0) || expires <= Date.now()) throw new TypeError("Invalid quote total or expiry");
+    return { token: string(q.quoteToken), total, lines, expires };
+  });
+}
+export type Quote = Awaited<ReturnType<typeof quote>>;
+
+const statuses = ["pending", "paid", "cancelled", "expired", "review"] as const;
+function readOrder(value: unknown) {
+  const o = readJsonObject(value);
+  const status = statuses.find(s => s === o.status);
+  const id = string(o.id);
+  if (!uuid.test(id) || !status || !amount(o.amountVnd) || o.credits !== o.amountVnd) throw new TypeError("Invalid order");
+  return { id, status, invoice: string(o.invoiceNumber), amount: amount(o.amountVnd), created: time(o.createdAt),
+    credited: o.creditedAt != null && !!time(o.creditedAt), expires: time(o.expiresAt) };
+}
+export type Order = ReturnType<typeof readOrder>;
+export function getOrder(id: string, signal: AbortSignal) {
+  if (!uuid.test(id)) throw new TypeError("Invalid order ID");
+  return requestJson(base + "/orders/" + id, { signal, timeoutMs: 10000 }, value => {
+    const order = readOrder(value);
+    if (order.id !== id) throw new TypeError("Unexpected order");
+    return order;
+  });
+}
+function readEntry(value: unknown) {
+  const entry = readJsonObject(value);
+  const kind = (["grant","hold","capture","release"] as const).find(k => k === entry.kind);
+  if (!kind) throw new TypeError("Unknown transaction");
+  const available = amount(entry.deltaAvailable, true);
+  const held = amount(entry.deltaHeld, true);
+  return { id: string(entry.id), created: time(entry.createdAt), kind,
+    // Capture consumes the hold. Only the difference goes back to available.
+    change: kind === "capture" ? available + held : available };
+}
+export function history(type: "orders" | "entries", offset: number, signal: AbortSignal) {
+  return requestJson(base + "/" + type + "?limit=10&offset=" + offset, { signal, timeoutMs: 10000 }, value => {
+    const page = readJsonObject(value);
+    if (!Array.isArray(page.items) || typeof page.hasMore !== "boolean") throw new TypeError("Invalid page");
+    return { items: type === "orders" ? page.items.map(readOrder) : page.items.map(readEntry), more: page.hasMore };
+  });
+}
+export type HistoryPage = Awaited<ReturnType<typeof history>>;
+
+const names = ["order_amount", "merchant", "currency", "operation", "order_description", "order_invoice_number",
+  "customer_id", "payment_method", "success_url", "error_url", "cancel_url", "lang", "signature"];
+export function createOrder(amountVnd: number, idempotencyKey: string, environment: BillingCapability["paymentEnvironment"], signal: AbortSignal) {
+  return requestJson(base + "/orders", { method: "POST", body: { amountVnd, idempotencyKey }, signal, timeoutMs: 15000 }, value => {
+    const response = readJsonObject(value);
+    const order = readOrder(response.order);
+    if (order.amount !== amountVnd) throw new TypeError("Unexpected order amount");
+    if (response.checkout === null) return { order, checkout: null };
+    const form = readJsonObject(response.checkout);
+    const action = environment === "sandbox" ? "https://pay-sandbox.sepay.vn/v1/checkout/init" : "https://pay.sepay.vn/v1/checkout/init";
+    if (order.status !== "pending" || form.method !== "POST" || form.action !== action ||
+        !Array.isArray(form.fields) || form.fields.length !== names.length) throw new TypeError("Invalid checkout");
+    const fields = form.fields.map((item, i) => {
+      const field = readJsonObject(item);
+      if (field.name !== names[i]) throw new TypeError("Unexpected checkout field");
+      return { name: names[i], value: string(field.value) };
+    });
+    const values = Object.fromEntries(fields.map(f => [f.name, f.value]));
+    if (values.order_amount !== String(amountVnd) || values.order_invoice_number !== order.invoice ||
+        values.currency !== "VND" || values.payment_method !== "BANK_TRANSFER") throw new TypeError("Mismatched checkout");
+    return { order, checkout: { action, fields } };
+  });
+}
+export type Checkout = NonNullable<Awaited<ReturnType<typeof createOrder>>["checkout"]>;
