@@ -183,7 +183,7 @@ export function ImageEditForm({ edit, editPriceVnd, capability, selectedVersion,
           onChange={event => setConfirmedNewEditForJob(event.target.checked ? uncertainJobId : undefined)} />
         {t("confirmNewCharge")}
       </label>}
-      <ChargeReceipt charge={edit.job?.creditCharge} />
+      <ChargeReceipt jobId={edit.job?.jobId} charge={edit.job?.creditCharge} />
       {source && !locked && <QuoteSummary quote={quote} />}
       {source && !locked && !metered && platformAvailable && displayed.source === "platform" && editPriceVnd !== undefined &&
         <p className={styles.fieldHelp}>{t("estimatedPrice", { price: formatPriceVnd(editPriceVnd) })}</p>}

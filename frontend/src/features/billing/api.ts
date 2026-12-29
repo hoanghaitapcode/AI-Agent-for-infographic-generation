@@ -17,7 +17,16 @@ function time(value: unknown) {
 }
 
 export type BillingCapability = { paymentEnvironment: "sandbox" | "production"; topupsEnabled: boolean; spendingEnabled: boolean };
-export type CreditCharge = { state: "held" | "captured" | "released"; reservedCredits: number; chargedCredits: number | null };
+export type CreditCharge = { state: "held" | "awaiting_cost" | "captured" | "released"; reservedCredits: number; chargedCredits: number | null };
+export function readCharge(value: unknown): CreditCharge {
+  const { state, reservedCredits, chargedCredits } = readJsonObject(value);
+  if (state !== "held" && state !== "awaiting_cost" && state !== "captured" && state !== "released") throw new TypeError("Invalid charge state");
+  const reserved = amount(reservedCredits);
+  const charged = chargedCredits === null ? null : amount(chargedCredits);
+  if (!reserved || (charged !== null && charged > reserved) || (state === "captured" && charged === null) ||
+      (state === "released" && charged !== 0)) throw new TypeError("Invalid charge");
+  return { state, reservedCredits: reserved, chargedCredits: charged };
+}
 export function readCapability(input: unknown): BillingCapability {
   const { paymentEnvironment, topupsEnabled, spendingEnabled } = readJsonObject(input);
   if ((paymentEnvironment !== "sandbox" && paymentEnvironment !== "production") ||

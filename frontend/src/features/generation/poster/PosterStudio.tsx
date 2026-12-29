@@ -306,7 +306,7 @@ export function PosterStudio({ projectId, layouts, styles: styleOptions, generat
       {billing}
       <p className={studio.fieldHelp}>{vi ? "Khi tạo nền, nhà cung cấp ảnh nhận tiêu đề, các mục, phong cách và vùng chừa chữ." : "Background generation sends the title, sections, style and text zones to the image provider."}</p>
       {!valid && <p role="alert" className={studio.error}>{vi ? "Cần tiêu đề và tên từng mục. Giới hạn 80 ký tự cho tiêu đề, 45 cho đề mục, 150 cho chú thích." : "Enter a title and headings. Limits are 80 characters for the title, 45 for headings and 150 for captions."}</p>}
-      <ChargeReceipt charge={job?.creditCharge} />
+      <ChargeReceipt jobId={job?.jobId} charge={job?.creditCharge} />
       {!pending && !retrying && <QuoteSummary quote={quote} />}
       <Button className={studio.generateButton + " mt-3"} disabled={!canGenerate || planning || pendingUnlock || quote.blocked || (paid && !prepareOnly && !quote.token) || (!retrying && (suggestions.pending || styleUnavailable || needsPair || !valid || !preview.ready))}
         onClick={() => onGenerate(background, { prepareOnly, quoteToken: quote.token })}><Sparkles />

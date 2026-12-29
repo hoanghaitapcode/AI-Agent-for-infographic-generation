@@ -617,7 +617,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {artifactId && generation.sessionReady && <ImageVersionStrip history={history}
                   pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}
-                {!poster && <ChargeReceipt charge={job?.creditCharge} />}
+                {!poster && <ChargeReceipt jobId={job?.jobId} charge={job?.creditCharge} />}
                 {resultAsset && !poster ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
                   vi={review.vi}

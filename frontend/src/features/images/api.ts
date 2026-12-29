@@ -1,6 +1,6 @@
 import { APIError, createJsonRequest, readJsonObject, requestJson } from "@/lib/api/client";
 import type { TransportOptions } from "@/lib/api/transport";
-import { readCapability, type BillingCapability, type CreditCharge } from "@/features/billing/api";
+import { readCapability, readCharge, type BillingCapability, type CreditCharge } from "@/features/billing/api";
 import type { DocumentSpec } from "@/features/editor/types";
 import { readDocument } from "@/features/editor/api/documents";
 
@@ -228,6 +228,7 @@ function readJob<T extends JobResponse | JobStatusResponse | ImageEditJob>(value
       typeof job.status !== "string" || !jobStatuses.has(job.status)) {
     throw new TypeError("Unexpected image job response.");
   }
+  if (job.creditCharge != null) readCharge(job.creditCharge);
   return job as unknown as T;
 }
 

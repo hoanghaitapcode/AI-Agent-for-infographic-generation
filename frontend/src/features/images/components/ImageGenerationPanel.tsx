@@ -452,7 +452,7 @@ function ImageGenerationSession({
     </div>
 
     {!attemptView && <QuoteSummary quote={quote} />}
-    {job?.creditCharge && <ChargeReceipt charge={job.creditCharge} />}
+    {job?.creditCharge && <ChargeReceipt jobId={job?.jobId} charge={job.creditCharge} />}
     {attemptView && <p className="text-xs text-muted-foreground">{t("frozen")}</p>}
     {generationLocked && <p role="status" className="text-xs text-muted-foreground break-words">{tc("unavailableLock")}</p>}
     <div className="flex flex-wrap gap-2">
