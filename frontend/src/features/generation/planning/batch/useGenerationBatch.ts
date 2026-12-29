@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { sessionIdentity } from "@/features/auth/session-identity";
+import { refreshWallet } from "@/features/billing/wallet";
 import type { ImageBilling } from "@/features/image-billing";
 import { imageBillingSessionScope, immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
@@ -118,6 +119,10 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
     if (current?.id !== value?.id || source === "status") setPollInterrupted(false);
     currentBatch.current = value;
     setBatch(value);
+    // The coordinator holds and settles credits per page. Unchanged polls need no wallet read.
+    if (value?.providerMode === "real" && value.imageBilling?.source !== "user" &&
+        (newerBatch || current?.status !== value.status ||
+          value.pages.some((page, i) => current?.pages[i]?.state !== page.state))) refreshWallet();
     return true;
   }, [isCurrent]);
 
@@ -223,12 +228,14 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   const canStart = sessionReady && !loading && bootstrapError !== "unauthenticated" &&
     (pendingStart !== null || (capability.enabled && !bootstrapError && approved !== null));
 
-  const start = (billing?: ImageBilling, styleId?: string) => {
+  const startInput = approved && {
+    approvedOutlineId: approved.id, contentHash: approved.contentHash, baseWorkspaceVersion: workspaceVersion,
+  };
+  const start = (billing?: ImageBilling, styleId?: string, quoteToken?: string) => {
     if (!canStart || (!pendingStart && !billing)) return Promise.resolve(false);
     // A retry repeats the stored request, so a lost response never allocates twice.
-    const request = pendingStart ?? (approved && {
-      approvedOutlineId: approved.id, contentHash: approved.contentHash,
-      baseWorkspaceVersion: workspaceVersion, idempotencyKey: crypto.randomUUID(),
+    const request = pendingStart ?? (startInput && {
+      ...startInput, idempotencyKey: crypto.randomUUID(),
       ...(styleId && { styleId }),
       ...(billing?.source === "user" && { imageBilling: immutableImageBilling(billing) }),
     });
@@ -237,17 +244,20 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
       writePending(storage, request);
       setPendingStart(request);
       try {
-        const response = await api.start(request);
+        // A replay is resolved by idempotency key before authorization. Never persist a quote token.
+        const response = await api.start(!pendingStart && !request.imageBilling && quoteToken
+          ? { ...request, quoteToken } : request);
         if (!isCurrent(read)) return;
         writePending(storage, null);
         setPendingStart(null);
         await acceptMutation(response.batch, read);
         onArtifactsChanged?.();
       } catch (error) {
-        // This specific admission error precedes allocation. Never unlock an uncertain replay on a 5xx.
+        // These admission errors precede allocation. Never unlock an uncertain replay on a 5xx.
         const unavailable = !pendingStart && error instanceof APIError &&
-          error.status === 503 && error.code === "generation_unavailable";
+          error.status === 503 && (error.code === "generation_unavailable" || error.code === "billing_unavailable");
         if ((rejected(error) || unavailable) && isCurrent(read)) {
+          if (errorCode(error) === "insufficient_credits") refreshWallet();
           writePending(storage, null);
           setPendingStart(null);
         }
@@ -305,6 +315,6 @@ export function useGenerationBatch({ projectId, artifactId, userId, capability, 
   return {
     batch, approved, loading, bootstrapError, retryBootstrap, hasRetried: bootstrapRetry > 0, canStart, busy, error, pendingStart, pollInterrupted,
     accountScope: sessionReady ? imageBillingSessionScope(session) : null,
-    start, refresh, control, apply, clearError: () => setError(null),
+    startInput, start, refresh, control, apply, clearError: () => setError(null),
   };
 }
