@@ -5,6 +5,7 @@
 .editor {min-width:0;display:grid;gap:14px;margin:14px 0;font-size:14px;overflow-wrap:anywhere}
 .editor label,.editor summary {font-weight:600}
 .editor p,.editor small,.preview small {color:var(--muted-foreground);white-space:pre-wrap}
+.editor p[role=alert] {color:var(--destructive)}
 .editor input:not([type=checkbox]),.editor textarea,.editor select {display:block; background:var(--background); min-width:0; width:100%; padding:9px 11px; margin-top:6px; border-radius:8px; border:1px solid var(--border); font-size:14px; font-weight:400}
 .editor input:focus,.editor textarea:focus,.editor select:focus {outline:2px solid var(--primary)}
 .editor input[type=checkbox] {width:17px;height:17px;flex-shrink:0;accent-color:var(--primary)}

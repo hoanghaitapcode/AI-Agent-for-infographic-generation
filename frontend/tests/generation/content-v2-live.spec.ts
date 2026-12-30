@@ -20,6 +20,43 @@ async function setup(page:Page,baseURL?:string) {
   return path;
 }
 
+test("Guided | fresh artifact loads an empty draft and reopens edits without new analysis", async ({ page, baseURL }) => {
+  const path = await setup(page, baseURL);
+  const analyses: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/content/analyze")) analyses.push(request.method());
+  });
+  await page.goto(path);
+  const guided = page.getByRole("button", { name: /Duyệt nội dung trước|Review content first/i });
+  const initial = page.waitForResponse(response => response.url().endsWith("/content") && response.request().method() === "GET");
+  await guided.click();
+  const response = await initial;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ version: 0, approved: false });
+  await page.locator("#generation-prompt").fill("Mô tả về đội bóng Real Madrid");
+  await page.getByLabel(/Đối tượng hướng tới|Target audience/i).fill("Công chúng");
+  await page.getByLabel(/Mục tiêu truyền tải|Communication goal/i).fill("Đăng bài trên Facebook");
+  await page.getByLabel(/Mức chi tiết cho AI|AI detail level/i).selectOption("detailed");
+  await expect(page.getByRole("button", { name: /Dùng nội dung này|Use this content/i })).toBeEnabled();
+  expect(analyses).toHaveLength(0);
+  await page.getByRole("button", { name: /Tạo bản nháp với AI|Create draft with AI/i }).click();
+  const title = page.getByTestId("content-title");
+  await title.fill("Real Madrid cho người mới xem bóng đá");
+  await expect(page.getByTestId("content-saved")).toBeVisible();
+  await page.reload();
+  await guided.click();
+  await page.getByRole("button", { name: /Mở lại bản nháp|Reopen draft/i }).click();
+  await expect(title).toHaveValue("Real Madrid cho người mới xem bóng đá");
+  const approval = page.waitForResponse(response => response.url().endsWith("/content/approve"));
+  const generation = page.waitForRequest(request => request.url().endsWith("/images/generate"));
+  await page.getByTestId("content-generate").click();
+  const snapshot = await (await approval).json();
+  expect(snapshot.approved).toBe(true);
+  expect((await generation).postDataJSON()).toMatchObject({ contentMode: "guided", contentVersion: snapshot.version });
+  await expect(page.getByTestId("approved-copy")).toContainText("Real Madrid cho người mới xem bóng đá");
+  expect(analyses).toEqual(["POST"]);
+});
+
 test("API | source, cache, approval, stale tab and isolation",async({page,baseURL,browser})=>{
   const path='/api/v1'+await setup(page,baseURL)+'/content';
   const headers={Origin:baseURL!};

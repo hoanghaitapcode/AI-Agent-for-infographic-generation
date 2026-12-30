@@ -39,6 +39,10 @@ func TestIntegrationPreviewBeforeApproval(t *testing.T) {
 		}
 	}
 	var snap contentSnapshot
+	call("GET", "", nil, 200, &snap)
+	if snap.Version != 0 || snap.Approved {
+		t.Fatal("new artifacts must start with an empty draft")
+	}
 	call("POST", "/analyze", map[string]any{"input": contentInput{Prompt: "Bốn mùa trong năm", Language: "vi", Detail: "standard"}}, 200, &snap)
 	brief := snap.Input
 	brief.Audience = "Học sinh"
