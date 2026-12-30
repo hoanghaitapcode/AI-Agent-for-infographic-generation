@@ -90,6 +90,7 @@ var (
 )
 
 type batchInput struct {
+	QuoteToken   string `json:"-"` // The token authorizes new work, never participates in replay.
 	StyleID      string `json:"styleId,omitempty"`
 	OutlineID    pgtype.UUID
 	ContentHash  string
@@ -279,6 +280,9 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if !bytes.Equal(existing.RequestHash, hash) {
 			return GenerationBatch{}, errKeyConflict
 		}
+		if input.QuoteToken != "" && existing.ProviderMode != "real" {
+			return GenerationBatch{}, invalidRequest("A simulated batch does not use a quote token.")
+		}
 		return loadBatch(ctx, q, existing)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -304,6 +308,10 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return GenerationBatch{}, err
 	}
+	approval, err := s.authorizeBatch(ctx, sc, input, params, compiled)
+	if err != nil {
+		return GenerationBatch{}, err
+	}
 	params.ID, params.OwnerID, params.ProjectID, params.ArtifactID = newID(), sc.owner, sc.project, sc.artifact
 	params.ApprovedOutlineID, params.ContentHash, params.BaseWorkspaceVersion = input.OutlineID, input.ContentHash, input.Version
 	params.StyleID = input.StyleID
@@ -311,6 +319,12 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	row, err := q.InsertGenerationBatch(ctx, params)
 	if err != nil {
 		return GenerationBatch{}, err
+	}
+	if approval != nil {
+		approval.Key = key.String()
+		if err := s.billing.SaveBatch(ctx, tx, sc.owner.String(), sc.project.String(), sc.artifact.String(), row.ID.String(), approval); err != nil {
+			return GenerationBatch{}, batchPaymentError(err)
+		}
 	}
 	for index, page := range compiled {
 		name := page.Title

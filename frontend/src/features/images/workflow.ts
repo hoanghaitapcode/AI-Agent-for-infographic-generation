@@ -319,6 +319,7 @@ export class ImageGenerationWorkflow {
           quality: input.quality,
           locale: input.locale,
           analysisId: input.analysisId,
+          quoteToken: input.quoteToken,
           contentMode: input.contentMode, contentVersion: input.contentVersion,
           imageBilling: immutableImageBilling(input.imageBilling),
         };
@@ -344,6 +345,7 @@ export class ImageGenerationWorkflow {
             quality: request.quality,
             locale: request.locale,
             analysisId: request.analysisId,
+            ...(request.quoteToken && { quoteToken: request.quoteToken }),
             contentMode: request.contentMode, contentVersion: request.contentVersion,
             ...(request.imageBilling ? { imageBilling: request.imageBilling } : {}),
           }, AbortSignal.any([controller.signal, signal])), controller.signal);

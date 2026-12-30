@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/platform/dbgen"
 )
@@ -26,6 +27,7 @@ type Service struct {
 
 	// Generation batches (S4-07); see EnableGenerationBatches.
 	imageJobs           ImageJobs
+	billing             *billing.Service
 	outlines            ApprovedOutlineSource
 	documents           *editing.Service
 	batchWake           chan struct{}

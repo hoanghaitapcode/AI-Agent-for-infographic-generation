@@ -26,3 +26,15 @@ task/
 !/backend/internal/layouts/guided/*.md
 !/docs/implementation/mcp-infographic/HANDOFF.md
 backend/storage/
+
+# Temporary files and local test artifacts
+*.tmp
+*.temp
+.tmp/
+tmp/
+.temp/
+temp/
+.scratch/
+.swc-native-cache/
+/output/
+/frontend/output/

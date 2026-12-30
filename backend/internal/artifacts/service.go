@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/dbgen"
 )
@@ -21,9 +22,14 @@ type DB interface {
 	Begin(context.Context) (pgx.Tx, error)
 }
 
-type Service struct{ db DB }
+type Service struct {
+	db      DB
+	billing *billing.Service
+}
 
 func NewService(db DB) *Service { return &Service{db: db} }
+
+func (s *Service) SetBilling(wallet *billing.Service) { s.billing = wallet }
 
 type Metadata struct {
 	layouts.Selection
@@ -235,6 +241,9 @@ func (s *Service) Delete(ctx context.Context, owner, project, artifact pgtype.UU
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	if err := s.billing.CheckDelete(ctx, tx, project, artifact); err != nil {
+		return err
+	}
 	var id pgtype.UUID
 	if err := tx.QueryRow(ctx, `DELETE FROM public.documents WHERE project_id=$1 AND id=$2 RETURNING id`, project, artifact).Scan(&id); err != nil {
 		return err

@@ -16,6 +16,8 @@ import type { DocumentSpec, ImageElement } from "@/features/editor/types";
 import { applyImageVersion, createImageAPI, getLatestImageGeneration, imageAPI, type GenerateOptions, type ImageVersion, type JobStatusResponse } from "@/features/images/api";
 import { createArtifactFetch } from "@/lib/api/artifact-fetch";
 import { useToast } from "@/components/ui/toast";
+import { isQuoteError } from "@/features/billing/api";
+import { refreshWallet } from "@/features/billing/wallet";
 import { generationDraftKey, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { readPromptDraft } from "@/lib/generation-draft";
 import { createTimedRequest } from "@/lib/api/request";
@@ -34,6 +36,7 @@ function errorKey(error: unknown, fallback: string) {
   if (status === 400 && code === "design_content_invalid") return "designPreparation.design_content_invalid.help";
   if (status === 401) return "sessionExpired";
   if (status === 403 || status === 404) return "notFound";
+  if (typeof code === "string" && isQuoteError(code)) return "quoteRejected";
   if (status === 409) return "documentChanged";
   if (code === "gemini_not_configured") return "enhanceUnavailable";
   if (code === "poll_timed_out" || code === "budget") return "pollTimedOut";
@@ -85,6 +88,7 @@ function toAttempt(frozen: FrozenAttempt): Attempt {
     quality: frozen.quality,
     locale: frozen.locale,
     analysisId: frozen.analysisId,
+    quoteToken: frozen.jobId ? undefined : frozen.quoteToken,
     contentMode: frozen.contentMode, contentVersion: frozen.contentVersion,
     ...(frozen.imageBilling ? { imageBilling: frozen.imageBilling } : {}),
   };
@@ -221,7 +225,8 @@ export function useImageGeneration(
     setAttempt(next);
     try {
       if (storageKey.current) {
-        if (next) sessionStorage.setItem(storageKey.current, JSON.stringify(next));
+        // Reload can recover an existing job by key. Creating a new one requires fresh consent.
+        if (next) sessionStorage.setItem(storageKey.current, JSON.stringify({ ...next, quoteToken: undefined }));
         else sessionStorage.removeItem(storageKey.current);
       }
     } catch { /* Storage may be unavailable. */ }
@@ -484,7 +489,7 @@ export function useImageGeneration(
     }
   }
 
-  async function generate(options?: GenerateOptions & { background?: ImageDraft; approvedPrompt?: string }) {
+  async function generate(options?: GenerateOptions & { background?: ImageDraft; approvedPrompt?: string; prepareOnly?: boolean }) {
     // Keep the ordinary Studio prompt and layout independent from the background job.
     const draft = options?.background ?? (options?.approvedPrompt ? { ...imageDraft, prompt: options.approvedPrompt } : imageDraft);
     const { prompt } = draft;
@@ -504,7 +509,8 @@ export function useImageGeneration(
         let spec = await clients.document.load(projectId, signal);
         if (!isCurrent()) return;
         signal.throwIfAborted();
-        if (options?.background && spec.revision !== document?.revision) {
+        if ((options?.background || options?.quoteToken) && spec.revision !== document?.revision) {
+          if (options.quoteToken) setDocument(spec);
           throw new DocumentAPIError(409, "revision_conflict", "The document changed.");
         }
         let selected = options?.background
@@ -535,12 +541,15 @@ export function useImageGeneration(
         signal.throwIfAborted();
         setDocument(spec);
         setTargetId(selected);
+        // A blank document needs a persisted target before it can be quoted.
+        if (options?.prepareOnly) return;
         request = {
           projectId,
           targetId: selected,
           baseRevision: spec.revision,
           prompt: prompt.trim(), ...selectionOf(draft),
           idempotencyKey: crypto.randomUUID(),
+          quoteToken: options?.quoteToken,
           size: options?.size,
           quality: options?.quality,
           // These opt in to full-image prompt compilation. Poster prompts already
@@ -573,6 +582,7 @@ export function useImageGeneration(
       const next = workflow.getState();
       if (next.error) {
         const status = next.error.status;
+        if (isQuoteError(next.error.code)) refreshWallet();
         if (isDefinitiveImageSubmitError(status, next.error.code)) {
           remember(null);
         } else if (next.attempt) {

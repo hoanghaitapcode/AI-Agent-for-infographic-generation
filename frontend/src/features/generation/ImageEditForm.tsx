@@ -5,7 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Pencil, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
-import { IMAGE_PRICING, formatPriceVnd } from "@/features/images/sizes";
+import { formatPriceVnd } from "@/features/images/sizes";
+import type { CapabilityState } from "@/features/images/useCapability";
+import { QuoteSummary, useQuote } from "@/features/billing/QuoteSummary";
+import { ChargeReceipt } from "@/features/billing/ChargeReceipt";
 import { ReferenceImages, useReferences } from "./ReferenceImages";
 import { RegionPicker } from "./RegionPicker";
 import type { EditRegion, ImageLayout, ImageVersion } from "@/features/images/api";
@@ -35,8 +38,9 @@ const failureMessages = {
   rate_limit_exceeded: "rateLimit",
 } as const;
 
-export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
-  editDefaults?: { size: string; quality: string };
+export function ImageEditForm({ edit, editPriceVnd, capability, selectedVersion, versions, assetId, platformAvailable, providers, credentials, onManageCredentials, onRetryCredentials, onViewResult, layouts, generatedAssetId, generatedDraft, onDraftDirtyChange }: {
+  capability: CapabilityState;
+  editPriceVnd?: (size?: string, inputCount?: number) => number | undefined;
   layouts?: ImageLayout[];
   generatedAssetId?: string | null;
   generatedDraft?: ImageDraft;
@@ -53,9 +57,11 @@ export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, a
   onDraftDirtyChange: (dirty: boolean) => void;
 }) {
   const t = useTranslations("generation.imageEdit");
-  const labels = imageBillingCopy[useLocale() === "vi" ? "vi" : "en"];
+  const vi = useLocale() === "vi";
+  const labels = imageBillingCopy[vi ? "vi" : "en"];
   const references = useReferences();
   const [ratio, setRatio] = useState(1);
+  const [uploaded, setUploaded] = useState<{ files: File[]; ids: string[] }>();
   const [choice, setChoice] = useState<ImageBillingSelection>(PLATFORM);
   const [pickedRegion, setRegion] = useState<EditRegion | null>();
   const [pickedSource, setPickedSource] = useState<EditDraftSource>();
@@ -94,9 +100,6 @@ export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, a
   const count = region ? 1 + (region.additional?.length ?? 0) : 0;
   const composing = references.items.length > 0;
   const description = composing && !prompt.trim() ? t("referencePrompt") : prompt;
-  const inputCount = 1 + references.items.length;
-  const referenceSize = ratio >= 1.65 ? "1280x720" : ratio >= 1.42 ? "1536x1024" : ratio >= 1.15 ? "1024x768"
-    : ratio <= 0.61 ? "720x1280" : ratio <= 0.71 ? "1024x1536" : ratio <= 0.87 ? "768x1024" : "1024x1024";
   const dirty = (composing || pickedRegion !== undefined || pickedSource !== undefined || pickedPrompt !== null) && !(retrying && recoverable);
   useEffect(() => { onDraftDirtyChange(dirty); }, [dirty, onDraftDirtyChange]);
   useEffect(() => () => onDraftDirtyChange(false), [onDraftDirtyChange]);
@@ -112,12 +115,23 @@ export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, a
   // present the next-edit default as the payer of that running job.
   const showBilling = (!locked || Boolean(frozen) || edit.busy === "uploading") &&
     (providers.length > 0 || displayed.source === "user");
-  const quality = editDefaults?.quality;
-  const baseCost = platformAvailable && displayed.source === "platform" && editDefaults &&
-    (quality === "low" || quality === "medium" || quality === "high")
-    ? IMAGE_PRICING[composing ? referenceSize : region ? "1024x1024" : editDefaults.size]?.[quality] : undefined;
-  const canSubmit = !edit.busy && !edit.pending && (retrying ||
-    (!fileError && !references.error && references.items.every(item => item.regionNumber > 0 && item.regionNumber <= count) && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
+  const metered = !!capability.billing && capability.providerMode === "real" && displayed.source === "platform";
+  const referenceSize = ratio >= 1.65 ? "1280x720" : ratio >= 1.42 ? "1536x1024" : ratio >= 1.15 ? "1024x768"
+    : ratio <= 0.61 ? "720x1280" : ratio <= 0.71 ? "1024x1536" : ratio <= 0.87 ? "768x1024" : "1024x1024";
+  const estimate = editPriceVnd?.(composing ? referenceSize : region ? "1024x1024" : undefined, 1 + references.items.length);
+  const layout = composing ? {} : { layoutId: imageDraft.layoutId, variantId: imageDraft.variantId };
+  const assigned = !references.error && references.items.every(item => item.regionNumber > 0 && item.regionNumber <= count);
+  const ids = metered && composing && uploaded?.files.length === references.items.length &&
+    references.items.every((item, i) => item.file === uploaded.files[i]) ? uploaded.ids : undefined;
+  const needsUpload = metered && (!!file || (composing && !ids));
+  const editRegion: EditRegion | undefined = region && ids
+    ? { ...region, composition: { mode: "references", assetIds: ids, regionNumbers: references.items.map(item => item.regionNumber) } }
+    : region;
+  const quote = useQuote(!locked && !needsUpload && assigned && edit.artifactId && billingAvailable && description.trim() && source && !("file" in source)
+    ? { operation: "edit", projectId: edit.projectId, artifactId: edit.artifactId,
+      input: { ...source, ...layout, region: editRegion, prompt: description.trim() } } : null, displayed.source === "user", capability);
+  const canSubmit = !edit.busy && !edit.pending && !quote.blocked && (retrying ||
+    (!fileError && assigned && billingAvailable && (!startsAnotherPaidEdit || confirmedNewEditForJob === uncertainJobId) &&
       source && description.trim() && promptLength(description) <= PROMPT_MAX_LENGTH));
   const failure = edit.job?.errorCode;
   const failureMessage = failure && Object.hasOwn(failureMessages, failure)
@@ -129,13 +143,18 @@ export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, a
     event.preventDefault();
     if (!canSubmit) return;
     const confirmation = confirmedNewEditForJob;
-    setConfirmedNewEditForJob(undefined);
+    if (!needsUpload) setConfirmedNewEditForJob(undefined);
     const outcome = await edit.submit(source, description, billingAvailable ? billing : null,
-      confirmation, composing ? {} : imageDraft, region,
-      composing ? references.items : undefined);
+      confirmation, layout, editRegion, composing && !ids ? references.items : undefined,
+      metered ? { token: quote.token, onUpload: (selected, assetIds) => {
+        setFilePreview(undefined);
+        setPickedSource(selected);
+        if (assetIds) setUploaded({ files: references.items.map(item => item.file), ids: assetIds });
+      } } : undefined);
     setRecoverable(outcome === "recoverable");
     if (outcome === "accepted") {
       references.remove();
+      setUploaded(undefined);
       setRegion(undefined);
       setPickedSource(undefined);
       setPickedPrompt(null);
@@ -198,13 +217,6 @@ export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, a
         providerUnavailable={t("providerUnavailable")} disabled={locked}
         onManageCredentials={onManageCredentials} onRetryCredentials={onRetryCredentials}
         labels={{ ...labels, source: t("billingSource") }} />}
-      {source && typeof baseCost === "number" && !locked && <div>
-        <div className={styles.priceEstimateRow}>
-          <span>{t("editEstimate")}</span>
-          <strong className={styles.priceEstimateValue}>{formatPriceVnd(baseCost + 60 * inputCount)}</strong>
-        </div>
-        <p className={styles.fieldHelp}>{t("editCostInfo", { base: formatPriceVnd(baseCost), count: inputCount, extra: formatPriceVnd(60 * inputCount) })}</p>
-      </div>}
       {progress && <p className={styles.fieldHelp} role="status"><LoaderCircle size={15} className="inline animate-spin motion-reduce:animate-none" /> {t(progress)}</p>}
       {edit.error && <p className={styles.error} role="alert">{t(edit.error)}</p>}
       {(startsAnotherPaidEdit || edit.error === "statusFailed" || edit.error === "lookupFailed") &&
@@ -219,8 +231,13 @@ export function ImageEditForm({ editDefaults, edit, selectedVersion, versions, a
           onChange={event => setConfirmedNewEditForJob(event.target.checked ? uncertainJobId : undefined)} />
         {t("confirmNewCharge")}
       </label>}
+      <ChargeReceipt jobId={edit.job?.jobId} charge={edit.job?.creditCharge} />
+      {source && !locked && <QuoteSummary quote={quote} />}
+      {source && !locked && !metered && platformAvailable && displayed.source === "platform" && estimate !== undefined &&
+        <p className={styles.fieldHelp}>{t("estimatedPrice", { price: formatPriceVnd(estimate) })}</p>}
       {(source || retrying) && <Button type="submit" size="sm" disabled={!canSubmit}>
-        {retrying ? t("retryRequest") : startsAnotherPaidEdit ? t("submitNewEdit") : composing ? t("applyReferences") : t("submit")}
+        {retrying ? t("retryRequest") : needsUpload ? (vi ? "Tải ảnh lên và xem giá" : "Upload and get quote") : startsAnotherPaidEdit ? t("submitNewEdit") : composing ? t("applyReferences") : t("submit")}
+        {quote.credits && " · " + quote.credits}
       </Button>}
       {edit.job?.status === "succeeded" && edit.job.resultAssetId && <div className={styles.imageEditActions}>
         <span className={styles.fieldHelp} role="status">{t("succeeded")}</span>

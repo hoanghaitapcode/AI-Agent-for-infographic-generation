@@ -28,10 +28,14 @@ func (e *ClassifiedError) Unwrap() error {
 
 // ImageResult kết quả thô trả về từ Executor
 type ImageResult struct {
-	ProviderJobID string
-	ImageBytes    []byte
-	MIMEType      string
-	PriceVND      int
+	// A local request ID and the submission estimate are not settlement evidence.
+	ActualProviderJobID              string
+	ProviderModel                    string
+	SubmittedPriceVND, FinalPriceVND *int64
+	ProviderJobID                    string
+	ImageBytes                       []byte
+	MIMEType                         string
+	PriceVND                         int
 }
 
 // Executor là seam thực thi gọi provider sinh ảnh (đồng bộ hoặc quản lý timeout)

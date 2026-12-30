@@ -8,6 +8,8 @@ import { defaultDeadlines } from "@/features/images/workflow";
 import type { ImageBilling } from "@/features/image-billing/model";
 import { immutableImageBilling, parseImageBilling } from "@/features/image-billing/payload";
 import { APIError } from "@/lib/api/client";
+import { isQuoteError } from "@/features/billing/api";
+import { refreshWallet } from "@/features/billing/wallet";
 import { selectionOf } from "./layoutPrompt";
 import { promptLength, PROMPT_MAX_LENGTH, REQUEST_TIMEOUT_MS } from "@/lib/constants/generation";
 
@@ -20,7 +22,7 @@ function validAssignments(numbers: number[], count: number, areas: number) {
     new Set(numbers).size === count && numbers.every(n => Number.isInteger(n) && n >= 1 && n <= areas);
 }
 type SubmitOutcome = "accepted" | "recoverable" | "keep-draft";
-type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
+type EditError = "lookupFailed" | "uploadFailed" | "unconfirmed" | "quoteRejected" | "submitFailed" | "credentialUnavailable" | "providerUnavailable" | "statusFailed";
 type EditState = {
   busy: "checking" | "uploading" | "submitting" | null;
   job: ImageEditJob | null;
@@ -72,7 +74,7 @@ function readAttempt(key: string): Attempt | null {
 
 function saveAttempt(key: string, attempt: Attempt | null) {
   try {
-    if (attempt) sessionStorage.setItem(key, JSON.stringify(attempt));
+    if (attempt) sessionStorage.setItem(key, JSON.stringify({ ...attempt, request: { ...attempt.request, quoteToken: undefined } }));
     else sessionStorage.removeItem(key);
     return true;
   } catch {
@@ -184,7 +186,9 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     return () => { clearTimeout(timer); controller.abort("scope_changed"); };
   }, [artifactId, poll, pollJobId, pollRequestKey, projectId, sessionScope]);
 
-  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null, confirmedNewEditForJob?: string, selection: LayoutSelection = {}, region?: EditRegion, referenceFiles?: { file: File; regionNumber: number }[]): Promise<SubmitOutcome> {
+  async function submit(source: EditDraftSource | undefined, prompt: string, billing: ImageBilling | null,
+    confirmedNewEditForJob?: string, selection: LayoutSelection = {}, region?: EditRegion, referenceFiles?: { file: File; regionNumber: number }[],
+    payment?: { token?: string; onUpload: (source: ImageEditSource, assetIds?: string[]) => void }): Promise<SubmitOutcome> {
     const current = context.current;
     if (!artifactId || sessionScope === null || !current || sending.current || pending || state.busy) return "keep-draft";
     const { controller, key } = current;
@@ -221,12 +225,20 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
             const uploaded = await boundedImageRequest(REQUEST_TIMEOUT_MS,
               signal => imageAPI.uploadAsset(projectId, file, undefined, signal), controller.signal);
             if (!active()) return "keep-draft";
+            if (!uploaded.assetId || (uploaded.projectId && uploaded.projectId !== projectId)) throw new Error("Unexpected reference image");
             assetIds.push(uploaded.assetId);
           }
           region = { ...region, composition: { mode: "references", assetIds, regionNumbers } };
         }
+        // Only persisted assets can be bound to a quote. Uploading never starts an edit.
+        if (payment && ("file" in source || referenceFiles)) {
+          payment.onUpload(selected, region?.composition?.assetIds);
+          setState(previous => ({ ...previous, busy: null }));
+          return "keep-draft";
+        }
         attempt = { request: {
           ...selected, ...selectedLayout, ...(region ? { region } : {}), prompt: description, idempotencyKey: crypto.randomUUID(),
+          ...(payment?.token && { quoteToken: payment.token }),
           ...(selectedBilling ? { imageBilling: selectedBilling } : {}),
         } };
       }
@@ -247,7 +259,8 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
       const rejected = error instanceof APIError && ([400, 401, 403, 404, 409, 413, 415, 422].includes(error.status) ||
         (error.status === 503 && code === "provider_unavailable"));
       if (!attempt || rejected) saveAttempt(key, null);
-      const reason = code === "image_credential_not_found" ? "credentialUnavailable" :
+      if (isQuoteError(code)) refreshWallet();
+      const reason = isQuoteError(code) ? "quoteRejected" : code === "image_credential_not_found" ? "credentialUnavailable" :
         code === "provider_unavailable" ? "providerUnavailable" : "submitFailed";
       setState(previous => ({ ...previous, busy: null, attempt: rejected ? null : attempt,
         error: !attempt ? "uploadFailed" : rejected ? reason : "unconfirmed" }));
@@ -289,5 +302,5 @@ export function useImageEdit(projectId: string, artifactId: string | undefined, 
     setLookup(previous => previous + 1);
   }
 
-  return { ...state, pending, submit, retryStatus, unknownJob };
+  return { ...state, pending, submit, retryStatus, unknownJob, projectId, artifactId };
 }

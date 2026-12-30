@@ -504,6 +504,81 @@ const keys = () => Response.json({ credentials: [
   { provider: "gemini", id: "other", status: "active", label: "Khác" },
 ] });
 
+const quotesPath = "/api/v1/billing/quotes";
+const startPath = `${planning}/generation-batches`;
+function billingReply(call: Call, available = 2000) {
+  const billing = { paymentEnvironment: "sandbox", spendingEnabled: true, topupsEnabled: true };
+  if (call.path === "/api/v1/capabilities") return Response.json({
+    providerMode: "real", imageGeneration: { providerMode: "real", available: true }, billing,
+  });
+  if (call.path === "/api/v1/billing/account") return Response.json({
+    ...billing, available, held: 0, minTopupVnd: 10000, maxTopupVnd: 5000000,
+  });
+  if (call.path === quotesPath) return Response.json({
+    projectId, operation: "batch", quoteToken: call.body?.styleId ? "styled-token" : "outline-token",
+    totalCredits: 900, units: 2, model: "gpt-image-2", size: "1024x1024", quality: "low",
+    priceVersion: "test", pricingAsOf: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(),
+    lines: [400, 500].map((credits, i) => ({
+      index: i + 1, credits, baseVnd: 400, referenceCount: 0, promptTokensEstimated: 50,
+      editSurchargeVnd: 0, promptSurchargeVnd: credits - 400,
+    })),
+  });
+}
+
+it("quotes the approved outline and current style, then recovers by key without persisting the token", async () => {
+  const view = await setup({
+    capability: { ...mock, providerMode: "real", styles: [
+      { id: "ink", vi: "Mực", en: "Ink", group: 1, recommendedLayout: "free" },
+    ] },
+    handle: call => {
+      if (call.path === startPath) throw new TypeError("response lost");
+      return billingReply(call);
+    },
+  });
+  await click("Tạo 2 ảnh");
+  const sheet = within(screen.getByRole("dialog"));
+  await flush(1000);
+  const input = { approvedOutlineId: outlineId, contentHash: outline.contentHash, baseWorkspaceVersion: 6 };
+  const request = { projectId, artifactId, operation: "batch", ...input };
+  expect(view.posts().map(call => call.body)).toEqual([request]);
+  await click("Mực", sheet);
+  expect(sheet.getByRole("button", { name: /Tạo 2 ảnh/ })).toHaveProperty("disabled", true);
+  await flush(1000);
+  expect(view.posts()[1].body).toEqual({ ...request, styleId: "ink" });
+  await click(/Tạo 2 ảnh.*900/, sheet);
+  const submitted = view.posts()[2];
+  const replay = { ...input, styleId: "ink", idempotencyKey: submitted.body?.idempotencyKey };
+  expect(submitted.path).toBe(startPath);
+  expect(submitted.body).toEqual({ ...replay, quoteToken: "styled-token" });
+  expect(JSON.parse(sessionStorage.getItem(pendingKey)!)).toEqual(replay);
+  await click("Tạo 2 ảnh", sheet);
+  expect(view.posts()[3].body).toEqual(replay);
+});
+
+it("blocks an unaffordable first page but never asks for credit on personal API jobs", async () => {
+  const view = await setup({
+    capability: { ...personalOnly, providerMode: "real" },
+    handle: call => {
+      if (call.path === credentialsPath) return keys();
+      if (call.path === startPath) return Response.json({ batch: batchOf("running", [page(0), page(1)], {
+        providerMode: "real", imageBilling: personal, idempotencyKey: String(call.body?.idempotencyKey),
+      }) });
+      return billingReply(call, 100);
+    },
+  });
+  await click("Tạo 2 ảnh");
+  await flush(1000);
+  const sheet = within(screen.getByRole("dialog"));
+  expect(sheet.getByRole("button", { name: /Tạo 2 ảnh/ })).toHaveProperty("disabled", true);
+  fireEvent.change(sheet.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: "openai" } });
+  fireEvent.change(sheet.getByRole("combobox", { name: "Khóa cá nhân" }), { target: { value: personal.credentialId } });
+  await flush(1000);
+  await click("Tạo 2 ảnh", sheet);
+  expect(view.posts().map(call => call.path)).toEqual([quotesPath, startPath]);
+  expect(view.posts()[1].body?.imageBilling).toEqual(personal);
+  expect(view.posts()[1].body).not.toHaveProperty("quoteToken");
+});
+
 it("keeps a personal-only batch request and its key through reload and disabled admissions", async () => {
   const first = await setup({ capability: personalOnly, handle: call => {
     if (call.path === credentialsPath) return keys();

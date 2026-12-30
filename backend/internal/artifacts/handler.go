@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -118,6 +119,9 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, _ := identity.UserID(r.Context())
 	if err := h.service.Delete(r.Context(), owner, project, artifact); err != nil {
+		if billing.WriteError(w, err) {
+			return
+		}
 		respondError(w, r, err)
 		return
 	}

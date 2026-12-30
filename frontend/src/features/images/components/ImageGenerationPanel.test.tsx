@@ -1,6 +1,9 @@
 import { screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/i18n/testing";
+import { sessionIdentity } from "@/features/auth/session-identity";
+import { createArtifactFetch } from "@/lib/api/artifact-fetch";
+import { createImageAPI } from "../api";
 import { ImageGenerationPanel } from "./ImageGenerationPanel";
 import { DocumentPersistence } from "../../editor/persistence";
 import type { ImageElement, DocumentSpec } from "../../editor/types";
@@ -207,6 +210,70 @@ describe("ImageGenerationPanel component", () => {
 
     expect(textarea.value).toBe("kính hiển vi");
     expect(screen.queryByText(/Đã tối ưu bằng AI/i)).toBeNull();
+  });
+
+  it("binds editor quotes to the current artifact, frame and prompt, retaining the signed request on uncertain retry", async () => {
+    const projectId = sampleDoc.documentId;
+    const artifactId = "11111111-1111-4111-8111-111111111111";
+    const billing = { paymentEnvironment: "sandbox", topupsEnabled: true, spendingEnabled: true };
+    const quotes: unknown[] = [];
+    const jobs: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+      if (url.endsWith("/capabilities")) return Response.json({
+        providerMode: "real", imageGeneration: { available: true, providerMode: "real" }, billing,
+      });
+      if (url.endsWith("/billing/account")) return Response.json({
+        ...billing, available: 1000, held: 0, minTopupVnd: 10000, maxTopupVnd: 5000000,
+      });
+      if (url.endsWith("/billing/quotes")) {
+        quotes.push(JSON.parse(String(options.body)));
+        return Response.json({
+          projectId, operation: "generate", model: "gpt-image-2", size: "1024x1024", quality: "low",
+          quoteToken: "quote-" + quotes.length, totalCredits: 500, units: 1, priceVersion: "v1",
+          expiresAt: new Date(Date.now() + 300000), pricingAsOf: new Date(),
+          lines: [{ index: 1, credits: 500, baseVnd: 500, editSurchargeVnd: 0,
+            referenceCount: 0, promptTokensEstimated: 5, promptSurchargeVnd: 0 }],
+        });
+      }
+      if (url.endsWith("/artifacts/" + artifactId + "/images/generate")) {
+        jobs.push(JSON.parse(String(options.body)));
+        if (jobs.length === 1) throw new TypeError("Lost response");
+        return Response.json({
+          jobId: "22222222-2222-4222-8222-222222222222", projectId, artifactId, targetId: "elem-img-1",
+          status: "succeeded", baseRevision: 1, resultAssetId: "33333333-3333-4333-8333-333333333333",
+          creditCharge: { state: "captured", reservedCredits: 500, chargedCredits: 480 },
+        });
+      }
+      return Response.json({}, { status: 404 });
+    });
+    sessionIdentity.begin("user-a");
+    try {
+      const persistence = new DocumentPersistence(projectId, createMockDocumentAPI());
+      await persistence.load();
+      render(<ImageGenerationPanel userId="user-a" sessionEpoch={sessionIdentity.getSnapshot().epoch}
+        projectId={projectId} artifactId={artifactId} targetElement={sampleDoc.elements[0] as ImageElement}
+        baseRevision={1} persistence={persistence} api={createImageAPI(createArtifactFetch(projectId, artifactId))} />);
+      const prompt = screen.getByRole("textbox");
+      fireEvent.change(prompt, { target: { value: "  City  " } });
+      const submit = await screen.findByRole("button", { name: /Sinh ảnh mới.*500/ }, { timeout: 2500 });
+      expect(quotes).toEqual([{ operation: "generate", projectId, artifactId,
+        targetId: "elem-img-1", prompt: "City", size: "1024x1024", quality: "low", baseRevision: 1 }]);
+      fireEvent.change(prompt, { target: { value: "Countryside" } });
+      expect((submit as HTMLButtonElement).disabled).toBe(true);
+      await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false), { timeout: 2500 });
+      fireEvent.click(submit);
+      const retry = await screen.findByRole("button", { name: /Thử lại.*cùng Key/ });
+      fireEvent.change(prompt, { target: { value: "This is a different request" } });
+      fireEvent.click(retry);
+      await screen.findByText(/480/);
+      expect(jobs).toHaveLength(2);
+      expect(jobs[0]).toMatchObject({ prompt: "Countryside", quoteToken: "quote-2" });
+      expect(jobs[1]).toEqual(jobs[0]);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      sessionIdentity.end();
+    }
   });
 });
 

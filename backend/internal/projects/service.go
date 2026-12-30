@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
@@ -22,9 +23,12 @@ type DB interface {
 type Service struct {
 	db      DB
 	queries *dbgen.Queries
+	billing *billing.Service
 }
 
 func NewService(db DB) *Service { return &Service{db: db, queries: dbgen.New(db)} }
+
+func (s *Service) SetBilling(wallet *billing.Service) { s.billing = wallet }
 
 type Project struct {
 	ID        pgtype.UUID `json:"id"`
@@ -111,6 +115,22 @@ func (s *Service) Preview(ctx context.Context, owner, id pgtype.UUID) (json.RawM
 }
 
 func (s *Service) Delete(ctx context.Context, owner, id pgtype.UUID) error {
-	_, err := s.queries.DeleteProjectByIDAndOwner(ctx, dbgen.DeleteProjectByIDAndOwnerParams{ID: id, OwnerID: owner})
-	return err
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	q := s.queries.WithTx(tx)
+	// Lock the project as image reservation and batch admission do. Nothing
+	// may open a new hold between the guard and the cascading deletion.
+	if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{ID: id, OwnerID: owner}); err != nil {
+		return err
+	}
+	if err := s.billing.CheckDelete(ctx, tx, id, pgtype.UUID{}); err != nil {
+		return err
+	}
+	if _, err := q.DeleteProjectByIDAndOwner(ctx, dbgen.DeleteProjectByIDAndOwnerParams{ID: id, OwnerID: owner}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

@@ -151,73 +151,47 @@ func editWindow(bounds, target image.Rectangle) image.Rectangle {
 	return image.Rect(x, y, x+side, y+side)
 }
 
-func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateRequest, source *ValidatedImage,
-	send func(GenerateRequest, []byte, string) (ImageResult, error)) (ImageResult, error) {
-	invalid := safeBYOKFailure("invalid_source_image")
-	if !job.Region.valid() {
-		return ImageResult{}, invalid
-	}
-	original, _, err := image.Decode(bytes.NewReader(source.Bytes))
-	if err != nil {
-		return ImageResult{}, invalid
-	}
-	bounds := original.Bounds()
-	regions := append([]EditRegion{*job.Region}, job.Region.Additional...)
+// Pricing and dispatch must use identical crop geometry, output size and instructions.
+type regionPlan struct {
+	regions               []EditRegion
+	target, window, frame image.Rectangle
+	size                  string
+}
+
+func (r *EditRegion) plan(bounds image.Rectangle) regionPlan {
+	regions := append([]EditRegion{*r}, r.Additional...)
 	target := image.Rectangle{}
 	for _, r := range regions {
 		target = target.Union(r.pixels(bounds.Dx(), bounds.Dy()))
 	}
-	stencil, ok := combinedStencil(regions, bounds, target)
-	if !ok {
-		return ImageResult{}, invalid
+	if r.Composition != nil {
+		return regionPlan{regions, target, bounds, bounds, referenceSize(bounds.Dx(), bounds.Dy())}
 	}
 	window := editWindow(bounds, target)
-	input, mime := source.Bytes, source.MIME
-	frame := bounds
-	if c := job.Region.Composition; c != nil {
-		if req.ResumeEditID == "" {
-			req.EditReferences, err = w.loadReferences(ctx, job.ProjectID, c.AssetIDs)
-		}
-		if err != nil {
-			return ImageResult{}, err
-		}
-		// The first file is the untouched infographic. No reference pixels are
-		// pasted into it. Both the mask and instructions use its full dimensions.
-		window = bounds
-		req.Size = referenceSize(bounds.Dx(), bounds.Dy())
-	} else {
-		side := min(window.Dx(), 1024)
-		frame = image.Rect(0, 0, side, side)
-		req.Size = "1024x1024"
-	}
-	project := func(rect image.Rectangle) image.Rectangle {
-		r := rect.Sub(window.Min)
-		w, h := window.Dx(), window.Dy()
-		return image.Rect(r.Min.X*frame.Dx()/w, r.Min.Y*frame.Dy()/h, (r.Max.X*frame.Dx()+w-1)/w, (r.Max.Y*frame.Dy()+h-1)/h)
-	}
-	if job.Region.Composition == nil {
-		crop := image.NewNRGBA(frame)
-		draw.Draw(crop, frame, image.White, image.Point{}, draw.Src)
-		visible := window.Intersect(bounds)
-		draw.CatmullRom.Scale(crop, project(visible), original, visible, draw.Src, nil)
-		var buf bytes.Buffer
-		if png.Encode(&buf, crop) != nil {
-			return ImageResult{}, invalid
-		}
-		input, mime = buf.Bytes(), "image/png"
-	}
-	local := project(target)
+	side := min(window.Dx(), 1024)
+	return regionPlan{regions, target, window, image.Rect(0, 0, side, side), "1024x1024"}
+}
+
+func (p regionPlan) project(rect image.Rectangle) image.Rectangle {
+	window, frame := p.window, p.frame
+	r := rect.Sub(window.Min)
+	w, h := window.Dx(), window.Dy()
+	return image.Rect(r.Min.X*frame.Dx()/w, r.Min.Y*frame.Dy()/h, (r.Max.X*frame.Dx()+w-1)/w, (r.Max.Y*frame.Dy()+h-1)/h)
+}
+
+func (p regionPlan) prompt(bounds image.Rectangle, prompt string) string {
+	window, frame, regions := p.window, p.frame, p.regions
 	var instructions strings.Builder
 	inputByRegion := make(map[int]int)
-	if job.Region.Composition != nil {
-		for i := range job.Region.Composition.AssetIDs {
-			n := job.Region.Composition.regionNumber(i)
+	if regions[0].Composition != nil {
+		for i := range regions[0].Composition.AssetIDs {
+			n := regions[0].Composition.regionNumber(i)
 			inputByRegion[n] = i + 2
 		}
 		instructions.WriteString("Image 1 is the only canvas to edit. The remaining images are separate visual references, not a collage. Use each only for its assigned region. Match the original style and perspective. ")
 	}
 	for index, region := range regions {
-		box := project(region.pixels(bounds.Dx(), bounds.Dy()))
+		box := p.project(region.pixels(bounds.Dx(), bounds.Dy()))
 		shape := region.Shape
 		if shape == "" {
 			shape = "rectangle"
@@ -236,11 +210,56 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 		fmt.Fprintf(&instructions, "Region %d (vùng %d): %s bounded by (%d,%d) to (%d,%d). ", index+1, index+1, shape, box.Min.X, box.Min.Y, box.Max.X, box.Max.Y)
 		if inputNumber, ok := inputByRegion[index+1]; ok {
 			fmt.Fprintf(&instructions, "Use input image %d only for region %d. ", inputNumber, index+1)
-		} else if job.Region.Composition != nil {
+		} else if regions[0].Composition != nil {
 			instructions.WriteString("No reference here. Use text instructions only, otherwise leave unchanged. ")
 		}
 	}
-	req.Prompt = fmt.Sprintf("Edit only these areas on this %d x %d image, coordinates in pixels from top left. %sApply shared instructions to all selected areas unless specified individually. Return the entire first image at identical framing. Preserve surrounding text, style and alignment. Never draw labels, numbers for regions or outlines. Instruction: %s", frame.Dx(), frame.Dy(), instructions.String(), req.Prompt)
+	return fmt.Sprintf("Edit only these areas on this %d x %d image, coordinates in pixels from top left. %sApply shared instructions to all selected areas unless specified individually. Return the entire first image at identical framing. Preserve surrounding text, style and alignment. Never draw labels, numbers for regions or outlines. Instruction: %s", frame.Dx(), frame.Dy(), instructions.String(), prompt)
+}
+
+func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateRequest, source *ValidatedImage,
+	send func(GenerateRequest, []byte, string) (ImageResult, error)) (ImageResult, error) {
+	invalid := safeBYOKFailure("invalid_source_image")
+	if !job.Region.valid() {
+		return ImageResult{}, invalid
+	}
+	original, _, err := image.Decode(bytes.NewReader(source.Bytes))
+	if err != nil {
+		return ImageResult{}, invalid
+	}
+	bounds := original.Bounds()
+	plan := job.Region.plan(bounds)
+	target, window, frame := plan.target, plan.window, plan.frame
+	stencil, ok := combinedStencil(plan.regions, bounds, target)
+	if !ok {
+		return ImageResult{}, invalid
+	}
+	if job.paid != nil && req.Size != plan.size {
+		return ImageResult{}, &ClassifiedError{Code: "quote_mismatch", Message: "Edit dimensions changed."}
+	}
+	req.Size = plan.size
+	input, mime := source.Bytes, source.MIME
+	if c := job.Region.Composition; c != nil && req.ResumeEditID == "" {
+		req.EditReferences, err = w.loadReferences(ctx, job.ProjectID, c.AssetIDs)
+		if err != nil {
+			return ImageResult{}, err
+		}
+	}
+	if job.Region.Composition == nil {
+		crop := image.NewNRGBA(frame)
+		draw.Draw(crop, frame, image.White, image.Point{}, draw.Src)
+		visible := window.Intersect(bounds)
+		draw.CatmullRom.Scale(crop, plan.project(visible), original, visible, draw.Src, nil)
+		var buf bytes.Buffer
+		if png.Encode(&buf, crop) != nil {
+			return ImageResult{}, invalid
+		}
+		input, mime = buf.Bytes(), "image/png"
+	}
+	local := plan.project(target)
+	if job.paid == nil {
+		req.Prompt = plan.prompt(bounds, req.Prompt)
+	}
 	if job.billing.Provider == imagebilling.OpenAI {
 		mask := image.NewNRGBA(frame)
 		draw.Draw(mask, frame, image.White, image.Point{}, draw.Src)
@@ -262,15 +281,15 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	}
 	result, err := send(req, input, mime)
 	if err != nil {
-		return ImageResult{}, err
+		return result, err
 	}
 	badOutput := safeBYOKFailure("invalid_image_data")
 	if _, err = w.validator.ValidateImage(ctx, result.ImageBytes); err != nil {
-		return ImageResult{}, badOutput
+		return result, badOutput
 	}
 	edited, _, err := image.Decode(bytes.NewReader(result.ImageBytes))
 	if err != nil {
-		return ImageResult{}, badOutput
+		return result, badOutput
 	}
 	// Even native masks are guidance. Clip writes to the exact source region.
 	out := image.NewNRGBA(bounds)
@@ -294,7 +313,7 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	}
 	var merged bytes.Buffer
 	if png.Encode(&merged, out) != nil {
-		return ImageResult{}, badOutput
+		return result, badOutput
 	}
 	result.ImageBytes, result.MIMEType = merged.Bytes(), "image/png"
 	return result, nil

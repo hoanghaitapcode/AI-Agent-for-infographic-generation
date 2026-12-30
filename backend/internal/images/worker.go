@@ -156,6 +156,9 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			return err
 		}
 		req, err := prepareImageRequest(ctx, w.service, job)
+		if err == nil && job.paid != nil {
+			err = w.preparePaidDispatch(ctx, job, &req)
+		}
 		if err != nil {
 			var failure *ClassifiedError
 			if !errors.As(err, &failure) {
@@ -205,6 +208,16 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 
 		private := job.isBYOK()
 		execRes, execErr := w.executePreparedJob(execCtx, job, req)
+		fail := func(code, message string) error {
+			if job.paid != nil {
+				if repo, ok := w.repo.(*DBRepository); ok {
+					_, err := repo.finalizeFailure(ctx, job.ID, leaseToken, code, "Paid image execution failed.", &execRes)
+					return err
+				}
+			}
+			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, message)
+			return err
+		}
 
 		if execErr != nil {
 			// A saved provider ID is recoverable after this lease expires. The
@@ -239,8 +252,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			} else if errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 				code = "provider_timeout"
 			}
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, execErr.Error())
-			return nil
+			return fail(code, execErr.Error())
 		}
 
 		// Validate bytes trước khi stage
@@ -249,8 +261,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			if private {
 				slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", "invalid_image_data", "validation", valErr.Error())
 			}
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", "Provider output validation failed: "+valErr.Error())
-			return nil
+			return fail("invalid_image_data", "Provider output validation failed: "+valErr.Error())
 		}
 
 		// Ghi durable staging
@@ -259,13 +270,21 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			if private {
 				slog.Warn("Personal image staging failed", "jobId", job.ID, "errorCode", "staging_failed")
 			}
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staging_failed", "Failed to stage result: "+stageErr.Error())
+			if err := fail("staging_failed", "Failed to stage result: "+stageErr.Error()); err != nil {
+				return err
+			}
 			return stageErr
 		}
 
 		// Checkpoint staging receipt vào DB (chuyển sang 'finalizing')
 		receiptStr := receipt.String()
-		staged, stageDBErr := w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+		var staged bool
+		var stageDBErr error
+		if job.paid != nil {
+			staged, stageDBErr = w.repo.(*DBRepository).stagePaidJobResult(ctx, job.ID, leaseToken, receiptStr, execRes)
+		} else {
+			staged, stageDBErr = w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+		}
 		if stageDBErr != nil || !staged {
 			slog.Warn("Failed to checkpoint staging receipt in DB", "jobId", job.ID, "err", stageDBErr)
 			return stageDBErr
@@ -330,8 +349,27 @@ func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, erro
 	return w.executePreparedJob(ctx, job, req)
 }
 
+func editPrompt(prompt string, region *EditRegion) string {
+	prompt += "\n\nBlend changes naturally into the original image. Match scale, perspective, lighting, shadows and texture unless explicitly changed. Preserve unrelated text and layout."
+	if region != nil {
+		prompt += " Only selected pixels will be kept. Complete transitions inside each selection. Continue contours exactly where they cross the boundary, with no cut lines or halos. For body parts, match the existing pose, joint position and width, continuing skin or fur seamlessly."
+	}
+	if region != nil && region.Composition != nil {
+		prompt += " Preserve each reference subject's distinctive features while adapting its angle and lighting to the base image. Omit reference backgrounds unless requested."
+	}
+	return prompt
+}
+
 func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
+	if job.paid != nil && req.OnAccepted == nil {
+		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+	}
 	private := job.isBYOK()
+	// A mock job surviving a configuration switch cannot become a real
+	// provider call without a new request and explicit approval.
+	if !private && job.ProviderMode == "mock" && w.service != nil && w.service.ProviderMode() == "real" && w.service.wallet.Enabled() {
+		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+	}
 	if job.Kind != JobKindEdit {
 		if private {
 			if w.service == nil {
@@ -363,13 +401,8 @@ func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req Genera
 		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image is invalid."}
 	}
 	send := func(request GenerateRequest, data []byte, mime string) (ImageResult, error) {
-		// Enhance only the outgoing copy so retries start with the user's original prompt.
-		request.Prompt += "\n\nBlend changes naturally into the original image. Match scale, perspective, lighting, shadows and texture unless explicitly changed. Preserve unrelated text and layout."
-		if job.Region != nil {
-			request.Prompt += " Only selected pixels will be kept. Complete transitions inside each selection. Continue contours exactly where they cross the boundary, with no cut lines or halos. For body parts, match the existing pose, joint position and width, continuing skin or fur seamlessly."
-		}
-		if len(request.EditReferences) > 0 {
-			request.Prompt += " Preserve each reference subject's distinctive features while adapting its angle and lighting to the base image. Omit reference backgrounds unless requested."
+		if job.paid == nil {
+			request.Prompt = editPrompt(request.Prompt, job.Region)
 		}
 		if private {
 			return w.service.executeBYOK(ctx, job, request, data, mime)

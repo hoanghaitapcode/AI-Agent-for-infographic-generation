@@ -9,6 +9,9 @@ import { APIError, requestJson } from "@/lib/api/client";
 import type { DocumentSpec } from "@/features/editor/types";
 import type { NavigationState } from "@/types/navigation";
 import type { ImageLayout, VisualStyle } from "@/features/images/api";
+import type { CapabilityState } from "@/features/images/useCapability";
+import { useQuote, QuoteSummary } from "@/features/billing/QuoteSummary";
+import { ChargeReceipt } from "@/features/billing/ChargeReceipt";
 import { selectionOf, type ImageDraft } from "../layoutPrompt";
 import { StylePicker } from "../StylePicker";
 import { useDesignSuggestions } from "../useDesignSuggestions";
@@ -29,11 +32,12 @@ import styles from "./poster.module.css";
 type Props = {
   projectId: string; layouts?: ImageLayout[]; styles?: VisualStyle[]; generation: ReturnType<typeof useImageGeneration>; base: DocumentSpec;
   history: ReturnType<typeof useImageVersions>; billing: ReactNode; status: ReactNode;
-  canGenerate: boolean; pending: boolean; onGenerate: (draft: ImageDraft) => void;
+  capability: CapabilityState; personal: boolean; quality: string;
+  canGenerate: boolean; pending: boolean; onGenerate: (draft: ImageDraft, payment: { prepareOnly: boolean; quoteToken?: string }) => void;
   onState: (state: NavigationState) => void;
 };
 
-export function PosterStudio({ projectId, layouts, styles: styleOptions, generation, base, history, billing, status, canGenerate, pending, onGenerate, onState }: Props) {
+export function PosterStudio({ projectId, layouts, styles: styleOptions, generation, base, history, billing, status, canGenerate, pending, onGenerate, onState, capability, personal, quality }: Props) {
   const vi = useLocale() === "vi";
   const t = useTranslations("generation");
   const d = useTranslations("directions");
@@ -234,6 +238,14 @@ export function PosterStudio({ projectId, layouts, styles: styleOptions, generat
   const savedLayout = layouts?.find(item => item.id === savedDirection?.layoutId);
   const valid = template && input.sections.length >= 2 && input.sections.length <= 4 && input.title.trim() && input.sections.every(s => s.heading.trim()) &&
     input.title.length <= POSTER_LIMITS.title && input.sections.every(s => s.heading.length <= POSTER_LIMITS.heading && s.body.length <= POSTER_LIMITS.body);
+  const background = { prompt: valid ? buildBackgroundPrompt(input).trim() : "", ...selectionOf(input) };
+  const target = base.elements.find(e => e.kind === "image" && !e.locks.content);
+  const paid = !personal && !!capability.billing && capability.providerMode === "real" && !retrying;
+  const prepareOnly = paid && !target;
+  const quote = useQuote(target && valid && !locked && canGenerate ? {
+    operation: "generate", projectId, artifactId: base.documentId,
+    input: { ...background, targetId: target.id, baseRevision: base.revision, size: "768x1024", quality },
+  } : null, personal, capability);
   return <div className={studio.body} onKeyDown={handleShortcut}>
     <section className={studio.promptPanel}>
       <h3 className={studio.panelHeading}>{vi ? "Nội dung và nền" : "Content and background"}</h3>
@@ -294,8 +306,13 @@ export function PosterStudio({ projectId, layouts, styles: styleOptions, generat
       {billing}
       <p className={studio.fieldHelp}>{vi ? "Khi tạo nền, nhà cung cấp ảnh nhận tiêu đề, các mục, phong cách và vùng chừa chữ." : "Background generation sends the title, sections, style and text zones to the image provider."}</p>
       {!valid && <p role="alert" className={studio.error}>{vi ? "Cần tiêu đề và tên từng mục. Giới hạn 80 ký tự cho tiêu đề, 45 cho đề mục, 150 cho chú thích." : "Enter a title and headings. Limits are 80 characters for the title, 45 for headings and 150 for captions."}</p>}
-      <Button className={studio.generateButton + " mt-3"} disabled={!canGenerate || planning || pendingUnlock || (!retrying && (suggestions.pending || styleUnavailable || needsPair || !valid || !preview.ready))}
-        onClick={() => onGenerate({ prompt: retrying ? "" : buildBackgroundPrompt(input), ...selectionOf(input) })}><Sparkles />{retrying ? t("retryRequest") : pending ? t("studio.creating") : vi ? "Tạo nền không chữ" : "Generate text-free background"}</Button>
+      <ChargeReceipt jobId={job?.jobId} charge={job?.creditCharge} />
+      {!pending && !retrying && <QuoteSummary quote={quote} />}
+      <Button className={studio.generateButton + " mt-3"} disabled={!canGenerate || planning || pendingUnlock || quote.blocked || (paid && !prepareOnly && !quote.token) || (!retrying && (suggestions.pending || styleUnavailable || needsPair || !valid || !preview.ready))}
+        onClick={() => onGenerate(background, { prepareOnly, quoteToken: quote.token })}><Sparkles />
+        {retrying ? t("retryRequest") : pending ? t("studio.creating") : prepareOnly ? vi ? "Chuẩn bị khung và xem giá" : "Prepare frame and get quote" : vi ? "Tạo nền không chữ" : "Generate text-free background"}
+        {quote.credits && " · " + quote.credits}
+      </Button>
       </>}
       {actionError && <p role="alert" className={studio.error}>{actionError}</p>}
     </section>

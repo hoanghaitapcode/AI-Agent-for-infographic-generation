@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/common/Modal";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { WalletButton } from "@/features/billing/WalletButton";
 import { designPreparationErrors, useImageGeneration } from "./useImageGeneration";
 import { useDesignSuggestions } from "./useDesignSuggestions";
 import { useContentReview } from "./useContentReview";
@@ -17,7 +18,9 @@ import { DesignPlanner } from "./DesignPlanner";
 import { ContentPreview, ModelPrompt, ReviewEditor, ReviewMode, SourceInput } from "./ContentReview";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
-import type { ImageDraft } from "./layoutPrompt";
+import { selectionOf, type ImageDraft } from "./layoutPrompt";
+import { useQuote, QuoteSummary } from "@/features/billing/QuoteSummary";
+import { ChargeReceipt } from "@/features/billing/ChargeReceipt";
 import { limitPrompt, promptLength, PROMPT_MAX_LENGTH } from "@/lib/constants/generation";
 import { useImageVersions } from "./useImageVersions";
 import { ImageVersionStrip } from "./ImageVersionStrip";
@@ -34,12 +37,12 @@ import {
 } from "@/features/image-billing";
 import { useImageCredentials } from "@/features/image-billing/useImageCredentials";
 import { getPromptErrorTitle, getPromptErrorDescription } from "@/features/images/language";
+import { useImagePricing } from "@/features/images/useImagePricing";
 import {
   ASPECT_RATIOS,
   RESOLUTION_TIERS,
   QUALITY_OPTIONS,
   getImageDimensions,
-  getImagePriceVnd,
   formatPriceVnd,
   type AspectRatio,
   type ResolutionTier,
@@ -142,8 +145,9 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     ? platformAvailable
     : canSelectPrivate && privateProviders.includes(selected.provider) && billingResolution.billing !== null;
   const useGpti2Settings = displayedBilling.source === "platform" || displayedBilling.provider === "gpti2";
-  // The existing formula is InfoCraft's GPTi2 estimate, not a quote for a personal account.
-  const showEstimate = displayedBilling.source === "platform" && capability.providerMode === "real";
+  // Generation and editing select a payer independently.
+  const platformPricing = useImagePricing(capability.providerMode === "real" ? generation.sessionScope : null);
+  const generationPricing = displayedBilling.source === "platform" ? platformPricing : null;
   const canManage = credentials.visible && (hasPrivateProviders || editProviders.length > 0);
   const managerProvider = manager && manager.scope === accountScope && canManage ? manager.provider : null;
   const generationLocked = !platformAvailable && !showBilling;
@@ -220,6 +224,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const [resolution, setResolution] = useState<ResolutionTier>("1k");
   const [quality, setQuality] = useState<ImageQuality>("low");
   const currentSize = getImageDimensions(aspectRatio, resolution);
+  const estimate = capability.billing ? undefined : generationPricing?.generate(currentSize, quality);
   const savedAsset = generation.document?.elements.flatMap(element => element.kind === "image" && element.assetId ? [element.assetId] : [])[0];
   const fallbackAsset = job?.status === "succeeded" && !pollError ? job.resultAssetId : !job && !waiting && busy !== "generate" ? savedAsset : undefined;
   const editFallback = !job || job.status !== "succeeded" ? editedJob?.resultAssetId : undefined;
@@ -232,8 +237,26 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
   const reviewing = guided && review.step === "review";
   const submitPrompt = guided ? (review.saved?.input?.prompt || review.draft?.title || "") : generation.prompt;
   const reviewReady = !guided || (!review.busy && !review.dirty && !!review.draft?.title.trim() && !!review.saved?.version);
-  const canGenerate = (unresolved || reviewReady) && !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
+  const onDemand = displayedBilling.source === "platform" && capability.providerMode === "real" && !!capability.billing;
+  const prepare = onDemand && !unresolved && (!target || (guided && !review.saved?.approved));
+  const settings = {
+    locale: locale as "vi" | "en",
+    ...(guided ? { contentMode: "guided" as const, contentVersion: review.saved?.version } :
+      { contentMode: artifactId ? "quick" as const : undefined, analysisId: suggestions.review?.analysisId }),
+    ...(useGpti2Settings ? { size: currentSize, quality } : {}),
+  };
+  const quote = useQuote(!poster && showDesign && !locked && !prepare && reviewReady && target && generation.document &&
+    submitPrompt.trim() && styleAvailable && !suggestions.pending ? {
+      operation: "generate", projectId, artifactId, input: {
+        prompt: submitPrompt.trim(), ...selectionOf(generation.imageDraft), ...settings,
+        targetId: target.id, baseRevision: generation.document.revision,
+      },
+    } : null, displayedBilling.source === "user", capability);
+  const canGenerate = (unresolved || (capability.status === "ready" && reviewReady && !quote.blocked && (!onDemand || prepare || !!quote.token))) && !suggestions.pending && (styleAvailable || unresolved) && generation.sessionReady && !busy && !waiting && !pollError &&
     (unresolved || (Boolean(submitPrompt.trim()) && promptLength(submitPrompt) <= PROMPT_MAX_LENGTH && selectedAvailable && !generation.billingError));
+  const submitLabel = busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest")
+    : prepare ? (guided && !review.saved?.approved ? (review.vi ? "Duyệt và xem giá" : "Approve and get quote") : (review.vi ? "Chuẩn bị khung và xem giá" : "Prepare frame and get quote"))
+    : reviewing && !onDemand ? (review.vi ? "Duyệt và tạo ảnh" : "Approve and generate") : job ? t("generateAgain") : t("generate");
   const status = pollError ? "interrupted" : pending ? "creating" : hasResult ? "ready" : "empty";
   const failed = job?.status === "failed" || job?.status === "cancelled";
   const failedCode = failed && knownGenerationErrorCodes.find(code => code === job.errorCode) || undefined;
@@ -339,7 +362,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
       {!embedded && <header className={styles.header}>
         <div className={styles.mobileBrand}><Brand href="/projects" /></div>
         <div className={styles.breadcrumb}><Link href="/projects">{t("backProjects")}</Link><span>/</span><span>{generation.project?.name ?? s("untitled")}</span></div>
-        <div className={styles.headerActions}><LanguageSwitcher /><ThemeSwitcher /></div>
+        <div className={styles.headerActions}><WalletButton /><LanguageSwitcher /><ThemeSwitcher /></div>
       </header>}
 
       {loading ? <Content className={styles.loading} role="status"><LoaderCircle className="animate-spin motion-reduce:animate-none" />{t("loading")}</Content>
@@ -382,11 +405,12 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
               <PosterStudio layouts={capability.layouts} styles={capability.styles} key={generation.sessionOwnerId}
                 projectId={projectId} base={generation.document} generation={generation}
                 history={history} pending={pending} onState={setPosterState}
-                canGenerate={Boolean(generation.sessionReady && !busy && !waiting && !pollError && (unresolved || (selectedAvailable && !generation.billingError)))}
-                onGenerate={background => {
+                canGenerate={Boolean(generation.sessionReady && !busy && !waiting && !pollError && (unresolved || (capability.status === "ready" && selectedAvailable && !generation.billingError)))}
+                capability={capability} personal={displayedBilling.source === "user"} quality={quality}
+                onGenerate={(background, payment) => {
                   if (unresolved) { retryGeneration(); return; }
                   void generation.generate({
-                    background,
+                    background, ...payment,
                     ...(useGpti2Settings ? { size: "768x1024", quality } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });
@@ -395,12 +419,17 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {useGpti2Settings ? <div className={styles.optionsSection}>
                     <label className={styles.optionLabel}>{t("quality")} · 768 × 1024
                       <select className={styles.optionSelect} value={quality} disabled={locked} onChange={e => setQuality(e.target.value as ImageQuality)}>
-                        {QUALITY_OPTIONS.map(q => <option key={q.id} value={q.id}>
-                          {(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}
-                          {showEstimate && " · " + formatPriceVnd(getImagePriceVnd("768x1024", q.id))}
-                        </option>)}
+                        {QUALITY_OPTIONS.map(q => {
+                          const price = generationPricing?.generate("768x1024", q.id);
+                          return <option key={q.id} value={q.id}>
+                            {locale === "vi" ? q.labelVi : q.labelEn}
+                            {price !== undefined && " · " + formatPriceVnd(price)}
+                          </option>;
+                        })}
                       </select>
                     </label>
+                    {generationPricing?.generate("768x1024", quality) !== undefined &&
+                      <p className={styles.fieldHelp}>{t("priceNote")}</p>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
                   {generationLocked && <p className={styles.notice}>{tc("unavailableLock")}</p>}
                 </>}
@@ -425,14 +454,13 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     retryGeneration();
                     return;
                   }
-                  const approved = reviewing ? await review.run("approve") : review.saved;
+                  const approved = reviewing && !(onDemand && review.saved?.approved) ? await review.run("approve") : review.saved;
                   if (guided && !approved?.approved) return;
-                  if (guided) review.setStep("result");
+                  if (prepare && target) return;
+                  if (guided && !prepare) review.setStep("result");
                   void generation.generate({
-                    locale,
-                    ...(guided ? { contentMode: "guided", contentVersion: approved?.version, approvedPrompt: submitPrompt } :
-                      { contentMode: artifactId ? "quick" : undefined, analysisId: suggestions.review?.analysisId }),
-                    ...(useGpti2Settings ? { size: currentSize, quality } : {}),
+                    ...settings, prepareOnly: prepare, quoteToken: quote.token,
+                    ...(guided ? { contentVersion: approved?.version, approvedPrompt: submitPrompt } : {}),
                     ...(billingResolution.billing?.source === "user" ? { imageBilling: billingResolution.billing } : {}),
                   });
                 }}>
@@ -523,7 +551,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                       <span id="generation-quality-label" className={styles.optionLabel}>{t("quality")}</span>
                       <div className={styles.optionPills} role="group" aria-labelledby="generation-quality-label">
                         {QUALITY_OPTIONS.map(q => {
-                          const price = getImagePriceVnd(currentSize, q.id);
+                          const price = generationPricing?.generate(currentSize, q.id);
                           return (
                             <button
                               key={q.id}
@@ -534,22 +562,23 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                               onClick={() => setQuality(q.id)}
                               title={locale === "vi" ? q.detailVi : q.detailEn}
                             >
-                              <span>{(locale === "vi" ? q.labelVi : q.labelEn).replace(/\s*\(\d+đ\)/, "")}</span>
-                              {showEstimate && <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>}
+                              <span>{locale === "vi" ? q.labelVi : q.labelEn}</span>
+                              {price !== undefined && <span className={styles.pillPrice}>({formatPriceVnd(price)})</span>}
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {showEstimate && <div className={styles.priceEstimateRow}>
+                    {estimate !== undefined && <div className={styles.priceEstimateRow}>
                       <div className={styles.priceEstimateLabel}>
                         <Coins size={15} />
                         <span>{t("estimatedPrice")}</span>
                       </div>
                       <span className={styles.priceEstimateValue}>
-                        {formatPriceVnd(getImagePriceVnd(currentSize, quality))}
+                        {formatPriceVnd(estimate)}
                       </span>
+                      <span className={styles.fieldHelp}>{t("priceNote")}</span>
                     </div>}
                   </div> : <p className={styles.fieldHelp}>{billingText.providerDefaults}</p>}
 
@@ -557,17 +586,19 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                   {generation.draftError && <div className={styles.error} role="alert"><p>{t("draftSaveFailed")}</p><Button type="button" size="sm" variant="outline" onClick={generation.retrySavePrompt}>{t("retry")}</Button></div>}
                   {unresolved && <p role="status" className={styles.notice}>{t("unconfirmed")}</p>}
                   {(generation.actionError === "sessionExpired" || pollError === "sessionExpired") && <Button asChild variant="outline" className="mt-4"><Link href={`/login?next=${encodeURIComponent(`/projects/${projectId}/generate`)}`}>{t("login")}</Link></Button>}
+                  {!unresolved && !pending && <QuoteSummary quote={quote} />}
                   <div className={styles.submitArea}>
                     <Button
                       type="submit"
                       data-testid="content-generate"
                       disabled={!canGenerate}
                       className={styles.generateButton}
-                      aria-label={busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : reviewing ? (review.vi ? "Duyệt và tạo ảnh" : "Approve and generate") : job ? t("generateAgain") : t("generate")}
+                      aria-label={quote.credits ? submitLabel + " · " + quote.credits : submitLabel}
                     >
                       {busy === "generate" || waiting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
-                      <span>{busy === "generate" ? t("submitting") : waiting ? s("creating") : unresolved ? t("retryRequest") : reviewing ? (review.vi ? "Duyệt và tạo ảnh" : "Approve and generate") : job ? t("generateAgain") : t("generate")}</span>
-                      {showEstimate && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(getImagePriceVnd(currentSize, quality))}</span>}
+                      <span>{submitLabel}</span>
+                      {quote.credits && <span className={styles.buttonPriceBadge}>· {quote.credits}</span>}
+                      {estimate !== undefined && <span className={styles.buttonPriceBadge} aria-hidden="true">· {formatPriceVnd(estimate)}</span>}
                     </Button>
                     {hasResult && <Button type="button" variant="outline" className={styles.viewResult} aria-controls="result-heading" onClick={focusResult}><ArrowDown />{t("viewResult")}</Button>}
                   </div>
@@ -586,6 +617,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 <div className={styles.resultHeading}><h2 id="result-heading" ref={resultHeading} tabIndex={-1}>{s("result")}</h2><span className={styles.statusBadge} data-status={status}><i />{s(`status.${status}`)}</span></div>
                 {artifactId && generation.sessionReady && <ImageVersionStrip history={history}
                   pending={pending || edit.pending || edit.busy === "uploading" || edit.busy === "submitting"} onSelect={() => setOpenedEdit(null)} />}
+                {!poster && <ChargeReceipt jobId={job?.jobId} charge={job?.creditCharge} />}
                 {resultAsset && !poster ? <GeneratedResult
                   key={visibleVersion?.versionId ?? resultAsset}
                   vi={review.vi}
@@ -612,7 +644,8 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                 {savedDocument && <SavedDocumentExport key={`export:${generation.sessionScope}`} document={savedDocument} disabled={busy === "apply"} />}
                 {artifactId && generation.sessionOwnerId && <div key={generation.sessionOwnerId}
                   className={generation.sessionReady ? "contents" : undefined} hidden={!generation.sessionReady}>
-                  <ImageEditForm edit={edit} editDefaults={capability.imageEdit?.defaults} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                  <ImageEditForm edit={edit} selectedVersion={visibleVersion} versions={history.items} assetId={resultAsset}
+                    capability={capability} editPriceVnd={platformPricing?.edit}
                     layouts={capability.layouts} generatedAssetId={job?.resultAssetId} generatedDraft={attempt ?? undefined}
                     platformAvailable={capability.status === "ready" && (capability.imageEdit?.available ?? platformAvailable)}
                     providers={editProviders} credentials={credentials.state}

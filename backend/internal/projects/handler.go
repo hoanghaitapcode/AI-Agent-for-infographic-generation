@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 )
@@ -90,6 +91,9 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, _ := identity.UserID(r.Context())
 	if err := h.service.Delete(r.Context(), owner, id); err != nil {
+		if billing.WriteError(w, err) {
+			return
+		}
 		httpapi.ServiceError(w, r, err)
 		return
 	}
