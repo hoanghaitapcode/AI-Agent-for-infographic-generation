@@ -206,7 +206,6 @@ type Repository interface {
 	GetAssetByID(ctx context.Context, id string) (*Asset, error)
 	GetAssetByProjectAndHash(ctx context.Context, projectID string, contentHash string) (*Asset, error)
 	PublishCandidate(ctx context.Context, ownerID string, projectID string, candidate *Asset) (*PublishResult, error)
-	CreateJob(ctx context.Context, job *Job) error
 	SaveJob(ctx context.Context, job *Job) error
 	GetJobByIDAndOwner(ctx context.Context, id string, ownerID string) (*Job, error)
 	GetJobByID(ctx context.Context, id string) (*Job, error)
@@ -1058,121 +1057,6 @@ func (r *DBRepository) PublishCandidate(ctx context.Context, ownerID string, pro
 		Reused:        false,
 		CommitOutcome: CommitOutcomeKnown,
 	}, nil
-}
-
-func (r *DBRepository) CreateJob(ctx context.Context, job *Job) error {
-	var jobUUID, projUUID pgtype.UUID
-	if err := jobUUID.Scan(job.ID); err != nil {
-		return fmt.Errorf("invalid job UUID: %w", err)
-	}
-	if err := projUUID.Scan(job.ProjectID); err != nil {
-		return fmt.Errorf("invalid project UUID: %w", err)
-	}
-
-	var docUUID pgtype.UUID
-	if job.DocumentID != "" {
-		if err := docUUID.Scan(job.DocumentID); err != nil {
-			return err
-		}
-	} else {
-		if err := r.db.QueryRow(ctx, `SELECT id FROM documents WHERE project_id=$1 ORDER BY created_at,id LIMIT 1`, projUUID).Scan(&docUUID); err != nil {
-			return fmt.Errorf("failed to get document for project: %w", err)
-		}
-	}
-
-	providerMode := job.ProviderMode
-	if providerMode == "" {
-		if strings.HasPrefix(job.ProviderJobID, "mock-") {
-			providerMode = "mock"
-		} else if job.ProviderJobID != "" {
-			providerMode = "real"
-		} else {
-			providerMode = "mock"
-		}
-	}
-
-	providerJobID := pgtype.Text{}
-	if job.ProviderJobID != "" {
-		providerJobID = pgtype.Text{String: job.ProviderJobID, Valid: true}
-	}
-
-	kind := job.Kind
-	if kind == "" {
-		kind = JobKindGenerate
-	}
-	payloadMap := map[string]any{"prompt": job.Prompt, "providerMode": providerMode}
-	job.addSelection(payloadMap)
-	if kind == JobKindEdit {
-		if job.Region != nil {
-			payloadMap["region"] = job.Region
-		}
-		if job.Region != nil && job.Region.Composition != nil {
-			payloadMap["referenceSourceAssetId"] = job.SourceAssetID
-		} else {
-			payloadMap["sourceAssetId"] = job.SourceAssetID
-		}
-		if job.SourceVersionID != "" {
-			payloadMap["parentVersionId"] = job.SourceVersionID
-		}
-	} else {
-		payloadMap["targetId"] = job.TargetID
-		payloadMap["baseRevision"] = job.BaseRevision
-	}
-	if job.Size != "" {
-		payloadMap["size"] = job.Size
-	}
-	if job.IllustrationOnly {
-		payloadMap["illustrationOnly"] = true
-	}
-	if job.Quality != "" {
-		payloadMap["quality"] = job.Quality
-	}
-	if job.isBYOK() {
-		if (kind != JobKindGenerate && kind != JobKindEdit) || job.billingInvalid || job.billing.Source != imagebilling.User || job.billingOwnerID == "" {
-			return ErrProviderUnavailable
-		}
-		payloadMap["imageBilling"] = job.billing
-		payloadMap["imageBillingOwnerId"] = job.billingOwnerID
-	}
-	payloadBytes, _ := json.Marshal(payloadMap)
-	provider := providerMode
-	if provider == "real" {
-		provider = "gpti2"
-	}
-	if job.isBYOK() {
-		provider = privateProviderPrefix + string(job.billing.Provider)
-	}
-
-	phase := job.ExecutionPhase
-	if phase == "" {
-		phase = "completed"
-	}
-	provReqKey := job.ProviderRequestKey
-	if provReqKey == "" {
-		provReqKey = "req-" + job.ID
-	}
-	reqFingerprint := pgtype.Text{}
-	if job.RequestFingerprint != "" {
-		reqFingerprint = pgtype.Text{String: job.RequestFingerprint, Valid: true}
-	}
-
-	_, err := r.queries.CreateJob(ctx, dbgen.CreateJobParams{
-		ID:                 jobUUID,
-		ProjectID:          projUUID,
-		DocumentID:         docUUID,
-		Kind:               kind,
-		Status:             job.Status,
-		IdempotencyKey:     job.IdempotencyKey,
-		RequestPayload:     payloadBytes,
-		Provider:           provider,
-		ProviderJobID:      providerJobID,
-		TargetID:           pgtype.Text{String: job.TargetID, Valid: kind != JobKindEdit},
-		BaseRevision:       pgtype.Int4{Int32: int32(job.BaseRevision), Valid: kind != JobKindEdit},
-		RequestFingerprint: reqFingerprint,
-		ExecutionPhase:     phase,
-		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
-	})
-	return err
 }
 
 func (r *DBRepository) SaveJob(ctx context.Context, job *Job) error {
