@@ -87,7 +87,11 @@ func TestVerifyTransferRetry(t *testing.T) {
 			count++
 			return &http.Response{StatusCode: code, Header: http.Header{"Retry-After": {"240"}, "Location": {"https://untrusted.invalid"}}, Body: http.NoBody}
 		}), "IC0001", "IC_CUS_01", 50000)
-		if count != 1 || result.Status == "paid" || result.HTTPCode != code {
+		want := "retry"
+		if code == http.StatusNotFound {
+			want = "pending"
+		}
+		if count != 1 || result.Status != want || result.HTTPCode != code {
 			t.Errorf("response %d: %+v", code, result)
 		}
 		if code == 429 && result.RetryAfter != 240*time.Second {
