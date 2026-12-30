@@ -257,29 +257,33 @@ type PaymentMerchant struct {
 }
 
 type PaymentOrder struct {
-	ID              pgtype.UUID        `json:"id"`
-	OwnerID         pgtype.UUID        `json:"owner_id"`
-	Environment     string             `json:"environment"`
-	MerchantID      string             `json:"merchant_id"`
-	CustomerID      string             `json:"customer_id"`
-	ReturnOrigin    string             `json:"return_origin"`
-	InvoiceNumber   string             `json:"invoice_number"`
-	IdempotencyKey  pgtype.UUID        `json:"idempotency_key"`
-	AmountVnd       int64              `json:"amount_vnd"`
-	Credits         int64              `json:"credits"`
-	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	CreditedAt      pgtype.Timestamptz `json:"credited_at"`
-	ProviderOrderID pgtype.Text        `json:"provider_order_id"`
-	TransactionID   pgtype.UUID        `json:"transaction_id"`
-	NextCheckAt     pgtype.Timestamptz `json:"next_check_at"`
-	LeaseID         pgtype.UUID        `json:"lease_id"`
-	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
-	Attempts        int32              `json:"attempts"`
-	ReviewReason    pgtype.Text        `json:"review_reason"`
-	LastCheckAt     pgtype.Timestamptz `json:"last_check_at"`
-	LastResult      pgtype.Text        `json:"last_result"`
+	ID               pgtype.UUID        `json:"id"`
+	OwnerID          pgtype.UUID        `json:"owner_id"`
+	Environment      string             `json:"environment"`
+	MerchantID       string             `json:"merchant_id"`
+	CustomerID       string             `json:"customer_id"`
+	ReturnOrigin     string             `json:"return_origin"`
+	InvoiceNumber    string             `json:"invoice_number"`
+	IdempotencyKey   pgtype.UUID        `json:"idempotency_key"`
+	AmountVnd        int64              `json:"amount_vnd"`
+	Credits          int64              `json:"credits"`
+	Status           string             `json:"status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	CreditedAt       pgtype.Timestamptz `json:"credited_at"`
+	ProviderOrderID  pgtype.Text        `json:"provider_order_id"`
+	TransactionID    pgtype.UUID        `json:"transaction_id"`
+	NextCheckAt      pgtype.Timestamptz `json:"next_check_at"`
+	LeaseID          pgtype.UUID        `json:"lease_id"`
+	LeaseUntil       pgtype.Timestamptz `json:"lease_until"`
+	Attempts         int32              `json:"attempts"`
+	ReviewReason     pgtype.Text        `json:"review_reason"`
+	LastCheckAt      pgtype.Timestamptz `json:"last_check_at"`
+	LastResult       pgtype.Text        `json:"last_result"`
+	QrBank           pgtype.Text        `json:"qr_bank"`
+	QrAccount        pgtype.Text        `json:"qr_account"`
+	QrNotifiedAt     pgtype.Timestamptz `json:"qr_notified_at"`
+	QrNotificationID pgtype.Int8        `json:"qr_notification_id"`
 }
 
 type PlanningAnalysis struct {
