@@ -91,3 +91,16 @@ it("reopens pending transfers without double polling and removes the QR when it 
   await screen.findByText("Mã QR đã hết hạn");
   expect(screen.queryByRole("img", { name: /VietQR/ })).toBeNull();
 });
+
+it.each([-5, 5])("uses the server deadline when the device clock is offset by %i minutes", async offset => {
+  const serverTime = new Date(Date.now() - offset * 60000);
+  const order = { ...pending, serverTime, invoiceNumber: "ICFFEE1111FFEE1111", transfer: { bank: "ACB", account: "00123456" },
+    createdAt: new Date(+serverTime - 840000), expiresAt: new Date(+serverTime + 60000) };
+  vi.stubGlobal("fetch", async () => Response.json(order));
+  renderWithI18n(<OrderStatus id={id} />);
+  await screen.findByText("01:00");
+  order.serverTime = order.expiresAt;
+  fireEvent.click(screen.getByRole("button", { name: /đã chuyển khoản/i }));
+  await screen.findByText("Mã QR đã hết hạn");
+  expect(screen.queryByRole("img", { name: /VietQR/ })).toBeNull();
+});

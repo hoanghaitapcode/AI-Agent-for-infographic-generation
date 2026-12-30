@@ -25,12 +25,12 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
   const [order, setOrder] = useState(initial);
   const [failure, setFailure] = useState<number>();
   const [request, setRequest] = useState({ manual: false });
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => performance.now());
   const [checkAfter, setCheckAfter] = useState(0);
   const qr = !!order?.transfer && !order.credited;
   useEffect(() => {
     if (!qr) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(performance.now()), 1000);
     return () => clearInterval(timer);
   }, [qr]);
   useEffect(() => {
@@ -43,18 +43,18 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
       setFailure(401);
     });
     let timer: ReturnType<typeof setTimeout>;
-    let retryUntil = initial?.expires ?? Date.now() + 30000;
+    let retryUntil = initial?.deadline ?? performance.now() + 30000;
     async function check(manual = false) {
       if (controller.signal.aborted) return;
       try {
         const o = await getOrder(id, controller.signal, manual);
         if (controller.signal.aborted) return;
         setOrder(o);
-        retryUntil = o.expires;
-        setNow(Date.now());
+        retryUntil = o.deadline;
+        setNow(performance.now());
         setFailure(undefined);
         if (o.credited) refreshWallet();
-        else if ((o.status === "pending" || o.status === "paid") && Date.now() < o.expires + 60000) {
+        else if ((o.status === "pending" || o.status === "paid") && performance.now() < o.deadline + 60000) {
           timer = setTimeout(check, o.transfer ? 2000 : 4000);
         }
       } catch (error) {
@@ -62,14 +62,14 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
         const status = error instanceof APIError ? error.status : 0;
         setFailure(status);
         if (status === 401 || status === 403 || status === 404) setOrder(undefined);
-        else if (Date.now() < retryUntil) timer = setTimeout(check, 4000);
+        else if (performance.now() < retryUntil) timer = setTimeout(check, 4000);
       }
     }
     void check(request.manual);
     return () => { unsubscribe(); controller.abort(); clearTimeout(timer); };
-  }, [id, request, initial?.expires]);
+  }, [id, request, initial?.deadline]);
   const waiting = order && !order.credited && (order.status === "pending" || order.status === "paid");
-  const seconds = order ? Math.max(0, Math.ceil((order.expires - now) / 1000)) : 0;
+  const seconds = order ? Math.max(0, Math.ceil((order.deadline - now) / 1000)) : 0;
   const transferring = qr && seconds > 0;
   return <div className={s.panel} aria-live="polite">
     {order && transferring && <TransferPanel order={order} seconds={seconds} />}
@@ -89,7 +89,7 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
         {failure !== undefined && <p className={s.warn}>{vi ? "Chưa đọc được trạng thái đơn nạp." : "Could not retrieve order status."}</p>}
         {(waiting || failure !== undefined || order?.status === "review") && <button type="button"
           className={transferring ? s.primary : s.link} disabled={transferring && now < checkAfter}
-          onClick={() => { setCheckAfter(Date.now() + 4000); setRequest({ manual: transferring }); }}>
+          onClick={() => { setCheckAfter(performance.now() + 4000); setRequest({ manual: transferring }); }}>
           {transferring ? now < checkAfter ? (vi ? "Đang xác minh…" : "Verifying…") : (vi ? "Tôi đã chuyển khoản" : "I’ve transferred the money")
             : (vi ? "Kiểm tra lại" : "Check again")}
         </button>}

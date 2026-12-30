@@ -82,8 +82,12 @@ function readOrder(value: unknown) {
         !/^[a-zA-Z0-9]{2,32}$/.test(bank) || !/^[a-zA-Z0-9]{3,32}$/.test(account)) throw new TypeError("Invalid transfer");
     transfer = { bank, account };
   }
+  const expires = time(o.expiresAt);
+  // Anchor the server's remaining duration to a monotonic local clock.
+  const serverTime = o.serverTime == null ? Date.now() : time(o.serverTime);
+  const deadline = performance.now() + (expires - serverTime);
   return { id, status, invoice, transfer, amount: amount(o.amountVnd), created: time(o.createdAt),
-    credited: o.creditedAt != null && !!time(o.creditedAt), expires: time(o.expiresAt) };
+    credited: o.creditedAt != null && !!time(o.creditedAt), expires, deadline };
 }
 export type Order = ReturnType<typeof readOrder>;
 export function getOrder(id: string, signal: AbortSignal, refresh = false) {
