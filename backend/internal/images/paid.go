@@ -111,7 +111,7 @@ func (s *Service) resolveEditSource(ctx context.Context, params EditImageParams,
 }
 
 func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, input NormalizedGenerationInput, batch bool) (billing.Item, error) {
-	j := &Job{ProjectID: scope.ProjectID, Kind: input.Kind, Selection: input.Selection, Prompt: input.Prompt, Size: input.Size, Quality: input.Quality, IllustrationOnly: input.IllustrationOnly, design: input.design}
+	j := &Job{editPayload: input.editPayload, ProjectID: scope.ProjectID, Kind: input.Kind, Selection: input.Selection, Prompt: input.Prompt, Size: input.Size, Quality: input.Quality, IllustrationOnly: input.IllustrationOnly, design: input.design}
 	req, err := prepareProviderInput(ctx, s, j, false)
 	if err != nil {
 		var e *ClassifiedError
@@ -123,16 +123,10 @@ func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, 
 	binding := input.Fingerprint
 	var references int
 	if input.Kind == JobKindEdit {
-		raw, _ := json.Marshal([]any{scope.ProjectID, input.ArtifactID, input.SourceAssetID, input.SourceVersionID, input.Prompt, input.Selection, input.Region})
-		if input.Region != nil {
-			plan := input.Region.plan(input.editBounds)
-			req.Size, req.Prompt = plan.size, plan.prompt(input.editBounds, req.Prompt)
-			if input.Region.Composition != nil {
-				references = len(input.Region.Composition.AssetIDs)
-			}
-		}
-		req.Prompt = editPrompt(req.Prompt, input.Region)
-		binding = string(raw)
+		plan := j.planEdit(input.editBounds, req)
+		req.Size, req.Prompt = plan.size, plan.prompt
+		references = plan.references
+		binding = input.editQuoteBinding(scope)
 	}
 	if batch {
 		// The output document does not yet exist when quoting an outline.
