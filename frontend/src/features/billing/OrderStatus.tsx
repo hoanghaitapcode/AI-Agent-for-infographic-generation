@@ -6,8 +6,8 @@ import Link from "next/link";
 import { CheckCircle2, Clock3 } from "lucide-react";
 import { APIError } from "@/lib/api/client";
 import { sessionIdentity } from "@/features/auth/session-identity";
-import { getOrder, type Order } from "./api";
-import { refreshWallet } from "./wallet";
+import { getOrder, streamOrder, type OrderEvent, type Order } from "./api";
+import { updateWalletBalance } from "./wallet";
 import { TransferPanel } from "./TransferPanel";
 import s from "./billing.module.css";
 
@@ -36,25 +36,58 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
   useEffect(() => {
     const controller = new AbortController();
     const epoch = sessionIdentity.getSnapshot().epoch;
+    let timer: ReturnType<typeof setTimeout>;
+    let closeStream: (() => void) | undefined;
+    let retryStreamAt = 0;
+    let retryUntil = initial?.deadline ?? performance.now() + 30000;
+    function stop() {
+      controller.abort();
+      clearTimeout(timer);
+      closeStream?.();
+    }
     const unsubscribe = sessionIdentity.subscribe(() => {
       if (sessionIdentity.getSnapshot().epoch === epoch) return;
-      controller.abort();
+      stop();
       setOrder(undefined);
       setFailure(401);
     });
-    let timer: ReturnType<typeof setTimeout>;
-    let retryUntil = initial?.deadline ?? performance.now() + 30000;
+
+    function waitingForCredit(o: Order) {
+      return !o.credited && (o.status === "pending" || o.status === "paid" || o.status === "expired") &&
+        performance.now() < o.deadline + 60000;
+    }
+    function receive({ order: o, balance }: OrderEvent) {
+      if (controller.signal.aborted) return;
+      setOrder(o);
+      retryUntil = o.deadline + 60000;
+      setNow(performance.now());
+      setFailure(undefined);
+      if (o.credited) updateWalletBalance(balance);
+      if (!waitingForCredit(o)) closeStream?.();
+    }
+    function connect(o: Order) {
+      if (!waitingForCredit(o) || typeof EventSource === "undefined" || performance.now() < retryStreamAt) return false;
+      try {
+        const opened = performance.now();
+        closeStream = streamOrder(id, receive, () => {
+          if (controller.signal.aborted) return;
+          closeStream = undefined;
+          // Rotate healthy streams immediately. Poll during transport outages.
+          retryStreamAt = performance.now() + (performance.now() - opened >= 40000 ? 0 : 15000);
+          void check();
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }
     async function check(manual = false) {
       if (controller.signal.aborted) return;
       try {
         const o = await getOrder(id, controller.signal, manual);
         if (controller.signal.aborted) return;
-        setOrder(o);
-        retryUntil = o.deadline;
-        setNow(performance.now());
-        setFailure(undefined);
-        if (o.credited) refreshWallet();
-        else if ((o.status === "pending" || o.status === "paid") && performance.now() < o.deadline + 60000) {
+        receive({ order: o });
+        if (waitingForCredit(o) && !connect(o)) {
           timer = setTimeout(check, o.transfer ? 2000 : 4000);
         }
       } catch (error) {
@@ -65,9 +98,9 @@ export function OrderStatus({ id, initial }: { id: string; initial?: Order }) {
         else if (performance.now() < retryUntil) timer = setTimeout(check, 4000);
       }
     }
-    void check(request.manual);
-    return () => { unsubscribe(); controller.abort(); clearTimeout(timer); };
-  }, [id, request, initial?.deadline]);
+    if (request.manual || !initial || !connect(initial)) void check(request.manual);
+    return () => { unsubscribe(); stop(); };
+  }, [id, request, initial]);
   const waiting = order && !order.credited && (order.status === "pending" || order.status === "paid");
   const seconds = order ? Math.max(0, Math.ceil((order.deadline - now) / 1000)) : 0;
   const transferring = qr && seconds > 0;
