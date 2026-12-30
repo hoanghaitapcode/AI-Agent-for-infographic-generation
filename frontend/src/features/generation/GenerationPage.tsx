@@ -275,7 +275,10 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
     "staging_failed", "invalid_staging_receipt", "staged_data_lost", "result_persistence_failed",
   ].includes(job?.errorCode ?? "");
   const statusTitle = pollError ? s("interruptedTitle") : pending ? t(`statuses.${job?.status ?? "queued"}`) : unknownOutcome ? t("providerOutcomeUnknownTitle") : personalResultFailure ? t("personalResultUnavailableTitle") : failed ? failureTitle : s("emptyTitle");
-  const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : personalResultFailure ? t("personalResultUnavailableHelp") : failed ? failureDetail : s("emptyHelp");
+  const emptyHelp = guided && review.step === "describe"
+    ? (review.vi ? "Tạo hoặc nhập bản nháp, sau đó duyệt nội dung và chọn thiết kế trước khi tạo ảnh." : "Create or import a draft, then review the content and choose a design before generating.")
+    : s("emptyHelp");
+  const statusHelp = pollError ? t(pollError) : pending ? t("waitingHelp") : unknownOutcome ? t("providerOutcomeUnknownHelp") : personalResultFailure ? t("personalResultUnavailableHelp") : failed ? failureDetail : emptyHelp;
   const retryStatus = (pollError || unknownOutcome) && <Button type="button" size="sm" variant="outline" onClick={generation.retryPolling}><RefreshCw />{t("checkStatus")}</Button>;
   const versionConflict = visibleVersion && generation.actionError === "imageHistory.conflict";
   const Content = embedded ? "div" : "main";
@@ -486,7 +489,7 @@ function GenerationStudio({ projectId, initialTargetId, artifactId, initialPromp
                     designFields.current?.scrollIntoView({block:"start"});
                     designFields.current?.focus({preventScroll:true});
                   }} />}
-                  {guided && review.step !== "review" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
+                  {guided && review.step === "result" && review.error && <p role="alert" className={styles.error}>{review.error}</p>}
                   {showDesign && <fieldset ref={designFields} tabIndex={-1} className={styles.designFields} disabled={review.busy === "approve"}>
                   {guided && artifactId && <DesignPlanner review={review} locked={locked} layouts={capability.layouts} styles={capability.styles}
                     project={projectId} artifact={artifactId} size={useGpti2Settings ? currentSize : undefined}

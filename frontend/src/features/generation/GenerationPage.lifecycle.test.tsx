@@ -77,6 +77,32 @@ it.each([false, true])("shows a binding quote before submitting, including a new
   expect(screen.getByText(/470 credit/)).toBeTruthy();
 });
 
+it("guided: retries an unavailable draft store without losing the brief or invoking AI", async () => {
+  let reads = 0;
+  const view = await setup(async req => {
+    if (!req.path.endsWith("/content")) throw Error("unexpected request");
+    if (++reads === 1) return Response.json({error: {code: "content_unavailable", message: "PRIVATE ERROR"}}, {status: 503});
+    return Response.json({version: 0, draft: {}});
+  });
+  fireEvent.change(promptInput(), { target: { value: "Mô tả về Real Madrid" } });
+  fireEvent.click(screen.getByRole("button", { name: "Duyệt nội dung trước" }));
+  await tick(0);
+  expect(screen.getByText(/Kho bản nháp/).getAttribute("role")).toBe("alert");
+  expect(screen.queryByText(/PRIVATE ERROR/)).toBeNull();
+  expect(screen.queryByRole("button", {name:"Tạo bản nháp với AI"})).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Đối tượng hướng tới/), {target: {value: "Công chúng"}});
+  fireEvent.click(screen.getByRole("button", {name:"Thử tải lại"}));
+  expect(screen.getByRole("status", {name: "Đang tải bản nháp"})).toBeTruthy();
+  await tick(0);
+  expect(screen.queryByText(/Kho bản nháp/)).toBeNull();
+  expect(promptInput().value).toBe("Mô tả về Real Madrid");
+  expect(screen.getByDisplayValue("Công chúng")).toBeTruthy();
+  const create = screen.getByRole("button", {name: "Tạo bản nháp với AI"});
+  expect(screen.getByLabelText(/Mức chi tiết cho AI/).compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Dùng nội dung này"})).toBeTruthy();
+  expect(view.calls.filter(req => req.path.includes("/content")).map(req => req.method)).toEqual(["GET", "GET"]);
+});
+
 it("studio: a hung content analysis releases controls at 45s and preserves the idea", async () => {
   const view = await setup(async req => req.path.endsWith("/content")
     ? Response.json({ version: 0, draft: {} }) : new Promise(() => {}));
