@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
@@ -1328,6 +1329,14 @@ func (r *DBRepository) ResolveProjectDocument(ctx context.Context, projectID str
 	return uuidToString(docID), spec, nil
 }
 
+func isJobIdempotencyViolation(err error) bool {
+	// 00001_init.sql defines UNIQUE (project_id, idempotency_key) on jobs.
+	const uniqueViolation = "23505"
+	const jobIdempotencyConstraint = "jobs_project_id_idempotency_key_key"
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == jobIdempotencyConstraint
+}
+
 func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
 	var projUUID pgtype.UUID
 	if err := projUUID.Scan(scope.ProjectID); err != nil {
@@ -1495,7 +1504,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "unique") {
+		if isJobIdempotencyViolation(err) {
 			_ = tx.Rollback(context.Background())
 			if exRow, qErr := r.queries.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
 				ProjectID:      projUUID,
