@@ -10,6 +10,19 @@ import (
 	"infocraft.local/api/internal/billing/sepay"
 )
 
+func TestBankTransferLookupRetry(t *testing.T) {
+	order := sepay.Transfer{Code: "IC12345678ABCDEF01"}
+	for _, code := range []int{http.StatusNotFound, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		transport := fakeSePay(func(*http.Request) *http.Response {
+			return &http.Response{StatusCode: code, Body: http.NoBody}
+		})
+		result := order.Verify(t.Context(), transport, "test-token")
+		if result.Status != "retry" || result.HTTPCode != code {
+			t.Errorf("response %d: %+v", code, result)
+		}
+	}
+}
+
 func TestMBTransferWithMissingCode(t *testing.T) {
 	start := time.Date(2026, 1, 2, 3, 4, 12, 700000000, time.UTC)
 	order := sepay.Transfer{Bank: "MBBank", Account: "00123456", Code: "IC12345678ABCDEF01", Amount: 10000, Created: start, Expires: start.Add(15 * time.Minute)}
