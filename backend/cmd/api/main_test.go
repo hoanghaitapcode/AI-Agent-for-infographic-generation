@@ -87,34 +87,6 @@ func writeEnvFixture(t *testing.T, root, name, content string) {
 	}
 }
 
-func TestCheckDBFallbackAllowed(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		envKey   string
-		envVal   string
-		expected bool
-	}{
-		{"default is false", "", "", false},
-		{"ALLOW_DB_FALLBACK=true", "ALLOW_DB_FALLBACK", "true", true},
-		{"ALLOW_DB_FALLBACK=1", "ALLOW_DB_FALLBACK", "1", true},
-		{"ALLOW_DB_FALLBACK=false", "ALLOW_DB_FALLBACK", "false", false},
-		{"DEV_MODE=true", "DEV_MODE", "true", true},
-		{"DEV_MODE=yes", "DEV_MODE", "yes", true},
-		{"DEV_MODE=false", "DEV_MODE", "false", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("ALLOW_DB_FALLBACK", "")
-			t.Setenv("DEV_MODE", "")
-			if tc.envKey != "" {
-				t.Setenv(tc.envKey, tc.envVal)
-			}
-			if got := checkDBFallbackAllowed(); got != tc.expected {
-				t.Fatalf("checkDBFallbackAllowed() = %v, want %v", got, tc.expected)
-			}
-		})
-	}
-}
-
 func TestSetupDBRejectsFailureWhenFallbackNotAllowed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -174,4 +146,3 @@ func TestR07_T08_DBStartupFailFastRegression(t *testing.T) {
 		}
 	})
 }
-

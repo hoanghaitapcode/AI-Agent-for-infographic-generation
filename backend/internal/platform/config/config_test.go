@@ -56,6 +56,48 @@ func TestLoadRuntimeConfig_Defaults(t *testing.T) {
 	}
 }
 
+func TestLoadRuntimeConfig_DatabaseFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, fallback, devMode string
+		want                    bool
+	}{
+		{"disabled by default", "", "", false},
+		{"explicitly enabled", "true", "", true},
+		{"numeric flag", "1", "", true},
+		{"explicitly disabled", "false", "", false},
+		{"development enabled", "", "true", true},
+		{"development yes", "", "yes", true},
+		{"development disabled", "", "false", false},
+		{"development permits fallback", "false", "true", true},
+		{"explicit flag permits fallback", "true", "false", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := config.LoadRuntimeConfig(mockEnv(map[string]string{
+				"ALLOW_DB_FALLBACK": tc.fallback,
+				"DEV_MODE":          tc.devMode,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.AllowDBFallback != tc.want {
+				t.Fatalf("AllowDBFallback = %v, want %v", cfg.AllowDBFallback, tc.want)
+			}
+		})
+	}
+
+	for _, field := range []string{"ALLOW_DB_FALLBACK", "DEV_MODE"} {
+		t.Run("invalid "+field, func(t *testing.T) {
+			env := map[string]string{"ALLOW_DB_FALLBACK": "true", "DEV_MODE": "true"}
+			env[field] = "maybe"
+			_, err := config.LoadRuntimeConfig(mockEnv(env))
+			var invalid *config.ValidationError
+			if !errors.As(err, &invalid) || invalid.Field != field {
+				t.Fatalf("want validation error for %s, got %v", field, err)
+			}
+		})
+	}
+}
+
 // R07-T02: Origin parser rejects wildcard, null, path, userinfo, invalid URL
 func TestParseAndValidateOrigin(t *testing.T) {
 	tests := []struct {
@@ -225,8 +267,9 @@ func TestValidation_FailSafe(t *testing.T) {
 			"CORS_ALLOWED_ORIGINS": "https://app.infocraft.vn",
 			"ALLOW_DB_FALLBACK":    "true",
 		}))
-		if err == nil {
-			t.Fatal("expected production with ALLOW_DB_FALLBACK=true to fail")
+		var invalid *config.ValidationError
+		if !errors.As(err, &invalid) || invalid.Field != "ALLOW_DB_FALLBACK" {
+			t.Fatalf("expected production to reject database fallback, got %v", err)
 		}
 	})
 
@@ -236,8 +279,9 @@ func TestValidation_FailSafe(t *testing.T) {
 			"CORS_ALLOWED_ORIGINS": "https://app.infocraft.vn",
 			"DEV_MODE":             "true",
 		}))
-		if err == nil {
-			t.Fatal("expected production with DEV_MODE=true to fail")
+		var invalid *config.ValidationError
+		if !errors.As(err, &invalid) || invalid.Field != "ALLOW_DB_FALLBACK" {
+			t.Fatalf("expected production to reject DEV_MODE fallback, got %v", err)
 		}
 	})
 
