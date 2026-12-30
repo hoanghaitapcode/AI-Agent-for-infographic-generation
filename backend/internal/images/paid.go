@@ -196,7 +196,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		return nil, billing.NewError(401, "unauthenticated")
 	}
 	var project, artifact pgtype.UUID
-	if !validQuoteUUID(q.ProjectID, &project) || (q.ArtifactID != "" && !validQuoteUUID(q.ArtifactID, &artifact)) {
+	if !parseImageUUID(q.ProjectID, &project) || (q.ArtifactID != "" && !parseImageUUID(q.ArtifactID, &artifact)) {
 		return nil, billing.InvalidRequest
 	}
 	if h.service.ProviderMode() != "real" {
@@ -216,19 +216,11 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 	var input NormalizedGenerationInput
 	switch q.Operation {
 	case "edit":
-		var req editImageRequest
-		if !decodeImageQuote(q.Input, &req, "sourceAssetId sourceVersionId prompt layoutId variantId region") || !req.Region.valid() || !req.Accepts(req.Prompt) || strings.TrimSpace(req.Prompt) == "" || (req.SourceAssetID == "") == (req.SourceVersionID == "") {
+		p, ok := decodeEditQuote(q.Input, owner, project, artifact)
+		if !ok {
 			return nil, billing.InvalidRequest
 		}
-		p := EditImageParams{web: true, OwnerID: owner, ProjectID: project, ArtifactID: artifact}
-		if req.SourceAssetID != "" {
-			if !validQuoteUUID(req.SourceAssetID, &p.SourceAssetID) {
-				return nil, billing.InvalidRequest
-			}
-		} else if !validQuoteUUID(req.SourceVersionID, &p.SourceVersionID) {
-			return nil, billing.InvalidRequest
-		}
-		input = NormalizedGenerationInput{Kind: JobKindEdit, editPayload: editPayload{Region: req.Region}, billing: imagebilling.Selection{Source: imagebilling.Platform}, Prompt: req.Prompt, ArtifactID: doc, Selection: req.Selection}
+		input = p.input(doc, imagebilling.Selection{Source: imagebilling.Platform})
 		if err := h.service.resolveEditSource(ctx, p, &input); err != nil {
 			return nil, quoteResourceError(err)
 		}
@@ -239,7 +231,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		}
 		if req.AnalysisID != "" {
 			var id pgtype.UUID
-			if !validQuoteUUID(req.AnalysisID, &id) {
+			if !parseImageUUID(req.AnalysisID, &id) {
 				return nil, billing.InvalidRequest
 			}
 			if req.Locale == "" {
@@ -279,7 +271,7 @@ func decodeImageQuote(data json.RawMessage, dst any, allowed string) bool {
 	return json.Unmarshal(data, dst) == nil
 }
 
-func validQuoteUUID(raw string, id *pgtype.UUID) bool {
+func parseImageUUID(raw string, id *pgtype.UUID) bool {
 	return len(raw) == 36 && id.Scan(raw) == nil && id.Bytes != [16]byte{}
 }
 
