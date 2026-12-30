@@ -191,10 +191,19 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		result = "gateway_" + strconv.Itoa(v.HTTPCode)
 	}
 	switch {
+	case failures > 0 && !now.Before(deadline):
+		// An outage alone is not evidence against a settled transfer.
+		// Stop checking paid/cancelled orders without locking their wallets.
+		if status == "pending" || status == "expired" {
+			return quarantinePayment(ctx, tx, c.id, "verification_timeout")
+		}
 	case failures > 0:
 		seconds := []time.Duration{5, 15, 30, 60, 120, 300}
 		delay := max(v.RetryAfter, seconds[min(failures-1, len(seconds)-1)]*time.Second)
 		at := now.Add(delay)
+		if at.After(deadline) {
+			at = deadline
+		}
 		next = &at
 	case status == "pending":
 		at := now.Add(time.Minute)

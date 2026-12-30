@@ -273,3 +273,27 @@ func TestQRDelayedSettlement(t *testing.T) {
 		}
 	}
 }
+
+func TestQRVerificationDeadline(t *testing.T) {
+	s, _, o, now, api := qrFixture(t)
+	api.body = "" // bank API unavailable
+	deadline := o.CreatedAt.Add(24 * time.Hour)
+	*now = o.ExpiresAt
+	checkQR(t, s, api, true)
+	*now = deadline.Add(-time.Second)
+	checkQR(t, s, api, true)
+	read := func(status string, at *time.Time) {
+		t.Helper()
+		var got string
+		var next *time.Time
+		if err := s.pool.QueryRow(t.Context(), "SELECT status,next_check_at FROM payment_orders WHERE id=$1", o.ID).Scan(&got, &next); err != nil || got != status || (next == nil) != (at == nil) || (next != nil && !next.Equal(*at)) {
+			t.Errorf("got %s %v err=%v, want %s %v", got, next, err, status, at)
+		}
+	}
+	read("expired", &deadline)
+	*now = deadline.Add(time.Minute)
+	checkQR(t, s, api, true)
+	read("review", nil)
+	*now = deadline.Add(time.Hour)
+	checkQR(t, s, api, false)
+}
