@@ -228,16 +228,17 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 		return ImageResult{}, invalid
 	}
 	bounds := original.Bounds()
-	plan := job.Region.plan(bounds)
+	edit := job.planEdit(bounds, req)
+	plan := edit.geometry
 	target, window, frame := plan.target, plan.window, plan.frame
 	stencil, ok := combinedStencil(plan.regions, bounds, target)
 	if !ok {
 		return ImageResult{}, invalid
 	}
-	if job.paid != nil && req.Size != plan.size {
+	if job.paid != nil && req.Size != edit.size {
 		return ImageResult{}, &ClassifiedError{Code: "quote_mismatch", Message: "Edit dimensions changed."}
 	}
-	req.Size = plan.size
+	req.Size, req.Prompt = edit.size, edit.prompt
 	input, mime := source.Bytes, source.MIME
 	if c := job.Region.Composition; c != nil && req.ResumeEditID == "" {
 		req.EditReferences, err = w.loadReferences(ctx, job.ProjectID, c.AssetIDs)
@@ -257,9 +258,6 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 		input, mime = buf.Bytes(), "image/png"
 	}
 	local := plan.project(target)
-	if job.paid == nil {
-		req.Prompt = plan.prompt(bounds, req.Prompt)
-	}
 	if job.billing.Provider == imagebilling.OpenAI {
 		mask := image.NewNRGBA(frame)
 		draw.Draw(mask, frame, image.White, image.Point{}, draw.Src)
