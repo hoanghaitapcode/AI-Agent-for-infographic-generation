@@ -99,11 +99,3 @@ func TestGenerateProviderUnavailable(t *testing.T) {
 		})
 	}
 }
-
-func TestGenerateInvalidKeyError(t *testing.T) {
-	svc, _, _ := setupR03TestService(t)
-	_, err := svc.GenerateImage(t.Context(), "owner", "project", "target", 1, "prompt", "   ")
-	if !errors.Is(err, images.ErrInvalidIdempotencyKey) {
-		t.Fatalf("expected invalid key, got %v", err)
-	}
-}

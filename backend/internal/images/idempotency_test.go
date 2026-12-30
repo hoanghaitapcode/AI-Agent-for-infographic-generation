@@ -2,6 +2,7 @@ package images_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestGenerateImageRejectsInvalidKeyWithoutHTTP(t *testing.T) {
 	service := images.NewService(nil, nil, nil)
 	for _, key := range []string{" \t", " " + strings.Repeat("a", 199) + " "} {
 		_, err := service.GenerateImage(t.Context(), "", testProjUUID, "frame", 0, "Recolor", key)
-		if err == nil || err.Error() != "invalid idempotency key" {
+		if !errors.Is(err, images.ErrInvalidIdempotencyKey) {
 			t.Fatalf("direct generate returned %v", err)
 		}
 	}
