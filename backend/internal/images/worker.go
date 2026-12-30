@@ -349,17 +349,6 @@ func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, erro
 	return w.executePreparedJob(ctx, job, req)
 }
 
-func editPrompt(prompt string, region *EditRegion) string {
-	prompt += "\n\nBlend changes naturally into the original image. Match scale, perspective, lighting, shadows and texture unless explicitly changed. Preserve unrelated text and layout."
-	if region != nil {
-		prompt += " Only selected pixels will be kept. Complete transitions inside each selection. Continue contours exactly where they cross the boundary, with no cut lines or halos. For body parts, match the existing pose, joint position and width, continuing skin or fur seamlessly."
-	}
-	if region != nil && region.Composition != nil {
-		prompt += " Preserve each reference subject's distinctive features while adapting its angle and lighting to the base image. Omit reference backgrounds unless requested."
-	}
-	return prompt
-}
-
 func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
 	if job.paid != nil && req.OnAccepted == nil {
 		return ImageResult{}, safeBYOKFailure("provider_unavailable")
