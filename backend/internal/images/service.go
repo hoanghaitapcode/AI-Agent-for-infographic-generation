@@ -32,6 +32,8 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 	ErrDocumentChanged     = errors.New("artifact document changed or target unavailable")
 	ErrProviderUnavailable = errors.New("image generation provider is currently unavailable")
+
+	ErrInvalidIdempotencyKey = errors.New("invalid idempotency key")
 )
 
 func newUUID() string {
@@ -2268,7 +2270,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	if idempotencyKey != "" {
 		trimmed := strings.TrimSpace(idempotencyKey)
 		if trimmed == "" || len(idempotencyKey) > 200 {
-			return nil, errors.New("invalid idempotency key")
+			return nil, ErrInvalidIdempotencyKey
 		}
 		idempotencyKey = trimmed
 	} else {
