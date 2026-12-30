@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
 	"slices"
 	"strings"
 
@@ -76,18 +77,35 @@ func (s *Service) resolveEditSource(ctx context.Context, params EditImageParams,
 		}
 		input.SourceAssetID, input.SourceVersionID = version.AssetID, version.VersionID
 	}
-	asset, err := s.repo.GetAssetByIDAndOwner(ctx, input.SourceAssetID, owner)
-	if err != nil {
-		return err
+	ids := []string{input.SourceAssetID}
+	if input.Region != nil && input.Region.Composition != nil {
+		ids = append(ids, input.Region.Composition.AssetIDs...)
 	}
-	if asset.ProjectID != project {
-		return ErrAssetNotFound
-	}
-	if !isSupportedImageMIME(asset.MIMEType) {
-		return ErrInvalidMediaType
-	}
-	if asset.SizeBytes > maxEditSourceBytes {
-		return ErrFileTooLarge
+	for _, id := range ids {
+		asset, err := s.repo.GetAssetByIDAndOwner(ctx, id, owner)
+		if err != nil {
+			return err
+		}
+		if asset.ProjectID != project {
+			return ErrAssetNotFound
+		}
+		if !isSupportedImageMIME(asset.MIMEType) {
+			return ErrInvalidMediaType
+		}
+		if asset.SizeBytes > maxEditSourceBytes {
+			return ErrFileTooLarge
+		}
+		if id == input.SourceAssetID && input.Region != nil && s.metered(params.web, input.billing) {
+			data, err := s.store.Load(ctx, asset.StoragePath)
+			if err != nil {
+				return err
+			}
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+			if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+				return ErrInvalidMediaType
+			}
+			input.editBounds = image.Rect(0, 0, cfg.Width, cfg.Height)
+		}
 	}
 	return nil
 }
@@ -103,8 +121,17 @@ func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, 
 		return billing.Item{}, billing.NewError(503, "content_unavailable")
 	}
 	binding := input.Fingerprint
+	var references int
 	if input.Kind == JobKindEdit {
-		raw, _ := json.Marshal([]any{scope.ProjectID, input.ArtifactID, input.SourceAssetID, input.SourceVersionID, input.Prompt, input.Selection})
+		raw, _ := json.Marshal([]any{scope.ProjectID, input.ArtifactID, input.SourceAssetID, input.SourceVersionID, input.Prompt, input.Selection, input.Region})
+		if input.Region != nil {
+			plan := input.Region.plan(input.editBounds)
+			req.Size, req.Prompt = plan.size, plan.prompt(input.editBounds, req.Prompt)
+			if input.Region.Composition != nil {
+				references = len(input.Region.Composition.AssetIDs)
+			}
+		}
+		req.Prompt = editPrompt(req.Prompt, input.Region)
 		binding = string(raw)
 	}
 	if batch {
@@ -113,7 +140,7 @@ func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, 
 		raw, _ := json.Marshal([]any{input.Prompt, input.Selection, input.design})
 		binding = string(raw)
 	}
-	return billing.Item{Binding: binding, Prompt: req.Prompt, Size: req.Size, Quality: req.Quality, Edit: input.Kind == JobKindEdit, Styled: req.Styled, Compiled: req.Compiled, IllustrationOnly: req.IllustrationOnly}, nil
+	return billing.Item{Binding: binding, AdditionalReferences: references, Prompt: req.Prompt, Size: req.Size, Quality: req.Quality, Edit: input.Kind == JobKindEdit, Styled: req.Styled, Compiled: req.Compiled, IllustrationOnly: req.IllustrationOnly}, nil
 }
 
 func PrepareBatchItem(ctx context.Context, p GenerateImageParams) (billing.Item, error) {
@@ -190,10 +217,10 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 	switch q.Operation {
 	case "edit":
 		var req editImageRequest
-		if !decodeImageQuote(q.Input, &req, "sourceAssetId sourceVersionId prompt layoutId variantId") || !req.Accepts(req.Prompt) || strings.TrimSpace(req.Prompt) == "" || (req.SourceAssetID == "") == (req.SourceVersionID == "") {
+		if !decodeImageQuote(q.Input, &req, "sourceAssetId sourceVersionId prompt layoutId variantId region") || !req.Region.valid() || !req.Accepts(req.Prompt) || strings.TrimSpace(req.Prompt) == "" || (req.SourceAssetID == "") == (req.SourceVersionID == "") {
 			return nil, billing.InvalidRequest
 		}
-		p := EditImageParams{OwnerID: owner, ProjectID: project, ArtifactID: artifact}
+		p := EditImageParams{web: true, OwnerID: owner, ProjectID: project, ArtifactID: artifact}
 		if req.SourceAssetID != "" {
 			if !validQuoteUUID(req.SourceAssetID, &p.SourceAssetID) {
 				return nil, billing.InvalidRequest
@@ -201,7 +228,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		} else if !validQuoteUUID(req.SourceVersionID, &p.SourceVersionID) {
 			return nil, billing.InvalidRequest
 		}
-		input = NormalizedGenerationInput{Kind: JobKindEdit, Prompt: req.Prompt, ArtifactID: doc, Selection: req.Selection}
+		input = NormalizedGenerationInput{Kind: JobKindEdit, Region: req.Region, billing: imagebilling.Selection{Source: imagebilling.Platform}, Prompt: req.Prompt, ArtifactID: doc, Selection: req.Selection}
 		if err := h.service.resolveEditSource(ctx, p, &input); err != nil {
 			return nil, quoteResourceError(err)
 		}

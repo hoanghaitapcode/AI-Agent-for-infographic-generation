@@ -111,12 +111,14 @@ func testBYOKEditPostgresDurableBilling(t *testing.T, pool *pgxpool.Pool) {
 	for i, p := range []imagebilling.Provider{imagebilling.GPTi2, imagebilling.OpenAI, imagebilling.Gemini} {
 		t.Run(string(p), func(t *testing.T) {
 			const prompt = "Đổi nền sang xanh, giữ nguyên chữ"
-			// Exercise a layout and a personal payer together, while keeping the
-			// other providers as exact freeform prompt checks.
+			// Exercise both layout and freeform edits with personal keys.
 			withLayout := p == imagebilling.OpenAI
 			matchesPrompt := func(sent string) bool {
+				if strings.Count(sent, "\n\nBlend changes naturally") != 1 {
+					return false
+				}
 				if !withLayout {
-					return sent == prompt
+					return strings.HasPrefix(sent, prompt+"\n\nBlend changes naturally")
 				}
 				return strings.HasPrefix(sent, prompt+"\n\n[Layout: linear-progression] [Variant: process] ") &&
 					strings.Count(sent, "[Layout: ") == 1 && strings.Count(sent, "Layout guidance only.") == 1 &&
@@ -152,14 +154,18 @@ func testBYOKEditPostgresDurableBilling(t *testing.T, pool *pgxpool.Pool) {
 						} `json:"input"`
 					}
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Input) != 2 ||
-						request.Input[0].Text != prompt || request.Input[1].Type != "image" ||
+						!matchesPrompt(request.Input[0].Text) || request.Input[1].Type != "image" ||
 						request.Input[1].MIME != "image/png" || !bytes.Equal(request.Input[1].Data, source) {
 						t.Error("Gemini did not receive the fixed source and prompt")
 					}
 					fmt.Fprintf(w, `{"status":"completed","steps":[{"type":"model_output","content":[{"type":"image","mime_type":"image/png","data":%q}]}]}`, returnedB64)
 					return
 				}
-				if r.URL.Path != "/v1/images/edits" || r.Header.Get("Authorization") != "Bearer "+key ||
+				endpoint := "/v1/images/edits"
+				if p == imagebilling.GPTi2 {
+					endpoint = "/v1/images/jobs/edits"
+				}
+				if r.URL.Path != endpoint || r.Header.Get("Authorization") != "Bearer "+key ||
 					(p == imagebilling.GPTi2 && r.Header.Get("Idempotency-Key") == "") {
 					t.Error("wrong edit endpoint, credential or operation key")
 				}

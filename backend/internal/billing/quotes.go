@@ -41,6 +41,7 @@ type Request struct {
 	Input                            json.RawMessage
 }
 type Item struct {
+	AdditionalReferences                     int `json:",omitempty"`
 	Prompt, Size, Quality, Binding           string
 	Edit, Styled, Compiled, IllustrationOnly bool
 }
@@ -202,8 +203,11 @@ func (s *Service) Quote(ctx context.Context, owner, project, operation string, i
 		}
 		l := Line{Index: idx + 1, BaseVND: base, PromptTokensEstimated: tokens}
 		if i.Edit {
-			l.ReferenceCount = 1
-			l.EditSurchargeVND = int64(p.EditSurchargeVND)
+			if i.AdditionalReferences < 0 || i.AdditionalReferences > 7 {
+				return nil, InvalidRequest
+			}
+			l.ReferenceCount = 1 + i.AdditionalReferences
+			l.EditSurchargeVND = int64(p.EditSurchargeVND) * int64(l.ReferenceCount)
 		}
 		extra := max(int64(0), tokens-int64(p.PromptFreeTokens))
 		rate := int64(p.PromptSurchargePer1K)

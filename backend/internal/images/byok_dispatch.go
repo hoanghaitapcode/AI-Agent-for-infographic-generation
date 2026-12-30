@@ -264,7 +264,7 @@ func PersonalImageEditExecutor(adapter byokprovider.Adapter) BYOKEditExecutor {
 		return nil
 	}
 	return func(ctx context.Context, key string, req GenerateRequest, _ string, source []byte, mime string, _ func(context.Context) (string, error)) (ImageResult, error) {
-		result, err := adapter.Edit(ctx, key, byokprovider.Options{Prompt: req.Prompt}, byokprovider.Image{Bytes: source, MIME: mime})
+		result, err := adapter.Edit(ctx, key, byokprovider.Options{Prompt: req.Prompt, EditMask: req.EditMask, EditReferences: req.EditReferences}, byokprovider.Image{Bytes: source, MIME: mime})
 		return ImageResult{ImageBytes: result.Bytes, MIMEType: result.MIME}, err
 	}
 }

@@ -149,7 +149,12 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 	}()
 
 	// 2. State machine
-	if job.ExecutionPhase == "reserved" {
+	resuming := job.ExecutionPhase == "edit_polling"
+	if resuming || job.ExecutionPhase == "reserved" {
+		if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= 24*time.Hour) {
+			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "provider_outcome_unknown", "Cannot recover the original GPTi2 edit.")
+			return err
+		}
 		req, err := prepareImageRequest(ctx, w.service, job)
 		if err == nil && job.paid != nil {
 			err = w.preparePaidDispatch(ctx, job, &req)
@@ -162,13 +167,39 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, failure.Code, failure.Message)
 			return finishErr
 		}
-		// CAS transition: reserved -> dispatching trước khi gọi provider
-		claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
-		if err != nil {
-			return fmt.Errorf("failed to transition to dispatching: %w", err)
+		checkpointed := resuming
+		if resuming {
+			req.ResumeEditID = job.ProviderJobID
+		} else {
+			// CAS transition: reserved -> dispatching trước khi gọi provider
+			claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
+			if err != nil {
+				return fmt.Errorf("failed to transition to dispatching: %w", err)
+			}
+			if !claimed {
+				return errors.New("lease token fencing rejected transition to dispatching")
+			}
 		}
-		if !claimed {
-			return errors.New("lease token fencing rejected transition to dispatching")
+		if job.Kind == JobKindEdit && !resuming {
+			req.SaveEditID = func(id string) error {
+				// Keep the receipt even when shutdown cancels the worker mid-response.
+				saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+				defer cancel()
+				var err error
+				for attempt := 0; attempt < 3; attempt++ {
+					err = w.repo.SaveEditID(saveCtx, job.ID, leaseToken, id)
+					if err == nil {
+						checkpointed = true
+						return nil
+					}
+					select {
+					case <-saveCtx.Done():
+						return err
+					case <-time.After(250 * time.Millisecond):
+					}
+				}
+				return err
+			}
 		}
 
 		// Gọi Executor với deadline độc lập (210s, bọc ngoài provider timeout 180s)
@@ -189,6 +220,18 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		}
 
 		if execErr != nil {
+			// A saved provider ID is recoverable after this lease expires. The
+			// next worker enters edit_polling and may only GET the original job.
+			var failure *ClassifiedError
+			if checkpointed && (execCtx.Err() != nil || (errors.As(execErr, &failure) &&
+				(failure.Code == "provider_outcome_unknown" || failure.Code == "source_image_unavailable"))) {
+				cancelHeartbeat()
+				// Let a fresh worker resume soon, even on graceful shutdown.
+				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				defer cancel()
+				_, _ = w.repo.RenewJobLease(releaseCtx, job.ID, leaseToken, 10*time.Second)
+				return nil
+			}
 			if private {
 				// Execution-time failures are sanitized before storage.
 				// Finalize as terminal; ambiguous outcomes are not enqueued again.
@@ -306,6 +349,17 @@ func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, erro
 	return w.executePreparedJob(ctx, job, req)
 }
 
+func editPrompt(prompt string, region *EditRegion) string {
+	prompt += "\n\nBlend changes naturally into the original image. Match scale, perspective, lighting, shadows and texture unless explicitly changed. Preserve unrelated text and layout."
+	if region != nil {
+		prompt += " Only selected pixels will be kept. Complete transitions inside each selection. Continue contours exactly where they cross the boundary, with no cut lines or halos. For body parts, match the existing pose, joint position and width, continuing skin or fur seamlessly."
+	}
+	if region != nil && region.Composition != nil {
+		prompt += " Preserve each reference subject's distinctive features while adapting its angle and lighting to the base image. Omit reference backgrounds unless requested."
+	}
+	return prompt
+}
+
 func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
 	if job.paid != nil && req.OnAccepted == nil {
 		return ImageResult{}, safeBYOKFailure("provider_unavailable")
@@ -329,10 +383,13 @@ func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req Genera
 		return w.executor.Execute(ctx, req, job.ProviderRequestKey)
 	}
 	editor, ok := w.executor.(EditExecutor)
+	if job.ProviderMode == "local" {
+		return ImageResult{}, safeBYOKFailure("invalid_request")
+	}
 	if w.service == nil || (!private && !ok) {
 		return ImageResult{}, &ClassifiedError{Code: "provider_unavailable", Message: "Image editing is currently unavailable."}
 	}
-	asset, data, err := w.service.GetAssetData(ctx, "", job.SourceAssetID)
+	asset, data, err := w.loadEditAsset(ctx, job.SourceAssetID)
 	if err != nil || asset.ProjectID != job.ProjectID {
 		return ImageResult{}, &ClassifiedError{Code: "source_image_unavailable", Message: "The source image could not be loaded."}
 	}
@@ -343,10 +400,19 @@ func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req Genera
 	if err != nil {
 		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image is invalid."}
 	}
-	if private {
-		return w.service.executeBYOK(ctx, job, req, validated.Bytes, validated.MIME)
+	send := func(request GenerateRequest, data []byte, mime string) (ImageResult, error) {
+		if job.paid == nil {
+			request.Prompt = editPrompt(request.Prompt, job.Region)
+		}
+		if private {
+			return w.service.executeBYOK(ctx, job, request, data, mime)
+		}
+		return editor.Edit(ctx, request, job.ProviderRequestKey, data, mime)
 	}
-	return editor.Edit(ctx, req, job.ProviderRequestKey, validated.Bytes, validated.MIME)
+	if job.Region == nil {
+		return send(req, validated.Bytes, validated.MIME)
+	}
+	return w.editRegion(ctx, job, req, validated, send)
 }
 
 func (w *JobWorker) reconcileJobs(ctx context.Context) {

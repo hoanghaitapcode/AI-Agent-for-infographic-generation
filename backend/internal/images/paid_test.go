@@ -200,6 +200,26 @@ func TestIntegrationPaidImages(t *testing.T) {
 		t.Fatalf("latest response: %s", rec.Body.String())
 	}
 	check(latest.Job, "awaiting_cost", 110, -1)
+	// A quote covers the exact selection and every input image. Replaying the
+	// accepted request must not create another hold or provider job.
+	testkit.Fund(t, pool, owner, 170)
+	exec.missingCost = false
+	area := &images.EditRegion{Right: 5000, Bottom: 5000, Composition: &images.Composition{
+		Mode: "references", AssetIDs: []string{*waiting.ResultAssetID}, RegionNumbers: []int{1},
+	}}
+	composite := map[string]any{"sourceAssetId": *genResult.ResultAssetID, "prompt": "Apply reference", "region": area}
+	composite["quoteToken"] = quote("edit", composite)
+	composite["idempotencyKey"] = "paid-composition"
+	area.Right++
+	post("edit", composite, 409)
+	area.Right--
+	area.Composition.AssetIDs[0] = *genResult.ResultAssetID
+	post("edit", composite, 409)
+	area.Composition.AssetIDs[0] = *waiting.ResultAssetID
+	composed := post("edit", composite, 202)
+	check(composed, "held", 170, -1)
+	check(run(composed.ID), "captured", 170, 40)
+	check(post("edit", composite, 202), "captured", 170, 40)
 	// Requests entering the service outside the web handlers retain their
 	// existing behavior even when the owner's entire wallet is held.
 	var projID, artID, versionID pgtype.UUID
@@ -218,7 +238,7 @@ func TestIntegrationPaidImages(t *testing.T) {
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM image_usage WHERE job_id=$1 OR job_id=$2", internalGen.ID, internalEdit.ID).Scan(&holds); err != nil || holds != 0 {
 		t.Fatalf("internal jobs charged: %d, %v", holds, err)
 	}
-	if exec.calls != 4 {
+	if exec.calls != 5 {
 		t.Fatalf("provider received %d jobs", exec.calls)
 	}
 }

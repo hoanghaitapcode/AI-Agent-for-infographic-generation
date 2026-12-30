@@ -21,6 +21,7 @@ import (
 type Handler struct {
 	studio        studioContent
 	DisableStyles bool
+	EditDefaults  *EditDefaults
 	service       *Service
 }
 
@@ -479,6 +480,9 @@ func jobResponse(job *Job) map[string]any {
 		resp["creditCharge"] = job.CreditCharge
 	}
 	if job.Kind == JobKindEdit {
+		if job.Region != nil {
+			resp["region"] = job.Region
+		}
 		resp["sourceAssetId"] = job.SourceAssetID
 		if job.SourceVersionID != "" {
 			resp["sourceVersionId"] = job.SourceVersionID
@@ -519,7 +523,13 @@ type CapabilitiesResponse struct {
 	ImageEdit       ImageCapability       `json:"imageEdit"`
 }
 
+type EditDefaults struct {
+	Size    string `json:"size"`
+	Quality string `json:"quality"`
+}
+
 type ImageCapability struct {
+	Defaults      *EditDefaults           `json:"defaults,omitempty"`
 	Styles        []layouts.Style         `json:"styles,omitempty"`
 	Layouts       []layouts.Option        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
@@ -548,6 +558,8 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 			BYOKProviders: h.service.ImageBillingProviders(),
 		},
 		ImageEdit: ImageCapability{
+
+			Defaults:      h.EditDefaults,
 			Available:     h.service.PlatformEditAvailable(),
 			ProviderMode:  mode,
 			BYOKProviders: h.service.ImageEditBillingProviders(),

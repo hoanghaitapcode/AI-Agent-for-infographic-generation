@@ -363,6 +363,16 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	}
 
 	imageHandler := images.NewHandler(imageService)
+	if cfg.ImageProviderMode == config.ProviderModeReal && (cfg.GPTI2Model == "" || cfg.GPTI2Model == "gpt-image-2") {
+		size, quality := cfg.GPTI2Size, cfg.GPTI2Quality
+		if size == "" {
+			size = "1024x1024"
+		}
+		if quality == "" {
+			quality = "low"
+		}
+		imageHandler.EditDefaults = &images.EditDefaults{Size: size, Quality: quality}
+	}
 	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
 	if adapters.Billing != nil {
 		router.Post("/api/payments/sepay/ipn", adapters.Billing.IPN)

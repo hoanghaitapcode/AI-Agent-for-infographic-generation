@@ -6,10 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -18,16 +24,18 @@ import (
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/imagebilling"
+	"infocraft.local/api/internal/images/provider"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/projects"
 	"infocraft.local/api/internal/testutil"
 )
 
 type editCall struct {
-	prompt string
-	key    string
-	source []byte
-	mime   string
+	references [][]byte
+	prompt     string
+	key        string
+	source     []byte
+	mime       string
 }
 
 type recordingImageEditor struct {
@@ -40,7 +48,7 @@ func (e *recordingImageEditor) Execute(context.Context, images.GenerateRequest, 
 }
 
 func (e *recordingImageEditor) Edit(_ context.Context, req images.GenerateRequest, key string, source []byte, mime string) (images.ImageResult, error) {
-	e.calls = append(e.calls, editCall{prompt: req.Prompt, key: key, source: bytes.Clone(source), mime: mime})
+	e.calls = append(e.calls, editCall{references: req.EditReferences, prompt: req.Prompt, key: key, source: bytes.Clone(source), mime: mime})
 	return images.ImageResult{ProviderJobID: "provider-edit-" + key, ImageBytes: e.result, MIMEType: "image/png"}, nil
 }
 
@@ -99,6 +107,75 @@ func editTestUpload(t *testing.T, service *images.Service, owner, project pgtype
 	return asset.ID
 }
 
+func TestGPTi2EditResumeAfterInterruptedPoll(t *testing.T) {
+	ctx := context.Background()
+	firstCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	owner := editTestUUID(t, "10000000-0000-0000-0000-000000000001")
+	project := editTestUUID(t, "20000000-0000-0000-0000-000000000001")
+	artifact := editTestUUID(t, "30000000-0000-0000-0000-000000000001")
+	repo := images.NewMemoryRepository()
+	repo.SetProjectOwner(project.String(), owner.String())
+	repo.SetDocument(project.String(), artifact.String(), []byte(`{"revision":1,"elements":[]}`))
+	var posts, gets atomic.Int32
+	result := createValidPNG(64, 64)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/images/jobs/edits":
+			posts.Add(1)
+			if r.Header.Get("Idempotency-Key") == "" || !strings.Contains(r.FormValue("prompt"), "input image 2 only for region 2") || len(r.MultipartForm.File["image[]"]) != 2 {
+				t.Error("invalid async reference request")
+			}
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"id":"job_original","status":"queued"}`))
+		case "GET /v1/images/jobs/job_original":
+			if gets.Add(1) == 1 {
+				stop()
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"status": "succeeded", "data": []map[string]string{{"b64_json": base64.StdEncoding.EncodeToString(result)}}})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	adapter := provider.NewGPTi2Adapter(provider.Config{BaseURL: server.URL + "/v1", APIKey: "fixture", Quality: "low"})
+	store := images.NewFileStore(t.TempDir(), "/api/v1/assets/")
+	service := images.NewService(store, adapter, repo)
+	service.SetProviderMode("real")
+	newWorker := func() *images.JobWorker {
+		return images.NewJobWorker(service, repo, adapter, store, images.NewFileStagingStore(t.TempDir()), images.DefaultWorkerConfig())
+	}
+	worker := newWorker()
+	router := editTestRouter(service)
+	path := "/projects/" + project.String() + "/artifacts/" + artifact.String() + "/images/edit"
+	base := editTestUpload(t, service, owner, project, result)
+	ref := editTestUpload(t, service, owner, project, createValidPNG(32, 32))
+	region := images.EditRegion{Right: 4000, Bottom: 4000, Additional: []images.EditRegion{{Left: 5000, Top: 5000, Right: 10000, Bottom: 10000}},
+		Composition: &images.Composition{Mode: "references", AssetIDs: []string{ref}, RegionNumbers: []int{2}}}
+	body := map[string]any{"sourceAssetId": base, "prompt": "apply logo", "region": region, "idempotencyKey": "one-edit"}
+	j := editTestJob(t, editTestRequest(t, router, owner, http.MethodPost, path, body, 202))
+	if ok, err := worker.ProcessOne(firstCtx); !ok || err != nil {
+		t.Fatal(err)
+	}
+	row, _ := repo.GetJobByID(ctx, j.ID)
+	if row.ExecutionPhase != "edit_polling" || row.ProviderJobID != "job_original" || row.Status != "running" {
+		t.Fatalf("missing checkpoint: %+v", row)
+	}
+	expired := time.Now().Add(-time.Minute)
+	row.LeaseExpiresAt = &expired
+	if n, err := repo.ReconcileJobs(ctx); err != nil || n != 0 {
+		t.Fatal("checkpoint lost on restart")
+	}
+	if ok, err := newWorker().ProcessOne(ctx); !ok || err != nil {
+		t.Fatal(err)
+	}
+	if posts.Load() != 1 || gets.Load() != 2 || row.Status != "succeeded" || row.ResultAssetID == nil {
+		t.Fatalf("posts=%d gets=%d status=%s", posts.Load(), gets.Load(), row.Status)
+	}
+}
+
 func TestStandaloneImageEditHTTP(t *testing.T) {
 	ctx := context.Background()
 	owner := editTestUUID(t, "10000000-0000-0000-0000-000000000001")
@@ -140,13 +217,19 @@ func TestStandaloneImageEditHTTP(t *testing.T) {
 		t.Fatalf("replay returned %s, want %s", replay.ID, job.ID)
 	}
 	editTestRequest(t, router, owner, http.MethodPost, path, input(replacementAsset, "edit-1"), http.StatusConflict)
+	regional := input(sourceAsset, "edit-1")
+	regional["region"] = images.EditRegion{Right: 5000, Bottom: 5000}
+	editTestRequest(t, router, owner, http.MethodPost, path, regional, http.StatusConflict)
+	regional["region"] = images.EditRegion{Right: 10001, Bottom: 5000}
+	editTestRequest(t, router, owner, http.MethodPost, path, regional, http.StatusBadRequest)
 	if len(repo.AllJobs()) != 1 {
 		t.Fatal("replay or changed source created another job")
 	}
 	if processed, err := worker.ProcessOne(ctx); err != nil || !processed {
 		t.Fatalf("process edit: %t, %v", processed, err)
 	}
-	if len(executor.calls) != 1 || !bytes.Equal(executor.calls[0].source, sourceBytes) || executor.calls[0].prompt != prompt ||
+	if len(executor.calls) != 1 || !bytes.Equal(executor.calls[0].source, sourceBytes) ||
+		!strings.HasPrefix(executor.calls[0].prompt, prompt+"\n\nBlend changes naturally") || strings.Contains(executor.calls[0].prompt, "selected pixels") ||
 		executor.calls[0].mime != "image/png" || executor.calls[0].key == "" {
 		t.Fatalf("provider received the wrong edit input: %+v", executor.calls)
 	}
@@ -158,6 +241,95 @@ func TestStandaloneImageEditHTTP(t *testing.T) {
 	if err != nil || !bytes.Equal(result, executor.result) {
 		t.Fatalf("incorrect stored edit result: %v", err)
 	}
+}
+
+func TestReferenceCompositionHTTP(t *testing.T) {
+	ctx := context.Background()
+	owner := editTestUUID(t, "10000000-0000-0000-0000-000000000001")
+	project := editTestUUID(t, "20000000-0000-0000-0000-000000000001")
+	other := editTestUUID(t, "20000000-0000-0000-0000-000000000002")
+	artifact := editTestUUID(t, "30000000-0000-0000-0000-000000000001")
+	repo := images.NewMemoryRepository()
+	repo.SetProjectOwner(project.String(), owner.String())
+	repo.SetProjectOwner(other.String(), owner.String())
+	repo.SetDocument(project.String(), artifact.String(), []byte(`{"revision":1,"elements":[]}`))
+	store := images.NewFileStore(t.TempDir(), "/api/v1/assets/")
+	svc := images.NewService(store, nil, repo)
+	svc.SetProviderMode("mock")
+	editor := &recordingImageEditor{result: createValidPNG(100, 100)}
+	worker := images.NewJobWorker(svc, repo, editor, store, images.NewFileStagingStore(t.TempDir()), images.DefaultWorkerConfig())
+	router := editTestRouter(svc)
+	path := "/projects/" + project.String() + "/artifacts/" + artifact.String() + "/images/edit"
+	solid := func(w, h int, c color.Color) string {
+		im := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(im, im.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
+		var b bytes.Buffer
+		png.Encode(&b, im)
+		return editTestUpload(t, svc, owner, project, b.Bytes())
+	}
+	base := solid(100, 100, color.White)
+	red, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	a, b := solid(20, 10, red), solid(10, 10, blue)
+	foreign := editTestUpload(t, svc, owner, other, createValidPNG(12, 12))
+	comp := &images.Composition{Mode: "references", AssetIDs: []string{a, foreign}}
+	r := images.EditRegion{Right: 4000, Bottom: 4000, Composition: comp, Additional: []images.EditRegion{{Left: 6000, Top: 6000, Right: 10000, Bottom: 10000, Shape: "circle"}}}
+	req := map[string]any{"sourceAssetId": base, "region": r, "idempotencyKey": "compose", "prompt": "apply references"}
+	editTestRequest(t, router, owner, http.MethodPost, path, req, 404)
+	comp.AssetIDs = []string{a}
+	editTestRequest(t, router, owner, http.MethodPost, path, req, 400)
+	comp.AssetIDs = []string{a, b}
+	for _, old := range []string{"direct", "ai"} {
+		comp.Mode = old
+		editTestRequest(t, router, owner, http.MethodPost, path, req, 400)
+	}
+	comp.Mode = "references"
+	run := func() []byte {
+		j := editTestJob(t, editTestRequest(t, router, owner, http.MethodPost, path, req, 202))
+		if ok, e := worker.ProcessOne(ctx); !ok || e != nil {
+			t.Fatal(e)
+		}
+		done := editTestJob(t, editTestRequest(t, router, owner, http.MethodGet, "/jobs/"+j.ID, nil, 200))
+		if done.ResultAssetID == nil {
+			t.Fatalf("job failed %+v", done)
+		}
+		_, data, e := svc.GetAssetData(ctx, owner.String(), *done.ResultAssetID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return data
+	}
+	run()
+	if len(editor.calls) != 1 {
+		t.Fatal("expected one paid edit")
+	}
+	call := editor.calls[0]
+	if len(call.references) != 2 || !strings.Contains(call.prompt, "input image 3 only for region 2") ||
+		!strings.Contains(call.prompt, "Continue contours") || !strings.Contains(call.prompt, "reference subject's distinctive features") {
+		t.Fatal("missing assignment")
+	}
+	for i, id := range []string{base, a, b} {
+		_, data, e := svc.GetAssetData(ctx, owner.String(), id)
+		if e != nil || !bytes.Equal(data, [][]byte{call.source, call.references[0], call.references[1]}[i]) {
+			t.Fatalf("changed or reordered input %d", i)
+		}
+	}
+	comp.AssetIDs = []string{b, a}
+	editTestRequest(t, router, owner, http.MethodPost, path, req, 409)
+	for _, numbers := range [][]int{{1, 1}, {0, 2}, {1, 3}, {2}} {
+		comp.RegionNumbers = numbers
+		editTestRequest(t, router, owner, http.MethodPost, path, req, 400)
+	}
+	req["idempotencyKey"] = "sparse"
+	comp.AssetIDs = []string{a}
+	comp.RegionNumbers = []int{2}
+	run()
+	if len(editor.calls) != 2 || len(editor.calls[1].references) != 1 ||
+		!strings.Contains(editor.calls[1].prompt, "input image 2 only for region 2") ||
+		strings.Contains(editor.calls[1].prompt, "only for region 1") {
+		t.Fatal("incorrect reference assignment for a subset of regions")
+	}
+	comp.RegionNumbers = []int{1}
+	editTestRequest(t, router, owner, http.MethodPost, path, req, 409)
 }
 
 func testStandaloneImageVersionChain(t *testing.T, pool *pgxpool.Pool) {

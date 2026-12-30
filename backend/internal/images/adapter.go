@@ -5,7 +5,12 @@ import "context"
 // GenerateRequest đại diện cho yêu cầu tạo ảnh từ prompt hoặc ảnh tham chiếu.
 type GenerateRequest struct {
 	// OnAccepted checkpoints a paid submission before polling or downloading.
-	OnAccepted       func(string, *int64) error `json:"-"`
+	OnAccepted func(string, *int64) error `json:"-"`
+	// Only the worker may supply a saved edit ID. A resume must never POST.
+	ResumeEditID     string             `json:"-"`
+	SaveEditID       func(string) error `json:"-"`
+	EditMask         []byte
+	EditReferences   [][]byte
 	Styled           bool
 	Compiled         bool
 	Prompt           string

@@ -79,6 +79,7 @@ export function useCapability(
           const edits = res.imageEdit;
           const imageEdit = typeof edits?.available === "boolean" ? {
             available: edits.available,
+            defaults: edits.defaults,
             byokProviders: Array.isArray(edits.byokProviders) ? edits.byokProviders.filter(isImageProvider) : undefined,
           } : undefined;
           setState((prev) => ({ ...prev, status: "ready", billing: res.billing, providerMode: mode, byokProviders, imageEdit, styles: res.imageGeneration?.styles, layouts: res.imageGeneration?.layouts }));

@@ -34,7 +34,13 @@ function readPricing(value: unknown) {
   const generate = (size: string, quality: ImageQuality) => prices.get(`${size}/${quality}`);
   const base = generate(defaultSize, defaultQuality);
   if (base === undefined || !isVnd(base + editSurchargeVnd)) throw new TypeError("Invalid GPTi2 edit price.");
-  return { expiresAt, generate, edit: base + editSurchargeVnd };
+  const edit = (size = defaultSize, inputCount = 1) => {
+    const tier = generate(size, defaultQuality);
+    if (tier === undefined) return undefined;
+    const price = tier + editSurchargeVnd * inputCount;
+    return isVnd(price) ? price : undefined;
+  };
+  return { expiresAt, generate, edit };
 }
 
 export function useImagePricing(epoch: number | null) {
