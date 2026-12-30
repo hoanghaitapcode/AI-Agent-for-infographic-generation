@@ -99,6 +99,10 @@ func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTrip
 		pause = max(5*time.Second, v.RetryAfter)
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.finishPayment(ctx, tx, c, v, observed) })
+	if err == nil {
+		// Wake subscribers only after the order and ledger transaction commits.
+		s.events.notify(c.id)
+	}
 	return true, pause, err
 }
 
