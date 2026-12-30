@@ -228,7 +228,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		} else if !validQuoteUUID(req.SourceVersionID, &p.SourceVersionID) {
 			return nil, billing.InvalidRequest
 		}
-		input = NormalizedGenerationInput{Kind: JobKindEdit, Region: req.Region, billing: imagebilling.Selection{Source: imagebilling.Platform}, Prompt: req.Prompt, ArtifactID: doc, Selection: req.Selection}
+		input = NormalizedGenerationInput{Kind: JobKindEdit, editPayload: editPayload{Region: req.Region}, billing: imagebilling.Selection{Source: imagebilling.Platform}, Prompt: req.Prompt, ArtifactID: doc, Selection: req.Selection}
 		if err := h.service.resolveEditSource(ctx, p, &input); err != nil {
 			return nil, quoteResourceError(err)
 		}

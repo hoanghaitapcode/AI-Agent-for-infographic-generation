@@ -40,7 +40,7 @@ func TestRegionalEdit(t *testing.T) {
 	for _, shape := range []string{"", "circle", "ellipse", "square", "freehand"} {
 		for _, provider := range []imagebilling.Provider{"", imagebilling.GPTi2, imagebilling.Gemini, imagebilling.OpenAI} {
 			t.Run(shape+"-provider-"+string(provider), func(t *testing.T) {
-				job := &Job{Region: &EditRegion{Left: 5000, Top: 7500, Right: 10000, Bottom: 10000}}
+				job := &Job{editPayload: editPayload{Region: &EditRegion{Left: 5000, Top: 7500, Right: 10000, Bottom: 10000}}}
 				job.billing.Provider = provider
 				job.Region.Shape = shape
 				if shape == "freehand" {
@@ -122,7 +122,7 @@ func TestOneRequestForMultipleRegions(t *testing.T) {
 		t.Fatal("valid regions rejected")
 	}
 	worker := JobWorker{validator: NewImageValidator(DefaultLimits())}
-	job := &Job{Region: r}
+	job := &Job{editPayload: editPayload{Region: r}}
 	job.billing.Provider = imagebilling.OpenAI
 	img := image.NewNRGBA(image.Rect(0, 0, 256, 256))
 	var input, output bytes.Buffer

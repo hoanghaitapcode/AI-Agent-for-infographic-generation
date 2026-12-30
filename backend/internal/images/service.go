@@ -71,37 +71,35 @@ type Job struct {
 	CreditCharge *credits.Charge `json:"creditCharge,omitempty"`
 	paid         *paidExecution
 	layouts.Selection
-	ID                 string      `json:"jobId"`
-	ProjectID          string      `json:"projectId"`
-	DocumentID         string      `json:"artifactId,omitempty"`
-	Kind               string      `json:"kind"`
-	TargetID           string      `json:"targetId,omitempty"`
-	BaseRevision       int64       `json:"baseRevision,omitempty"`
-	Region             *EditRegion `json:"region,omitempty"`
-	SourceAssetID      string      `json:"sourceAssetId,omitempty"`
-	SourceVersionID    string      `json:"sourceVersionId,omitempty"`
-	IdempotencyKey     string      `json:"idempotencyKey"`
-	ProviderJobID      string      `json:"providerJobId"`
-	ProviderMode       string      `json:"providerMode"` // "mock" | "real"
-	Status             string      `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
-	ResultAssetID      *string     `json:"resultAssetId,omitempty"`
-	VersionID          string      `json:"versionId,omitempty"`
-	ErrorMessage       string      `json:"error,omitempty"`
-	Prompt             string      `json:"prompt,omitempty"`
-	CreatedAt          time.Time   `json:"createdAt"`
-	UpdatedAt          time.Time   `json:"updatedAt"`
-	RequestFingerprint string      `json:"requestFingerprint,omitempty"`
-	ExecutionPhase     string      `json:"executionPhase,omitempty"`
-	ProviderRequestKey string      `json:"providerRequestKey,omitempty"`
-	LeaseToken         *string     `json:"leaseToken,omitempty"`
-	LeaseExpiresAt     *time.Time  `json:"leaseExpiresAt,omitempty"`
-	DispatchedAt       *time.Time  `json:"dispatchedAt,omitempty"`
-	StagedResultRef    *string     `json:"stagedResultRef,omitempty"`
-	ErrorCode          *string     `json:"errorCode,omitempty"`
-	Retryable          bool        `json:"retryable,omitempty"`
-	Size               string      `json:"size,omitempty"`
-	Quality            string      `json:"quality,omitempty"`
-	IllustrationOnly   bool        `json:"-"`
+	ID           string `json:"jobId"`
+	ProjectID    string `json:"projectId"`
+	DocumentID   string `json:"artifactId,omitempty"`
+	Kind         string `json:"kind"`
+	TargetID     string `json:"targetId,omitempty"`
+	BaseRevision int64  `json:"baseRevision,omitempty"`
+	editPayload
+	IdempotencyKey     string     `json:"idempotencyKey"`
+	ProviderJobID      string     `json:"providerJobId"`
+	ProviderMode       string     `json:"providerMode"` // "mock" | "real"
+	Status             string     `json:"status"`       // "queued" | "running" | "succeeded" | "failed" | "cancelled"
+	ResultAssetID      *string    `json:"resultAssetId,omitempty"`
+	VersionID          string     `json:"versionId,omitempty"`
+	ErrorMessage       string     `json:"error,omitempty"`
+	Prompt             string     `json:"prompt,omitempty"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	UpdatedAt          time.Time  `json:"updatedAt"`
+	RequestFingerprint string     `json:"requestFingerprint,omitempty"`
+	ExecutionPhase     string     `json:"executionPhase,omitempty"`
+	ProviderRequestKey string     `json:"providerRequestKey,omitempty"`
+	LeaseToken         *string    `json:"leaseToken,omitempty"`
+	LeaseExpiresAt     *time.Time `json:"leaseExpiresAt,omitempty"`
+	DispatchedAt       *time.Time `json:"dispatchedAt,omitempty"`
+	StagedResultRef    *string    `json:"stagedResultRef,omitempty"`
+	ErrorCode          *string    `json:"errorCode,omitempty"`
+	Retryable          bool       `json:"retryable,omitempty"`
+	Size               string     `json:"size,omitempty"`
+	Quality            string     `json:"quality,omitempty"`
+	IllustrationOnly   bool       `json:"-"`
 
 	billing        imagebilling.Selection // intentionally not serialized to API clients
 	billingOwnerID string
@@ -146,13 +144,11 @@ type NormalizedGenerationInput struct {
 	page       *credits.Page
 	paid       *paidExecution
 	layouts.Selection
-	Kind             string
-	ArtifactID       string
-	TargetID         string
-	BaseRevision     int64
-	Region           *EditRegion
-	SourceAssetID    string
-	SourceVersionID  string
+	Kind         string
+	ArtifactID   string
+	TargetID     string
+	BaseRevision int64
+	editPayload
 	Prompt           string
 	IdempotencyKey   string
 	Fingerprint      string
@@ -482,9 +478,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		Kind:               kind,
 		TargetID:           input.TargetID,
 		BaseRevision:       input.BaseRevision,
-		Region:             input.Region,
-		SourceAssetID:      input.SourceAssetID,
-		SourceVersionID:    input.SourceVersionID,
+		editPayload:        input.editPayload,
 		IdempotencyKey:     input.IdempotencyKey,
 		ProviderJobID:      "",
 		ProviderMode:       provider.ProviderMode,
@@ -1320,17 +1314,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		payloadMap["variantId"] = input.VariantID
 	}
 	if kind == JobKindEdit {
-		if input.Region != nil {
-			payloadMap["region"] = input.Region
-		}
-		if input.Region != nil && input.Region.Composition != nil {
-			payloadMap["referenceSourceAssetId"] = input.SourceAssetID
-		} else {
-			payloadMap["sourceAssetId"] = input.SourceAssetID
-		}
-		if input.SourceVersionID != "" {
-			payloadMap["parentVersionId"] = input.SourceVersionID
-		}
+		input.editPayload.writeTo(payloadMap)
 	} else {
 		payloadMap["targetId"] = input.TargetID
 		payloadMap["baseRevision"] = input.BaseRevision
@@ -1406,7 +1390,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	// During a rolling upgrade legacy workers share this queue. A capability
 	// marker lets only reference-aware workers acquire the initial lease.
 	// ClaimJobForWorker replaces it atomically with the usual unique token.
-	if input.Region != nil && input.Region.Composition != nil {
+	if input.hasReferences() {
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET lease_token='references:pending', lease_expires_at=statement_timestamp()+interval '15 minutes' WHERE id=$1 AND execution_phase='reserved'`, jobUUID); err != nil {
 			return nil, fmt.Errorf("reserve reference edit: %w", err)
 		}
@@ -1698,8 +1682,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	var selection layouts.Selection
 	var illustrationOnly bool
 	var promptStr, sizeStr, qualityStr, billingOwnerID string
-	var region *EditRegion
-	var sourceAssetID, sourceVersionID string
+	var edit editPayload
 	var paid *paidExecution
 	var design *generationDesign
 	var billing imagebilling.Selection
@@ -1720,11 +1703,8 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 			ProviderMode     string          `json:"providerMode"`
 			Billing          json.RawMessage `json:"imageBilling"`
 			BillingOwner     string          `json:"imageBillingOwnerId"`
-			ReferenceSource  string          `json:"referenceSourceAssetId"`
-			SourceAsset      string          `json:"sourceAssetId"`
-			Region           *EditRegion     `json:"region"`
-			ParentVersion    string          `json:"parentVersionId"`
-			Design           json.RawMessage `json:"generationDesign"`
+			storedEdit
+			Design json.RawMessage `json:"generationDesign"`
 		}
 		if json.Unmarshal(row.RequestPayload, &payload) == nil {
 			paid = payload.Paid
@@ -1741,12 +1721,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 				providerMode = payload.ProviderMode
 			}
 			if row.Kind == JobKindEdit {
-				region = payload.Region
-				sourceAssetID, sourceVersionID = payload.SourceAsset, payload.ParentVersion
-				// Older workers cannot use the base alone for a paid multi-image job.
-				if region != nil && region.Composition != nil && payload.ReferenceSource != "" {
-					sourceAssetID = payload.ReferenceSource
-				}
+				edit = payload.storedEdit.restore()
 			}
 			if len(payload.Billing) != 0 || payload.BillingOwner != "" {
 				billingOwnerID = payload.BillingOwner
@@ -1810,9 +1785,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		Kind:               row.Kind,
 		TargetID:           row.TargetID.String,
 		BaseRevision:       int64(row.BaseRevision.Int32),
-		SourceAssetID:      sourceAssetID,
-		Region:             region,
-		SourceVersionID:    sourceVersionID,
+		editPayload:        edit,
 		IdempotencyKey:     row.IdempotencyKey,
 		ProviderJobID:      providerJobID,
 		ProviderMode:       providerMode,
