@@ -13,25 +13,40 @@ import (
 	"infocraft.local/api/internal/billing/sepay"
 )
 
-// RunPayments keeps reconciling existing orders even if new top-ups are paused.
+// The due time in PostgreSQL survives lost signals, restarts and other replicas.
+// A buffered hint wakes an idle worker only; it must never interrupt API backoff.
+func (s *Service) wakePayments() {
+	select {
+	case s.paymentWake <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Service) RunPayments(ctx context.Context) {
+	s.runPayments(ctx, nil)
+}
+
+func (s *Service) runPayments(ctx context.Context, transport http.RoundTripper) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	var wake <-chan struct{}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			processed, pause, err := s.checkNextPayment(ctx, nil)
-			if err != nil && ctx.Err() == nil {
-				// Do not log SQL or HTTP errors containing provider data.
-				slog.ErrorContext(ctx, "payment reconciliation unavailable")
-				pause = max(pause, 5*time.Second)
-			} else if !processed {
-				pause = max(pause, time.Second)
-			}
-			timer.Reset(pause)
+		case <-wake:
 		}
+		processed, pause, err := s.checkNextPayment(ctx, transport)
+		wake = nil
+		if err != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "payment reconciliation unavailable")
+			pause = max(pause, 5*time.Second)
+		} else if !processed {
+			wake = s.paymentWake
+			pause = max(pause, time.Second)
+		}
+		timer.Reset(pause)
 	}
 }
 
@@ -40,6 +55,7 @@ type paymentClaim struct {
 	invoice, customer string
 	amount            int64
 	transfer          sepay.Transfer
+	notified          bool
 }
 
 func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTripper) (bool, time.Duration, error) {
@@ -51,12 +67,12 @@ func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTrip
             SELECT id FROM payment_orders
             WHERE environment=$1 AND merchant_id=$2 AND next_check_at<=$3
               AND (lease_until IS NULL OR lease_until<=$3)
-            ORDER BY (qr_notified_at IS NOT NULL AND status='pending') DESC,next_check_at,id FOR UPDATE SKIP LOCKED LIMIT 1
+            ORDER BY (qr_notified_at IS NOT NULL AND status IN ('pending','expired')) DESC,next_check_at,id FOR UPDATE SKIP LOCKED LIMIT 1
         )
         UPDATE payment_orders o SET lease_id=gen_random_uuid(),lease_until=$4
         FROM candidate WHERE o.id=candidate.id
-        RETURNING o.id,lease_id,invoice_number,customer_id,amount_vnd,COALESCE(qr_bank,''),COALESCE(qr_account,''),created_at,expires_at`,
-		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(30*time.Second)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount, &c.transfer.Bank, &c.transfer.Account, &c.transfer.Created, &c.transfer.Expires)
+        RETURNING o.id,lease_id,invoice_number,customer_id,amount_vnd,COALESCE(qr_bank,''),COALESCE(qr_account,''),created_at,expires_at,qr_notified_at IS NOT NULL`,
+		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(30*time.Second)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount, &c.transfer.Bank, &c.transfer.Account, &c.transfer.Created, &c.transfer.Expires, &c.notified)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, 0, nil
 	}
@@ -171,11 +187,12 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		}
 		status = "cancelled"
 	case "pending", "retry":
-		if status == "pending" {
-			switch {
-			case firstPaid != nil && (!timely || !now.Before(deadline)):
+		if status == "pending" || status == "expired" {
+			// A delayed QR webhook says nothing about the bank transfer time.
+			if firstPaid != nil && (!now.Before(deadline) || (c.transfer.Bank == "" && !timely)) {
 				return quarantinePayment(ctx, tx, c.id, "unconfirmed_payment")
-			case !timely && !now.Before(o.expires):
+			}
+			if !timely && !now.Before(o.expires) {
 				status = "expired"
 			}
 		}
@@ -205,13 +222,20 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 			at = deadline
 		}
 		next = &at
+	case (status == "pending" || status == "expired") && notified != nil && now.Before(notified.Add(30*time.Second)):
+		// Never let an empty response overwrite a wake-up received in flight.
+		at := now
+		if c.notified {
+			at = now.Add(2 * time.Second)
+		}
+		if at.After(deadline) {
+			at = deadline
+		}
+		next = &at
 	case status == "pending":
 		at := now.Add(time.Minute)
 		if c.transfer.Bank != "" {
 			at = now.Add(10 * time.Second)
-			if notified != nil && now.Before(notified.Add(30*time.Second)) {
-				at = now.Add(2 * time.Second)
-			}
 		}
 		if !now.Before(o.expires) {
 			at = now.Add(5 * time.Minute)

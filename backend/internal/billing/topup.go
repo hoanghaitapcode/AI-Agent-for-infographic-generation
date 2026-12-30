@@ -151,7 +151,7 @@ func (s *Service) refreshOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	_, err := s.pool.Exec(r.Context(), `UPDATE payment_orders SET next_check_at=$1
+	tag, err := s.pool.Exec(r.Context(), `UPDATE payment_orders SET next_check_at=$1
         WHERE owner_id=$2 AND id=$3 AND environment=$4 AND merchant_id=$5
           AND qr_bank IS NOT NULL AND status='pending' AND expires_at>$1
           AND next_check_at>$1 AND lease_id IS NULL AND attempts=0
@@ -160,6 +160,9 @@ func (s *Service) refreshOrder(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		paymentUnavailable(w)
 		return
+	}
+	if tag.RowsAffected() == 1 {
+		s.wakePayments()
 	}
 	s.getOrder(w, r)
 }

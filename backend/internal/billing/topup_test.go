@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,11 +20,11 @@ const paymentEndpoint = "/api/v1/billing/orders"
 const paymentRequest = `{"idempotencyKey":"` + paymentKey + `","amountVnd":37500}`
 
 func testTopupService() *Service {
-	return &Service{cfg: Config{PaymentConfig: PaymentConfig{
+	return New(nil, Config{PaymentConfig: PaymentConfig{
 		Environment: "sandbox", TopupsEnabled: true, MerchantID: "EXAMPLE_MERCHANT",
 		SecretKey: "infocraft-example-only", IPNSecret: "example-notification-only",
 		ReturnOrigin: "https://app.example.org", MinTopupVND: 10000, MaxTopupVND: 5000000,
-	}}, now: time.Now}
+	}})
 }
 
 func paymentCall(s *Service, owner pgtype.UUID, method, path, body string) *httptest.ResponseRecorder {

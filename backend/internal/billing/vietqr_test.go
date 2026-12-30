@@ -330,3 +330,33 @@ func TestQRFirstWebhookPreservesBackoff(t *testing.T) {
 	*now = next
 	checkQR(t, s, api, true)
 }
+
+func TestQRWebhookDuringLookup(t *testing.T) {
+	s, _, o, now, api := qrFixture(t)
+	*now = o.CreatedAt.Add(10 * time.Second)
+	api.before = func() { notifyQR(t, s, o) }
+	checkQR(t, s, api, true)
+	api.before = nil
+	api.body = bankReceipt(o.Invoice, "2026-01-02 10:04:09")
+	checkQR(t, s, api, true)
+}
+
+func TestQRWebhookAfterExpiry(t *testing.T) {
+	s, _, o, now, api := qrFixture(t)
+	*now = o.ExpiresAt
+	checkQR(t, s, api, true)
+	*now = now.Add(time.Second)
+	notifyQR(t, s, o)
+	notifyQR(t, s, o)
+	if len(s.paymentWake) != 1 {
+		t.Fatal("expected a single buffered wake-up")
+	}
+	checkQR(t, s, api, true)
+	*now = now.Add(2 * time.Second)
+	api.body = bankReceipt(o.Invoice, "2026-01-02 10:18:55")
+	checkQR(t, s, api, true)
+	var credited bool
+	if err := s.pool.QueryRow(t.Context(), "SELECT credited_at IS NOT NULL FROM payment_orders WHERE id=$1", o.ID).Scan(&credited); err != nil || !credited {
+		t.Fatal(credited, err)
+	}
+}

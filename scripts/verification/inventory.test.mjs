@@ -56,6 +56,8 @@ const dbCases = [
   ["billing", "TestQRManualCheckRespectsOwnershipAndCooldown"],
   ["billing", "TestVietQROrderKeepsOriginalDestination"],
   ["billing", "TestQRRecoveryWithoutWebhook"],
+  ["billing", "TestQRWebhookAfterExpiry"],
+  ["billing", "TestQRWebhookDuringLookup"],
   ["billing", "TestQRFirstWebhookPreservesBackoff"],
   ["billing", "TestQRVerificationDeadline"],
   ["billing", "TestQRDelayedSettlement"],
