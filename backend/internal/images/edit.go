@@ -159,6 +159,50 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (region EditRegion) snapshot() *EditRegion {
+	r := region
+	r.Points = append([]RegionPoint(nil), r.Points...)
+	r.Additional = append([]EditRegion(nil), r.Additional...)
+	for i := range r.Additional {
+		r.Additional[i].Points = append([]RegionPoint(nil), r.Additional[i].Points...)
+	}
+	if r.Composition != nil {
+		c := *r.Composition
+		c.AssetIDs = append([]string(nil), c.AssetIDs...)
+		c.RegionNumbers = append([]int(nil), c.RegionNumbers...)
+		r.Composition = &c
+	}
+	return &r
+}
+
+// The replay fingerprint describes the submitted IDs, before resolving a version to an asset.
+func (params EditImageParams) reservationInput(key string, billing imagebilling.Selection) NormalizedGenerationInput {
+	owner, project, artifact := params.OwnerID.String(), params.ProjectID.String(), params.ArtifactID.String()
+	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
+	input := params.input(artifact, billing)
+	input.IdempotencyKey = key
+	if billing.Source == imagebilling.User {
+		input.billingOwnerID = owner
+		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
+	}
+	if params.LayoutID != "" {
+		fields = append(fields, params.LayoutID, params.VariantID)
+	}
+	if params.Region != nil {
+		input.Region = params.Region.snapshot()
+		data, _ := json.Marshal(input.Region)
+		fields = append(fields, "region", string(data))
+	}
+	raw, _ := json.Marshal(fields)
+	fingerprint := sha256.Sum256(raw)
+	// Keep the original platform fingerprint for in-flight edits.
+	input.Fingerprint = hex.EncodeToString(fingerprint[:])
+	if billing.Source == imagebilling.User {
+		input.Fingerprint = generationFingerprintPrefix + input.Fingerprint
+	}
+	return input
+}
+
 // EditImage reserves a standalone edit. The source is fixed in the job so a
 // later selection, document save, or worker restart cannot change it.
 func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, error) {
@@ -187,40 +231,7 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	}
 	// Hash the public request before resolving the source or checking current
 	// provider availability so an accepted edit can always be replayed.
-	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
-	input := params.input(artifact, billing)
-	input.IdempotencyKey = key
-	if billing.Source == imagebilling.User {
-		input.billingOwnerID = owner
-		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
-	}
-	if params.LayoutID != "" {
-		fields = append(fields, params.LayoutID, params.VariantID)
-	}
-	if params.Region != nil {
-		r := *params.Region
-		r.Points = append([]RegionPoint(nil), r.Points...)
-		r.Additional = append([]EditRegion(nil), r.Additional...)
-		for i := range r.Additional {
-			r.Additional[i].Points = append([]RegionPoint(nil), r.Additional[i].Points...)
-		}
-		if r.Composition != nil {
-			c := *r.Composition
-			c.AssetIDs = append([]string(nil), c.AssetIDs...)
-			c.RegionNumbers = append([]int(nil), c.RegionNumbers...)
-			r.Composition = &c
-		}
-		input.Region = &r
-		data, _ := json.Marshal(r)
-		fields = append(fields, "region", string(data))
-	}
-	raw, _ := json.Marshal(fields)
-	fingerprint := sha256.Sum256(raw)
-	// Keep the original platform fingerprint for in-flight edits.
-	input.Fingerprint = hex.EncodeToString(fingerprint[:])
-	if billing.Source == imagebilling.User {
-		input.Fingerprint = generationFingerprintPrefix + input.Fingerprint
-	}
+	input := params.reservationInput(key, billing)
 	if job, err := s.repo.GetJobByIdempotencyKey(ctx, project, key); err == nil {
 		if job.isBYOK() && job.billingOwnerID != owner {
 			return nil, ErrProjectNotFound

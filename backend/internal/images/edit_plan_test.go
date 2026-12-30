@@ -67,3 +67,34 @@ func TestEditQuoteMatchesDispatch(t *testing.T) {
 		t.Fatalf("dispatched prompt, size or references differ from quote: %+v", items[0])
 	}
 }
+
+func TestEditReplayBeforeProviderChecks(t *testing.T) {
+	owner := editTestUUID(t, "10000000-0000-0000-0000-000000000001")
+	project := editTestUUID(t, "20000000-0000-0000-0000-000000000001")
+	artifact := editTestUUID(t, "30000000-0000-0000-0000-000000000001")
+	source := editTestUUID(t, "40000000-0000-0000-0000-000000000001")
+	repo := images.NewMemoryRepository()
+	repo.SetProjectOwner(project.String(), owner.String())
+	repo.SetDocument(project.String(), artifact.String(), nil)
+	svc := images.NewService(nil, nil, repo)
+	params := images.EditImageParams{
+		ProjectID: project, ArtifactID: artifact, OwnerID: owner, SourceAssetID: source,
+		Region: &images.EditRegion{Right: 5000, Bottom: 5000}, IdempotencyKey: "legacy-edit", Prompt: "Recolor",
+	}
+	// Captured before the refactor. No source or provider is needed for a replay.
+	existing := &images.Job{ID: "original", ProjectID: project.String(), DocumentID: artifact.String(),
+		Kind: images.JobKindEdit, IdempotencyKey: params.IdempotencyKey,
+		RequestFingerprint: "44255f919aca8916f233f9e76c36f330d9a0f742b3d34391e84d765cdbf686fe",
+	}
+	if err := repo.SaveJob(t.Context(), existing); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.EditImage(t.Context(), params)
+	if err != nil || got.ID != existing.ID {
+		t.Fatalf("legacy edit did not replay: %v %v", got, err)
+	}
+	params.Region.Right++
+	if _, err := svc.EditImage(t.Context(), params); !errors.Is(err, images.ErrIdempotencyConflict) {
+		t.Fatalf("changed selection must conflict before dispatch: %v", err)
+	}
+}
