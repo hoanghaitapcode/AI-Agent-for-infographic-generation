@@ -14,6 +14,13 @@ import (
 	"infocraft.local/api/internal/images/imagebilling"
 )
 
+const (
+	regionCoordinateScale = 10_000
+	minFreehandPoints     = 3
+	maxFreehandPoints     = 512
+	maxAdditionalRegions  = 7
+)
+
 // Coordinates are ten-thousandths of the displayed source, independent of zoom.
 type RegionPoint struct {
 	X int `json:"x"`
@@ -35,10 +42,11 @@ func (r *EditRegion) valid() bool {
 	if r == nil {
 		return true
 	}
-	if !(0 <= r.Left && r.Left < r.Right && r.Right <= 10000 && 0 <= r.Top && r.Top < r.Bottom && r.Bottom <= 10000) {
+	if !(0 <= r.Left && r.Left < r.Right && r.Right <= regionCoordinateScale &&
+		0 <= r.Top && r.Top < r.Bottom && r.Bottom <= regionCoordinateScale) {
 		return false
 	}
-	if !r.validComposition() || len(r.Additional) > 7 {
+	if !r.validComposition() || len(r.Additional) > maxAdditionalRegions {
 		return false
 	}
 	for _, part := range r.Additional {
@@ -50,10 +58,10 @@ func (r *EditRegion) valid() bool {
 	case "", "rectangle", "square", "circle", "ellipse":
 		return len(r.Points) == 0
 	case "freehand":
-		if len(r.Points) < 3 || len(r.Points) > 512 {
+		if len(r.Points) < minFreehandPoints || len(r.Points) > maxFreehandPoints {
 			return false
 		}
-		left, top, right, bottom := 10000, 10000, 0, 0
+		left, top, right, bottom := regionCoordinateScale, regionCoordinateScale, 0, 0
 		for _, p := range r.Points {
 			if p.X < r.Left || p.X > r.Right || p.Y < r.Top || p.Y > r.Bottom {
 				return false
@@ -66,7 +74,11 @@ func (r *EditRegion) valid() bool {
 }
 
 func (r EditRegion) pixels(w, h int) image.Rectangle {
-	return image.Rect(r.Left*w/10000, r.Top*h/10000, (r.Right*w+9999)/10000, (r.Bottom*h+9999)/10000)
+	const roundUp = regionCoordinateScale - 1
+	return image.Rect(
+		r.Left*w/regionCoordinateScale, r.Top*h/regionCoordinateScale,
+		(r.Right*w+roundUp)/regionCoordinateScale, (r.Bottom*h+roundUp)/regionCoordinateScale,
+	)
 }
 
 // Rasterize at source resolution. The even-odd rule also handles a lasso
@@ -78,7 +90,7 @@ func (r EditRegion) stencil(bounds, target image.Rectangle) (*image.Alpha, bool)
 	mask := image.NewAlpha(target)
 	anyPixel := false
 	crossings := make([]float64, 0, len(r.Points))
-	w, h := float64(bounds.Dx())/10000, float64(bounds.Dy())/10000
+	w, h := float64(bounds.Dx())/regionCoordinateScale, float64(bounds.Dy())/regionCoordinateScale
 	cx, cy := float64(r.Left+r.Right)*w/2, float64(r.Top+r.Bottom)*h/2
 	rx, ry := float64(r.Right-r.Left)*w/2, float64(r.Bottom-r.Top)*h/2
 	for y := target.Min.Y; y < target.Max.Y; y++ {
@@ -203,7 +215,9 @@ func (p regionPlan) prompt(bounds image.Rectangle, prompt string) string {
 				if i%((len(region.Points)+31)/32) != 0 {
 					continue
 				}
-				fmt.Fprintf(&outline, " (%d,%d)", (p.X*bounds.Dx()/10000-window.Min.X)*frame.Dx()/window.Dx(), (p.Y*bounds.Dy()/10000-window.Min.Y)*frame.Dy()/window.Dy())
+				x := p.X*bounds.Dx()/regionCoordinateScale - window.Min.X
+				y := p.Y*bounds.Dy()/regionCoordinateScale - window.Min.Y
+				fmt.Fprintf(&outline, " (%d,%d)", x*frame.Dx()/window.Dx(), y*frame.Dy()/window.Dy())
 			}
 			shape = outline.String()
 		}
