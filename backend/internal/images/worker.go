@@ -24,21 +24,6 @@ type WorkerConfig struct {
 
 const defaultReconcileInterval = 30 * time.Second
 
-func DefaultWorkerConfig() WorkerConfig {
-	idBytes := make([]byte, 8)
-	_, _ = rand.Read(idBytes)
-	return WorkerConfig{
-		WorkerID:          "worker-" + hex.EncodeToString(idBytes),
-		Concurrency:       1,
-		PollInterval:      500 * time.Millisecond,
-		ReconcileInterval: defaultReconcileInterval,
-		LeaseDuration:     180 * time.Second,
-		RenewInterval:     15 * time.Second,
-		ExecTimeout:       210 * time.Second,
-		RetryWindow:       300 * time.Second,
-	}
-}
-
 // JobWorker quản lý vòng đời thực thi job sinh ảnh nền (durable background execution).
 type JobWorker struct {
 	service   *Service
@@ -55,7 +40,11 @@ type JobWorker struct {
 	wg        sync.WaitGroup
 }
 
-func NewJobWorker(service *Service, repo Repository, executor Executor, store AssetStore, staging StagingStore, cfg WorkerConfig) *JobWorker {
+func DefaultWorkerConfig() WorkerConfig {
+	return WorkerConfig{}.withDefaults()
+}
+
+func (cfg WorkerConfig) withDefaults() WorkerConfig {
 	if cfg.Concurrency <= 0 {
 		cfg.Concurrency = 1
 	}
@@ -82,14 +71,17 @@ func NewJobWorker(service *Service, repo Repository, executor Executor, store As
 		_, _ = rand.Read(idBytes)
 		cfg.WorkerID = "worker-" + hex.EncodeToString(idBytes)
 	}
+	return cfg
+}
 
+func NewJobWorker(service *Service, repo Repository, executor Executor, store AssetStore, staging StagingStore, cfg WorkerConfig) *JobWorker {
 	w := &JobWorker{
 		service:   service,
 		repo:      repo,
 		executor:  executor,
 		store:     store,
 		staging:   staging,
-		cfg:       cfg,
+		cfg:       cfg.withDefaults(),
 		validator: NewImageValidator(DefaultLimits()),
 		trigger:   make(chan struct{}, 100),
 		stopCh:    make(chan struct{}),
