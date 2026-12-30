@@ -152,7 +152,11 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 			return quarantinePayment(ctx, tx, c.id, "order_id_mismatch")
 		}
 		if !o.transaction.Valid {
-			if status != "pending" || (c.transfer.Bank == "" && !timely && !observed.Before(o.expires)) || observed.After(deadline) {
+			// Transfer.Verify checked the bank timestamp against the original
+			// payment window. A delayed lookup may recover an expired QR order.
+			qr := c.transfer.Bank != ""
+			eligible := status == "pending" || (qr && status == "expired")
+			if !eligible || (!qr && !timely && !observed.Before(o.expires)) || observed.After(deadline) {
 				return quarantinePayment(ctx, tx, c.id, "late_payment")
 			}
 			if err = grant(ctx, tx, o.owner, c.id, c.amount); err != nil {
