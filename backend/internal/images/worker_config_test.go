@@ -93,9 +93,10 @@ func TestEditCheckpointRetryAndResumeDeadline(t *testing.T) {
 			t.Fatal(err)
 		}
 		job := &Job{
-			ID: "edit", ProjectID: "project", SourceAssetID: asset.ID, Prompt: "Recolor",
+			ID: "edit", ProjectID: "project", Prompt: "Recolor",
 			Kind: "edit_image", Status: "queued", ExecutionPhase: "reserved",
 		}
+		job.SourceAssetID = asset.ID
 		if err := repo.CreateJob(ctx, job); err != nil {
 			t.Fatal(err)
 		}

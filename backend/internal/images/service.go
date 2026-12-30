@@ -2418,7 +2418,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 
 	// Legacy synchronous execution path (kept for backwards-compatibility when worker is not started)
 	// 6. Claim dispatch CAS: reserved -> dispatching
-	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, "reserved")
+	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, phaseReserved)
 	if claimErr != nil {
 		return job, fmt.Errorf("failed to claim job dispatch: %w", claimErr)
 	}
