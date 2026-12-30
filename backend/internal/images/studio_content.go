@@ -40,15 +40,19 @@ func (s contentSnapshot) respond(w http.ResponseWriter) {
 
 type contentScope struct{ owner, project, artifact string }
 
-func (h *Handler) ContentRoutes(r chi.Router, pool *pgxpool.Pool, editor *GeminiEnhancer, mock bool) {
+// ConfigureStudio initializes the content shared by web requests and billing quotes.
+func (h *Handler) ConfigureStudio(pool *pgxpool.Pool, editor *GeminiEnhancer, mock bool) {
 	h.studio = studioContent{pool, editor, mock, !h.DisableStyles}
+}
+
+func (s studioContent) routes(r chi.Router) {
 	const base = "/projects/{id}/artifacts/{artifactId}/content"
-	r.Get(base, h.studio.handle("read"))
-	r.Post(base+"/plans", h.studio.handle("plans"))
-	r.Post(base+"/analyze", h.studio.handle("analyze"))
-	r.Post(base+"/import", h.studio.handle("import"))
-	r.Put(base, h.studio.handle("save"))
-	r.Post(base+"/approve", h.studio.handle("approve"))
+	r.Get(base, s.handle("read"))
+	r.Post(base+"/plans", s.handle("plans"))
+	r.Post(base+"/analyze", s.handle("analyze"))
+	r.Post(base+"/import", s.handle("import"))
+	r.Put(base, s.handle("save"))
+	r.Post(base+"/approve", s.handle("approve"))
 }
 
 func (s studioContent) load(ctx context.Context, key contentScope) (contentSnapshot, error) {

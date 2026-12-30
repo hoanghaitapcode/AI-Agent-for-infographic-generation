@@ -374,6 +374,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		imageHandler.EditDefaults = &images.EditDefaults{Size: size, Quality: quality}
 	}
 	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
+	imageHandler.ConfigureStudio(pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
 	if adapters.Billing != nil {
 		router.Post("/api/payments/sepay/ipn", adapters.Billing.IPN)
 		router.Post("/api/payments/sepay/webhook", adapters.Billing.Webhook)
@@ -403,22 +404,15 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			r.Use(authenticate)
 		}
 		r.Use(httpapi.RequireUser)
-		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
+		var currentPrices images.CurrentPrices
 		if cfg.ImageProviderMode == config.ProviderModeReal {
 			pricing := adapters.ImagePricing
 			if pricing == nil {
 				pricing = imgprovider.NewGPTi2Pricing(cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality)
 			}
-			r.Get("/images/pricing", func(w http.ResponseWriter, r *http.Request) {
-				prices, err := pricing.Current(r.Context())
-				if err != nil {
-					httpapi.Error(w, http.StatusServiceUnavailable, "pricing_unavailable", "Image pricing is temporarily unavailable.")
-					return
-				}
-				httpapi.JSON(w, http.StatusOK, prices)
-			})
+			currentPrices = pricing.Current
 		}
-		imageHandler.ContentRoutes(r, pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
+		imageHandler.Routes(r, currentPrices)
 		if billingVault != nil && worker != nil {
 			credentials.NewHandler(billingVault).Routes(r)
 		}
@@ -446,20 +440,6 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			adapters.PlanningService.SetBatchStylesEnabled(cfg.BatchStylesEnabled)
 			adapters.PlanningService.Routes(r)
 		}
-		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
-		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
-		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
-		r.Post("/projects/{id}/artifacts/{artifactId}/images/generate", imageHandler.GenerateImageHandler)
-		r.Post("/projects/{id}/artifacts/{artifactId}/images/edit", imageHandler.EditImageHandler)
-		r.Get("/projects/{id}/artifacts/{artifactId}/image-versions", imageHandler.ListImageVersionsHandler)
-		r.Post("/projects/{id}/artifacts/{artifactId}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
-		r.Get("/projects/{id}/artifacts/{artifactId}/jobs/latest", imageHandler.LatestArtifactJobHandler)
-		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
-		r.Post("/projects/{id}/images/suggest-layouts", imageHandler.SuggestLayouts)
-		r.Post("/projects/{id}/images/plan-poster", imageHandler.PlanPoster)
-		r.Post("/projects/{id}/images/compose-poster", imageHandler.ComposePoster)
-		r.Post("/projects/{id}/images/suggest-designs", imageHandler.SuggestDesigns)
-		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

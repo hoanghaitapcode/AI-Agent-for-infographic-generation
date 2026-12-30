@@ -21,7 +21,8 @@ func TestIntegrationPreviewBeforeApproval(t *testing.T) {
 	qualityCheck(t, db.QueryRow(t.Context(), "INSERT INTO documents(project_id,revision,spec) VALUES($1,1,$2::jsonb) RETURNING id::text", project, byokDoc).Scan(&artifact))
 	h := NewHandler(nil)
 	r := chi.NewRouter()
-	h.ContentRoutes(r, db, nil, true)
+	h.ConfigureStudio(db, nil, true)
+	h.Routes(r, nil)
 	path := "/projects/" + project + "/artifacts/" + artifact + "/content"
 	call := func(method, extra string, body any, code int, out any) {
 		t.Helper()
@@ -94,7 +95,8 @@ func TestIntegrationPreviewBeforeApproval(t *testing.T) {
 	}
 
 	r = chi.NewRouter()
-	h.ContentRoutes(r, db, nil, false)
+	h.ConfigureStudio(db, nil, false)
+	h.Routes(r, nil)
 	raw := "Kỹ sư phần mềm\n\nCông cụ:\n- Git\n- Docker\n\nMôi trường:\n- Startup"
 	request := map[string]any{"version": snap.Version, "input": contentInput{Prompt: raw, Language: "vi", Audience: "Sinh viên", Goal: "Chọn nghề"}}
 	call("POST", "/import", request, 200, &snap)
