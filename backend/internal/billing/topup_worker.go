@@ -50,6 +50,8 @@ func (s *Service) runPayments(ctx context.Context, transport http.RoundTripper) 
 	}
 }
 
+const paymentLeaseDuration = 30 * time.Second
+
 type paymentClaim struct {
 	id, lease         pgtype.UUID
 	invoice, customer string
@@ -60,7 +62,7 @@ type paymentClaim struct {
 
 func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTripper) (bool, time.Duration, error) {
 	// A single statement commits the lease before any network calls. A crashed
-	// worker relinquishes the order automatically after 30 seconds.
+	// worker relinquishes the order automatically when its lease expires.
 	var c paymentClaim
 	now := s.now()
 	err := s.pool.QueryRow(ctx, `WITH candidate AS (
@@ -72,7 +74,7 @@ func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTrip
         UPDATE payment_orders o SET lease_id=gen_random_uuid(),lease_until=$4
         FROM candidate WHERE o.id=candidate.id
         RETURNING o.id,lease_id,invoice_number,customer_id,amount_vnd,COALESCE(qr_bank,''),COALESCE(qr_account,''),created_at,expires_at,qr_notified_at IS NOT NULL`,
-		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(30*time.Second)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount, &c.transfer.Bank, &c.transfer.Account, &c.transfer.Created, &c.transfer.Expires, &c.notified)
+		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(paymentLeaseDuration)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount, &c.transfer.Bank, &c.transfer.Account, &c.transfer.Created, &c.transfer.Expires, &c.notified)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, 0, nil
 	}
@@ -162,7 +164,7 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		firstPaid = notified
 	}
 	timely := firstPaid != nil && firstPaid.Before(o.expires)
-	deadline := o.created.Add(24 * time.Hour)
+	deadline := o.created.Add(paymentVerificationWindow)
 	status := o.status
 	switch v.Status {
 	case "review":
@@ -204,58 +206,19 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		return errors.New("unrecognized payment verification result")
 	}
 
-	var next *time.Time
 	failures := 0
 	result := v.Reason
 	if v.Status == "retry" {
 		failures = o.failures + 1
 		result = "gateway_" + strconv.Itoa(v.HTTPCode)
 	}
-	switch {
-	case failures > 0 && !now.Before(deadline):
-		// An outage alone is not evidence against a settled transfer.
-		// Stop checking paid/cancelled orders without locking their wallets.
-		if status == "pending" || status == "expired" {
-			return quarantinePayment(ctx, tx, c.id, "verification_timeout")
-		}
-	case failures > 0:
-		seconds := []time.Duration{5, 15, 30, 60, 120, 300}
-		delay := max(v.RetryAfter, seconds[min(failures-1, len(seconds)-1)]*time.Second)
-		at := now.Add(delay)
-		if at.After(deadline) {
-			at = deadline
-		}
-		next = &at
-	case (status == "pending" || status == "expired") && notified != nil && now.Before(notified.Add(30*time.Second)):
-		// Never let an empty response overwrite a wake-up received in flight.
-		at := now
-		if c.notified {
-			at = now.Add(2 * time.Second)
-		}
-		if at.After(deadline) {
-			at = deadline
-		}
-		next = &at
-	case status == "pending":
-		at := now.Add(time.Minute)
-		if c.transfer.Bank != "" {
-			at = now.Add(10 * time.Second)
-		}
-		if !now.Before(o.expires) {
-			at = now.Add(5 * time.Minute)
-		}
-		if at.After(o.expires) && now.Before(o.expires) {
-			at = o.expires
-		}
-		if at.After(deadline) {
-			at = deadline
-		}
-		next = &at
-	case now.Before(o.created.Add(time.Hour)):
-		at := o.created.Add(time.Hour)
-		next = &at
-	case now.Before(deadline):
-		next = &deadline
+	next, needsReview := nextPaymentCheck(now, deadline, paymentSchedule{
+		status: status, created: o.created, expires: o.expires,
+		qr: c.transfer.Bank != "", notifiedAt: notified, notifiedAtClaim: c.notified,
+		failures: failures, retryAfter: v.RetryAfter,
+	})
+	if needsReview {
+		return quarantinePayment(ctx, tx, c.id, "verification_timeout")
 	}
 
 	tag, err := tx.Exec(ctx, `UPDATE payment_orders SET status=$3,transaction_id=$4,
