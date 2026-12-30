@@ -2121,14 +2121,11 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return nil, errors.New("targetId is required")
 	}
 
-	idempotencyKey := params.IdempotencyKey
-	if idempotencyKey != "" {
-		trimmed := strings.TrimSpace(idempotencyKey)
-		if trimmed == "" || len(idempotencyKey) > 200 {
-			return nil, errors.New("invalid idempotency key")
-		}
-		idempotencyKey = trimmed
-	} else {
+	idempotencyKey, validKey := normalizeIdempotencyKey(params.IdempotencyKey)
+	if !validKey {
+		return nil, errors.New("invalid idempotency key")
+	}
+	if idempotencyKey == "" {
 		idempotencyKey = newUUID()
 	}
 

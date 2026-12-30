@@ -327,12 +327,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.IdempotencyKey != "" {
-		trimmed := strings.TrimSpace(req.IdempotencyKey)
-		if trimmed == "" || len(req.IdempotencyKey) > 200 {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
-			return
-		}
+	if _, valid := normalizeIdempotencyKey(req.IdempotencyKey); !valid {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+		return
 	}
 
 	ownerID := ownerIDFromContext(r)
