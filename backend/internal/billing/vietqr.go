@@ -87,14 +87,17 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 		// Persist the first delivery in the same update as the wake-up. A retry
 		// must not bypass the bank API's backoff. Even a mismatched amount
 		// should be reconciled so that it can be flagged for manual review.
-		_, err = s.pool.Exec(r.Context(), `UPDATE payment_orders SET qr_notified_at=$1,qr_notification_id=$2,
-            next_check_at=LEAST(next_check_at,$1)
+		tag, err := s.pool.Exec(r.Context(), `UPDATE payment_orders SET qr_notified_at=$1,qr_notification_id=$2,
+            next_check_at=CASE WHEN attempts=0 THEN LEAST(next_check_at,$1) ELSE next_check_at END
             WHERE environment=$3 AND merchant_id=$4 AND invoice_number=$5
               AND upper(qr_bank)=upper($6) AND qr_account=$7 AND qr_notification_id IS NULL
-              AND status='pending'`, now, n.ID, s.cfg.Environment, s.cfg.MerchantID, code, n.Gateway, n.AccountNumber)
+              AND status IN ('pending','expired') AND created_at+interval '24 hours'>$1`, now, n.ID, s.cfg.Environment, s.cfg.MerchantID, code, n.Gateway, n.AccountNumber)
 		if err != nil {
 			paymentUnavailable(w)
 			return
+		}
+		if tag.RowsAffected() == 1 {
+			s.wakePayments()
 		}
 	}
 	httpapi.JSON(w, 200, map[string]bool{"success": true})

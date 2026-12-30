@@ -30,6 +30,17 @@ export function refreshWallet() {
   });
 }
 
+export function updateWalletBalance(balance?: Pick<Account, "available" | "held">) {
+  const { epoch } = sessionIdentity.getSnapshot();
+  if (!balance || !current.data || current.epoch !== epoch) {
+    refreshWallet();
+    return;
+  }
+  // A pre-credit account request must not overwrite the committed snapshot.
+  request?.abort();
+  publish({ epoch, data: { ...current.data, ...balance } });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

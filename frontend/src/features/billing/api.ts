@@ -82,8 +82,12 @@ function readOrder(value: unknown) {
         !/^[a-zA-Z0-9]{2,32}$/.test(bank) || !/^[a-zA-Z0-9]{3,32}$/.test(account)) throw new TypeError("Invalid transfer");
     transfer = { bank, account };
   }
+  const expires = time(o.expiresAt);
+  // Anchor the server's remaining duration to a monotonic local clock.
+  const serverTime = o.serverTime == null ? Date.now() : time(o.serverTime);
+  const deadline = performance.now() + (expires - serverTime);
   return { id, status, invoice, transfer, amount: amount(o.amountVnd), created: time(o.createdAt),
-    credited: o.creditedAt != null && !!time(o.creditedAt), expires: time(o.expiresAt) };
+    credited: o.creditedAt != null && !!time(o.creditedAt), expires, deadline };
 }
 export type Order = ReturnType<typeof readOrder>;
 export function getOrder(id: string, signal: AbortSignal, refresh = false) {
@@ -96,6 +100,54 @@ export function getOrder(id: string, signal: AbortSignal, refresh = false) {
     return order;
   });
 }
+export type OrderEvent = { order: Order; balance?: Pick<Account, "available" | "held"> };
+
+export function streamOrder(id: string, receive: (event: OrderEvent) => void, disconnected: () => void) {
+  if (!uuid.test(id)) throw new TypeError("Invalid order ID");
+  const source = new EventSource(base + "/orders/" + id + "/events");
+  let closed = false;
+  let timeout: ReturnType<typeof setTimeout>;
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timeout);
+    source.close();
+  }
+  function fallback() {
+    if (closed) return;
+    close();
+    disconnected();
+  }
+  function read(event: MessageEvent<string>) {
+    if (closed) return;
+    let update: OrderEvent;
+    try {
+      const message = readJsonObject(JSON.parse(event.data));
+      const order = readOrder(message.order);
+      if (order.id !== id || order.credited !== (event.type === "payment.credited") ||
+          (order.credited && order.status !== "paid" && order.status !== "review")) {
+        throw new TypeError("Unexpected payment event");
+      }
+      update = { order };
+      if (order.status === "paid" && order.credited && message.availableBalance != null && message.heldBalance != null) {
+        update.balance = { available: amount(message.availableBalance), held: amount(message.heldBalance) };
+      }
+    } catch {
+      fallback();
+      return;
+    }
+    clearTimeout(timeout);
+    // The server sends a snapshot every 10s, even behind a separate worker.
+    timeout = setTimeout(fallback, 16000);
+    receive(update);
+  }
+  source.addEventListener("payment.status", read);
+  source.addEventListener("payment.credited", read);
+  source.addEventListener("error", fallback);
+  timeout = setTimeout(fallback, 3000);
+  return close;
+}
+
 function readEntry(value: unknown) {
   const entry = readJsonObject(value);
   const kind = (["grant","hold","capture","release"] as const).find(k => k === entry.kind);

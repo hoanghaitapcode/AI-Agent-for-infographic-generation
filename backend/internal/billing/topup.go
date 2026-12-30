@@ -51,6 +51,7 @@ func (s *Service) PaymentRoutes(r chi.Router) {
 		r.Use(httpapi.RequireUser)
 		r.Get("/billing/orders", s.listOrders)
 		r.Get("/billing/orders/{id}", s.getOrder)
+		r.Get("/billing/orders/{id}/events", s.orderEvents)
 		r.Post("/billing/orders/{id}/refresh", s.refreshOrder)
 		r.Post("/billing/orders", s.createOrder)
 	})
@@ -93,6 +94,7 @@ func paymentBody(w http.ResponseWriter, r *http.Request, max int64, dst any, all
 }
 
 type topupOrder struct {
+	ServerTime time.Time            `json:"serverTime"`
 	ID         pgtype.UUID          `json:"id"`
 	Invoice    string               `json:"invoiceNumber"`
 	Amount     int64                `json:"amountVnd"`
@@ -129,18 +131,27 @@ func (s *Service) getOrder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	o, err := s.ownedOrder(r, id)
+	if err != nil {
+		orderError(w, err)
+		return
+	}
+	o.ServerTime = s.now().UTC()
+	httpapi.JSON(w, 200, o)
+}
+
+func (s *Service) ownedOrder(r *http.Request, id pgtype.UUID) (topupOrder, error) {
 	owner, _ := identity.UserID(r.Context())
-	o, err := scanOrder(s.pool.QueryRow(r.Context(), `SELECT `+orderFields+` FROM payment_orders
+	return scanOrder(s.pool.QueryRow(r.Context(), `SELECT `+orderFields+` FROM payment_orders
         WHERE owner_id=$1 AND id=$2 AND environment=$3 AND merchant_id=$4`, owner, id, s.cfg.Environment, s.cfg.MerchantID))
+}
+
+func orderError(w http.ResponseWriter, err error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpapi.Error(w, 404, "not_found", "Order not found.")
 		return
 	}
-	if err != nil {
-		paymentUnavailable(w)
-		return
-	}
-	httpapi.JSON(w, 200, o)
+	paymentUnavailable(w)
 }
 
 // A manual refresh schedules at most one early verification. Neither the
@@ -151,7 +162,7 @@ func (s *Service) refreshOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := identity.UserID(r.Context())
-	_, err := s.pool.Exec(r.Context(), `UPDATE payment_orders SET next_check_at=$1
+	tag, err := s.pool.Exec(r.Context(), `UPDATE payment_orders SET next_check_at=$1
         WHERE owner_id=$2 AND id=$3 AND environment=$4 AND merchant_id=$5
           AND qr_bank IS NOT NULL AND status='pending' AND expires_at>$1
           AND next_check_at>$1 AND lease_id IS NULL AND attempts=0
@@ -160,6 +171,9 @@ func (s *Service) refreshOrder(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		paymentUnavailable(w)
 		return
+	}
+	if tag.RowsAffected() == 1 {
+		s.wakePayments()
 	}
 	s.getOrder(w, r)
 }
@@ -200,6 +214,7 @@ func (s *Service) listOrders(w http.ResponseWriter, r *http.Request) {
 			paymentUnavailable(w)
 			return
 		}
+		o.ServerTime = s.now().UTC()
 		items = append(items, o)
 	}
 	if rows.Err() != nil {
@@ -302,5 +317,6 @@ func (s *Service) createOrder(w http.ResponseWriter, r *http.Request) {
 		form := c.Checkout(o.ID.String(), o.Invoice, o.customer, o.Amount)
 		checkout = &form
 	}
+	o.ServerTime = s.now().UTC()
 	httpapi.JSON(w, status, map[string]any{"order": o, "checkout": checkout})
 }

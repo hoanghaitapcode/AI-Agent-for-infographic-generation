@@ -24,13 +24,15 @@ type Config struct {
 	LookupCost           func(context.Context, string) (*int64, error)
 }
 type Service struct {
-	pool *pgxpool.Pool
-	cfg  Config
-	now  func() time.Time
+	events      *orderHub
+	paymentWake chan struct{}
+	pool        *pgxpool.Pool
+	cfg         Config
+	now         func() time.Time
 }
 
 func New(pool *pgxpool.Pool, cfg Config) *Service {
-	return &Service{pool: pool, cfg: cfg, now: time.Now}
+	return &Service{events: newOrderHub(), paymentWake: make(chan struct{}, 1), pool: pool, cfg: cfg, now: time.Now}
 }
 func (s *Service) Enabled() bool { return s != nil }
 
