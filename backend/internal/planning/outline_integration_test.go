@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -127,9 +126,6 @@ func seedWorkspaceForOutline(t *testing.T, ctx context.Context, service *Service
 }
 
 func TestIntegrationOutlineLifecycleAndWorker(t *testing.T) {
-	if os.Getenv("TEST_DATABASE_URL") == "" {
-		return
-	}
 	pool := testutil.Database(t)
 	owner := testutil.Owner(t, pool)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
