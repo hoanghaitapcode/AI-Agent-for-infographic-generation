@@ -33,6 +33,7 @@ type EditImageParams struct {
 	ArtifactID      pgtype.UUID
 	SourceAssetID   pgtype.UUID
 	SourceVersionID pgtype.UUID
+	Region          *EditRegion
 	Prompt          string
 	IdempotencyKey  string
 	ImageBilling    *imagebilling.Selection
@@ -40,6 +41,7 @@ type EditImageParams struct {
 
 type editImageRequest struct {
 	layouts.Selection
+	Region          *EditRegion     `json:"region"`
 	SourceAssetID   string          `json:"sourceAssetId"`
 	SourceVersionID string          `json:"sourceVersionId"`
 	Prompt          string          `json:"prompt"`
@@ -73,7 +75,7 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
 		return
 	}
-	params := EditImageParams{Selection: req.Selection, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
+	params := EditImageParams{Selection: req.Selection, Region: req.Region, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
 	if len(req.ImageBilling) > 0 {
 		var billing imagebilling.Selection
 		if err := json.Unmarshal(req.ImageBilling, &billing); err != nil {
@@ -95,7 +97,7 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		httpapi.JSON(w, http.StatusAccepted, jobResponse(job))
 	case errors.Is(err, errInvalidEdit):
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Enter a prompt and a valid request key.")
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Check the prompt, selection and request key.")
 	case errors.Is(err, imagebilling.ErrInvalidSelection):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid image billing selection.")
 	case errors.Is(err, ErrImageCredentialNotFound):
@@ -123,7 +125,7 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 		return nil, err
 	}
 	key := strings.TrimSpace(params.IdempotencyKey)
-	if strings.TrimSpace(params.Prompt) == "" || (params.SourceAssetID.Valid == params.SourceVersionID.Valid) ||
+	if !params.Region.valid() || strings.TrimSpace(params.Prompt) == "" || (params.SourceAssetID.Valid == params.SourceVersionID.Valid) ||
 		(params.IdempotencyKey != "" && (key == "" || len(params.IdempotencyKey) > 200)) {
 		return nil, errInvalidEdit
 	}
@@ -147,6 +149,23 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	}
 	if params.LayoutID != "" {
 		fields = append(fields, params.LayoutID, params.VariantID)
+	}
+	if params.Region != nil {
+		r := *params.Region
+		r.Points = append([]RegionPoint(nil), r.Points...)
+		r.Additional = append([]EditRegion(nil), r.Additional...)
+		for i := range r.Additional {
+			r.Additional[i].Points = append([]RegionPoint(nil), r.Additional[i].Points...)
+		}
+		if r.Composition != nil {
+			c := *r.Composition
+			c.AssetIDs = append([]string(nil), c.AssetIDs...)
+			c.RegionNumbers = append([]int(nil), c.RegionNumbers...)
+			r.Composition = &c
+		}
+		input.Region = &r
+		data, _ := json.Marshal(r)
+		fields = append(fields, "region", string(data))
 	}
 	raw, _ := json.Marshal(fields)
 	fingerprint := sha256.Sum256(raw)
@@ -201,6 +220,23 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	}
 	if asset.SizeBytes > maxEditSourceBytes {
 		return nil, ErrFileTooLarge
+	}
+	if input.Region != nil && input.Region.Composition != nil {
+		for _, id := range input.Region.Composition.AssetIDs {
+			ref, err := s.repo.GetAssetByIDAndOwner(ctx, id, owner)
+			if err != nil {
+				return nil, err
+			}
+			if ref.ProjectID != project {
+				return nil, ErrAssetNotFound
+			}
+			if !isSupportedImageMIME(ref.MIMEType) {
+				return nil, ErrInvalidMediaType
+			}
+			if ref.SizeBytes > maxEditSourceBytes {
+				return nil, ErrFileTooLarge
+			}
+		}
 	}
 	result, err := s.repo.ReserveGeneration(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, input, provider)
 	if err != nil {

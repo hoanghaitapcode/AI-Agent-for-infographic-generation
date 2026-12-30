@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -95,6 +96,36 @@ func (a *OpenAI) Edit(ctx context.Context, key string, opts Options, source Imag
 	}
 	if _, err := part.Write(source.Bytes); err != nil {
 		return Result{}, failure(InvalidRequest)
+	}
+	for i, ref := range opts.EditReferences {
+		mime := imageMIME(ref)
+		if mime == "" {
+			return Result{}, failure(InvalidImage)
+		}
+		ext := "png"
+		if mime == "image/jpeg" {
+			ext = "jpg"
+		}
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="image[]"; filename="reference-%d.%s"`, i+1, ext))
+		header.Set("Content-Type", mime)
+		item, err := writer.CreatePart(header)
+		if err != nil {
+			return Result{}, failure(InvalidRequest)
+		}
+		if _, err = item.Write(ref); err != nil {
+			return Result{}, failure(InvalidRequest)
+		}
+	}
+	if len(opts.EditMask) > 0 {
+		header.Set("Content-Disposition", `form-data; name="mask"; filename="mask.png"`)
+		header.Set("Content-Type", "image/png")
+		mask, err := writer.CreatePart(header)
+		if err != nil {
+			return Result{}, failure(InvalidRequest)
+		}
+		if _, err = mask.Write(opts.EditMask); err != nil {
+			return Result{}, failure(InvalidRequest)
+		}
 	}
 	if err := writer.Close(); err != nil {
 		return Result{}, failure(InvalidRequest)

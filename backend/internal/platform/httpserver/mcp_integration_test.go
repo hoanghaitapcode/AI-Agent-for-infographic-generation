@@ -497,7 +497,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/images/edits" {
+			if r.URL.Path == "/images/jobs/edits" {
 				file, _, err := r.FormFile("image[]")
 				if err != nil {
 					t.Errorf("edit request missing the source image: %v", err)
@@ -508,7 +508,7 @@ func TestMCPPostgreSQLIntegration(t *testing.T) {
 				defer file.Close()
 				source, err := io.ReadAll(file)
 				expectedSource := data
-				if r.FormValue("prompt") == "Đổi màu từ file JPEG đã gửi" {
+				if strings.HasPrefix(r.FormValue("prompt"), "Đổi màu từ file JPEG đã gửi") {
 					expectedSource = jpegImage.Bytes()
 				}
 				if err != nil || !bytes.Equal(source, expectedSource) || !strings.HasPrefix(r.FormValue("prompt"), "Đổi màu") {

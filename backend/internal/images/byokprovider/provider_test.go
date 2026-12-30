@@ -75,8 +75,28 @@ func TestOpenAIGenerateAndEdit(t *testing.T) {
 				return
 			}
 			defer r.MultipartForm.RemoveAll()
+			masks := r.MultipartForm.File["mask"]
+			if len(masks) != 1 || masks[0].Header.Get("Content-Type") != "image/png" || masks[0].Size != int64(len(result)) {
+				t.Error("missing PNG mask")
+			}
 			files := r.MultipartForm.File["image[]"]
-			if len(files) != 1 || r.FormValue("prompt") != prompt || r.FormValue("size") != "1024x1024" || r.FormValue("quality") != "high" || r.FormValue("model") != "test-image-model" || r.FormValue("output_format") != "png" || r.FormValue("n") != "1" {
+			if len(files) == 3 {
+				for i, want := range [][]byte{source, result, source} {
+					f, err := files[i].Open()
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					got, _ := io.ReadAll(f)
+					f.Close()
+					if !bytes.Equal(got, want) {
+						t.Error("incorrect OpenAI input order")
+					}
+				}
+			} else {
+				t.Error("expected three image files")
+			}
+			if len(files) != 3 || r.FormValue("prompt") != prompt || r.FormValue("size") != "1024x1024" || r.FormValue("quality") != "high" || r.FormValue("model") != "test-image-model" || r.FormValue("output_format") != "png" || r.FormValue("n") != "1" {
 				t.Error("unexpected edit form")
 				return
 			}
@@ -107,6 +127,8 @@ func TestOpenAIGenerateAndEdit(t *testing.T) {
 	if err != nil || got.MIME != "image/png" || !bytes.Equal(got.Bytes, result) {
 		t.Fatalf("generate: %v", err)
 	}
+	opts.EditReferences = [][]byte{result, source}
+	opts.EditMask = result
 	got, err = p.Edit(context.Background(), "fake-openai", opts, Image{Bytes: source, MIME: "image/jpeg"})
 	if err != nil || got.MIME != "image/png" || !bytes.Equal(got.Bytes, result) || requests.Load() != 2 {
 		t.Fatalf("edit: %v, calls: %d", err, requests.Load())
@@ -137,12 +159,15 @@ func TestGeminiGenerateAndEdit(t *testing.T) {
 			return
 		}
 		if input.Model != "test-gemini-image" || input.Store == nil || *input.Store ||
-			input.Format.Type != "image" || input.Format.Ratio != "16:9" || input.Format.Size != "2K" || len(input.Input) != int(call) {
+			input.Format.Type != "image" || input.Format.Ratio != "16:9" || input.Format.Size != "2K" || len(input.Input) != 1+3*(int(call)-1) {
 			t.Error("unexpected settings")
 			return
 		}
 		if input.Input[0].Type != "text" || input.Input[0].Text != prompt {
 			t.Error("prompt changed")
+		}
+		if call == 2 && (!bytes.Equal(input.Input[2].Data, result) || !bytes.Equal(input.Input[3].Data, source)) {
+			t.Error("incorrect Gemini references")
 		}
 		if call == 2 && (input.Input[1].Type != "image" || input.Input[1].MIME != "image/png" || !bytes.Equal(input.Input[1].Data, source)) {
 			t.Error("source image changed")
@@ -159,6 +184,7 @@ func TestGeminiGenerateAndEdit(t *testing.T) {
 	if err != nil || got.MIME != "image/jpeg" || !bytes.Equal(got.Bytes, result) {
 		t.Fatalf("generate: %v", err)
 	}
+	opts.EditReferences = [][]byte{result, source}
 	got, err = p.Edit(context.Background(), "fake-gemini", opts, Image{Bytes: source})
 	if err != nil || got.MIME != "image/jpeg" || !bytes.Equal(got.Bytes, result) || requestNumber.Load() != 2 {
 		t.Fatalf("edit: %v, calls: %d", err, requestNumber.Load())

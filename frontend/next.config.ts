@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { installWindowsRouteGuard } from "./dev/windows-routes";
+
+if (process.platform === "win32" && process.env.__NEXT_DEV_SERVER === "1" && process.env.NODE_ENV === "development") {
+  installWindowsRouteGuard(process.cwd());
+}
 
 // Fail fast so a public backend URL never reaches the client bundle or rewrite.
 const legacyPublicApiUrl = process.env.NEXT_PUBLIC_API_URL;

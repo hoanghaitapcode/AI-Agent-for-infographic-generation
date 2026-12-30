@@ -55,7 +55,8 @@ WITH candidate AS (
     FROM jobs
     WHERE status NOT IN ('succeeded', 'failed', 'cancelled')
       AND (
-          (execution_phase = 'reserved' AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at < statement_timestamp()))
+          (execution_phase IN ('reserved','edit_polling') AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at < statement_timestamp()
+              OR (lease_token = 'references:pending' AND request_payload->>'referenceSourceAssetId' IS NOT NULL)))
           OR (execution_phase = 'finalizing' AND staged_result_ref IS NOT NULL AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at < statement_timestamp()))
       )
     ORDER BY created_at ASC
