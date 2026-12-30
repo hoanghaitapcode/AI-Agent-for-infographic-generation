@@ -297,3 +297,36 @@ func TestQRVerificationDeadline(t *testing.T) {
 	*now = deadline.Add(time.Hour)
 	checkQR(t, s, api, false)
 }
+
+func notifyQR(t *testing.T, s *Service, o topupOrder) {
+	t.Helper()
+	ts := s.now().Unix()
+	body := fmt.Sprintf(`{"id":92704,"gateway":"ACB","accountNumber":"00123456","code":%q,"transferType":"in","transferAmount":37500}`, o.Invoice)
+	req := httptest.NewRequest(http.MethodPost, "/api/payments/sepay/webhook", strings.NewReader(body))
+	req.Header.Set("X-SePay-Timestamp", fmt.Sprint(ts))
+	mac := hmac.New(sha256.New, []byte(s.cfg.QR.WebhookSecret))
+	fmt.Fprintf(mac, "%d.%s", ts, body)
+	req.Header.Set("X-SePay-Signature", fmt.Sprintf("sha256=%x", mac.Sum(nil)))
+	w := httptest.NewRecorder()
+	s.Webhook(w, req)
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestQRFirstWebhookPreservesBackoff(t *testing.T) {
+	s, _, o, now, api := qrFixture(t)
+	api.body = ""
+	*now = o.CreatedAt.Add(10 * time.Second)
+	checkQR(t, s, api, true)
+	*now = now.Add(time.Second)
+	notifyQR(t, s, o)
+	notifyQR(t, s, o)
+	var received, next time.Time
+	if err := s.pool.QueryRow(t.Context(), "SELECT qr_notified_at,next_check_at FROM payment_orders WHERE id=$1", o.ID).Scan(&received, &next); err != nil || !received.Equal(*now) || !next.Equal(o.CreatedAt.Add(15*time.Second)) {
+		t.Fatal(received, next, err)
+	}
+	checkQR(t, s, api, false)
+	*now = next
+	checkQR(t, s, api, true)
+}
