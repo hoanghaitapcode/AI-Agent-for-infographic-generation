@@ -498,7 +498,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		CreatedAt:          time.Now(),
 		UpdatedAt:          time.Now(),
 		RequestFingerprint: input.Fingerprint,
-		ExecutionPhase:     "reserved",
+		ExecutionPhase:     phaseReserved,
 		ProviderRequestKey: provReqKey,
 		billing:            input.billing,
 		billingOwnerID:     input.billingOwnerID,
@@ -524,7 +524,7 @@ func (r *MemoryRepository) ClaimDispatch(ctx context.Context, jobID string, expe
 	if job.ExecutionPhase != expectedPhase {
 		return false, nil
 	}
-	job.ExecutionPhase = "dispatching"
+	job.ExecutionPhase = phaseDispatching
 	job.UpdatedAt = time.Now()
 	return true, nil
 }
@@ -562,9 +562,9 @@ func (r *MemoryRepository) ClaimJob(ctx context.Context, workerID string, leaseD
 			continue
 		}
 		claimable := false
-		if (job.ExecutionPhase == "reserved" || job.ExecutionPhase == "edit_polling") && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
+		if (job.ExecutionPhase == phaseReserved || job.ExecutionPhase == phaseEditPolling) && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
 			claimable = true
-		} else if job.ExecutionPhase == "finalizing" && job.StagedResultRef != nil && *job.StagedResultRef != "" && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
+		} else if job.ExecutionPhase == phaseFinalizing && job.StagedResultRef != nil && *job.StagedResultRef != "" && (job.LeaseExpiresAt == nil || job.LeaseExpiresAt.Before(now)) {
 			claimable = true
 		}
 
@@ -613,13 +613,13 @@ func (r *MemoryRepository) TransitionJobToDispatching(ctx context.Context, jobID
 	if job.LeaseToken == nil || *job.LeaseToken != leaseToken {
 		return false, nil
 	}
-	if job.ExecutionPhase != "reserved" {
+	if job.ExecutionPhase != phaseReserved {
 		return false, nil
 	}
 	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
 		return false, nil
 	}
-	job.ExecutionPhase = "dispatching"
+	job.ExecutionPhase = phaseDispatching
 	job.Status = "running"
 	job.DispatchedAt = &now
 	job.UpdatedAt = now
@@ -630,11 +630,11 @@ func (r *MemoryRepository) SaveEditID(ctx context.Context, id, token, providerID
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j := r.jobs[id]
-	if j == nil || j.Kind != JobKindEdit || (j.ExecutionPhase != "dispatching" && !(j.ExecutionPhase == "edit_polling" && j.ProviderJobID == providerID)) || j.LeaseToken == nil ||
+	if j == nil || j.Kind != JobKindEdit || (j.ExecutionPhase != phaseDispatching && !(j.ExecutionPhase == phaseEditPolling && j.ProviderJobID == providerID)) || j.LeaseToken == nil ||
 		*j.LeaseToken != token || j.LeaseExpiresAt == nil || !j.LeaseExpiresAt.After(time.Now()) || providerID == "" {
 		return errors.New("edit checkpoint rejected")
 	}
-	j.ProviderJobID, j.ExecutionPhase, j.UpdatedAt = providerID, "edit_polling", time.Now()
+	j.ProviderJobID, j.ExecutionPhase, j.UpdatedAt = providerID, phaseEditPolling, time.Now()
 	return nil
 }
 
@@ -667,7 +667,7 @@ func (r *MemoryRepository) StageJobResult(ctx context.Context, jobID string, lea
 	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
 		return false, nil
 	}
-	job.ExecutionPhase = "finalizing"
+	job.ExecutionPhase = phaseFinalizing
 	ref := stagedRef
 	job.StagedResultRef = &ref
 	if providerJobID != "" {
@@ -737,7 +737,7 @@ func (r *MemoryRepository) ReconcileJobs(ctx context.Context) (int, error) {
 		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
 			continue
 		}
-		if job.ExecutionPhase == "dispatching" && (job.StagedResultRef == nil || *job.StagedResultRef == "") && (job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now)) {
+		if job.ExecutionPhase == phaseDispatching && (job.StagedResultRef == nil || *job.StagedResultRef == "") && (job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now)) {
 			job.Status = "failed"
 			job.ExecutionPhase = "unknown"
 			code := "provider_outcome_unknown"
@@ -1489,7 +1489,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		TargetID:           pgtype.Text{String: input.TargetID, Valid: kind != JobKindEdit},
 		BaseRevision:       pgtype.Int4{Int32: int32(input.BaseRevision), Valid: kind != JobKindEdit},
 		RequestFingerprint: pgtype.Text{String: input.Fingerprint, Valid: true},
-		ExecutionPhase:     "reserved",
+		ExecutionPhase:     phaseReserved,
 		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
 	})
 	if err != nil {

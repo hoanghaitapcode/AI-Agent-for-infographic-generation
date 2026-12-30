@@ -24,6 +24,23 @@ type WorkerConfig struct {
 
 const defaultReconcileInterval = 30 * time.Second
 
+// These execution phases are persisted in jobs and used to claim work.
+const (
+	phaseReserved    = "reserved"
+	phaseDispatching = "dispatching"
+	phaseEditPolling = "edit_polling"
+	phaseFinalizing  = "finalizing"
+)
+
+const (
+	editResumeMaxAge          = 24 * time.Hour
+	editCheckpointTimeout     = 8 * time.Second
+	editCheckpointMaxAttempts = 3
+	editCheckpointRetryDelay  = 250 * time.Millisecond
+	editLeaseReleaseTimeout   = 3 * time.Second
+	editResumeLeaseDuration   = 10 * time.Second
+)
+
 // JobWorker quản lý vòng đời thực thi job sinh ảnh nền (durable background execution).
 type JobWorker struct {
 	service   *Service
@@ -141,9 +158,9 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 	}()
 
 	// 2. State machine
-	resuming := job.ExecutionPhase == "edit_polling"
-	if resuming || job.ExecutionPhase == "reserved" {
-		if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= 24*time.Hour) {
+	resuming := job.ExecutionPhase == phaseEditPolling
+	if resuming || job.ExecutionPhase == phaseReserved {
+		if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= editResumeMaxAge) {
 			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "provider_outcome_unknown", "Cannot recover the original GPTi2 edit.")
 			return err
 		}
@@ -175,10 +192,10 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		if job.Kind == JobKindEdit && !resuming {
 			req.SaveEditID = func(id string) error {
 				// Keep the receipt even when shutdown cancels the worker mid-response.
-				saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+				saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editCheckpointTimeout)
 				defer cancel()
 				var err error
-				for attempt := 0; attempt < 3; attempt++ {
+				for attempt := 0; attempt < editCheckpointMaxAttempts; attempt++ {
 					err = w.repo.SaveEditID(saveCtx, job.ID, leaseToken, id)
 					if err == nil {
 						checkpointed = true
@@ -187,7 +204,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 					select {
 					case <-saveCtx.Done():
 						return err
-					case <-time.After(250 * time.Millisecond):
+					case <-time.After(editCheckpointRetryDelay):
 					}
 				}
 				return err
@@ -219,9 +236,9 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 				(failure.Code == "provider_outcome_unknown" || failure.Code == "source_image_unavailable"))) {
 				cancelHeartbeat()
 				// Let a fresh worker resume soon, even on graceful shutdown.
-				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editLeaseReleaseTimeout)
 				defer cancel()
-				_, _ = w.repo.RenewJobLease(releaseCtx, job.ID, leaseToken, 10*time.Second)
+				_, _ = w.repo.RenewJobLease(releaseCtx, job.ID, leaseToken, editResumeLeaseDuration)
 				return nil
 			}
 			if private {
@@ -282,12 +299,12 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			return stageDBErr
 		}
 
-		job.ExecutionPhase = "finalizing"
+		job.ExecutionPhase = phaseFinalizing
 		job.StagedResultRef = &receiptStr
 	}
 
 	// 3. Finalizing: có durable receipt -> xuất bản asset và commit succeeded
-	if job.ExecutionPhase == "finalizing" && job.StagedResultRef != nil && *job.StagedResultRef != "" {
+	if job.ExecutionPhase == phaseFinalizing && job.StagedResultRef != nil && *job.StagedResultRef != "" {
 		receipt, parseErr := ParseStagingReceipt(*job.StagedResultRef)
 		if parseErr != nil {
 			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_staging_receipt", parseErr.Error())
