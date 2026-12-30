@@ -165,9 +165,9 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 	deadline := o.created.Add(24 * time.Hour)
 	status := o.status
 	switch v.Status {
-	case "review":
+	case sepay.VerificationReview:
 		return quarantinePayment(ctx, tx, c.id, v.Reason)
-	case "paid":
+	case sepay.VerificationPaid:
 		if o.gatewayID != nil && *o.gatewayID != v.OrderID {
 			return quarantinePayment(ctx, tx, c.id, "order_id_mismatch")
 		}
@@ -185,12 +185,12 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 			status = "paid"
 			o.transaction = txn
 		}
-	case "cancelled":
+	case sepay.VerificationCancelled:
 		if firstPaid != nil || o.transaction.Valid {
 			return quarantinePayment(ctx, tx, c.id, "conflicting_cancellation")
 		}
 		status = "cancelled"
-	case "pending", "retry":
+	case sepay.VerificationPending, sepay.VerificationRetry:
 		if status == "pending" || status == "expired" {
 			// A delayed QR webhook says nothing about the bank transfer time.
 			if firstPaid != nil && (!now.Before(deadline) || (c.transfer.Bank == "" && !timely)) {
@@ -207,7 +207,7 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 	var next *time.Time
 	failures := 0
 	result := v.Reason
-	if v.Status == "retry" {
+	if v.Status == sepay.VerificationRetry {
 		failures = o.failures + 1
 		result = "gateway_" + strconv.Itoa(v.HTTPCode)
 	}
