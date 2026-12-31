@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quá trình quang hợp · InfoCraft</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <button data-icon="menu" aria-label="Mở dự án" id="menu"></button>
+  <div class="brand"><svg viewBox="0 0 34 26" width="34" height="26" aria-hidden="true"><path fill="#205bff" d="M1 13 10 8v10l-9 5zM12 7l9-5v14l-9 5zM23 5l9-4v15l-9 5z"/><path fill="#002de7" d="M12 13l9-6v9l-9 5zM23 11l9-6v11l-9 5z"/></svg>InfoCraft</div>
+  <div class="crumb project">Sinh học 12</div><div class="crumb artifact">Quá trình quang hợp</div>
+  <span id="saved" role="status"></span>
+  <button id="help" data-icon="help" aria-label="Trợ giúp"></button>
+  <button id="account" aria-label="Tài khoản"><span class="face"></span></button>
+</header>
+<main>
+  <h1>Bạn muốn tạo <em>infographic</em> gì?</h1>
+  <section class="composer" aria-label="Nhập nội dung">
+    <div id="suggest">
+      <textarea id="prompt" aria-label="Ý tưởng hoặc nội dung infographic" rows="1" placeholder="Mô tả ý tưởng hoặc nhập nội dung infographic của bạn…"></textarea>
+      <div class="actions">
+        <button data-icon="plus" id="add" popovertarget="choices">Thêm nguồn</button>
+        <div popover id="choices">
+          <button data-icon="text" id="paste">Dán văn bản</button>
+          <button data-icon="upload" id="upload">Tải tài liệu lên</button>
+          <button data-icon="link" id="url">Thêm URL</button>
+        </div>
+        <input hidden type="file" id="files" multiple accept=".pdf,.doc,.docx,.txt,.md,.pptx">
+        <button data-icon="world" id="web" aria-pressed="false">Tìm kiếm web</button>
+        <button id="exact" role="switch" aria-checked="false" aria-describedby="hint">Giữ nguyên nội dung<span class="track" aria-hidden="true"></span></button>
+      </div>
+      <small id="hint" hidden>AI sẽ giữ nguyên câu chữ, số liệu, dấu câu và thứ tự nội dung.</small>
+      <details id="sources" open hidden><summary></summary><div id="list"></div></details>
+    </div>
+    <footer>
+      <button data-icon="tune" id="settings">Tùy chọn nâng cao <span id="count"></span><i data-icon="down"></i></button>
+      <button id="submit" disabled><span>Xem đề xuất</span><i data-icon="arrow"></i></button>
+    </footer>
+  </section>
+  <section id="gallery">
+    <div class="line"><h2>Khám phá infographic</h2><button id="all">Xem tất cả<i data-icon="arrow"></i></button></div>
+    <div id="posters"></div>
+  </section>
+</main>
+<dialog><div class="line"><h2 id="title"></h2><button aria-label="Đóng" data-icon="close" id="close"></button></div><div id="body"></div></dialog>
+</body>
+</html>

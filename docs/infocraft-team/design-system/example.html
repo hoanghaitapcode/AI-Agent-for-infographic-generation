@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ví dụ component · InfoCraft</title>
+    <link rel="stylesheet" href="components.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--ic-page);
+      }
+      main {
+        width: min(540px, 92%);
+        margin: 8vh auto;
+        padding: var(--ic-space-6);
+        background: var(--ic-surface);
+        border-radius: var(--ic-radius-composer);
+        box-shadow: var(--ic-shadow-composer);
+      }
+      h1 {
+        font-size: var(--ic-section);
+        margin: 0 0 20px;
+      }
+      form {
+        display: grid;
+        gap: var(--ic-space-4);
+      }
+    </style>
+  </head>
+  <body class="ic">
+    <main>
+      <h1>Tạo dự án</h1>
+      <form id="project">
+        <label class="ic-field"
+          >Tên dự án<input
+            name="title"
+            class="ic-input"
+            placeholder="Ví dụ: Sinh học 12"
+            required
+        /></label>
+        <label class="ic-switch"
+          >Giữ nguyên nội dung<input type="checkbox" name="exact" role="switch"
+        /></label>
+        <div class="ic-row">
+          <button type="reset" class="ic-button ic-ghost">Đặt lại</button
+          ><button class="ic-button" disabled>Xem thông tin</button>
+        </div>
+      </form>
+      <dialog id="confirm" class="ic-dialog" aria-labelledby="title">
+        <h2 id="title">Thông tin mẫu</h2>
+        <p></p>
+        <form method="dialog"><button class="ic-button">Đóng</button></form>
+      </dialog>
+    </main>
+    <script>
+      const form = document.querySelector("#project"),
+        dialog = document.querySelector("dialog");
+      const submit = form.querySelector("button:disabled");
+      form.oninput = () =>
+        (submit.disabled = !form.elements.title.value.trim());
+      form.onreset = () => (submit.disabled = true);
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        dialog.querySelector("p").textContent =
+          form.elements.title.value +
+          " · " +
+          (form.elements.exact.checked
+            ? "Giữ nguyên nội dung"
+            : "Cho phép biên soạn");
+        dialog.showModal();
+      };
+    </script>
+  </body>
+</html>

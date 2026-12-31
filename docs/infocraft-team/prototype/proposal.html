@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xem đề xuất · Quá trình quang hợp · InfoCraft</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="bridge.js"></script><script defer src="proposal.js"></script>
+<link rel="stylesheet" href="proposal.css"></head>
+<body>
+<header>
+  <button data-icon="menu" aria-label="Trở về đầu vào" id="menu"></button>
+  <div class="brand"><svg viewBox="0 0 34 26" width="34" height="26" aria-hidden="true"><path fill="#205bff" d="M1 13 10 8v10l-9 5zM12 7l9-5v14l-9 5zM23 5l9-4v15l-9 5z"/><path fill="#002de7" d="M12 13l9-6v9l-9 5zM23 11l9-6v11l-9 5z"/></svg>InfoCraft</div>
+  <div class="crumb project">Sinh học 12</div><div class="crumb artifact">Quá trình quang hợp</div>
+  <span id="saved" role="status"></span>
+  <button id="help" data-icon="help" aria-label="Trợ giúp"></button>
+  <button id="account" aria-label="Tài khoản"><span class="face"></span></button>
+<button class="primary" id="create">Tạo infographic <i data-icon="arrow"></i></button>
+<button hidden id="cancelCreate"><span aria-hidden="true"></span>Hủy tạo</button></header>
+<main>
+<section id="editor">
+<div class="bar"><h2>Nội dung</h2><button id="mobilePreview">Xem trước</button><button id="undo" title="Hoàn tác" aria-label="Hoàn tác" data-icon="undo"></button><button id="redo" title="Làm lại" aria-label="Làm lại" data-icon="redo"></button></div>
+<div id="doc"></div>
+</section>
+<section id="preview">
+<div class="bar"><h2>Xem trước</h2><button id="minus" aria-label="Thu nhỏ">−</button><button id="fit" title="Vừa khung">100%</button><button id="plus" aria-label="Phóng to">+</button><button id="full" aria-label="Mở rộng" data-icon="full"></button></div>
+<div id="stage"><div id="frame"><article id="paper"></article></div></div>
+<div id="generating" hidden role="status">
+ <div class="statusPanel">
+  <div class="motionBrand" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h3>Đang tạo infographic</h3>
+  <div id="phase"></div>
+  <div class="activity" aria-hidden="true"></div>
+ </div>
+</div>
+<div id="hintline">Chọn chữ trên bản mẫu để sửa trong phần Nội dung.</div>
+</section>
+<section id="design">
+<div class="bar"><h2>Thiết kế</h2><button id="resetDesign">Đặt lại</button></div>
+<div id="choicesDesign">
+<div class="sectionTitle">Bố cục</div><div id="layouts" class="pick"></div>
+<div id="sub"></div><p id="reason"></p>
+<div class="sectionTitle">Phong cách <button id="browse">Xem tất cả ↗</button></div>
+<div id="looks" class="pick"></div>
+<div class="sectionTitle">Bảng màu</div><div id="palettes" class="pick"></div>
+<div id="settingsDesign"></div>
+<details><summary>Thông số ảnh</summary><div id="output"></div></details>
+</div></section>
+</main>
+<dialog><div class="line"><h2 id="title"></h2><button aria-label="Đóng" data-icon="close" id="close"></button></div><div id="body"></div></dialog>
+</body></html>

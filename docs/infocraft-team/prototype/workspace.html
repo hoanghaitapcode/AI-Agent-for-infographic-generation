@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thành phẩm · Quá trình quang hợp · InfoCraft</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="workspace.js"></script>
+<link rel="stylesheet" href="workspace.css"></head>
+<body>
+<header>
+  <button data-icon="back" title="Trở về đề xuất" aria-label="Trở về đề xuất" id="menu"></button>
+  <div class="brand"><svg viewBox="0 0 34 26" width="34" height="26" aria-hidden="true"><path fill="#205bff" d="M1 13 10 8v10l-9 5zM12 7l9-5v14l-9 5zM23 5l9-4v15l-9 5z"/><path fill="#002de7" d="M12 13l9-6v9l-9 5zM23 11l9-6v11l-9 5z"/></svg>InfoCraft</div>
+  <div class="crumb project">Sinh học 12</div><div class="crumb artifact">Quá trình quang hợp</div>
+<span id="saved" role="status"></span>
+<button id="undo" data-icon="undo" title="Hoàn tác"></button>
+<button id="redo" data-icon="redo" title="Làm lại"></button>
+<button id="show" data-icon="full" title="Xem toàn màn hình"></button>
+<button id="download" class="primary" data-icon="download">Tải xuống</button>
+<span class="face"></span>
+</header>
+<main>
+<nav>
+<button id="pointer" data-icon="pointer" title="Chọn và di chuyển"></button>
+<button id="region" data-icon="region" title="Khoanh vùng chỉnh sửa"></button>
+<button id="text" data-icon="type" title="Thêm chữ"></button>
+<button id="shape" data-icon="shape" title="Thêm hình"></button>
+<button id="photo" data-icon="photo" title="Thêm ảnh hoặc logo"></button><input hidden id="upload" type="file" accept="image/png,image/jpeg,image/webp">
+<button id="layers" data-icon="layers" title="Các lớp"></button>
+<button id="hand" data-icon="hand" title="Di chuyển khung nhìn"></button>
+</nav>
+<section id="desk">
+<div id="viewport"><div id="sheet"><canvas width="1600" height="2000" id="art" aria-label="Infographic Quá trình quang hợp"></canvas><div hidden id="box"></div><textarea hidden id="inline" aria-label="Sửa trực tiếp"></textarea></div></div>
+<div id="guide" hidden role="status"></div><div id="zoom"><button id="less" title="Thu nhỏ">−</button><button id="percent" title="Vừa khung"></button><button id="more" title="Phóng to">+</button><button id="fit" data-icon="fit">Vừa khung</button></div>
+<button id="exit" data-icon="close" title="Thoát chế độ xem"></button>
+</section>
+<aside>
+<div id="kind"></div><section id="history"><div class="line"><h2>Phiên bản</h2><button id="duplicate" data-icon="plus" title="Nhân bản phiên bản hiện tại">Nhân bản</button></div>
+<div id="versions"></div></section>
+<section id="panel"></section>
+</aside>
+</main>
+<dialog><div class="line"><h2 id="title"></h2><button id="close" data-icon="close" title="Đóng"></button></div><div id="body"></div></dialog>
+</body></html>
