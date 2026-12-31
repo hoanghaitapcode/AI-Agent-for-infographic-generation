@@ -12,15 +12,20 @@ import (
 
 func TestStylePersonalBatch(t *testing.T) {
 	b := newPersonalBatch(t, imagebilling.Gemini)
+	b.requestBody["styleId"] = "unknown-style"
+	assertPlanningError(t, b.post(), http.StatusBadRequest, "invalid_request")
 	b.requestBody["styleId"] = "chalkboard"
 	batch := b.decode(b.post(), 202)
 	b.requestBody["styleId"] = "origami"
 	assertPlanningError(t, b.post(), 409, "idempotency_conflict")
-	b.requestBody["styleId"] = "chalkboard"
 	b.service.SetBatchStylesEnabled(false)
+	assertPlanningError(t, b.post(), http.StatusConflict, "idempotency_conflict")
+	b.requestBody["styleId"] = "chalkboard"
 	if b.decode(b.post(), 202).ID != batch.ID {
 		t.Fatal("replay changed batch")
 	}
+	b.requestBody["idempotencyKey"] = newID()
+	assertPlanningError(t, b.post(), http.StatusBadRequest, "invalid_request")
 	b.advance(b.service, batch.ID)
 	b.runOne()
 	b.restart(false, false)

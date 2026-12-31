@@ -50,6 +50,10 @@ func (s *Service) SetBatchBYOKEnabled(enabled bool) { s.batchBYOKEnabled = enabl
 
 func (s *Service) SetBatchStylesEnabled(enabled bool) { s.batchStylesDisabled = !enabled }
 
+func (s *Service) acceptsBatchStyle(styleID string) bool {
+	return styleID == "" || (!s.batchStylesDisabled && layouts.ValidStyle(styleID))
+}
+
 type batchCapability struct {
 	Styles          []layouts.Style         `json:"styles,omitempty"`
 	BYOKProviders   []imagebilling.Provider `json:"byokProviders,omitempty"`
@@ -288,7 +292,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return GenerationBatch{}, err
 	}
-	if (s.batchStylesDisabled && input.StyleID != "") || !layouts.ValidStyle(input.StyleID) {
+	if !s.acceptsBatchStyle(input.StyleID) {
 		return GenerationBatch{}, invalidRequest("Invalid styleId.")
 	}
 	params, err := s.batchCapability().admit(ctx, q, sc.owner, input.ImageBilling)

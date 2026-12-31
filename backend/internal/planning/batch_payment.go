@@ -32,7 +32,7 @@ func (s *Service) PrepareBatchQuote(ctx context.Context, req billing.Request) ([
 	}
 	fields := parseFields(req.Input, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "styleId")
 	input := readBatchInput(&fields)
-	if fields.err != nil || (s.batchStylesDisabled && input.StyleID != "") || !layouts.ValidStyle(input.StyleID) {
+	if fields.err != nil || !s.acceptsBatchStyle(input.StyleID) {
 		return nil, billing.InvalidRequest
 	}
 	if cap := s.batchCapability(); !cap.Enabled || cap.ProviderMode != "real" {
