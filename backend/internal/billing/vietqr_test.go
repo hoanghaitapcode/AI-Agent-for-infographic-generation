@@ -278,10 +278,6 @@ func TestQRVerificationDeadline(t *testing.T) {
 	s, _, o, now, api := qrFixture(t)
 	api.body = "" // bank API unavailable
 	deadline := o.CreatedAt.Add(24 * time.Hour)
-	*now = o.ExpiresAt
-	checkQR(t, s, api, true)
-	*now = deadline.Add(-time.Second)
-	checkQR(t, s, api, true)
 	read := func(status string, at *time.Time) {
 		t.Helper()
 		var got string
@@ -290,6 +286,12 @@ func TestQRVerificationDeadline(t *testing.T) {
 			t.Errorf("got %s %v err=%v, want %s %v", got, next, err, status, at)
 		}
 	}
+	*now = o.ExpiresAt
+	checkQR(t, s, api, true)
+	firstRetry := now.Add(5 * time.Second)
+	read("expired", &firstRetry)
+	*now = deadline.Add(-time.Second)
+	checkQR(t, s, api, true)
 	read("expired", &deadline)
 	*now = deadline.Add(time.Minute)
 	checkQR(t, s, api, true)
@@ -337,6 +339,11 @@ func TestQRWebhookDuringLookup(t *testing.T) {
 	api.before = func() { notifyQR(t, s, o) }
 	checkQR(t, s, api, true)
 	api.before = nil
+	// The in-flight notification wakes one immediate lookup. If it is
+	// still empty, subsequent lookups wait two seconds.
+	checkQR(t, s, api, true)
+	checkQR(t, s, api, false)
+	*now = now.Add(2 * time.Second)
 	api.body = bankReceipt(o.Invoice, "2026-01-02 10:04:09")
 	checkQR(t, s, api, true)
 }

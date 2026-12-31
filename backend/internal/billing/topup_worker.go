@@ -50,6 +50,8 @@ func (s *Service) runPayments(ctx context.Context, transport http.RoundTripper) 
 	}
 }
 
+const paymentLeaseDuration = 30 * time.Second
+
 type paymentClaim struct {
 	id, lease         pgtype.UUID
 	invoice, customer string
@@ -60,8 +62,8 @@ type paymentClaim struct {
 
 func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTripper) (bool, time.Duration, error) {
 	// A single statement commits the lease before any network calls. A crashed
-	// worker relinquishes the order automatically after 30 seconds.
-	var c paymentClaim
+	// worker relinquishes the order automatically when its lease expires.
+	var claim paymentClaim
 	now := s.now()
 	err := s.pool.QueryRow(ctx, `WITH candidate AS (
             SELECT id FROM payment_orders
@@ -72,36 +74,41 @@ func (s *Service) checkNextPayment(ctx context.Context, transport http.RoundTrip
         UPDATE payment_orders o SET lease_id=gen_random_uuid(),lease_until=$4
         FROM candidate WHERE o.id=candidate.id
         RETURNING o.id,lease_id,invoice_number,customer_id,amount_vnd,COALESCE(qr_bank,''),COALESCE(qr_account,''),created_at,expires_at,qr_notified_at IS NOT NULL`,
-		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(30*time.Second)).Scan(&c.id, &c.lease, &c.invoice, &c.customer, &c.amount, &c.transfer.Bank, &c.transfer.Account, &c.transfer.Created, &c.transfer.Expires, &c.notified)
+		s.cfg.Environment, s.cfg.MerchantID, now, now.Add(paymentLeaseDuration)).Scan(
+		&claim.id, &claim.lease, &claim.invoice, &claim.customer, &claim.amount,
+		&claim.transfer.Bank, &claim.transfer.Account, &claim.transfer.Created, &claim.transfer.Expires, &claim.notified,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, 0, nil
 	}
 	if err != nil {
 		return false, 0, err
 	}
-	var v sepay.Verification
+	var verification sepay.Verification
 	pause := time.Duration(0)
-	if c.transfer.Bank != "" {
-		c.transfer.Amount, c.transfer.Code = c.amount, c.invoice
-		v = c.transfer.Verify(ctx, transport, s.cfg.QR.Token)
+	if claim.transfer.Bank != "" {
+		claim.transfer.Amount, claim.transfer.Code = claim.amount, claim.invoice
+		verification = claim.transfer.Verify(ctx, transport, s.cfg.QR.Token)
 		// SePay v2 permits three transaction requests per second.
 		pause = 350 * time.Millisecond
 	} else {
-		v = s.cfg.PaymentConfig.Verify(ctx, transport, c.invoice, c.customer, c.amount)
+		verification = s.cfg.PaymentConfig.Verify(ctx, transport, claim.invoice, claim.customer, claim.amount)
 	}
 	observed := s.now()
-	switch v.HTTPCode {
+	switch verification.HTTPCode {
 	case 400, 401, 403:
-		slog.ErrorContext(ctx, "check SePay merchant configuration", "status", v.HTTPCode)
-		pause = max(5*time.Minute, v.RetryAfter)
-		v.RetryAfter = pause
+		slog.ErrorContext(ctx, "check SePay merchant configuration", "status", verification.HTTPCode)
+		pause = max(5*time.Minute, verification.RetryAfter)
+		verification.RetryAfter = pause
 	case 429:
-		pause = max(5*time.Second, v.RetryAfter)
+		pause = max(5*time.Second, verification.RetryAfter)
 	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.finishPayment(ctx, tx, c, v, observed) })
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.finishPayment(ctx, tx, claim, verification, observed)
+	})
 	if err == nil {
 		// Wake subscribers only after the order and ledger transaction commits.
-		s.events.notify(c.id)
+		s.events.notify(claim.id)
 	}
 	return true, pause, err
 }
@@ -114,21 +121,24 @@ type paymentState struct {
 	failures           int
 }
 
-func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, v sepay.Verification, observed time.Time) error {
+func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, claim paymentClaim, verification sepay.Verification, observed time.Time) error {
 	var txn pgtype.UUID
-	if v.TransactionID != "" {
-		if err := txn.Scan(v.TransactionID); err != nil {
+	if verification.TransactionID != "" {
+		if err := txn.Scan(verification.TransactionID); err != nil {
 			return err
 		}
-		if err := lockProviderTransaction(ctx, tx, v.TransactionID); err != nil {
+		if err := lockProviderTransaction(ctx, tx, verification.TransactionID); err != nil {
 			return err
 		}
 	}
-	var o paymentState
+	var order paymentState
 	var leaseUntil time.Time
 	var notified *time.Time
 	err := tx.QueryRow(ctx, `SELECT owner_id,transaction_id,status,provider_order_id,created_at,expires_at,attempts,lease_until,qr_notified_at
-        FROM payment_orders WHERE id=$1 AND lease_id=$2 FOR UPDATE`, c.id, c.lease).Scan(&o.owner, &o.transaction, &o.status, &o.gatewayID, &o.created, &o.expires, &o.failures, &leaseUntil, &notified)
+        FROM payment_orders WHERE id=$1 AND lease_id=$2 FOR UPDATE`, claim.id, claim.lease).Scan(
+		&order.owner, &order.transaction, &order.status, &order.gatewayID,
+		&order.created, &order.expires, &order.failures, &leaseUntil, &notified,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A newer worker or a reversal invalidated this lease.
 		return nil
@@ -150,53 +160,53 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
             OR order_id IS DISTINCT FROM $1 OR ($2::uuid IS NOT NULL AND transaction_id<>$2)),false)
         OR count(*) FILTER (WHERE notification_type='ORDER_PAID')>1
         OR EXISTS(SELECT 1 FROM payment_orders WHERE transaction_id=$2 AND id<>$1)
-        FROM payment_events WHERE order_id=$1 OR transaction_id=$2`, c.id, txn).Scan(&firstPaid, &conflict)
+        FROM payment_events WHERE order_id=$1 OR transaction_id=$2`, claim.id, txn).Scan(&firstPaid, &conflict)
 	if err != nil {
 		return err
 	}
-	if conflict || (o.gatewayID != nil && v.OrderID != "" && *o.gatewayID != v.OrderID) ||
-		(o.transaction.Valid && txn.Valid && txn != o.transaction) {
-		return quarantinePayment(ctx, tx, c.id, "conflicting_evidence")
+	if conflict || (order.gatewayID != nil && verification.OrderID != "" && *order.gatewayID != verification.OrderID) ||
+		(order.transaction.Valid && txn.Valid && txn != order.transaction) {
+		return quarantinePayment(ctx, tx, claim.id, "conflicting_evidence")
 	}
-	if c.transfer.Bank != "" {
+	if claim.transfer.Bank != "" {
 		firstPaid = notified
 	}
-	timely := firstPaid != nil && firstPaid.Before(o.expires)
-	deadline := o.created.Add(24 * time.Hour)
-	status := o.status
-	switch v.Status {
-	case "review":
-		return quarantinePayment(ctx, tx, c.id, v.Reason)
-	case "paid":
-		if o.gatewayID != nil && *o.gatewayID != v.OrderID {
-			return quarantinePayment(ctx, tx, c.id, "order_id_mismatch")
+	timely := firstPaid != nil && firstPaid.Before(order.expires)
+	deadline := order.created.Add(paymentVerificationWindow)
+	status := order.status
+	switch verification.Status {
+	case sepay.VerificationReview:
+		return quarantinePayment(ctx, tx, claim.id, verification.Reason)
+	case sepay.VerificationPaid:
+		if order.gatewayID != nil && *order.gatewayID != verification.OrderID {
+			return quarantinePayment(ctx, tx, claim.id, "order_id_mismatch")
 		}
-		if !o.transaction.Valid {
+		if !order.transaction.Valid {
 			// Transfer.Verify checked the bank timestamp against the original
 			// payment window. A delayed lookup may recover an expired QR order.
-			qr := c.transfer.Bank != ""
+			qr := claim.transfer.Bank != ""
 			eligible := status == "pending" || (qr && status == "expired")
-			if !eligible || (!qr && !timely && !observed.Before(o.expires)) || observed.After(deadline) {
-				return quarantinePayment(ctx, tx, c.id, "late_payment")
+			if !eligible || (!qr && !timely && !observed.Before(order.expires)) || observed.After(deadline) {
+				return quarantinePayment(ctx, tx, claim.id, "late_payment")
 			}
-			if err = grant(ctx, tx, o.owner, c.id, c.amount); err != nil {
+			if err = grant(ctx, tx, order.owner, claim.id, claim.amount); err != nil {
 				return err
 			}
 			status = "paid"
-			o.transaction = txn
+			order.transaction = txn
 		}
-	case "cancelled":
-		if firstPaid != nil || o.transaction.Valid {
-			return quarantinePayment(ctx, tx, c.id, "conflicting_cancellation")
+	case sepay.VerificationCancelled:
+		if firstPaid != nil || order.transaction.Valid {
+			return quarantinePayment(ctx, tx, claim.id, "conflicting_cancellation")
 		}
 		status = "cancelled"
-	case "pending", "retry":
+	case sepay.VerificationPending, sepay.VerificationRetry:
 		if status == "pending" || status == "expired" {
 			// A delayed QR webhook says nothing about the bank transfer time.
-			if firstPaid != nil && (!now.Before(deadline) || (c.transfer.Bank == "" && !timely)) {
-				return quarantinePayment(ctx, tx, c.id, "unconfirmed_payment")
+			if firstPaid != nil && (!now.Before(deadline) || (claim.transfer.Bank == "" && !timely)) {
+				return quarantinePayment(ctx, tx, claim.id, "unconfirmed_payment")
 			}
-			if !timely && !now.Before(o.expires) {
+			if !timely && !now.Before(order.expires) {
 				status = "expired"
 			}
 		}
@@ -204,65 +214,29 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, c paymentClaim, 
 		return errors.New("unrecognized payment verification result")
 	}
 
-	var next *time.Time
 	failures := 0
-	result := v.Reason
-	if v.Status == "retry" {
-		failures = o.failures + 1
-		result = "gateway_" + strconv.Itoa(v.HTTPCode)
+	result := verification.Reason
+	if verification.Status == sepay.VerificationRetry {
+		failures = order.failures + 1
+		result = "gateway_" + strconv.Itoa(verification.HTTPCode)
 	}
-	switch {
-	case failures > 0 && !now.Before(deadline):
-		// An outage alone is not evidence against a settled transfer.
-		// Stop checking paid/cancelled orders without locking their wallets.
-		if status == "pending" || status == "expired" {
-			return quarantinePayment(ctx, tx, c.id, "verification_timeout")
-		}
-	case failures > 0:
-		seconds := []time.Duration{5, 15, 30, 60, 120, 300}
-		delay := max(v.RetryAfter, seconds[min(failures-1, len(seconds)-1)]*time.Second)
-		at := now.Add(delay)
-		if at.After(deadline) {
-			at = deadline
-		}
-		next = &at
-	case (status == "pending" || status == "expired") && notified != nil && now.Before(notified.Add(30*time.Second)):
-		// Never let an empty response overwrite a wake-up received in flight.
-		at := now
-		if c.notified {
-			at = now.Add(2 * time.Second)
-		}
-		if at.After(deadline) {
-			at = deadline
-		}
-		next = &at
-	case status == "pending":
-		at := now.Add(time.Minute)
-		if c.transfer.Bank != "" {
-			at = now.Add(10 * time.Second)
-		}
-		if !now.Before(o.expires) {
-			at = now.Add(5 * time.Minute)
-		}
-		if at.After(o.expires) && now.Before(o.expires) {
-			at = o.expires
-		}
-		if at.After(deadline) {
-			at = deadline
-		}
-		next = &at
-	case now.Before(o.created.Add(time.Hour)):
-		at := o.created.Add(time.Hour)
-		next = &at
-	case now.Before(deadline):
-		next = &deadline
+	nextCheckAt, needsReview := nextPaymentCheck(now, deadline, paymentSchedule{
+		status: status, created: order.created, expires: order.expires,
+		qr: claim.transfer.Bank != "", notifiedAt: notified, notifiedAtClaim: claim.notified,
+		failures: failures, retryAfter: verification.RetryAfter,
+	})
+	if needsReview {
+		return quarantinePayment(ctx, tx, claim.id, "verification_timeout")
 	}
 
 	tag, err := tx.Exec(ctx, `UPDATE payment_orders SET status=$3,transaction_id=$4,
         credited_at=CASE WHEN $3='paid' THEN COALESCE(credited_at,$5) ELSE credited_at END,
         next_check_at=$6,lease_id=NULL,lease_until=NULL,attempts=$7,last_check_at=$5,last_result=$8,
         provider_order_id=COALESCE(provider_order_id,NULLIF($9,''))
-        WHERE id=$1 AND lease_id=$2 AND lease_until>$10`, c.id, c.lease, status, o.transaction, now, next, failures, result, v.OrderID, s.now())
+        WHERE id=$1 AND lease_id=$2 AND lease_until>$10`,
+		claim.id, claim.lease, status, order.transaction, now, nextCheckAt,
+		failures, result, verification.OrderID, s.now(),
+	)
 	if err != nil {
 		return err
 	}
