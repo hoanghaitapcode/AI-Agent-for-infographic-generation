@@ -59,6 +59,9 @@ func (e *paidExecutor) Edit(ctx context.Context, req images.GenerateRequest, key
 
 func TestIntegrationPaidImages(t *testing.T) {
 	pool := testutil.Database(t)
+	t.Run("ResumeEditAfterLeaseExpiry", func(t *testing.T) {
+		testResumeEditAfterLeaseExpiry(t, pool)
+	})
 	owner := testutil.Owner(t, pool)
 	ctx := identity.WithUserID(context.Background(), owner)
 	var project, artifact string
