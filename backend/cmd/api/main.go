@@ -204,13 +204,6 @@ func loadDotEnv() error {
 	return nil
 }
 
-// checkDBFallbackAllowed checks if dev/mock mode is explicitly enabled
-// via ALLOW_DB_FALLBACK or DEV_MODE environment variables.
-// Defaults to false to prevent unintended fallback outside local dev.
-func checkDBFallbackAllowed() bool {
-	return flagEnabled("ALLOW_DB_FALLBACK") || flagEnabled("DEV_MODE")
-}
-
 // setupDB initializes the database pool. If connection fails:
 // - returns error if allowFallback is false (fail-fast, preventing unintended fallback)
 // - returns nil, nil and logs warning if allowFallback is true (explicit dev/mock fallback mode)
