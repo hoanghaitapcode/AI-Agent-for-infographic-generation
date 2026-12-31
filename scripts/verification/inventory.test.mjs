@@ -31,6 +31,16 @@ const dbCases = [
   ["planning", "TestIntegrationContentDraftRecovery"],
   ["planning", "TestIntegrationDirectionsLifecycleAndOwnership"],
   ["planning", "TestIntegrationDirectionsRejectStaleLineage"],
+  ["planning", "TestIntegrationOutlineLifecycleAndWorker"],
+  ["planning", "TestS4_06_T01_EditAndSaveDraft"],
+  ["planning", "TestS4_06_T02_ReorderPagesAndSections"],
+  ["planning", "TestS4_06_T03_DeleteRequiredSection_DraftSaves_ApproveBlocked"],
+  ["planning", "TestS4_06_T04_UserOriginAndFakeEvidence"],
+  ["planning", "TestS4_06_T05_ApproveValidDraft_Idempotent"],
+  ["planning", "TestS4_06_T06_EditAfterApprovalClearsActiveApproval"],
+  ["planning", "TestS4_06_T07_VersionConflict"],
+  ["planning", "TestS4_06_T08_InvalidParentOutline"],
+  ["planning", "TestS4_06_T09_FakeHashAndForeignProject"],
   ["planning", "TestIntegrationBatchGeneratesAndAppliesApprovedPages"],
   ["planning", "TestIntegrationBatchStartIsAtomicAndIdempotent"],
   ["planning", "TestIntegrationBatchBYOK"],
@@ -182,6 +192,13 @@ test("absent-DB mode accepts explicit DB skips from a fast-lane transcript, not 
   assert.equal(result.report.required.skip, dbCases.length);
   assert.equal(result.report.required.pass, 0);
   assert.equal(result.report.all.pass, 1);
+});
+
+test("an outline test returning early with a pass must fail the absent-DB lane", () => {
+  const draft = healthy().filter(value => value.Test === "TestS4_06_T01_EditAndSaveDraft");
+  const result = inventory(draft, ["--database", "absent"]);
+  assert.equal(result.status, 1);
+  assert.equal(result.report.required.pass, 1);
 });
 
 test("absent or unknown DB mode cannot relabel a passing DB transcript", () => {
