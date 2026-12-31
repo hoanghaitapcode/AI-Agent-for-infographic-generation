@@ -7,6 +7,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const maxReferenceImages = 7
+
 // RegionNumbers pairs each asset with a one-based region. Older jobs use positional order.
 type Composition struct {
 	Mode          string   `json:"mode"`
@@ -27,7 +29,7 @@ func (r *EditRegion) validComposition() bool {
 		return true
 	}
 	count := 1 + len(r.Additional)
-	if c.Mode != "references" || len(c.AssetIDs) == 0 || len(c.AssetIDs) > 7 ||
+	if c.Mode != "references" || len(c.AssetIDs) == 0 || len(c.AssetIDs) > maxReferenceImages ||
 		(c.RegionNumbers == nil && len(c.AssetIDs) != count) ||
 		(c.RegionNumbers != nil && len(c.RegionNumbers) != len(c.AssetIDs)) {
 		return false
