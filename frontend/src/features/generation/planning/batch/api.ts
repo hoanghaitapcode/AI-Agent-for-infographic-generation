@@ -50,12 +50,14 @@ export type GenerationBatch = Scope & {
   updatedAt: string;
   pages: BatchPage[];
 };
-export type StartRequest = {
-  imageBilling?: ImageBilling;
+export type BatchInput = {
   styleId?: string;
   approvedOutlineId: string;
   contentHash: string;
   baseWorkspaceVersion: number;
+};
+export type StartRequest = BatchInput & {
+  imageBilling?: ImageBilling;
   idempotencyKey: string;
 };
 export type BatchAction = "pause" | "resume" | "retry_page" | "abandon";
@@ -133,7 +135,7 @@ export function batchApi({ projectId, artifactId }: Scope) {
       return { items: items.map(item => readBatch(item, { projectId, artifactId })) };
     }),
     get: (id: string) => request(one(id), readOne),
-    start: (body: StartRequest) => request(batches, value => {
+    start: (body: StartRequest & { quoteToken?: string }) => request(batches, value => {
       const response = readOne(value);
       const expected = body.imageBilling;
       if (body.styleId !== response.batch.styleId) throw new TypeError("Unexpected batch style.");

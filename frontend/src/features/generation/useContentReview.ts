@@ -6,6 +6,7 @@ import { APIError, readJsonObject, requestJson } from "@/lib/api/client";
 
 type Language = "vi" | "en";
 type Detail = "brief" | "standard" | "detailed";
+type DraftAction = "read" | "analyze" | "import" | "approve";
 type Input = { audience?: string; goal?: string; manual?: boolean; prompt: string; source: string; language: Language; sourceOnly: boolean; aspect?: AspectRatio; detail?: Detail };
 export type Item = { label: string; description: string; origin: "ai" | "source" | "user"; quote: string; excluded?: boolean };
 export type Group = { relationship?: string; priority?: "high" | "medium" | "low"; heading: string; visual: string; kind: string; items: Item[]; excluded?: boolean };
@@ -62,15 +63,22 @@ export function useContentReview(project: string, artifact: string | undefined, 
     setBusy("");
   }
 
-  function report(reason: unknown) {
+  function report(reason: unknown, action: DraftAction | "save") {
     const status = reason instanceof APIError ? reason.status : 0;
-    if (reason instanceof APIError && reason.code === "import_too_large") setError(vi ? "Kiểm tra văn bản. Tối đa 10 nhóm, 48 ý và 160 ký tự mỗi nhãn. Bản nháp cũ vẫn được giữ." : "Check your text. Up to 10 groups, 48 items and 160 characters per label. Your previous draft is unchanged.");
+    const code = reason instanceof APIError ? reason.code : "";
+    if (status === 401) setError(vi ? "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại." : "Your session expired. Sign in again.");
+    else if (status === 404) setError(vi ? "Không tìm thấy thiết kế. Hãy mở lại từ dự án." : "Design not found. Reopen it from the project.");
+    else if (code === "content_unavailable" && action === "read") setError(vi ? "Kho bản nháp tạm thời không khả dụng. Hãy thử tải lại hoặc chọn Tạo nhanh." : "Draft storage is temporarily unavailable. Retry loading or switch to Quick.");
+    else if (code === "content_unavailable") setError(vi ? "Kho bản nháp tạm thời không khả dụng. Thay đổi chưa được lưu." : "Draft storage is temporarily unavailable. Changes have not been saved.");
+    else if (action === "read") setError(vi ? "Chưa tải được bản nháp. Hãy thử tải lại." : "Could not load your draft. Please retry.");
+    else if (code === "analysis_failed") setError(vi ? "AI chưa tạo được bản nháp. Hãy bổ sung thông tin hoặc thử lại." : "AI could not produce a draft. Add more details or retry.");
+    else if (code === "import_too_large") setError(vi ? "Kiểm tra văn bản. Tối đa 10 nhóm, 48 ý và 160 ký tự mỗi nhãn. Bản nháp cũ vẫn được giữ." : "Check your text. Up to 10 groups, 48 items and 160 characters per label. Your previous draft is unchanged.");
     else if (status === 409) setError(vi ? "Bản nháp đã đổi ở tab khác. Tải lại trang để mở bản mới." : "Changed in another tab. Reload to open the latest draft.");
     else if (status === 422 || status === 400) setError(vi ? "Kiểm tra tiêu đề, độ dài, thông tin nhạy cảm và các trích đoạn nguồn." : "Check title, lengths, sensitive data and source excerpts.");
     else setError(vi ? "Chưa thể xử lý bản nháp. Kiểm tra kết nối và thử lại." : "Could not process the draft. Check your connection and retry.");
   }
 
-  async function run(action: "read" | "analyze" | "import" | "approve") {
+  async function run(action: DraftAction) {
     if (busy) return;
     const creating = action === "analyze" || action === "import";
     if (creating && (action === "import" ? sameManual : same)) { reopen(); return; }
@@ -89,7 +97,7 @@ export function useContentReview(project: string, artifact: string | undefined, 
         if (creating) setStep("review");
         if (action === "approve" && next.approved) return next;
       }
-    } catch (reason) { if (sessionIdentity.getSnapshot().epoch === scope) report(reason); }
+    } catch (reason) { if (sessionIdentity.getSnapshot().epoch === scope) report(reason, action); }
     finally { if (sessionIdentity.getSnapshot().epoch === scope) setBusy(""); }
   }
 
@@ -124,7 +132,7 @@ export function useContentReview(project: string, artifact: string | undefined, 
         setSaved(next);
         markSaved(draft);
       }
-    } catch (reason) { if (sessionIdentity.getSnapshot().epoch === scope) report(reason); }
+    } catch (reason) { if (sessionIdentity.getSnapshot().epoch === scope) report(reason, "save"); }
     finally { if (sessionIdentity.getSnapshot().epoch === scope) setBusy(""); }
   });
   const markSaved = useEffectEvent((submitted: Draft) => {

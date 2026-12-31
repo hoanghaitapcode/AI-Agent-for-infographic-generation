@@ -11,6 +11,11 @@ import (
 )
 
 type Querier interface {
+	BillingAccount(ctx context.Context, ownerID pgtype.UUID) (BillingAccountRow, error)
+	BillingCharge(ctx context.Context, jobID pgtype.UUID) (BillingChargeRow, error)
+	BillingCheckDelete(ctx context.Context, arg BillingCheckDeleteParams) (pgtype.Bool, error)
+	BillingEntries(ctx context.Context, arg BillingEntriesParams) ([]BillingEntriesRow, error)
+	BillingHold(ctx context.Context, arg BillingHoldParams) (int64, error)
 	CheckImageVersionScope(ctx context.Context, arg CheckImageVersionScopeParams) (pgtype.UUID, error)
 	CheckPlanningArtifact(ctx context.Context, arg CheckPlanningArtifactParams) (pgtype.UUID, error)
 	CheckpointPlanningAnalysis(ctx context.Context, arg CheckpointPlanningAnalysisParams) (int64, error)

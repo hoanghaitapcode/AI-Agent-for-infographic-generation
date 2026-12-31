@@ -10,6 +10,7 @@ test("project search, active navigation and deletion retain unrelated cards and 
   const reads: string[] = [];
   await page.route("**/api/v1/**", route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/capabilities" && route.request().method() === "GET") return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
     const method = route.request().method();
     if (method === "GET") reads.push(path);
     if (path.endsWith("/auth/me")) return route.fulfill({ json: { user: { id: alpha, email: "test@example.com", displayName: "Test" } } });
@@ -58,6 +59,7 @@ for (const [width, theme] of [[390, "dark"], [1440, "light"]] as const) {
     await page.setViewportSize({ width, height: 850 });
     await page.route("**/api/v1/**", route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/v1/capabilities" && route.request().method() === "GET") return route.fulfill({ json: { providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" } } });
       if (path === "/api/v1/auth/me") return route.fulfill({ json: { user: { id: saved, email: "preview@example.test", displayName: "Preview tester" } } });
       if (path === "/api/v1/projects") return route.fulfill({ json: { items: [
         { id: saved, name: "Saved infographic", createdAt: updatedAt, updatedAt },

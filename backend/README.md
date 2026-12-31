@@ -80,6 +80,12 @@ goose -dir db/migrations postgres "$env:MIGRATION_DATABASE_URL" up
 - Direct connection được ưu tiên cho migration; nếu không có IPv6 dùng Session pooler.
 - Mọi thay đổi schema phải nằm trong migration mới (số tiếp theo), không sửa migration cũ.
 
+### Bản nháp Guided và migration 00032
+
+Một số DB cũ đã ghi nhận phiên bản 28 khi bổ sung `planning_jobs.content_input` nên Goose bỏ qua `00028_studio_content.sql`. Khi thiếu bảng, Studio trả `503 content_unavailable` ngay khi đọc bản nháp.
+
+Chạy `goose up` theo hướng dẫn trên. Migration 00032 tạo `public.studio_content` nếu thiếu, bật RLS và thu hồi quyền truy cập trực tiếp của các vai trò web. Bản nháp đã lưu và lịch sử migration cũ được giữ nguyên. Xác minh bằng `SELECT to_regclass('public.studio_content');` và mở **Duyệt nội dung trước** trên thiết kế mới. API `GET .../content` phải trả HTTP 200 với `version = 0`.
+
 ### Triển khai migration 00018 cho Studio
 
 - Kiểm tra cả lịch sử Goose và schema: 00015–00017 thuộc luồng Google OAuth. Migration 00018 cài schema layout nếu chưa có; nếu nhánh cũ đã tạo đúng schema layout thì giữ nguyên dữ liệu. Dừng và đối chiếu nếu schema chỉ có một phần hoặc sai kiểu/ràng buộc; không tự sửa lịch sử đánh số. Down chỉ gỡ schema do 00018 tạo và từ chối nếu có lựa chọn layout hoặc prompt quá 2.000 ký tự. Chạy `goose -dir db/migrations validate`, `sqlc generate` và `sqlc vet`, rồi kiểm tra trên PostgreSQL riêng.

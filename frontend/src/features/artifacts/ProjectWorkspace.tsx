@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from 
 import { Modal } from "@/components/common/Modal";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { WalletButton } from "@/features/billing/WalletButton";
 import { APIError } from "@/lib/api/client";
 import { createTimedRequest } from "@/lib/api/request";
 import { sessionIdentity } from "@/features/auth/session-identity";
@@ -317,7 +318,7 @@ export function ProjectWorkspace({ projectId, artifactId, mode = "generate" }: {
           {selected && <p>{project?.name ?? t("workspace")}</p>}
           <h1>{selected?.name ?? project?.name ?? t("workspace")}</h1>
         </div>
-        <div className={styles.theme}><ThemeSwitcher /></div>
+        <div className={styles.theme}><WalletButton /><div><ThemeSwitcher /></div></div>
         {selected && <nav className={styles.tabs} aria-label={t("contentTabs")}>
           {tools.map(tab => <button key={tab} aria-current={mode === tab ? "page" : undefined} disabled={locked} onClick={() => navigate(artifactRoute(projectId, selected.id, tab))}>{t(tab)}</button>)}
         </nav>}

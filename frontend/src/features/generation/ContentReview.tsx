@@ -41,18 +41,6 @@ export function SourceInput({ review: r, locked, children }: Props & { children?
         placeholder={vi ? "Người xem cần hiểu hoặc làm được gì?" : "What should readers learn or do?"} onChange={e => r.setGoal(e.target.value)} />
       <datalist id={briefId + "-goals"}>{goals.map(g => <option key={g} value={g} />)}</datalist>
     </div>
-    <p>{r.source.trim()
-      ? (vi ? "Khi dùng nguyên văn, chỉ văn bản nguồn được nhập. Dòng đầu là tiêu đề." : "Use the source to import its text directly. The first line is the title. Review it before generation.")
-      : (vi ? "AI tự suy luận các mục bỏ trống. Chọn “Dùng nội dung này” để giữ nguyên chữ, bỏ qua AI." : "AI infers missing context. Start from a topic, or paste your own title and one item per line to skip AI.")}</p>
-    {r.saved ? <div className={css.inputActions}>
-      {!r.sourceOnly && <Button type="button" disabled={!r.validInput} onClick={() => void r.run("analyze")}>
-        {r.busy === "analyze" ? (vi ? "Đang phân tích…" : "Analyzing…") : r.same ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : (vi ? "Tạo bản nháp với AI" : "Create draft with AI")}
-      </Button>}
-      <Button type="button" variant={r.sourceOnly ? "default" : "outline"} disabled={!r.validInput} onClick={() => void r.run("import")}>
-        {r.busy === "import" ? (vi ? "Đang nhập…" : "Importing…") : r.sameManual ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : r.source.trim() ? (vi ? "Dùng nguyên văn nguồn" : "Use source directly") : (vi ? "Dùng nội dung này" : "Use this content")}
-      </Button>
-      {r.saved.version > 0 && !r.same && !r.sameManual && <Button type="button" variant="outline" onClick={r.reopen}>{vi ? "Mở lại bản nháp" : "Reopen draft"}</Button>}
-    </div> : <Button type="button" onClick={() => void r.run("read")}>{vi ? "Tải bản nháp" : "Load draft"}</Button>}
     <label>{vi ? "Văn bản nguồn (tuỳ chọn)" : "Source text (optional)"}
       <textarea rows={5} value={r.source} maxLength={24000} onChange={e => r.setSource(e.target.value)}
         placeholder={vi ? "Dán tài liệu hoặc số liệu cần giữ nguyên" : "Paste facts or notes to preserve"} />
@@ -72,6 +60,22 @@ export function SourceInput({ review: r, locked, children }: Props & { children?
         <option value="detailed">{vi ? "Chi tiết" : "Detailed"}</option>
       </select>
     </label>}
+    {r.error && <p role="alert">{r.error}</p>}
+    {r.saved && <p>{r.source.trim()
+      ? (vi ? "Khi dùng nguyên văn, chỉ văn bản nguồn được nhập. Dòng đầu là tiêu đề." : "Use the source to import its text directly. The first line is the title.")
+      : r.sourceOnly ? (vi ? "Dán văn bản nguồn để tiếp tục." : "Paste your source text to continue.")
+      : (vi ? "Nhập chủ đề để AI viết bản nháp. Nếu đã có nội dung, chọn “Dùng nội dung này” để giữ nguyên chữ." : "Enter a topic for AI to draft, or choose “Use this content” to keep your own wording.")}</p>}
+    {r.saved ? <div className={css.inputActions}>
+      {!r.sourceOnly && <Button type="button" disabled={!r.validInput} onClick={() => void r.run("analyze")}>
+        {r.busy === "analyze" ? (vi ? "Đang phân tích…" : "Analyzing…") : r.same ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : (vi ? "Tạo bản nháp với AI" : "Create draft with AI")}
+      </Button>}
+      <Button type="button" variant={r.sourceOnly ? "default" : "outline"} disabled={!r.validInput} onClick={() => void r.run("import")}>
+        {r.busy === "import" ? (vi ? "Đang nhập…" : "Importing…") : r.sameManual ? (vi ? "Tiếp tục chỉnh sửa" : "Continue editing") : r.source.trim() ? (vi ? "Dùng nguyên văn nguồn" : "Use source directly") : (vi ? "Dùng nội dung này" : "Use this content")}
+      </Button>
+      {r.saved.version > 0 && !r.same && !r.sameManual && <Button type="button" variant="outline" onClick={r.reopen}>{vi ? "Mở lại bản nháp" : "Reopen draft"}</Button>}
+    </div> : r.busy === "read"
+      ? <p role="status" aria-label={vi ? "Đang tải bản nháp" : "Loading draft"}>{vi ? "Đang tải bản nháp…" : "Loading draft…"}</p>
+      : <Button type="button" onClick={() => void r.run("read")}>{vi ? "Thử tải lại" : "Retry loading"}</Button>}
   </fieldset>;
 }
 

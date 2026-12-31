@@ -62,6 +62,11 @@ func run() error {
 		defer dbPool.Close()
 	}
 
+	wallet, pricing, err := httpserver.ConfigureBilling(ctx, dbPool, cfg, os.Getenv)
+	if err != nil {
+		return err
+	}
+
 	var provider textprovider.Provider
 	if cfg.TextProvider == "mock" {
 		provider = textprovider.LiteralMock{}
@@ -79,9 +84,13 @@ func run() error {
 	}()
 	authService := auth.NewService(dbPool)
 	router, worker := httpserver.NewRouterWithWorker(dbPool, auth.RequireAuth(authService), cfg, httpserver.Adapters{
-		TextProvider: provider, MCPTokens: mcpTokens,
+		TextProvider: provider, MCPTokens: mcpTokens, Billing: wallet, ImagePricing: pricing,
 		PlanningService: planningService, ApprovedOutlines: planningService,
 	})
+	if wallet != nil {
+		background.Go(func() { wallet.RunPayments(workerCtx) })
+		background.Go(func() { wallet.RunCosts(workerCtx) })
+	}
 	// The router connects batches to the image workflow, so the coordinator starts after it.
 	background.Go(func() { planningService.RunBatchCoordinator(workerCtx) })
 	if worker != nil {

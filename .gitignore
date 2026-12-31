@@ -27,6 +27,19 @@ task/
 !/docs/implementation/mcp-infographic/HANDOFF.md
 backend/storage/
 
+# Local agent storage and bundled agent skills
 !/backend/internal/agents/skills/**/*.md
 backend/.runtime/
 agent-companion/.runtime/
+
+# Temporary files and local test artifacts
+*.tmp
+*.temp
+.tmp/
+tmp/
+.temp/
+temp/
+.scratch/
+.swc-native-cache/
+/output/
+/frontend/output/

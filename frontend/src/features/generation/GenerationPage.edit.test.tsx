@@ -36,9 +36,13 @@ function stubWorkspace(handle: (request: Incoming) => Response | Promise<Respons
     if (request.path === path) return Response.json({ artifact: { id: artifactId, prompt: "" } });
     if (request.path === `${path}/jobs/latest`) return Response.json({ job: null });
     if (request.path === "/api/v1/capabilities") {
-      const response = capabilities?.() ?? { providerMode: "real", imageGeneration: { available: true, providerMode: "real" } };
+      const response = capabilities?.() ?? { imageEdit: { available: true, defaults: { size: "1024x1024", quality: "low" } }, providerMode: "real", imageGeneration: { available: true, providerMode: "real" } };
       return response instanceof Response ? response : Response.json(response);
     }
+    if (!capabilities && request.path === "/api/v1/images/pricing") return Response.json({
+      defaultSize: "1024x1024", defaultQuality: "low", validUntil: new Date(Date.now() + 60000),
+      editSurchargeVnd: 60, tiers: [{ size: "1024x1024", quality: "low", priceVnd: 50 }],
+    });
     if (request.path.startsWith("/api/v1/assets/") && request.method === "GET") return new Response(new Blob(["test"], { type: "image/png" }));
     return handle(request);
   });
@@ -64,6 +68,92 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it("uploads a new reference first, then quotes the saved asset before a paid edit", async () => {
+  const billing = { paymentEnvironment: "sandbox" as const, topupsEnabled: true, spendingEnabled: true };
+  const calls = stubWorkspace(request => {
+    if (request.path.endsWith("/billing/account")) return Response.json({ ...billing, available: 5000, held: 0, minTopupVnd: 10000, maxTopupVnd: 5000000 });
+    if (request.path.endsWith("/assets/upload")) return Response.json({ projectId, assetId: artifactId });
+    if (request.path.endsWith("/billing/quotes")) return Response.json({
+      operation: "edit", projectId, units: 1, quoteToken: "edit-signed", totalCredits: 450, expiresAt: new Date(Date.now()+2000),
+      lines: [{ index: 1, baseVnd: 400, editSurchargeVnd: 50, promptSurchargeVnd: 0, credits: 450 }],
+    });
+    if (request.path.endsWith("/images/edit")) return Response.json({ ...request.body as object, jobId, projectId, artifactId, kind: "edit_image", status: "queued" });
+    if (request.path.endsWith("kind=edit_image")) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  }, () => ({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" }, billing }));
+  await mount();
+  fireEvent.change(screen.getByLabelText("Tải ảnh nguồn"), { target: { files: [new File(["test"], "draft.png", { type: "image/png" })] } });
+  inputPrompt("Đổi màu");
+  fireEvent.click(screen.getByRole("button", { name: /Tải ảnh lên và xem giá/ }));
+  await tick();
+  await tick(700);
+  expect(calls.find(c => c.path.endsWith("/billing/quotes"))?.body).toEqual({ operation: "edit", projectId, artifactId, sourceAssetId: artifactId, prompt: "Đổi màu" });
+  expect(calls.some(c => c.path.endsWith("/images/edit"))).toBe(false);
+  await tick(2000);
+  fireEvent.click(screen.getByRole("button", { name: "Cập nhật báo giá" }));
+  await tick(700);
+  fireEvent.click(screen.getByRole("button", { name: /Chỉnh ảnh.*450/ }));
+  await tick();
+  expect(calls.find(c => c.path.endsWith("/images/edit"))?.body).toMatchObject({ sourceAssetId: artifactId, quoteToken: "edit-signed" });
+  expect(calls.filter(c => c.path.endsWith("/assets/upload"))).toHaveLength(1);
+  expect(JSON.stringify(sessionStorage)).not.toContain("edit-signed");
+});
+
+it("uses the selected GPTi2 tier for generation and the server default plus one reference for Edit", async () => {
+  let refresh = false;
+  const calls = stubWorkspace(request => {
+    if (request.path === "/api/v1/images/pricing") {
+      if (refresh) return new Response("", { status: 503 });
+      return Response.json({
+        model: "gpt-image-2", defaultSize: "1536x1536", defaultQuality: "medium",
+        validUntil: new Date(Date.now() + 5000).toISOString(), editSurchargeVnd: 63,
+        tiers: [
+          { size: "1024x1024", quality: "low", priceVnd: 57 },
+          { size: "1024x1024", quality: "medium", priceVnd: 351 },
+          { size: "768x1024", quality: "medium", priceVnd: 237 },
+          { size: "1536x1536", quality: "medium", priceVnd: 481 },
+        ],
+      });
+    }
+    if (request.path === "/api/v1/me/image-credentials") return Response.json({ credentials: [] });
+    if (request.path.startsWith(`${path}/image-versions?`)) return Response.json({ items: [version(1)], nextBefore: null });
+    if (request.path === `${path}/jobs/latest?kind=edit_image`) return Response.json({ job: null });
+    return new Response("", { status: 404 });
+  }, () => ({
+    providerMode: "real", imageGeneration: { available: true, providerMode: "real", byokProviders: ["gpti2"] },
+    imageEdit: { available: true, byokProviders: ["gpti2"] },
+  }));
+  await mount();
+  expect(screen.getByText("57 đ")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Cân bằng/ }));
+  expect(screen.getByText("351 đ")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Sinh nền và chèn chữ" }));
+  expect(screen.getByRole("option", { name: "Cân bằng · 237 đ" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Sinh nguyên tấm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  expect(screen.getByText(/Ước tính 544 đ/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: "gpti2" } });
+  expect(screen.queryByText("351 đ")).toBeNull();
+  expect(screen.getByText(/Ước tính 544 đ/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "Nguồn thanh toán chỉnh ảnh" }), { target: { value: "gpti2" } });
+  expect(screen.queryByText(/Ước tính 544 đ/)).toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: "Nguồn phí" }), { target: { value: "platform" } });
+  refresh = true;
+  await tick(5000);
+  expect(calls.filter(request => request.path === "/api/v1/images/pricing")).toHaveLength(2);
+  expect(screen.queryByText("351 đ")).toBeNull();
+  expect(screen.queryByText("340 đ")).toBeNull();
+});
+
+it("does not request GPTi2 prices in mock mode", async () => {
+  const calls = stubWorkspace(() => new Response("", { status: 404 }), () => ({
+    providerMode: "mock", imageGeneration: { available: true, providerMode: "mock" },
+  }));
+  await mount();
+  expect(calls.some(request => request.path === "/api/v1/images/pricing")).toBe(false);
+  expect(screen.queryByText("Chi phí ước tính:")).toBeNull();
+});
 
 it("preserves the Edit draft across a cross-tab recheck of the same account", async () => {
   const calls = stubWorkspace(request => {
@@ -190,6 +280,7 @@ it("edits a selected version, respects the version viewed during processing, and
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Phiên bản 1" }));
   fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  expect(screen.getByText(/Ước tính 110 đ/)).toBeTruthy();
   inputPrompt("Đổi nền sang xanh");
   submit();
   submit();
@@ -345,6 +436,17 @@ it.each([false, true])("freezes private Edit separately from Generate and replay
   expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "Gemini API" }).disabled).toBe(true);
   expect(editBilling.getByRole<HTMLOptionElement>("option", { name: "GPTi2 mặc định của InfoCraft" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  const canvas = screen.getByRole("button", { name: "Ảnh gốc để khoanh vùng chỉnh sửa" });
+  canvas.setPointerCapture = vi.fn();
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 400, 200));
+  fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 310, clientY: 170 });
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 110, clientY: 70 });
+  fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 110, clientY: 70 });
+  expect(screen.getByRole("button", { name: "Bỏ vùng chọn" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Tròn" }));
+  fireEvent.pointerDown(canvas, { pointerId: 2, button: 0, clientX: 10, clientY: 20 });
+  fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 50, clientY: 60 });
+  expect(screen.getByRole("button", { name: "Xóa vùng 2" })).toBeTruthy();
   inputPrompt("Đổi nền");
   if (withLayout) {
     const form = within(editSubmit().closest("form")!);
@@ -367,7 +469,8 @@ it.each([false, true])("freezes private Edit separately from Generate and replay
   await tick();
   const requests = calls.filter(call => call.path === `${path}/images/edit`);
   expect(requests).toHaveLength(2);
-  expect(requests[0].body).toEqual({ sourceVersionId: first.versionId, prompt: "Đổi nền", idempotencyKey: expect.any(String),
+  expect(requests[0].body).toEqual({ sourceVersionId: first.versionId, prompt: "Đổi nền",
+    region: { left: 2500, top: 2500, right: 7500, bottom: 7500, additional: [{ shape: "circle", left: 0, top: 0, right: 1000, bottom: 2000 }] }, idempotencyKey: expect.any(String),
     ...(withLayout ? { layoutId: "linear-progression", variantId: "process" } : {}),
     imageBilling: { source: "user", provider: "openai", credentialId } });
   expect(requests[1].body).toEqual(requests[0].body);
@@ -436,3 +539,106 @@ it.each([[false, "Thêm khóa"], [true, "Quản lý khóa"]])(
     expect(document.activeElement).toBe(opener);
   },
 );
+
+it("maps uploaded references to chosen areas and charges only for images", async () => {
+  const first = version(1);
+  const uploads: string[] = [];
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(path + "/image-versions?")) return Response.json({ items: [first], nextBefore: null });
+    if (request.path === path + "/jobs/latest?kind=edit_image") return Response.json({ job: null });
+    if (request.path === "/api/v1/assets/upload") {
+      const file = (request.body as FormData).get("file") as File;
+      uploads.push(file.name);
+      return Response.json({ assetId: "id-" + file.name, projectId });
+    }
+    if (request.path === path + "/images/edit") return Response.json({ ...request.body as EditImageRequest,
+      kind: "edit_image", jobId, projectId, artifactId, status: "queued" });
+    return new Response("", { status: 404 });
+  });
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  const files = ["red.png", "blue.png"].map(name => new File(["image"], name, { type: "image/png" }));
+  expect(screen.getByText(/Ước tính 110 đ/)).toBeTruthy();
+  for (const file of files) {
+    fireEvent.change(screen.getByLabelText("Thêm ảnh tham chiếu"), { target: { files: [file] } });
+    if (file === files[0]) expect(screen.getByText(/Ước tính 170 đ/)).toBeTruthy();
+  }
+  expect(screen.getByText(/Ước tính 230 đ/)).toBeTruthy();
+  const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Chỉnh bằng ảnh tham chiếu" });
+  expect(save().disabled).toBe(true);
+  const canvas = screen.getByRole("button", { name: "Ảnh gốc để khoanh vùng chỉnh sửa" });
+  canvas.setPointerCapture = vi.fn();
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  for (const x of [0, 100, 200, 300]) {
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: x, clientY: 0 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: x + 100, clientY: 100 });
+  }
+  const red = screen.getByLabelText<HTMLSelectElement>("Vùng cho red.png");
+  const blue = screen.getByLabelText<HTMLSelectElement>("Vùng cho blue.png");
+  expect(red.options.length).toBe(5);
+  expect(red.value).toBe("0");
+  expect(save().disabled).toBe(true);
+  fireEvent.change(red, { target: { value: "2" } });
+  fireEvent.change(blue, { target: { value: "4" } });
+  fireEvent.change(red, { target: { value: "4" } });
+  expect(blue.value).toBe("2");
+  fireEvent.click(screen.getByRole("button", { name: "Xóa vùng 2" }));
+  expect(red.value).toBe("3");
+  expect(blue.value).toBe("0");
+  expect(save().disabled).toBe(true);
+  fireEvent.change(blue, { target: { value: "1" } });
+  expect(screen.getByText(/Ước tính 230 đ/)).toBeTruthy();
+  expect(canvas.querySelectorAll("img")).toHaveLength(1);
+  fireEvent.click(save());
+  await tick();
+  expect(uploads).toEqual(["red.png", "blue.png"]);
+  expect(calls.find(c => c.path === path + "/images/edit")?.body).toMatchObject({
+    sourceVersionId: first.versionId, region: { left: 0, additional: [{ left: 5000 }, { left: 7500 }],
+      composition: { mode: "references", assetIds: ["id-red.png", "id-blue.png"], regionNumbers: [3, 1] } },
+  });
+});
+
+
+it("quotes uploaded references and invalidates the token when the selected region changes", async () => {
+  const first = version(1);
+  const billing = { paymentEnvironment: "sandbox" as const, topupsEnabled: true, spendingEnabled: true };
+  let quotes = 0;
+  const calls = stubWorkspace(request => {
+    if (request.path.startsWith(path + "/image-versions?")) return Response.json({ items: [first], nextBefore: null });
+    if (request.path.endsWith("kind=edit_image")) return Response.json({ job: null });
+    if (request.path.endsWith("/billing/account")) return Response.json({ ...billing, available: 5000, held: 0, minTopupVnd: 10000, maxTopupVnd: 5000000 });
+    if (request.path.endsWith("/assets/upload")) return Response.json({ projectId, assetId: uploadedId });
+    if (request.path.endsWith("/billing/quotes")) return Response.json({
+      operation: "edit", projectId, units: 1, quoteToken: "region-" + ++quotes, totalCredits: 170, expiresAt: new Date(Date.now()+60000),
+      lines: [{ index: 1, baseVnd: 50, editSurchargeVnd: 120, promptSurchargeVnd: 0, credits: 170 }],
+    });
+    if (request.path.endsWith("/images/edit")) return Response.json({ ...request.body as object, jobId, projectId, artifactId, kind: "edit_image", status: "queued" });
+    return new Response("", { status: 404 });
+  }, () => ({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" }, billing }));
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Chỉnh từ ảnh này" }));
+  const canvas = screen.getByRole("button", { name: "Ảnh gốc để khoanh vùng chỉnh sửa" });
+  canvas.setPointerCapture = vi.fn();
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  function draw(x: number) {
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: x, clientY: 0 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: x + 100, clientY: 100 });
+  }
+  draw(0);
+  fireEvent.change(screen.getByLabelText("Thêm ảnh tham chiếu"), { target: { files: [new File(["img"], "ref.png", { type: "image/png" })] } });
+  fireEvent.change(screen.getByLabelText("Vùng cho ref.png"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: /Tải ảnh lên và xem giá/ }));
+  await tick();
+  await tick(700);
+  expect(quotes).toBe(1);
+  expect(calls.some(c => c.path.endsWith("/images/edit"))).toBe(false);
+  draw(200);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Chỉnh bằng ảnh tham chiếu/ }).disabled).toBe(true);
+  await tick(700);
+  fireEvent.click(screen.getByRole("button", { name: /Chỉnh bằng ảnh tham chiếu.*170/ }));
+  await tick();
+  const approved = calls.filter(c => c.path.endsWith("/billing/quotes")).at(-1)?.body as EditImageRequest;
+  expect(approved.region).toMatchObject({ additional: [{ left: 5000 }], composition: { assetIds: [uploadedId], regionNumbers: [1] } });
+  expect(calls.find(c => c.path.endsWith("/images/edit"))?.body).toMatchObject({ region: approved.region, quoteToken: "region-2" });
+  expect(calls.filter(c => c.path.endsWith("/assets/upload"))).toHaveLength(1);
+});

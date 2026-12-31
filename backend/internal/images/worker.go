@@ -149,8 +149,16 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 	}()
 
 	// 2. State machine
-	if job.ExecutionPhase == "reserved" {
+	resuming := job.ExecutionPhase == "edit_polling"
+	if resuming || job.ExecutionPhase == "reserved" {
+		if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= 24*time.Hour) {
+			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "provider_outcome_unknown", "Cannot recover the original GPTi2 edit.")
+			return err
+		}
 		req, err := prepareImageRequest(ctx, w.service, job)
+		if err == nil && job.paid != nil {
+			err = w.preparePaidDispatch(ctx, job, &req)
+		}
 		if err != nil {
 			var failure *ClassifiedError
 			if !errors.As(err, &failure) {
@@ -159,13 +167,39 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, failure.Code, failure.Message)
 			return finishErr
 		}
-		// CAS transition: reserved -> dispatching trước khi gọi provider
-		claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
-		if err != nil {
-			return fmt.Errorf("failed to transition to dispatching: %w", err)
+		checkpointed := resuming
+		if resuming {
+			req.ResumeEditID = job.ProviderJobID
+		} else {
+			// CAS transition: reserved -> dispatching trước khi gọi provider
+			claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
+			if err != nil {
+				return fmt.Errorf("failed to transition to dispatching: %w", err)
+			}
+			if !claimed {
+				return errors.New("lease token fencing rejected transition to dispatching")
+			}
 		}
-		if !claimed {
-			return errors.New("lease token fencing rejected transition to dispatching")
+		if job.Kind == JobKindEdit && !resuming {
+			req.SaveEditID = func(id string) error {
+				// Keep the receipt even when shutdown cancels the worker mid-response.
+				saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+				defer cancel()
+				var err error
+				for attempt := 0; attempt < 3; attempt++ {
+					err = w.repo.SaveEditID(saveCtx, job.ID, leaseToken, id)
+					if err == nil {
+						checkpointed = true
+						return nil
+					}
+					select {
+					case <-saveCtx.Done():
+						return err
+					case <-time.After(250 * time.Millisecond):
+					}
+				}
+				return err
+			}
 		}
 
 		// Gọi Executor với deadline độc lập (210s, bọc ngoài provider timeout 180s)
@@ -174,8 +208,30 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 
 		private := job.isBYOK()
 		execRes, execErr := w.executePreparedJob(execCtx, job, req)
+		fail := func(code, message string) error {
+			if job.paid != nil {
+				if repo, ok := w.repo.(*DBRepository); ok {
+					_, err := repo.finalizeFailure(ctx, job.ID, leaseToken, code, "Paid image execution failed.", &execRes)
+					return err
+				}
+			}
+			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, message)
+			return err
+		}
 
 		if execErr != nil {
+			// A saved provider ID is recoverable after this lease expires. The
+			// next worker enters edit_polling and may only GET the original job.
+			var failure *ClassifiedError
+			if checkpointed && (execCtx.Err() != nil || (errors.As(execErr, &failure) &&
+				(failure.Code == "provider_outcome_unknown" || failure.Code == "source_image_unavailable"))) {
+				cancelHeartbeat()
+				// Let a fresh worker resume soon, even on graceful shutdown.
+				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				defer cancel()
+				_, _ = w.repo.RenewJobLease(releaseCtx, job.ID, leaseToken, 10*time.Second)
+				return nil
+			}
 			if private {
 				// Execution-time failures are sanitized before storage.
 				// Finalize as terminal; ambiguous outcomes are not enqueued again.
@@ -196,8 +252,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			} else if errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 				code = "provider_timeout"
 			}
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, execErr.Error())
-			return nil
+			return fail(code, execErr.Error())
 		}
 
 		// Validate bytes trước khi stage
@@ -206,8 +261,7 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			if private {
 				slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", "invalid_image_data", "validation", valErr.Error())
 			}
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", "Provider output validation failed: "+valErr.Error())
-			return nil
+			return fail("invalid_image_data", "Provider output validation failed: "+valErr.Error())
 		}
 
 		// Ghi durable staging
@@ -216,13 +270,21 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 			if private {
 				slog.Warn("Personal image staging failed", "jobId", job.ID, "errorCode", "staging_failed")
 			}
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staging_failed", "Failed to stage result: "+stageErr.Error())
+			if err := fail("staging_failed", "Failed to stage result: "+stageErr.Error()); err != nil {
+				return err
+			}
 			return stageErr
 		}
 
 		// Checkpoint staging receipt vào DB (chuyển sang 'finalizing')
 		receiptStr := receipt.String()
-		staged, stageDBErr := w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+		var staged bool
+		var stageDBErr error
+		if job.paid != nil {
+			staged, stageDBErr = w.repo.(*DBRepository).stagePaidJobResult(ctx, job.ID, leaseToken, receiptStr, execRes)
+		} else {
+			staged, stageDBErr = w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+		}
 		if stageDBErr != nil || !staged {
 			slog.Warn("Failed to checkpoint staging receipt in DB", "jobId", job.ID, "err", stageDBErr)
 			return stageDBErr
@@ -287,8 +349,27 @@ func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, erro
 	return w.executePreparedJob(ctx, job, req)
 }
 
+func editPrompt(prompt string, region *EditRegion) string {
+	prompt += "\n\nBlend changes naturally into the original image. Match scale, perspective, lighting, shadows and texture unless explicitly changed. Preserve unrelated text and layout."
+	if region != nil {
+		prompt += " Only selected pixels will be kept. Complete transitions inside each selection. Continue contours exactly where they cross the boundary, with no cut lines or halos. For body parts, match the existing pose, joint position and width, continuing skin or fur seamlessly."
+	}
+	if region != nil && region.Composition != nil {
+		prompt += " Preserve each reference subject's distinctive features while adapting its angle and lighting to the base image. Omit reference backgrounds unless requested."
+	}
+	return prompt
+}
+
 func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
+	if job.paid != nil && req.OnAccepted == nil {
+		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+	}
 	private := job.isBYOK()
+	// A mock job surviving a configuration switch cannot become a real
+	// provider call without a new request and explicit approval.
+	if !private && job.ProviderMode == "mock" && w.service != nil && w.service.ProviderMode() == "real" && w.service.wallet.Enabled() {
+		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+	}
 	if job.Kind != JobKindEdit {
 		if private {
 			if w.service == nil {
@@ -302,10 +383,13 @@ func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req Genera
 		return w.executor.Execute(ctx, req, job.ProviderRequestKey)
 	}
 	editor, ok := w.executor.(EditExecutor)
+	if job.ProviderMode == "local" {
+		return ImageResult{}, safeBYOKFailure("invalid_request")
+	}
 	if w.service == nil || (!private && !ok) {
 		return ImageResult{}, &ClassifiedError{Code: "provider_unavailable", Message: "Image editing is currently unavailable."}
 	}
-	asset, data, err := w.service.GetAssetData(ctx, "", job.SourceAssetID)
+	asset, data, err := w.loadEditAsset(ctx, job.SourceAssetID)
 	if err != nil || asset.ProjectID != job.ProjectID {
 		return ImageResult{}, &ClassifiedError{Code: "source_image_unavailable", Message: "The source image could not be loaded."}
 	}
@@ -316,10 +400,19 @@ func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req Genera
 	if err != nil {
 		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image is invalid."}
 	}
-	if private {
-		return w.service.executeBYOK(ctx, job, req, validated.Bytes, validated.MIME)
+	send := func(request GenerateRequest, data []byte, mime string) (ImageResult, error) {
+		if job.paid == nil {
+			request.Prompt = editPrompt(request.Prompt, job.Region)
+		}
+		if private {
+			return w.service.executeBYOK(ctx, job, request, data, mime)
+		}
+		return editor.Edit(ctx, request, job.ProviderRequestKey, data, mime)
 	}
-	return editor.Edit(ctx, req, job.ProviderRequestKey, validated.Bytes, validated.MIME)
+	if job.Region == nil {
+		return send(req, validated.Bytes, validated.MIME)
+	}
+	return w.editRegion(ctx, job, req, validated, send)
 }
 
 func (w *JobWorker) reconcileJobs(ctx context.Context) {

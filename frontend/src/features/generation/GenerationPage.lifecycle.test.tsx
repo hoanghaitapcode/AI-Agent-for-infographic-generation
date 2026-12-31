@@ -16,13 +16,17 @@ const assetId = "33333333-3333-4333-8333-333333333333";
 const project = { id: projectId, name: "Studio", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" };
 type Incoming = { path: string; method: string; body: unknown; signal?: AbortSignal | null };
 
-async function setup(handle: (request: Incoming) => Promise<Response>) {
+const billing = { paymentEnvironment: "sandbox", topupsEnabled: true, spendingEnabled: true };
+async function setup(handle: (request: Incoming) => Promise<Response>, paid = false, blank = false) {
   const calls: Incoming[] = [];
   let document = { ...fixture(), documentId: artifactId };
+  if (blank) document.elements = [];
   let prompt = "";
   const request: typeof fetch = async (url, options) => {
     const req = { path: String(url), method: options?.method ?? "GET", body: typeof options?.body === "string" ? JSON.parse(options.body) : options?.body, signal: options?.signal };
     calls.push(req);
+    if (req.path.endsWith("/capabilities")) return Response.json({ providerMode: "real", imageGeneration: { available: true, providerMode: "real" }, billing: paid ? billing : undefined });
+    if (req.path.endsWith("/billing/account")) return Response.json({ ...billing, available: 1000, held: 0, minTopupVnd: 10000, maxTopupVnd: 5000000 });
     if (req.path.endsWith("/auth/me")) return Response.json({ user: { id: projectId, displayName: "Studio user", email: "studio@example.com" } });
     if (req.path.endsWith(`/projects/${projectId}`)) return Response.json({ project });
     if (req.path.endsWith("/document")) {
@@ -44,6 +48,60 @@ const tick = async (ms: number) => { await act(async () => { await vi.advanceTim
 const promptInput = () => screen.getByLabelText(/Bạn muốn tạo hình ảnh gì|Chủ đề hoặc nội dung có sẵn/) as HTMLTextAreaElement;
 beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionIdentity.end(); });
+
+it.each([false, true])("shows a binding quote before submitting, including a new frame (%s)", async blank => {
+  const view = await setup(async req => {
+    if (req.path.endsWith("/billing/quotes")) return Response.json({
+      operation: "generate", projectId, units: 1, quoteToken: "signed", totalCredits: 500, expiresAt: new Date(Date.now() + 300000),
+      lines: [{ index: 1, baseVnd: 450, editSurchargeVnd: 0, promptSurchargeVnd: 50, credits: 500 }],
+    });
+    if (req.path.endsWith("/images/generate")) return Response.json({ ...req.body as object, jobId, projectId, artifactId,
+      status: "succeeded", resultAssetId: assetId, creditCharge: { state: "captured", reservedCredits: 500, chargedCredits: 470 } });
+    return new Response("", { status: 404 });
+  }, true, blank);
+  fireEvent.change(promptInput(), { target: { value: "  Hà Nội mùa thu  " } });
+  if (blank) {
+    fireEvent.click(screen.getByRole("button", { name: /Chuẩn bị khung/ }));
+    await tick(0);
+  }
+  await tick(800);
+  const calls = (suffix: string) => view.calls.filter(req => req.path.endsWith(suffix));
+  expect(calls("/images/generate")).toHaveLength(0);
+  const quote = calls("/billing/quotes")[0].body as Record<string, unknown>;
+  expect(quote).toMatchObject({ projectId, artifactId, operation: "generate", contentMode: "quick", prompt: "Hà Nội mùa thu" });
+  fireEvent.click(screen.getByTestId("content-generate"));
+  await tick(0);
+  expect(calls("/images/generate")[0].body).toMatchObject({ quoteToken: "signed", prompt: quote.prompt, targetId: quote.targetId,
+    baseRevision: quote.baseRevision, size: quote.size, quality: quote.quality, contentMode: "quick" });
+  expect(JSON.stringify(sessionStorage)).not.toContain("signed");
+  expect(screen.getByText(/470 credit/)).toBeTruthy();
+});
+
+it("guided: retries an unavailable draft store without losing the brief or invoking AI", async () => {
+  let reads = 0;
+  const view = await setup(async req => {
+    if (!req.path.endsWith("/content")) throw Error("unexpected request");
+    if (++reads === 1) return Response.json({error: {code: "content_unavailable", message: "PRIVATE ERROR"}}, {status: 503});
+    return Response.json({version: 0, draft: {}});
+  });
+  fireEvent.change(promptInput(), { target: { value: "Mô tả về Real Madrid" } });
+  fireEvent.click(screen.getByRole("button", { name: "Duyệt nội dung trước" }));
+  await tick(0);
+  expect(screen.getByText(/Kho bản nháp/).getAttribute("role")).toBe("alert");
+  expect(screen.queryByText(/PRIVATE ERROR/)).toBeNull();
+  expect(screen.queryByRole("button", {name:"Tạo bản nháp với AI"})).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Đối tượng hướng tới/), {target: {value: "Công chúng"}});
+  fireEvent.click(screen.getByRole("button", {name:"Thử tải lại"}));
+  expect(screen.getByRole("status", {name: "Đang tải bản nháp"})).toBeTruthy();
+  await tick(0);
+  expect(screen.queryByText(/Kho bản nháp/)).toBeNull();
+  expect(promptInput().value).toBe("Mô tả về Real Madrid");
+  expect(screen.getByDisplayValue("Công chúng")).toBeTruthy();
+  const create = screen.getByRole("button", {name: "Tạo bản nháp với AI"});
+  expect(screen.getByLabelText(/Mức chi tiết cho AI/).compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Dùng nội dung này"})).toBeTruthy();
+  expect(view.calls.filter(req => req.path.includes("/content")).map(req => req.method)).toEqual(["GET", "GET"]);
+});
 
 it("studio: a hung content analysis releases controls at 45s and preserves the idea", async () => {
   const view = await setup(async req => req.path.endsWith("/content")

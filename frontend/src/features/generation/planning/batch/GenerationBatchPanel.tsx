@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, CirclePause, CirclePlay, ImagePlus, RefreshCw, RotateCcw, Save, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { WalletButton } from "@/features/billing/WalletButton";
 import { Modal } from "@/components/common/Modal";
 import { artifactRoute } from "@/features/artifacts/types";
 import { imageBillingCopy, type ImageBilling } from "@/features/image-billing";
@@ -29,6 +30,18 @@ const pageErrors = [
 ] as const;
 
 const closed = (batch: GenerationBatch) => batch.status === "completed" || batch.status === "abandoned";
+
+function paymentProblem(code: string | undefined, vi: boolean) {
+  switch (code) {
+    case "insufficient_credits":
+      return vi ? "Không đủ credit. Hãy nạp thêm rồi thử lại." : "Insufficient credits. Top up and try again.";
+    case "quote_expired": case "quote_required": case "quote_reused": case "quote_mismatch":
+      return vi ? "Báo giá không còn hiệu lực. Hãy kiểm tra giá mới trước khi tạo ảnh."
+        : "This quote is no longer valid. Review the updated price before generating.";
+    case "billing_unavailable": case "pricing_unavailable":
+      return vi ? "Tạm thời chưa thể sử dụng credit. Vui lòng thử lại sau." : "Credits are temporarily unavailable. Please try again later.";
+  }
+}
 
 type Dialog = { kind: "start" } | { kind: "abandon" } | { kind: "apply"; page: BatchPage } | null;
 
@@ -89,7 +102,7 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
   const mode = batch?.providerMode ?? (pendingStart?.imageBilling?.source === "user"
     ? "real" : capability.byokProviders?.length ? null : capability.providerMode);
   const code = knownErrors.find(item => item === error);
-  const message = error ? t(code ? `errors.${code}` : "errors.generic") : null;
+  const message = error ? paymentProblem(error, locale === "vi") ?? t(code ? `errors.${code}` : "errors.generic") : null;
   const canStart = b.canStart && !active && !disabled && !busy;
   const stale = batch !== null && batch.approvedOutlineId !== approvedOutlineId;
 
@@ -171,7 +184,8 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
                 {page.attempt > 1 && <span> · {t("attempt", { attempt: page.attempt, max: page.maxAttempts })}</span>}
               </p>
               {page.error && <div className={styles.pageErrorBlock}>
-                <p className={styles.pageError}>{t(failure ? `pageErrors.${failure}` : "pageErrors.generic")}</p>
+                <p className={styles.pageError}>{paymentProblem(page.error.code, locale === "vi") ?? t(failure ? `pageErrors.${failure}` : "pageErrors.generic")}</p>
+                {page.error.code === "insufficient_credits" && active && <WalletButton topup />}
               </div>}
             </div>
             <div className={`${styles.actions} ${styles.pageActions}`}>
@@ -208,10 +222,11 @@ export function GenerationBatchPanel({ projectId, artifactId, userId, capability
     <Modal open={dialog?.kind === "start"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}
       title={t("startTitle", { count: pageCount })} description={t("startDescription", { count: pageCount })}>
       {dialog?.kind === "start" && <BatchStartForm key={b.accountScope}
+        projectId={projectId} artifactId={artifactId} startInput={b.startInput}
         capability={capability} accountScope={b.accountScope} pending={pendingStart}
         count={pageCount} busy={busy} canStart={canStart} message={message} credentialRejected={error === "image_credential_not_found"}
         clearError={b.clearError} onCancel={() => setDialog(null)}
-        onConfirm={(billing, styleId) => void confirm(() => b.start(billing, styleId))} />}
+        onConfirm={(billing, styleId, quoteToken) => void confirm(() => b.start(billing, styleId, quoteToken))} />}
     </Modal>
 
     <Modal open={dialog?.kind === "abandon"} onOpenChange={next => { if (!next) setDialog(null); }} busy={busy} returnFocusRef={opener}

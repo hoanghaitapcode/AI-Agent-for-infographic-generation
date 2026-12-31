@@ -10,6 +10,7 @@ import { isImageProvider } from "@/features/image-billing/payload";
 export type CapabilityMode = "mock" | "real" | "unavailable";
 
 export type CapabilityState = {
+  billing?: CapabilitiesResponse["billing"];
   layouts?: CapabilitiesResponse["imageGeneration"]["layouts"];
   styles?: CapabilitiesResponse["imageGeneration"]["styles"];
   status: "loading" | "error" | "ready";
@@ -25,6 +26,7 @@ export type CapabilityFetcher = (
 ) => Promise<CapabilitiesResponse>;
 
 type CapabilitySnapshot = {
+  billing?: CapabilitiesResponse["billing"];
   layouts?: CapabilitiesResponse["imageGeneration"]["layouts"];
   styles?: CapabilitiesResponse["imageGeneration"]["styles"];
   epoch: number;
@@ -77,9 +79,10 @@ export function useCapability(
           const edits = res.imageEdit;
           const imageEdit = typeof edits?.available === "boolean" ? {
             available: edits.available,
+            defaults: edits.defaults,
             byokProviders: Array.isArray(edits.byokProviders) ? edits.byokProviders.filter(isImageProvider) : undefined,
           } : undefined;
-          setState((prev) => ({ ...prev, status: "ready", providerMode: mode, byokProviders, imageEdit, styles: res.imageGeneration?.styles, layouts: res.imageGeneration?.layouts }));
+          setState((prev) => ({ ...prev, status: "ready", billing: res.billing, providerMode: mode, byokProviders, imageEdit, styles: res.imageGeneration?.styles, layouts: res.imageGeneration?.layouts }));
         } else {
           setState((prev) => ({ ...prev, status: "error", providerMode: undefined, byokProviders: undefined, imageEdit: undefined, styles: undefined, layouts: undefined }));
         }
@@ -109,5 +112,5 @@ export function useCapability(
     []
   );
 
-  return { status: state.status, providerMode: state.providerMode, byokProviders: state.byokProviders, imageEdit: state.imageEdit, styles: state.styles, layouts: state.layouts, retry };
+  return { status: state.status, billing: state.status === "ready" ? state.billing : undefined, providerMode: state.providerMode, byokProviders: state.byokProviders, imageEdit: state.imageEdit, styles: state.styles, layouts: state.layouts, retry };
 }

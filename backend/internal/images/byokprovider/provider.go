@@ -29,7 +29,9 @@ const (
 )
 
 type Options struct {
-	Prompt string
+	EditMask       []byte
+	EditReferences [][]byte
+	Prompt         string
 	// Size and Quality are OpenAI options; AspectRatio and ImageSize are Gemini options.
 	Size, Quality          string
 	AspectRatio, ImageSize string

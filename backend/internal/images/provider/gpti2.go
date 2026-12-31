@@ -30,12 +30,10 @@ type GPTi2Adapter struct {
 	jobs            map[string]images.GenerateResult
 }
 
-// NewGPTi2Adapter khởi tạo adapter cho GPTi2 Store.
-// Mặc định cố định quality: "low" (50đ/ảnh) để tiết kiệm chi phí thử nghiệm.
-func NewGPTi2Adapter(cfg Config) *GPTi2Adapter {
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = "https://gpti2.store/v1"
-	}
+const gpti2PublicBase = "https://gpti2.store/v1"
+
+// Generation, single-source edits and estimates use the same defaults.
+func (cfg *Config) gpti2Defaults() {
 	if cfg.Model == "" {
 		cfg.Model = "gpt-image-2"
 	}
@@ -43,7 +41,15 @@ func NewGPTi2Adapter(cfg Config) *GPTi2Adapter {
 		cfg.Size = "1024x1024"
 	}
 	if cfg.Quality == "" {
-		cfg.Quality = "low" // 50đ/ảnh theo yêu cầu test
+		cfg.Quality = "low"
+	}
+}
+
+// NewGPTi2Adapter khởi tạo adapter cho GPTi2 Store.
+func NewGPTi2Adapter(cfg Config) *GPTi2Adapter {
+	cfg.gpti2Defaults()
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = gpti2PublicBase
 	}
 	if cfg.Timeout == 0 {
 		// GPTi2 docs khuyến nghị timeout client ít nhất 120s vì hệ thống có thể xếp hàng.
@@ -216,9 +222,10 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 }
 
 type gpti2JobResponse struct {
+	Model    string `json:"model"`
 	ID       string `json:"id"`
 	Status   string `json:"status"`
-	PriceVND int    `json:"price_vnd,omitempty"`
+	PriceVND *int64 `json:"price_vnd,omitempty"`
 	Data     []struct {
 		B64JSON string `json:"b64_json"`
 		URL     string `json:"url"`
@@ -246,9 +253,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 		}
 	}
 
-	if a.personalBilling {
-		httpReq.GetBody = nil
-	} // do not replay a paid request
+	httpReq.GetBody = nil // Never replay a paid POST after a transport failure.
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
 	if key != "" {
@@ -258,7 +263,9 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	a.diagnostic("[GPTi2Adapter] Submitting async image job: model=%s quality=%s size=%s key=%s",
 		payload.Model, payload.Quality, payload.Size, a.cfg.RedactKey())
 
-	resp, err := a.cfg.HTTPClient.Do(httpReq)
+	client := *a.cfg.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)) {
 			return images.ImageResult{}, &images.ClassifiedError{
@@ -301,6 +308,11 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 		}
 	}
 
+	if req.OnAccepted != nil {
+		if err := req.OnAccepted(jobResp.ID, jobResp.PriceVND); err != nil {
+			return images.ImageResult{}, err
+		}
+	}
 	if jobResp.Status == "succeeded" {
 		return a.decodeAsyncJobImage(ctx, jobResp, jobResp.PriceVND, jobResp.ID, jobID)
 	}
@@ -310,7 +322,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	}
 
 	providerJobID := jobResp.ID
-	if a.personalBilling && strings.IndexFunc(providerJobID, func(r rune) bool {
+	if strings.IndexFunc(providerJobID, func(r rune) bool {
 		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
 	}) >= 0 {
 		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Image provider outcome is unknown"}
@@ -325,7 +337,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 		pollReq, err := http.NewRequestWithContext(ctx, "GET", pollURL, nil)
 		if err == nil {
 			pollReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
-			pResp, err := a.cfg.HTTPClient.Do(pollReq)
+			pResp, err := client.Do(pollReq)
 			if err == nil {
 				pBytes, _ := a.responseBody(pResp.Body)
 				pResp.Body.Close()
@@ -333,6 +345,12 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 				if pResp.StatusCode == http.StatusOK {
 					var statusResp gpti2JobResponse
 					if err := json.Unmarshal(pBytes, &statusResp); err == nil {
+						if statusResp.ID != "" && statusResp.ID != providerJobID {
+							return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Provider returned a different job."}
+						}
+						if statusResp.Model == "" {
+							statusResp.Model = jobResp.Model
+						}
 						switch statusResp.Status {
 						case "succeeded":
 							return a.decodeAsyncJobImage(ctx, statusResp, jobResp.PriceVND, providerJobID, jobID)
@@ -358,7 +376,10 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	}
 }
 
-func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2JobResponse, fallbackPrice int, providerJobID, jobID string) (images.ImageResult, error) {
+func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2JobResponse, submitted *int64, providerJobID, jobID string) (images.ImageResult, error) {
+	if statusResp.Error != nil {
+		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Conflicting image result."}
+	}
 	var imgBytes []byte
 	var decodeErr error
 	if len(statusResp.Data) > 0 {
@@ -375,22 +396,19 @@ func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2
 		}
 	}
 	if len(imgBytes) == 0 || decodeErr != nil || (a.personalBilling && int64(len(imgBytes)) > images.DefaultLimits().MaxFileBytes) {
-		return images.ImageResult{}, &images.ClassifiedError{
+		return images.ImageResult{ActualProviderJobID: providerJobID, ProviderModel: statusResp.Model, SubmittedPriceVND: submitted, FinalPriceVND: statusResp.PriceVND}, &images.ClassifiedError{
 			Code:      "invalid_image_data",
 			Message:   "Dữ liệu ảnh trả về từ GPTi2 rỗng",
 			Retryable: false,
 		}
 	}
-	price := statusResp.PriceVND
-	if price == 0 {
-		price = fallbackPrice
-	}
+	price := displayPrice(statusResp.PriceVND, submitted)
 	a.diagnostic("[GPTi2Adapter] Async job SUCCESS: id=%s bytesLen=%d priceVND=%d", providerJobID, len(imgBytes), price)
 	return images.ImageResult{
 		ProviderJobID: jobID,
 		ImageBytes:    imgBytes,
 		MIMEType:      "image/png",
-		PriceVND:      price,
+		PriceVND:      price, ActualProviderJobID: providerJobID, ProviderModel: statusResp.Model, SubmittedPriceVND: submitted, FinalPriceVND: statusResp.PriceVND,
 	}, nil
 }
 

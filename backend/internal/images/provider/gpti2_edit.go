@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -23,9 +25,10 @@ const (
 )
 
 type gpti2EditResponse struct {
+	Model    string            `json:"model"`
 	ID       string            `json:"id"`
 	Status   string            `json:"status"`
-	PriceVND int               `json:"price_vnd"`
+	PriceVND *int64            `json:"price_vnd"`
 	Expired  bool              `json:"expired"`
 	Error    *gpti2ErrorDetail `json:"error"`
 	Data     []struct {
@@ -53,6 +56,9 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 		return images.ImageResult{}, &images.ClassifiedError{Code: "invalid_request", Message: "An image editing prompt is required."}
 	}
 
+	if req.ResumeEditID != "" {
+		return a.finishEdit(ctx, req.ResumeEditID, nil, "", pollKey)
+	}
 	detectedMIME := http.DetectContentType(source)
 	extension, supported := gpti2EditImageExtension(detectedMIME)
 	if !supported || (sourceMIME != "" && sourceMIME != detectedMIME) {
@@ -74,10 +80,9 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 		quality = a.cfg.Quality
 	}
 
-	endpoint := "/images/edits"
-	if strings.EqualFold(quality, "high") {
-		endpoint = "/images/jobs/edits"
-	}
+	endpoint := "/images/jobs/edits"
+	// The jobs endpoint uses the numbered image instructions from editRegion.
+	// GPTi2 documents @n aliases only for synchronous /images/edits.
 	baseURL := strings.TrimRight(a.cfg.BaseURL, "/")
 	body := new(bytes.Buffer)
 	form := multipart.NewWriter(body)
@@ -96,7 +101,26 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 	if err != nil {
 		return images.ImageResult{}, buildError
 	}
-	if _, err = part.Write(source); err != nil || form.Close() != nil {
+	if _, err = part.Write(source); err != nil {
+		return images.ImageResult{}, buildError
+	}
+	for i, ref := range req.EditReferences {
+		mime := http.DetectContentType(ref)
+		ext, ok := gpti2EditImageExtension(mime)
+		if !ok || len(ref) > maxGPTi2EditSourceBytes || i >= 7 {
+			return images.ImageResult{}, &images.ClassifiedError{Code: "invalid_source_image", Message: "Invalid GPTi2 reference image."}
+		}
+		partHeaders.Set("Content-Disposition", fmt.Sprintf(`form-data; name="image[]"; filename="reference-%d.%s"`, i+1, ext))
+		partHeaders.Set("Content-Type", mime)
+		item, err := form.CreatePart(partHeaders)
+		if err != nil {
+			return images.ImageResult{}, buildError
+		}
+		if _, err = item.Write(ref); err != nil {
+			return images.ImageResult{}, buildError
+		}
+	}
+	if form.Close() != nil {
 		return images.ImageResult{}, buildError
 	}
 
@@ -119,25 +143,72 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 	if err != nil {
 		return images.ImageResult{}, err
 	}
-	if response.ID != "" && (response.Status == "queued" || response.Status == "running") {
-		if a.personalBilling && (pollKey == nil || len(response.ID) > 200 || strings.IndexFunc(response.ID, func(r rune) bool {
-			return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-		}) >= 0) {
-			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not check the GPTi2 edit status."}
+	if response.Status == "failed" || response.Error != nil {
+		return images.ImageResult{}, gpti2EditError(http.StatusOK, response.Error)
+	}
+	pending := response.Status == "queued" || response.Status == "running" || len(response.Data) == 0
+	if pending || (response.Status == "succeeded" && response.ID != "") {
+		if !validEditID(response.ID) || (a.personalBilling && pollKey == nil) {
+			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Missing or invalid GPTi2 edit ID."}
 		}
-		initialPrice := response.PriceVND
-		response, err = a.pollEdit(ctx, &client, baseURL, response.ID, pollKey)
-		if err != nil {
-			return images.ImageResult{}, err
-		}
-		if response.PriceVND == 0 {
-			response.PriceVND = initialPrice
+		if req.SaveEditID != nil && req.SaveEditID(response.ID) != nil {
+			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not save the GPTi2 edit ID."}
 		}
 	}
+	if req.OnAccepted != nil {
+		if err := req.OnAccepted(response.ID, response.PriceVND); err != nil {
+			// If SaveEditID succeeded the worker can recover by polling.
+			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not record the GPTi2 edit receipt."}
+		}
+	}
+	if pending {
+		return a.finishEdit(ctx, response.ID, response.PriceVND, response.Model, pollKey)
+	}
+	if response.Status != "" && response.Status != "succeeded" {
+		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Unconfirmed edit result."}
+	}
+	actualID := response.ID
 	if response.ID == "" && providerKey != "" {
 		response.ID = "gpti2-edit-" + providerKey
 	}
-	return gpti2EditedImage(ctx, &client, baseURL, a.cfg.ResultOrigins, response)
+	result, err := gpti2EditedImage(ctx, &client, baseURL, a.cfg.ResultOrigins, response)
+	return editReceipt(result, response, actualID, response.PriceVND, response.Model), err
+}
+
+func editReceipt(result images.ImageResult, response gpti2EditResponse, actualID string, submitted *int64, model string) images.ImageResult {
+	result.ActualProviderJobID = actualID
+	if response.Model != "" {
+		model = response.Model
+	}
+	result.ProviderModel = model
+	result.SubmittedPriceVND = submitted
+	result.FinalPriceVND = response.PriceVND
+	result.PriceVND = displayPrice(response.PriceVND, submitted)
+	return result
+}
+
+func validEditID(id string) bool {
+	return id != "" && len(id) <= 200 && strings.IndexFunc(id, func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}) < 0
+}
+
+// Polling is also the restart path. Never rebuild or resend the multipart request here.
+func (a *GPTi2Adapter) finishEdit(ctx context.Context, id string, submitted *int64, model string, pollKey func(context.Context) (string, error)) (images.ImageResult, error) {
+	if !validEditID(id) || (a.personalBilling && pollKey == nil) {
+		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Cannot resume GPTi2 edit."}
+	}
+	ctx, cancel := context.WithTimeout(ctx, a.cfg.Timeout)
+	defer cancel()
+	client := *a.cfg.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	base := strings.TrimRight(a.cfg.BaseURL, "/")
+	result, err := a.pollEdit(ctx, &client, base, id, pollKey)
+	if err != nil {
+		return images.ImageResult{}, err
+	}
+	edited, err := gpti2EditedImage(ctx, &client, base, a.cfg.ResultOrigins, result)
+	return editReceipt(edited, result, id, submitted, model), err
 }
 
 func gpti2EditImageExtension(mime string) (string, bool) {
@@ -175,10 +246,19 @@ func (a *GPTi2Adapter) pollEdit(ctx context.Context, client *http.Client, baseUR
 		if err == nil {
 			switch response.Status {
 			case "succeeded":
+				if response.ID != "" && response.ID != id {
+					return gpti2EditResponse{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Provider returned a different job."}
+				}
 				response.ID = id
 				return response, nil
 			case "failed":
-				return gpti2EditResponse{}, gpti2EditError(http.StatusBadRequest, response.Error)
+				failure := gpti2EditError(http.StatusOK, response.Error)
+				if failure.Code == "provider_outcome_unknown" {
+					// A terminal job status is definitive even if the provider's
+					// own processing failed because of an upstream timeout.
+					failure = &images.ClassifiedError{Code: "provider_error", Message: "GPTi2 marked this edit as failed."}
+				}
+				return gpti2EditResponse{}, failure
 			case "queued", "running":
 			default:
 				return gpti2EditResponse{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "GPTi2 returned an unknown edit status."}
@@ -224,7 +304,10 @@ func requestGPTi2Edit(client *http.Client, request *http.Request) (gpti2EditResp
 func gpti2EditError(status int, detail *gpti2ErrorDetail) *images.ClassifiedError {
 	code := ""
 	if detail != nil {
-		code = detail.Code
+		code = strings.ToLower(strings.TrimSpace(detail.Code))
+		if code == "" {
+			code = strings.ToLower(strings.TrimSpace(detail.Type))
+		}
 	}
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden || code == "invalid_api_key":
@@ -233,7 +316,7 @@ func gpti2EditError(status int, detail *gpti2ErrorDetail) *images.ClassifiedErro
 		return &images.ClassifiedError{Code: "insufficient_balance", Message: "The GPTi2 account does not have enough balance for this edit."}
 	case status == http.StatusTooManyRequests || code == "too_many_jobs":
 		return &images.ClassifiedError{Code: "rate_limit_exceeded", Message: "GPTi2 is busy. Try again later.", Retryable: true}
-	case status == http.StatusRequestTimeout || status >= 500:
+	case status == http.StatusRequestTimeout || status >= 500 || code == "timeout" || code == "upstream_timeout" || code == "provider_timeout":
 		return &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not confirm the GPTi2 edit outcome."}
 	}
 	switch code {
@@ -244,7 +327,9 @@ func gpti2EditError(status int, detail *gpti2ErrorDetail) *images.ClassifiedErro
 	case "invalid_size", "invalid_quality", "prompt_too_long":
 		return &images.ClassifiedError{Code: code, Message: "GPTi2 rejected the edit settings."}
 	default:
-		return &images.ClassifiedError{Code: "provider_error", Message: "GPTi2 rejected the edit request."}
+		// Never log upstream messages, which may contain prompts or credentials.
+		slog.Warn("Unclassified GPTi2 edit failure", "httpStatus", status, "hasErrorCode", code != "")
+		return &images.ClassifiedError{Code: "provider_error", Message: "GPTi2 could not complete the edit (HTTP " + fmt.Sprint(status) + ")."}
 	}
 }
 
@@ -270,12 +355,15 @@ func gpti2EditedImage(ctx context.Context, client *http.Client, baseURL string, 
 		edited, err = base64.StdEncoding.DecodeString(item.B64JSON)
 	case item.URL != "":
 		edited, err = downloadGPTi2ResultImage(ctx, client, baseURL, resultOrigins, item.URL, int64(maxResultBytes))
+		if err != nil {
+			return images.ImageResult{}, err
+		}
 	}
 	mime := http.DetectContentType(edited)
 	if err != nil || (mime != "image/png" && mime != "image/jpeg") || len(edited) > maxResultBytes {
 		return images.ImageResult{}, noImage
 	}
-	return images.ImageResult{ProviderJobID: response.ID, ImageBytes: edited, MIMEType: mime, PriceVND: response.PriceVND}, nil
+	return images.ImageResult{ProviderJobID: response.ID, ImageBytes: edited, MIMEType: mime}, nil
 }
 
 func downloadGPTi2ResultImage(ctx context.Context, client *http.Client, baseURL string, resultOrigins []string, assetURL string, maxResultBytes int64) ([]byte, error) {
@@ -310,12 +398,20 @@ func downloadGPTi2ResultImage(ctx context.Context, client *http.Client, baseURL 
 	downloadClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	downloadClient.Jar = nil
 	response, err := downloadClient.Do(request)
+	interrupted := &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not finish downloading the GPTi2 result."}
 	if err != nil {
-		return nil, rejectedDownload
+		return nil, interrupted
 	}
 	defer response.Body.Close()
+	if response.StatusCode >= 500 || response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusRequestTimeout {
+		return nil, interrupted
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, rejectedDownload
 	}
-	return io.ReadAll(io.LimitReader(response.Body, maxResultBytes+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxResultBytes+1))
+	if err != nil {
+		return nil, interrupted
+	}
+	return data, nil
 }

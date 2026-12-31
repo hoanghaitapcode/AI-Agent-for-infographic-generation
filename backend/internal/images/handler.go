@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
@@ -20,6 +21,7 @@ import (
 type Handler struct {
 	studio        studioContent
 	DisableStyles bool
+	EditDefaults  *EditDefaults
 	service       *Service
 }
 
@@ -259,6 +261,7 @@ func (h *Handler) GetAssetHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type GenerateImageReq struct {
+	QuoteToken     string `json:"quoteToken,omitempty"`
 	ContentMode    string `json:"contentMode,omitempty"`
 	ContentVersion int64  `json:"contentVersion,omitempty"`
 	layouts.Selection
@@ -354,12 +357,17 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var prepared *promptpipeline.PromptDesign
 	if req.ContentMode != "" || req.ContentVersion != 0 {
-		prepared = h.studio.prepare(w, r.Context(), contentScope{ownerID, projUUID.String(), artifactID}, req)
-		if prepared == nil {
+		var err error
+		prepared, err = h.prepareSubmission(r.Context(), contentScope{ownerID, projUUID.String(), artifactID}, req, billing)
+		if err != nil {
+			credits.WriteError(w, err)
 			return
 		}
 	}
 	job, err := h.service.GenerateImageAdvanced(r.Context(), GenerateImageParams{
+		web:            true,
+		QuoteToken:     req.QuoteToken,
+		AnalysisID:     req.AnalysisID,
 		ApprovedDesign: prepared,
 		OwnerID:        ownerID,
 		ProjectID:      projUUID.String(),
@@ -377,6 +385,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		OutputLanguage: req.OutputLanguage,
 	})
 	if err != nil {
+		if credits.WriteError(w, err) {
+			return
+		}
 		if errors.Is(err, promptpipeline.ErrInvalidInput) {
 			httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
 		} else if errors.Is(err, imagebilling.ErrInvalidSelection) {
@@ -412,6 +423,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		"providerJobId":  job.ProviderJobID,
 		"providerMode":   job.ProviderMode,
 		"idempotencyKey": job.IdempotencyKey,
+	}
+	if job.CreditCharge != nil {
+		resp["creditCharge"] = job.CreditCharge
 	}
 	if job.ResultAssetID != nil {
 		resp["resultAssetId"] = *job.ResultAssetID
@@ -462,7 +476,13 @@ func jobResponse(job *Job) map[string]any {
 		"createdAt":      job.CreatedAt,
 		"updatedAt":      job.UpdatedAt,
 	}
+	if job.CreditCharge != nil {
+		resp["creditCharge"] = job.CreditCharge
+	}
 	if job.Kind == JobKindEdit {
+		if job.Region != nil {
+			resp["region"] = job.Region
+		}
 		resp["sourceAssetId"] = job.SourceAssetID
 		if job.SourceVersionID != "" {
 			resp["sourceVersionId"] = job.SourceVersionID
@@ -497,12 +517,19 @@ func jobResponse(job *Job) map[string]any {
 }
 
 type CapabilitiesResponse struct {
-	ProviderMode    string          `json:"providerMode"`
-	ImageGeneration ImageCapability `json:"imageGeneration"`
-	ImageEdit       ImageCapability `json:"imageEdit"`
+	Billing         *credits.Capabilities `json:"billing,omitempty"`
+	ProviderMode    string                `json:"providerMode"`
+	ImageGeneration ImageCapability       `json:"imageGeneration"`
+	ImageEdit       ImageCapability       `json:"imageEdit"`
+}
+
+type EditDefaults struct {
+	Size    string `json:"size"`
+	Quality string `json:"quality"`
 }
 
 type ImageCapability struct {
+	Defaults      *EditDefaults           `json:"defaults,omitempty"`
 	Styles        []layouts.Style         `json:"styles,omitempty"`
 	Layouts       []layouts.Option        `json:"layouts,omitempty"`
 	Available     bool                    `json:"available"`
@@ -521,6 +548,7 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 		styles = layouts.Styles()
 	}
 	httpapi.JSON(w, http.StatusOK, CapabilitiesResponse{
+		Billing:      h.service.wallet.Capabilities(),
 		ProviderMode: mode,
 		ImageGeneration: ImageCapability{
 			Styles:        styles,
@@ -530,6 +558,8 @@ func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 			BYOKProviders: h.service.ImageBillingProviders(),
 		},
 		ImageEdit: ImageCapability{
+
+			Defaults:      h.EditDefaults,
 			Available:     h.service.PlatformEditAvailable(),
 			ProviderMode:  mode,
 			BYOKProviders: h.service.ImageEditBillingProviders(),

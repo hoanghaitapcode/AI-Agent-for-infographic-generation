@@ -16,6 +16,7 @@ import (
 	"infocraft.local/api/internal/agents"
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/auth"
+	"infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/editing"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/images/credentials"
@@ -155,6 +156,8 @@ func redactError(err error) string {
 
 // Adapters holds pluggable adapters for NewRouter.
 type Adapters struct {
+	Billing         *billing.Service
+	ImagePricing    *imgprovider.GPTi2Pricing
 	PlanningService *planning.Service
 	ImageAdapter    images.ImageAdapter
 	TextProvider    textprovider.Provider
@@ -343,6 +346,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 
 	imageService := images.NewService(store, imgAdapter, repo)
 	imageService.SetProviderMode(cfg.ImageProviderMode)
+	imageService.SetBilling(adapters.Billing)
 	var gemini *images.GeminiEnhancer
 	if cfg.GeminiAPIKey != "" {
 		gemini = images.NewGeminiEnhancer(images.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel})
@@ -383,7 +387,21 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 	}
 
 	imageHandler := images.NewHandler(imageService)
+	if cfg.ImageProviderMode == config.ProviderModeReal && (cfg.GPTI2Model == "" || cfg.GPTI2Model == "gpt-image-2") {
+		size, quality := cfg.GPTI2Size, cfg.GPTI2Quality
+		if size == "" {
+			size = "1024x1024"
+		}
+		if quality == "" {
+			quality = "low"
+		}
+		imageHandler.EditDefaults = &images.EditDefaults{Size: size, Quality: quality}
+	}
 	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
+	if adapters.Billing != nil {
+		router.Post("/api/payments/sepay/ipn", adapters.Billing.IPN)
+		router.Post("/api/payments/sepay/webhook", adapters.Billing.Webhook)
+	}
 	if pool != nil && (len(adapters.MCPTokens) > 0 || adapters.MCPIntegrations.VerifyBearer != nil) {
 		if adapters.MCPIntegrations.PlanJSON == nil && cfg.MCPGeminiPlanning && cfg.GeminiAPIKey != "" {
 			gemini := images.NewGeminiEnhancer(images.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel})
@@ -410,12 +428,38 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		}
 		r.Use(httpapi.RequireUser)
 		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
+		if cfg.ImageProviderMode == config.ProviderModeReal {
+			pricing := adapters.ImagePricing
+			if pricing == nil {
+				pricing = imgprovider.NewGPTi2Pricing(cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality)
+			}
+			r.Get("/images/pricing", func(w http.ResponseWriter, r *http.Request) {
+				prices, err := pricing.Current(r.Context())
+				if err != nil {
+					httpapi.Error(w, http.StatusServiceUnavailable, "pricing_unavailable", "Image pricing is temporarily unavailable.")
+					return
+				}
+				httpapi.JSON(w, http.StatusOK, prices)
+			})
+		}
 		imageHandler.ContentRoutes(r, pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
 		if billingVault != nil && worker != nil {
 			credentials.NewHandler(billingVault).Routes(r)
 		}
-		projects.NewHandler(projects.NewService(pool)).Routes(r)
-		artifacts.NewHandler(artifacts.NewService(pool)).Routes(r)
+		projectService := projects.NewService(pool)
+		artifactService := artifacts.NewService(pool)
+		projectService.SetBilling(adapters.Billing)
+		artifactService.SetBilling(adapters.Billing)
+		projects.NewHandler(projectService).Routes(r)
+		artifacts.NewHandler(artifactService).Routes(r)
+		if adapters.Billing != nil {
+			var prepareBatch billing.Prepare
+			if adapters.PlanningService != nil {
+				adapters.PlanningService.SetBilling(adapters.Billing)
+				prepareBatch = adapters.PlanningService.PrepareBatchQuote
+			}
+			adapters.Billing.Routes(r, imageHandler.PrepareQuote, prepareBatch)
+		}
 		editingService := editing.NewService(pool)
 		editing.NewHandlerWithProvider(editingService, adapters.TextProvider).Routes(r)
 		versionRepo := versions.NewRepository(pool)

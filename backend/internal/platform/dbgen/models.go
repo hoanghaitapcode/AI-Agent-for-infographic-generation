@@ -21,6 +21,39 @@ type Asset struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type CreditAccount struct {
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	CustomerID     string             `json:"customer_id"`
+	Available      int64              `json:"available"`
+	Held           int64              `json:"held"`
+	SpendingLocked bool               `json:"spending_locked"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CreditAuthorization struct {
+	ID         pgtype.UUID        `json:"id"`
+	OwnerID    pgtype.UUID        `json:"owner_id"`
+	ProjectID  pgtype.UUID        `json:"project_id"`
+	ArtifactID pgtype.UUID        `json:"artifact_id"`
+	Operation  string             `json:"operation"`
+	RequestKey string             `json:"request_key"`
+	BatchID    pgtype.UUID        `json:"batch_id"`
+	JobID      pgtype.UUID        `json:"job_id"`
+	Approval   []byte             `json:"approval"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type CreditEntry struct {
+	ID             pgtype.UUID        `json:"id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	Kind           string             `json:"kind"`
+	DeltaAvailable int64              `json:"delta_available"`
+	DeltaHeld      int64              `json:"delta_held"`
+	OrderID        pgtype.UUID        `json:"order_id"`
+	JobID          pgtype.UUID        `json:"job_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Document struct {
 	ID            pgtype.UUID        `json:"id"`
 	ProjectID     pgtype.UUID        `json:"project_id"`
@@ -115,6 +148,32 @@ type ImageDesignAnalysis struct {
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 }
 
+type ImageUsage struct {
+	JobID             pgtype.UUID        `json:"job_id"`
+	AuthorizationID   pgtype.UUID        `json:"authorization_id"`
+	OwnerID           pgtype.UUID        `json:"owner_id"`
+	ProjectID         pgtype.UUID        `json:"project_id"`
+	ArtifactID        pgtype.UUID        `json:"artifact_id"`
+	PageID            pgtype.Text        `json:"page_id"`
+	State             string             `json:"state"`
+	ReservedCredits   int64              `json:"reserved_credits"`
+	ChargedCredits    pgtype.Int8        `json:"charged_credits"`
+	Model             string             `json:"model"`
+	Size              string             `json:"size"`
+	Quality           string             `json:"quality"`
+	ProviderJobID     pgtype.Text        `json:"provider_job_id"`
+	SubmittedPriceVnd pgtype.Int8        `json:"submitted_price_vnd"`
+	ProviderCostVnd   pgtype.Int8        `json:"provider_cost_vnd"`
+	Evidence          pgtype.Text        `json:"evidence"`
+	ReviewReason      pgtype.Text        `json:"review_reason"`
+	ProviderModel     pgtype.Text        `json:"provider_model"`
+	DeliveredAt       pgtype.Timestamptz `json:"delivered_at"`
+	CostDeadline      pgtype.Timestamptz `json:"cost_deadline"`
+	NextCheckAt       pgtype.Timestamptz `json:"next_check_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	SettledAt         pgtype.Timestamptz `json:"settled_at"`
+}
+
 type ImageVersion struct {
 	ID              pgtype.UUID        `json:"id"`
 	DocumentID      pgtype.UUID        `json:"document_id"`
@@ -174,6 +233,57 @@ type OauthIdentity struct {
 	Issuer  string      `json:"issuer"`
 	Subject string      `json:"subject"`
 	UserID  pgtype.UUID `json:"user_id"`
+}
+
+type PaymentEvent struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrderID          pgtype.UUID        `json:"order_id"`
+	Environment      string             `json:"environment"`
+	MerchantID       string             `json:"merchant_id"`
+	InvoiceNumber    string             `json:"invoice_number"`
+	TransactionID    pgtype.UUID        `json:"transaction_id"`
+	NotificationType string             `json:"notification_type"`
+	ReceivedAt       pgtype.Timestamptz `json:"received_at"`
+	SentAt           int64              `json:"sent_at"`
+	Evidence         []byte             `json:"evidence"`
+	ReviewReason     pgtype.Text        `json:"review_reason"`
+	ConflictEvidence []byte             `json:"conflict_evidence"`
+}
+
+type PaymentMerchant struct {
+	Singleton   bool   `json:"singleton"`
+	Environment string `json:"environment"`
+	MerchantID  string `json:"merchant_id"`
+}
+
+type PaymentOrder struct {
+	ID               pgtype.UUID        `json:"id"`
+	OwnerID          pgtype.UUID        `json:"owner_id"`
+	Environment      string             `json:"environment"`
+	MerchantID       string             `json:"merchant_id"`
+	CustomerID       string             `json:"customer_id"`
+	ReturnOrigin     string             `json:"return_origin"`
+	InvoiceNumber    string             `json:"invoice_number"`
+	IdempotencyKey   pgtype.UUID        `json:"idempotency_key"`
+	AmountVnd        int64              `json:"amount_vnd"`
+	Credits          int64              `json:"credits"`
+	Status           string             `json:"status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	CreditedAt       pgtype.Timestamptz `json:"credited_at"`
+	ProviderOrderID  pgtype.Text        `json:"provider_order_id"`
+	TransactionID    pgtype.UUID        `json:"transaction_id"`
+	NextCheckAt      pgtype.Timestamptz `json:"next_check_at"`
+	LeaseID          pgtype.UUID        `json:"lease_id"`
+	LeaseUntil       pgtype.Timestamptz `json:"lease_until"`
+	Attempts         int32              `json:"attempts"`
+	ReviewReason     pgtype.Text        `json:"review_reason"`
+	LastCheckAt      pgtype.Timestamptz `json:"last_check_at"`
+	LastResult       pgtype.Text        `json:"last_result"`
+	QrBank           pgtype.Text        `json:"qr_bank"`
+	QrAccount        pgtype.Text        `json:"qr_account"`
+	QrNotifiedAt     pgtype.Timestamptz `json:"qr_notified_at"`
+	QrNotificationID pgtype.Int8        `json:"qr_notification_id"`
 }
 
 type PlanningAnalysis struct {

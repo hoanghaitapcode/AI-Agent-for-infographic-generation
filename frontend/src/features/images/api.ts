@@ -1,5 +1,6 @@
 import { APIError, createJsonRequest, readJsonObject, requestJson } from "@/lib/api/client";
 import type { TransportOptions } from "@/lib/api/transport";
+import { readCapability, readCharge, type BillingCapability, type CreditCharge } from "@/features/billing/api";
 import type { DocumentSpec } from "@/features/editor/types";
 import { readDocument } from "@/features/editor/api/documents";
 
@@ -18,6 +19,7 @@ export type VisualStyle = { id: string; vi: string; en: string; group: number; r
 export type LayoutSelection = { styleId?: string; layoutId?: string; variantId?: string };
 
 export type GenerateOptions = {
+  quoteToken?: string;
   size?: string;
   quality?: string;
   imageBilling?: ImageBilling;
@@ -38,10 +40,22 @@ export type ImageEditSource =
   | { sourceAssetId: string; sourceVersionId?: never }
   | { sourceVersionId: string; sourceAssetId?: never };
 
-export type EditImageRequest = ImageEditSource & LayoutSelection & { prompt: string; idempotencyKey: string; imageBilling?: ImageBilling };
+export type RegionShape = "rectangle" | "square" | "circle" | "ellipse" | "freehand";
+export type RegionPoint = { x: number; y: number };
+export type EditRegion = {
+  composition?: { mode: "references"; assetIds: string[]; regionNumbers?: number[] };
+  additional?: EditRegion[];
+  left: number; top: number; right: number; bottom: number;
+  shape?: RegionShape;
+  points?: RegionPoint[];
+};
+
+export type EditImageRequest = ImageEditSource & LayoutSelection & { region?: EditRegion; prompt: string; idempotencyKey: string; imageBilling?: ImageBilling; quoteToken?: string };
 
 export type ImageEditJob = LayoutSelection & {
+  creditCharge?: CreditCharge;
   kind: "edit_image";
+  region?: EditRegion;
   jobId: string;
   projectId: string;
   artifactId: string;
@@ -77,6 +91,7 @@ export function getImageEditStatus(jobId: string, signal: AbortSignal) {
 }
 
 export type JobResponse = {
+  creditCharge?: CreditCharge;
   jobId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   projectId: string;
@@ -99,6 +114,7 @@ export type ApprovedCopy = {
 };
 
 export type JobStatusResponse = {
+  creditCharge?: CreditCharge;
   approvedCopy?: ApprovedCopy;
   compiledPrompt?: string;
   jobId: string;
@@ -183,6 +199,7 @@ export type ImageLayout = ImageVariant & { variants?: ImageVariant[] };
 export type ImageVariant = { id: string; vi: string; en: string; instruction: string };
 
 export type CapabilitiesResponse = {
+  billing?: BillingCapability;
   providerMode: "mock" | "real" | "unavailable";
   imageGeneration: {
     available: boolean;
@@ -191,7 +208,7 @@ export type CapabilitiesResponse = {
     styles?: VisualStyle[];
     providerMode: "mock" | "real" | "unavailable";
   };
-  imageEdit?: { available: boolean; byokProviders?: ImageProvider[] };
+  imageEdit?: { defaults?: { size: string; quality: string }; available: boolean; byokProviders?: ImageProvider[] };
 };
 
 export class ImageAPIError extends APIError {
@@ -222,6 +239,7 @@ function readJob<T extends JobResponse | JobStatusResponse | ImageEditJob>(value
       typeof job.status !== "string" || !jobStatuses.has(job.status)) {
     throw new TypeError("Unexpected image job response.");
   }
+  if (job.creditCharge != null) readCharge(job.creditCharge);
   return job as unknown as T;
 }
 
@@ -288,7 +306,11 @@ export function createImageAPI(fetchImpl?: typeof fetch) {
   }
 
   async function getCapabilities(signal?: AbortSignal): Promise<CapabilitiesResponse> {
-    return send("/api/v1/capabilities", { signal }, value => readJsonObject(value) as CapabilitiesResponse,
+    return send("/api/v1/capabilities", { signal }, value => {
+      const data = readJsonObject(value);
+      if (data.billing !== undefined) readCapability(data.billing);
+      return data as CapabilitiesResponse;
+    },
       "capabilities_failed", "Could not load capabilities.");
   }
 
