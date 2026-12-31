@@ -111,7 +111,7 @@ func (s *Service) resolveEditSource(ctx context.Context, params EditImageParams,
 }
 
 func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, input NormalizedGenerationInput, batch bool) (billing.Item, error) {
-	j := &Job{ProjectID: scope.ProjectID, Kind: input.Kind, Selection: input.Selection, Prompt: input.Prompt, Size: input.Size, Quality: input.Quality, IllustrationOnly: input.IllustrationOnly, design: input.design}
+	j := &Job{editPayload: input.editPayload, ProjectID: scope.ProjectID, Kind: input.Kind, Selection: input.Selection, Prompt: input.Prompt, Size: input.Size, Quality: input.Quality, IllustrationOnly: input.IllustrationOnly, design: input.design}
 	req, err := prepareProviderInput(ctx, s, j, false)
 	if err != nil {
 		var e *ClassifiedError
@@ -123,16 +123,10 @@ func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, 
 	binding := input.Fingerprint
 	var references int
 	if input.Kind == JobKindEdit {
-		raw, _ := json.Marshal([]any{scope.ProjectID, input.ArtifactID, input.SourceAssetID, input.SourceVersionID, input.Prompt, input.Selection, input.Region})
-		if input.Region != nil {
-			plan := input.Region.plan(input.editBounds)
-			req.Size, req.Prompt = plan.size, plan.prompt(input.editBounds, req.Prompt)
-			if input.Region.Composition != nil {
-				references = len(input.Region.Composition.AssetIDs)
-			}
-		}
-		req.Prompt = editPrompt(req.Prompt, input.Region)
-		binding = string(raw)
+		plan := j.planEdit(input.editBounds, req)
+		req.Size, req.Prompt = plan.size, plan.prompt
+		references = plan.references
+		binding = input.editQuoteBinding(scope)
 	}
 	if batch {
 		// The output document does not yet exist when quoting an outline.
@@ -196,7 +190,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		return nil, billing.NewError(401, "unauthenticated")
 	}
 	var project, artifact pgtype.UUID
-	if !validQuoteUUID(q.ProjectID, &project) || (q.ArtifactID != "" && !validQuoteUUID(q.ArtifactID, &artifact)) {
+	if !parseImageUUID(q.ProjectID, &project) || (q.ArtifactID != "" && !parseImageUUID(q.ArtifactID, &artifact)) {
 		return nil, billing.InvalidRequest
 	}
 	if h.service.ProviderMode() != "real" {
@@ -216,19 +210,11 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 	var input NormalizedGenerationInput
 	switch q.Operation {
 	case "edit":
-		var req editImageRequest
-		if !decodeImageQuote(q.Input, &req, "sourceAssetId sourceVersionId prompt layoutId variantId region") || !req.Region.valid() || !req.Accepts(req.Prompt) || strings.TrimSpace(req.Prompt) == "" || (req.SourceAssetID == "") == (req.SourceVersionID == "") {
+		p, ok := decodeEditQuote(q.Input, owner, project, artifact)
+		if !ok {
 			return nil, billing.InvalidRequest
 		}
-		p := EditImageParams{web: true, OwnerID: owner, ProjectID: project, ArtifactID: artifact}
-		if req.SourceAssetID != "" {
-			if !validQuoteUUID(req.SourceAssetID, &p.SourceAssetID) {
-				return nil, billing.InvalidRequest
-			}
-		} else if !validQuoteUUID(req.SourceVersionID, &p.SourceVersionID) {
-			return nil, billing.InvalidRequest
-		}
-		input = NormalizedGenerationInput{Kind: JobKindEdit, Region: req.Region, billing: imagebilling.Selection{Source: imagebilling.Platform}, Prompt: req.Prompt, ArtifactID: doc, Selection: req.Selection}
+		input = p.input(doc, imagebilling.Selection{Source: imagebilling.Platform})
 		if err := h.service.resolveEditSource(ctx, p, &input); err != nil {
 			return nil, quoteResourceError(err)
 		}
@@ -239,7 +225,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		}
 		if req.AnalysisID != "" {
 			var id pgtype.UUID
-			if !validQuoteUUID(req.AnalysisID, &id) {
+			if !parseImageUUID(req.AnalysisID, &id) {
 				return nil, billing.InvalidRequest
 			}
 			if req.Locale == "" {
@@ -279,7 +265,7 @@ func decodeImageQuote(data json.RawMessage, dst any, allowed string) bool {
 	return json.Unmarshal(data, dst) == nil
 }
 
-func validQuoteUUID(raw string, id *pgtype.UUID) bool {
+func parseImageUUID(raw string, id *pgtype.UUID) bool {
 	return len(raw) == 36 && id.Scan(raw) == nil && id.Bytes != [16]byte{}
 }
 

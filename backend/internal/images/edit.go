@@ -52,6 +52,47 @@ type editImageRequest struct {
 	ImageBilling    json.RawMessage `json:"imageBilling"`
 }
 
+func (req editImageRequest) hasOneSource() bool {
+	return (req.SourceAssetID == "") != (req.SourceVersionID == "")
+}
+
+func (req editImageRequest) params(owner, project, artifact pgtype.UUID) (EditImageParams, bool) {
+	params := EditImageParams{
+		web: true, OwnerID: owner, ProjectID: project, ArtifactID: artifact,
+		Selection: req.Selection, Region: req.Region, Prompt: req.Prompt,
+		IdempotencyKey: req.IdempotencyKey, QuoteToken: req.QuoteToken,
+	}
+	var ok bool
+	if req.SourceAssetID != "" {
+		ok = parseImageUUID(req.SourceAssetID, &params.SourceAssetID)
+	} else {
+		ok = parseImageUUID(req.SourceVersionID, &params.SourceVersionID)
+	}
+	return params, ok
+}
+
+func (p EditImageParams) validEdit() bool {
+	return p.Region.valid() && strings.TrimSpace(p.Prompt) != "" && p.SourceAssetID.Valid != p.SourceVersionID.Valid
+}
+
+func (p EditImageParams) input(artifact string, billing imagebilling.Selection) NormalizedGenerationInput {
+	return NormalizedGenerationInput{
+		web: p.web, Kind: JobKindEdit, ArtifactID: artifact, billing: billing,
+		Selection: p.Selection, Prompt: p.Prompt, editPayload: editPayload{Region: p.Region},
+	}
+}
+
+// A quote cannot carry submission credentials, a previous token or a replay key.
+func decodeEditQuote(data json.RawMessage, owner, project, artifact pgtype.UUID) (EditImageParams, bool) {
+	const fields = "sourceAssetId sourceVersionId prompt layoutId variantId region"
+	var req editImageRequest
+	if !decodeImageQuote(data, &req, fields) || !req.hasOneSource() || !req.Accepts(req.Prompt) {
+		return EditImageParams{}, false
+	}
+	params, ok := req.params(owner, project, artifact)
+	return params, ok && params.validEdit()
+}
+
 func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	project, ok := httpapi.UUID(w, chi.URLParam(r, "id"))
 	if !ok {
@@ -70,7 +111,7 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	if (req.SourceAssetID == "") == (req.SourceVersionID == "") {
+	if !req.hasOneSource() {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Provide exactly one image source.")
 		return
 	}
@@ -78,9 +119,7 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid layout selection or prompt longer than 10000 characters.")
 		return
 	}
-	params := EditImageParams{Selection: req.Selection, Region: req.Region, OwnerID: owner, ProjectID: project, ArtifactID: artifact, Prompt: req.Prompt, IdempotencyKey: req.IdempotencyKey}
-	params.web = true
-	params.QuoteToken = req.QuoteToken
+	params, validSource := req.params(owner, project, artifact)
 	if len(req.ImageBilling) > 0 {
 		var billing imagebilling.Selection
 		if err := json.Unmarshal(req.ImageBilling, &billing); err != nil {
@@ -89,12 +128,8 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		params.ImageBilling = &billing
 	}
-	if req.SourceAssetID != "" {
-		params.SourceAssetID, ok = httpapi.UUID(w, req.SourceAssetID)
-	} else {
-		params.SourceVersionID, ok = httpapi.UUID(w, req.SourceVersionID)
-	}
-	if !ok {
+	if !validSource {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid resource ID.")
 		return
 	}
 	job, err := h.service.EditImage(r.Context(), params)
@@ -124,6 +159,50 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (region EditRegion) snapshot() *EditRegion {
+	r := region
+	r.Points = append([]RegionPoint(nil), r.Points...)
+	r.Additional = append([]EditRegion(nil), r.Additional...)
+	for i := range r.Additional {
+		r.Additional[i].Points = append([]RegionPoint(nil), r.Additional[i].Points...)
+	}
+	if r.Composition != nil {
+		c := *r.Composition
+		c.AssetIDs = append([]string(nil), c.AssetIDs...)
+		c.RegionNumbers = append([]int(nil), c.RegionNumbers...)
+		r.Composition = &c
+	}
+	return &r
+}
+
+// The replay fingerprint describes the submitted IDs, before resolving a version to an asset.
+func (params EditImageParams) reservationInput(key string, billing imagebilling.Selection) NormalizedGenerationInput {
+	owner, project, artifact := params.OwnerID.String(), params.ProjectID.String(), params.ArtifactID.String()
+	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
+	input := params.input(artifact, billing)
+	input.IdempotencyKey = key
+	if billing.Source == imagebilling.User {
+		input.billingOwnerID = owner
+		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
+	}
+	if params.LayoutID != "" {
+		fields = append(fields, params.LayoutID, params.VariantID)
+	}
+	if params.Region != nil {
+		input.Region = params.Region.snapshot()
+		data, _ := json.Marshal(input.Region)
+		fields = append(fields, "region", string(data))
+	}
+	raw, _ := json.Marshal(fields)
+	fingerprint := sha256.Sum256(raw)
+	// Keep the original platform fingerprint for in-flight edits.
+	input.Fingerprint = hex.EncodeToString(fingerprint[:])
+	if billing.Source == imagebilling.User {
+		input.Fingerprint = generationFingerprintPrefix + input.Fingerprint
+	}
+	return input
+}
+
 // EditImage reserves a standalone edit. The source is fixed in the job so a
 // later selection, document save, or worker restart cannot change it.
 func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, error) {
@@ -136,7 +215,7 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 		return nil, credits.InvalidRequest
 	}
 	key := strings.TrimSpace(params.IdempotencyKey)
-	if !params.Region.valid() || strings.TrimSpace(params.Prompt) == "" || (params.SourceAssetID.Valid == params.SourceVersionID.Valid) ||
+	if !params.validEdit() ||
 		(params.IdempotencyKey != "" && (key == "" || len(params.IdempotencyKey) > 200)) {
 		return nil, errInvalidEdit
 	}
@@ -152,39 +231,7 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	}
 	// Hash the public request before resolving the source or checking current
 	// provider availability so an accepted edit can always be replayed.
-	fields := []string{JobKindEdit, project, artifact, params.SourceAssetID.String(), params.SourceVersionID.String(), params.Prompt, string(billing.Source)}
-	input := NormalizedGenerationInput{web: params.web, Selection: params.Selection, Kind: JobKindEdit, ArtifactID: artifact, IdempotencyKey: key, Prompt: params.Prompt, billing: billing}
-	if billing.Source == imagebilling.User {
-		input.billingOwnerID = owner
-		fields = append(fields, owner, string(billing.Provider), billing.CredentialID)
-	}
-	if params.LayoutID != "" {
-		fields = append(fields, params.LayoutID, params.VariantID)
-	}
-	if params.Region != nil {
-		r := *params.Region
-		r.Points = append([]RegionPoint(nil), r.Points...)
-		r.Additional = append([]EditRegion(nil), r.Additional...)
-		for i := range r.Additional {
-			r.Additional[i].Points = append([]RegionPoint(nil), r.Additional[i].Points...)
-		}
-		if r.Composition != nil {
-			c := *r.Composition
-			c.AssetIDs = append([]string(nil), c.AssetIDs...)
-			c.RegionNumbers = append([]int(nil), c.RegionNumbers...)
-			r.Composition = &c
-		}
-		input.Region = &r
-		data, _ := json.Marshal(r)
-		fields = append(fields, "region", string(data))
-	}
-	raw, _ := json.Marshal(fields)
-	fingerprint := sha256.Sum256(raw)
-	// Keep the original platform fingerprint for in-flight edits.
-	input.Fingerprint = hex.EncodeToString(fingerprint[:])
-	if billing.Source == imagebilling.User {
-		input.Fingerprint = generationFingerprintPrefix + input.Fingerprint
-	}
+	input := params.reservationInput(key, billing)
 	if job, err := s.repo.GetJobByIdempotencyKey(ctx, project, key); err == nil {
 		if job.isBYOK() && job.billingOwnerID != owner {
 			return nil, ErrProjectNotFound
