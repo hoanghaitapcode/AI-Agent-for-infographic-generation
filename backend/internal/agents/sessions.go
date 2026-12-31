@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -23,6 +24,22 @@ func (s *Service) getSession(key string) (Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v Session
+	db, e := s.historyDatabase()
+	if e != nil {
+		return v, errors.New("Unable to open agent session storage.")
+	}
+	e = db.QueryRow(`SELECT thread,history_hash,signature,pending FROM agent_sessions WHERE session_key=?`, digest(key)).Scan(&v.Thread, &v.History, &v.Signature, &v.Pending)
+	if e == nil {
+		if !idPattern.MatchString(v.Thread) || v.Signature == "" {
+			return Session{}, errors.New("Saved agent session metadata is unreadable. No new thread was created.")
+		}
+		return v, nil
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return Session{}, errors.New("Unable to read agent session storage.")
+	}
+	// Lazy, non-destructive migration: the old hashed file names cannot be
+	// enumerated back to an identity. Import the exact mapping when first used.
 	b, e := os.ReadFile(s.sessionPath(key))
 	if errors.Is(e, fs.ErrNotExist) {
 		return v, nil
@@ -30,7 +47,17 @@ func (s *Service) getSession(key string) (Session, error) {
 	if e != nil || len(b) > 4096 || json.Unmarshal(b, &v) != nil || !idPattern.MatchString(v.Thread) || v.Signature == "" {
 		return Session{}, errors.New("Saved agent session metadata is unreadable. No new thread was created.")
 	}
+	if e = upsertSession(db, key, v); e != nil {
+		return Session{}, errors.New("Unable to migrate saved agent session.")
+	}
 	return v, nil
+}
+
+func upsertSession(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, key string, v Session) error {
+	_, e := q.Exec(`INSERT INTO agent_sessions(session_key,thread,history_hash,signature,pending,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(session_key) DO UPDATE SET thread=excluded.thread,history_hash=excluded.history_hash,signature=excluded.signature,pending=excluded.pending,updated_at=excluded.updated_at`, digest(key), v.Thread, v.History, v.Signature, v.Pending, nowMS())
+	return e
 }
 
 func (s *Service) storeSession(key string, v Session) error {
@@ -39,8 +66,14 @@ func (s *Service) storeSession(key string, v Session) error {
 	if !idPattern.MatchString(v.Thread) || v.Signature == "" {
 		return errors.New("Invalid agent session metadata.")
 	}
-	path := s.sessionPath(key)
-	return writePrivateJSON(path, v)
+	db, e := s.historyDatabase()
+	if e != nil {
+		return errors.New("Unable to open agent session storage.")
+	}
+	if e = upsertSession(db, key, v); e != nil {
+		return errors.New("Unable to persist agent session.")
+	}
+	return nil
 }
 
 // A conversation belongs to InfoCraft; a native thread belongs to one agent
@@ -89,12 +122,29 @@ func (s *Service) connectionSession(key, signature string) (Session, bool, error
 }
 
 func (s *Service) storeConnectionSession(key string, v Session) error {
-	// Keep the scoped mapping durable even if a later account replaces the
-	// last-used pointer. Older clients can still resolve the pointer.
-	if err := s.storeSession(connectionSessionKey(key, v.Signature), v); err != nil {
-		return err
+	// Scoped mapping and last-used pointer are one transaction, so a crash
+	// cannot leave them disagreeing. Legacy JSON is retained as a backup.
+	if !idPattern.MatchString(v.Thread) || v.Signature == "" {
+		return errors.New("Invalid agent session metadata.")
 	}
-	return s.storeSession(key, v)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, e := s.historyDatabase()
+	if e != nil {
+		return errors.New("Unable to open agent session storage.")
+	}
+	tx, e := db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if e = upsertSession(tx, connectionSessionKey(key, v.Signature), v); e == nil {
+		e = upsertSession(tx, key, v)
+	}
+	if e != nil {
+		return errors.New("Unable to persist agent session.")
+	}
+	return tx.Commit()
 }
 
 func (s *Service) hasOtherAgentSession(user, chatID, agent string) (bool, error) {

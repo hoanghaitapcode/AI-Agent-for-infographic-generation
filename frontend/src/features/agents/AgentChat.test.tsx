@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AgentChat } from "./AgentChat";
 import { HomeContext } from "@/components/layouts/HomeContext";
-import { readHistory } from "./history";
-import { agentRequest, chat, AgentStreamError, type AgentStatus } from "./client";
+import { readHistory, writeHistory, type SavedChat } from "./history";
+import { agentRequest, chat, AgentStreamError, AgentHttpError, waitHistoryRun, type AgentStatus } from "./client";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 vi.mock("./client", async (importOriginal) => {
   const original=await importOriginal<typeof import("./client")>();
-  return {...original,agentRequest:vi.fn(),chat:vi.fn()};
+  return {...original,agentRequest:vi.fn(),chat:vi.fn(),waitHistoryRun:vi.fn()};
 });
 const state:AgentStatus={
   cli:[
@@ -21,6 +21,7 @@ const state:AgentStatus={
 };
 function mockCompanion(){
   vi.mocked(agentRequest).mockImplementation(async (path)=>{
+    if(path==="/api/history")throw new AgentHttpError("Old backend",404);
     if(path==="/api/status")return state as never;
     if(path.startsWith("/api/workspace?"))return {files:[]} as never;
     if(path==="/api/auth/openai/start")return {url:"https://auth.openai.com/api/accounts/authorize?state=fixture"} as never;
@@ -30,6 +31,31 @@ function mockCompanion(){
 }
 afterEach(()=>{cleanup();localStorage.clear();vi.clearAllMocks();});
 describe("InfoCraft embedded agent chat",()=>{
+  it("imports browser history into SQLite and sends subsequent turns with a durable run id",async()=>{
+    mockCompanion();const base=vi.mocked(agentRequest).getMockImplementation()!;
+    const old:SavedChat={id:"old-chat",agent:"codex",model:"default",reasoning:"default",tier:"default",skill:"infographic",messages:[{role:"user",content:"First question"},{role:"assistant",content:"Old answer",agent:"codex"}],draft:"",attachments:[],workspaceOpen:false,updatedAt:Date.now()};
+    writeHistory("sqlite-import",{activeId:old.id,chats:[old]});let imported=false;
+    vi.mocked(agentRequest).mockImplementation(async(path,...args)=>{
+      if(path==="/api/history")return {activeId:imported?old.id:"",chats:imported?[old]:[]} as never;
+      if(path==="/api/history/import"){imported=true;expect(args[0]).toMatchObject({chat:{id:old.id},active:true});return {ok:true} as never;}
+      if(path==="/api/history/save")return {ok:true} as never;
+      return base(path,...args);
+    });
+    vi.mocked(chat).mockResolvedValue({answer:"New answer"});
+    render(<HomeContext.Provider value={{userId:"sqlite-import",query:"",setQuery:()=>{},guardNavigation:()=>{},reportNavigationState:()=>{}}}><AgentChat/></HomeContext.Provider>);
+    await screen.findByText("Old answer");const input=screen.getByRole("textbox",{name:"Message"});fireEvent.change(input,{target:{value:"Follow up"}});
+    await waitFor(()=>expect((screen.getByRole("button",{name:"Send"}) as HTMLButtonElement).disabled).toBe(false));fireEvent.click(screen.getByRole("button",{name:"Send"}));await screen.findByText("New answer");
+    expect(vi.mocked(chat).mock.calls.at(-1)?.[0]).toMatchObject({chatId:old.id,durable:{expectedCount:2,runId:expect.any(String)}});
+    expect(readHistory("sqlite-import")?.chats[0].messages).toHaveLength(2); // unchanged migration backup
+  });
+  it("reattaches an existing SQLite run instead of sending the user prompt again",async()=>{
+    mockCompanion();const base=vi.mocked(agentRequest).getMockImplementation()!;
+    const saved:SavedChat={id:"running-chat",agent:"codex",model:"default",reasoning:"default",tier:"default",skill:"infographic",messages:[],draft:"Create an image",attachments:[],workspaceOpen:false,updatedAt:Date.now(),activeRun:{id:"existing-run",chatId:"running-chat",agent:"codex",prompt:"Create an image",status:"running"}};
+    vi.mocked(agentRequest).mockImplementation(async(path,...args)=>{if(path==="/api/history")return {activeId:saved.id,chats:[saved]} as never;if(path==="/api/history/save")return {ok:true} as never;return base(path,...args);});
+    vi.mocked(waitHistoryRun).mockResolvedValue({answer:"Restored answer"});
+    render(<HomeContext.Provider value={{userId:"sqlite-reattach",query:"",setQuery:()=>{},guardNavigation:()=>{},reportNavigationState:()=>{}}}><AgentChat/></HomeContext.Provider>);
+    await screen.findByText("Restored answer");expect(waitHistoryRun).toHaveBeenCalledWith("existing-run",expect.any(AbortSignal),expect.any(Function));expect(chat).not.toHaveBeenCalled();
+  });
   it("keeps the selected OAuth connection when reopening a CLI conversation and reconnects without resetting the chat",async()=>{
     mockCompanion();
     const base=vi.mocked(agentRequest).getMockImplementation()!;

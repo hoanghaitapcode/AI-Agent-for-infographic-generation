@@ -27,7 +27,12 @@ export type ChatRequest = {
   continueAcrossConnection?: boolean;
   restartThread?: boolean;
   model?: string; reasoning?: string; serviceTier?: string; attachments?: string[];
+  durable?: { runId:string; expectedCount:number; settings:Record<string,unknown> };
 };
+export type DurableRun = { id:string;chatId:string;agent:AgentId;prompt:string;status:"running"|"completed"|"failed"|"canceled"|"interrupted";result?:ChatResult;error?:string;code?:string;partial?:string };
+export class AgentHttpError extends Error {
+  constructor(message:string,readonly status:number){super(message);}
+}
 export function visibleWorkspaceFile(path:string){
   const parts=path.toLowerCase().split("/");
   if(parts.some(p=>!p||p.startsWith(".")||p.includes("\\")||p.includes(":")))return false;
@@ -51,12 +56,21 @@ export async function agentRequest<T>(path: string, data?: unknown, signal?: Abo
     credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error", signal,
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : result.error?.message || "Agent request failed.");
+  if (!response.ok) throw new AgentHttpError(typeof result.error === "string" ? result.error : result.error?.message || "Agent request failed.",response.status);
   return result as T;
 }
 export async function chat(request: ChatRequest, signal: AbortSignal, onProgress: (progress: Progress) => void): Promise<ChatResult> {
-  if (!codexMode(request.agent)) return agentRequest("/api/chat", request, signal);
   const browserSVG = typeof document !== "undefined" && typeof HTMLCanvasElement !== "undefined";
+  if(request.durable){
+    const {durable,messages,...options}=request;
+    const payload={...options,...durable,messages:messages.slice(-1),browserSVG:false};
+    // A retry is idempotent: the server never submits the same run ID twice.
+    try {await agentRequest("/api/history/run",payload,signal);}
+    catch(e){if(signal.aborted||e instanceof AgentHttpError&&e.status<500)throw e;await agentRequest("/api/history/run",payload,signal);}
+    const result=await waitHistoryRun(durable.runId,signal,onProgress);
+    return codexMode(request.agent)?rasterizeChatArtifacts(request,result,browserSVG,signal,onProgress):result;
+  }
+  if (!codexMode(request.agent)) return agentRequest("/api/chat", request, signal);
   const response = await fetch(endpoint("/api/chat"), {
     method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify({...request,browserSVG}), credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error", signal,
@@ -67,6 +81,9 @@ export async function chat(request: ChatRequest, signal: AbortSignal, onProgress
   }
   if (!response.body) throw new Error("No response stream.");
   const result = await readAgentStream(response.body, onProgress);
+  return rasterizeChatArtifacts(request,result,browserSVG,signal,onProgress);
+}
+async function rasterizeChatArtifacts(request:ChatRequest,result:ChatResult,browserSVG:boolean,signal:AbortSignal,onProgress:(progress:Progress)=>void):Promise<ChatResult>{
   // The SVG source is already complete and the model turn has ended.
   // Rasterize in the existing browser, without another AI request or
   // requiring a headless browser process.
@@ -83,6 +100,27 @@ export async function chat(request: ChatRequest, signal: AbortSignal, onProgress
     return {...result,artifacts,...(warnings.length?{warnings}:{})};
   }
   return result;
+}
+const pollDelay=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{
+  if(signal.aborted){reject(signal.reason);return;}
+  const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+  const timer=setTimeout(()=>{signal.removeEventListener("abort",abort);resolve();},ms);
+  signal.addEventListener("abort",abort,{once:true});
+});
+/** Reattach to the persisted run without resubmitting the prompt. */
+export async function waitHistoryRun(runId:string,signal:AbortSignal,onProgress:(progress:Progress)=>void):Promise<ChatResult>{
+  let after=0,failures=0;
+  for(;;){
+    signal.throwIfAborted();
+    let data:{run:DurableRun;events:{seq:number;progress:Progress}[];more:boolean};
+    try{data=await agentRequest(`/api/history/run?runId=${encodeURIComponent(runId)}&after=${after}`,undefined,signal);failures=0;}
+    catch(e){if(signal.aborted||e instanceof AgentHttpError&&e.status<500)throw e;failures++;if(failures>6)throw new AgentStreamError("Agent run is saved locally. Open this conversation again to check its progress.","run_detached");onProgress({type:"status",label:"reconnecting"});await pollDelay(Math.min(500*2**failures,5000),signal);continue;}
+    for(const event of data.events){if(event.seq>after){after=event.seq;onProgress(event.progress);}}
+    if(data.more)continue;
+    if(data.run.status==="completed"&&data.run.result)return data.run.result;
+    if(data.run.status!=="running")throw new AgentStreamError(data.run.error||"Agent run did not complete.",data.run.code);
+    await pollDelay(500,signal);
+  }
 }
 /** Preserve split UTF-8 / SSE frames, requiring an explicit final result. */
 export async function readAgentStream(body: ReadableStream<Uint8Array>, onProgress: (progress: Progress) => void, deadlines={idleMs:150_000,reconnectMs:35_000}): Promise<ChatResult> {

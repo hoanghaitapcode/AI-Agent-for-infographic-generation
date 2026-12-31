@@ -1,4 +1,4 @@
-import type { AgentId, Message, OutputMode, WorkspaceFile } from "./client";
+import { agentRequest, type AgentId, type DurableRun, type Message, type OutputMode, type WorkspaceFile } from "./client";
 
 export type DisplayMessage=Message & {agent?:AgentId;artifacts?:WorkspaceFile[];warnings?:string[]};
 export type SavedChat={
@@ -6,6 +6,7 @@ export type SavedChat={
   outputMode?:OutputMode;
   oauthConnectionId?:string;
   messages:DisplayMessage[];draft:string;attachments:string[];workspaceOpen:boolean;updatedAt:number;
+  activeRun?:DurableRun;lastRun?:DurableRun;
 };
 export type ChatHistory={activeId:string;chats:SavedChat[]};
 const prefix="infocraft.agent.history.v1:";
@@ -54,4 +55,33 @@ export function writeHistory(userId:string,history:ChatHistory,storage?:Storage)
     // Preserve other tabs' conversations without resurrecting duplicate IDs.
     store.setItem(prefix+userId,JSON.stringify({...history,chats}));return true;
   }catch{return false;}
+}
+
+/** Old browser data is imported only when the DB has no matching chat ID.
+ * Leave the old key untouched as a backup. The Go backend is authoritative. */
+export async function loadServerHistory(userId:string,signal:AbortSignal):Promise<ChatHistory>{
+  const read=async()=>{
+    const value=await agentRequest<ChatHistory>("/api/history",undefined,signal);
+    if(!object(value)||typeof value.activeId!=="string"||!Array.isArray(value.chats)||!value.chats.every(savedChat))throw new Error("Invalid local agent history response.");
+    return value;
+  };
+  let remote=await read();
+  const local=readHistory(userId);
+  if(local){
+    const saved=new Set(remote.chats.map(c=>c.id));
+    const missing=local.chats.filter(c=>!saved.has(c.id));
+    for(const c of missing){
+      signal.throwIfAborted();
+      await agentRequest("/api/history/import",{chat:c,active:local.activeId===c.id},signal);
+    }
+    if(missing.length)remote=await read();
+  }
+  return remote;
+}
+export function historySettings(chat:SavedChat){
+  const {messages:_messages,activeRun:_activeRun,lastRun:_lastRun,...settings}=chat;
+  return settings;
+}
+export async function saveServerHistory(chat:SavedChat,signal?:AbortSignal){
+  await agentRequest("/api/history/save",{chat:historySettings(chat),expectedCount:chat.messages.length},signal);
 }

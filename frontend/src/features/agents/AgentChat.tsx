@@ -5,13 +5,13 @@ import { useLocale } from "next-intl";
 import { ArrowUp, Bot, Check, CircleAlert, Clipboard, Code2, FileDown, FileImage, History, LoaderCircle, Paperclip, Plus, RefreshCw, Sparkles, Square, Terminal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  agentRequest, chat, codexMode, downloadWorkspaceFile, fileBase64, workspacePath, visibleWorkspaceFile, AgentStreamError,
-  type AgentId, type AgentStatus, type ChatRequest, type Option, type OutputMode, type Progress, type WorkspaceFile,
+  agentRequest, chat, codexMode, downloadWorkspaceFile, fileBase64, workspacePath, visibleWorkspaceFile, AgentStreamError, AgentHttpError, waitHistoryRun,
+  type AgentId, type AgentStatus, type DurableRun, type ChatRequest, type Option, type OutputMode, type Progress, type WorkspaceFile,
 } from "./client";
 import styles from "./AgentChat.module.css";
 import { HomeContext } from "@/components/layouts/HomeContext";
 import { ArtifactImage, ArtifactIcon, ArtifactViewer, ChatText, InlineArtifacts } from "./ArtifactPreview";
-import { chatTitle, hasContent, readHistory, writeHistory, type DisplayMessage, type SavedChat } from "./history";
+import { chatTitle, hasContent, readHistory, writeHistory, loadServerHistory, historySettings, saveServerHistory, type DisplayMessage, type SavedChat } from "./history";
 
 const providers = [
   { id: "codex", label: "Codex CLI", icon: Code2, color: "codex" },
@@ -44,6 +44,8 @@ export function AgentChat() {
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [pending, setPending] = useState<PendingTurn | null>(null);
+  const [lastPartial,setLastPartial]=useState("");
+  const partialRef=useRef("");
   const [busy, setBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [error, setError] = useState("");
@@ -56,6 +58,11 @@ export function AgentChat() {
   const [archives,setArchives]=useState<SavedChat[]>([]);
   const [historyOpen,setHistoryOpen]=useState(false);
   const [historyReady,setHistoryReady]=useState(!userId);
+  const [historyOwner,setHistoryOwner]=useState<string|undefined>();
+  const [remoteHistory,setRemoteHistory]=useState(false);
+  const [historyUnavailable,setHistoryUnavailable]=useState(false);
+  const [reattach,setReattach]=useState<{saved:SavedChat;run:DurableRun}|null>(null);
+  const ownerRef=useRef(userId);ownerRef.current=userId;
   const [storageWarning,setStorageWarning]=useState(false);
   const lastSavedAt=useRef(0);
   const currentChatId=useRef(chatId);
@@ -100,36 +107,76 @@ export function AgentChat() {
   }, []);
   const applySavedChat=useCallback((saved:SavedChat, selectedConnection?:AgentId)=>{
     followTail.current=true;
-    const target=selectedConnection??saved.agent;
+    const target=saved.activeRun?saved.activeRun.agent:selectedConnection??saved.agent;
     const sameAgent=target===saved.agent;
     setOAuthConnectionId(saved.oauthConnectionId);
     setOutputMode(saved.outputMode==="imagegen"&&target!=="codex"?"auto":saved.outputMode??"auto");
     workspaceAbort.current?.abort();currentChatId.current=saved.id;setChatId(saved.id);setAgent(target);setModel(sameAgent?saved.model:"default");setReasoning(sameAgent?saved.reasoning:"default");setTier(sameAgent?saved.tier:"default");setSkill(saved.skill);
     setMessages(saved.messages);setPrompt(saved.draft);setAttachments(saved.attachments);setWorkspaceOpen(saved.workspaceOpen);
-    setFiles([]);setPending(null);setError("");setResumeProblem(false);setLoginNote("");setPreview(null);
+    setFiles([]);setPending(null);setError(saved.lastRun?.error??"");setResumeProblem(saved.lastRun?.code==="resume_required");setLoginNote("");setPreview(null);
+    setLastPartial(saved.lastRun?.partial??"");partialRef.current="";
+    setReattach(saved.activeRun?{saved,run:saved.activeRun}:null);
+    setBusy(!!saved.activeRun);
   },[]);
   useEffect(()=>{
     if(!userId)return;
+    const controller=new AbortController();
     const timer=setTimeout(()=>{
-      const saved=readHistory(userId);
-      if(saved){
-        const current=saved.chats.find(c=>c.id===saved.activeId);
+      setHistoryReady(false);setRemoteHistory(false);setHistoryUnavailable(false);setHistoryOwner(undefined);
+      active.current?.abort();setReattach(null);
+      void (async()=>{
+        let saved;let durable=false;let unavailable=false;
+        try{saved=await loadServerHistory(userId,controller.signal);durable=true;}
+        catch(e){if(controller.signal.aborted)return;saved=readHistory(userId);unavailable=!(e instanceof AgentHttpError&&e.status===404);}
+        if(controller.signal.aborted)return;
+        const current=saved?.chats.find(c=>c.id===saved.activeId)??saved?.chats[0];
         if(current)applySavedChat(current);
-        setArchives(saved.chats.filter(c=>c.id!==saved.activeId&&hasContent(c)));
-      }
-      setHistoryReady(true);
+        else {const id=createChatId();currentChatId.current=id;setChatId(id);setMessages([]);setPrompt("");setAttachments([]);setPending(null);setBusy(false);setError("");setLastPartial("");setResumeProblem(false);setFiles([]);setPreview(null);setOAuthConnectionId(undefined);}
+        setArchives((saved?.chats??[]).filter(c=>c.id!==current?.id&&hasContent(c)));
+        setRemoteHistory(durable);setHistoryUnavailable(unavailable);setStorageWarning(unavailable);setHistoryOwner(userId);setHistoryReady(true);
+      })();
     },0);
-    return()=>clearTimeout(timer);
+    return()=>{clearTimeout(timer);controller.abort();};
   },[userId,applySavedChat]);
   useEffect(()=>{
-    if(!historyReady)return;
+    if(!historyReady||!userId||historyOwner!==userId||historyUnavailable)return;
     lastSavedAt.current=Date.now();
-    if(!userId)return;
-    const current:SavedChat={id:chatId,agent,model,reasoning,tier,skill,outputMode,oauthConnectionId,messages,draft:pending?.prompt??prompt,attachments,workspaceOpen,updatedAt:Date.now()};
-    const saved=writeHistory(userId,{activeId:chatId,chats:[current,...archives.filter(c=>c.id!==chatId)]});
-    const timer=setTimeout(()=>setStorageWarning(!saved),0);
-    return()=>clearTimeout(timer);
-  },[historyReady,userId,chatId,agent,model,reasoning,tier,skill,outputMode,oauthConnectionId,messages,prompt,pending?.prompt,attachments,workspaceOpen,archives]);
+    const current:SavedChat={id:chatId,agent,model,reasoning,tier,skill,outputMode,oauthConnectionId,messages,draft:pending?.prompt??prompt,attachments,workspaceOpen,updatedAt:lastSavedAt.current};
+    if(!remoteHistory){
+      const saved=writeHistory(userId,{activeId:chatId,chats:[current,...archives.filter(c=>c.id!==chatId)]});
+      const timer=setTimeout(()=>setStorageWarning(!saved),0);
+      return()=>clearTimeout(timer);
+    }
+    if(busy)return; // The active run owns its transcript and pending draft.
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      void saveServerHistory(current,controller.signal).then(()=>{if(!controller.signal.aborted)setStorageWarning(false);},()=>{if(!controller.signal.aborted)setStorageWarning(true);});
+    },150);
+    return()=>{clearTimeout(timer);controller.abort();};
+  },[historyReady,historyOwner,remoteHistory,historyUnavailable,busy,userId,chatId,agent,model,reasoning,tier,skill,outputMode,oauthConnectionId,messages,prompt,pending?.prompt,attachments,workspaceOpen,archives]);
+  useEffect(()=>{
+    if(!reattach||!remoteHistory||historyOwner!==userId)return;
+    const {saved,run}=reattach;const controller=new AbortController();active.current=controller;
+    partialRef.current="";setLastPartial("");setBusy(true);setPrompt("");setPending({prompt:saved.draft||run.prompt,text:"",status:"Reconnecting…",tools:{},plan:[]});
+    void waitHistoryRun(run.id,controller.signal,p=>{
+      if(controller.signal.aborted)return;
+      if(p.type==="delta")partialRef.current+=p.text;
+      setPending(prev=>{if(!prev)return prev;switch(p.type){
+        case "delta":return {...prev,text:prev.text+p.text,status:"Responding…"};
+        case "status":return {...prev,status:p.label};
+        case "tool":return {...prev,tools:{...prev.tools,[p.id]:p}};
+        case "plan":return {...prev,plan:p.steps};
+        case "usage":return {...prev,usage:`${p.inputTokens??"-"} in / ${p.outputTokens??"-"} out`};
+      }});
+    }).then(result=>{
+      if(controller.signal.aborted)return;
+      setMessages([...saved.messages,{role:"user",content:run.prompt},{role:"assistant",content:result.answer,agent:run.agent,artifacts:result.artifacts,warnings:result.warnings}]);
+      setAttachments([]);setPrompt("");if(result.artifacts?.length)setWorkspaceOpen(true);
+    }).catch(e=>{if(!controller.signal.aborted){setLastPartial(partialRef.current);setPrompt(saved.draft||run.prompt);setError(errorText(e));setResumeProblem(e instanceof AgentStreamError&&e.code==="resume_required");}}).finally(()=>{
+      if(!controller.signal.aborted){active.current=null;setPending(null);setBusy(false);setReattach(null);void refreshFiles(saved.id);}
+    });
+    return()=>controller.abort();
+  },[reattach,remoteHistory,historyOwner,userId,refreshFiles]);
   useEffect(() => {
     const initial = setTimeout(() => { void refresh(); }, 0);
     return () => {
@@ -157,9 +204,9 @@ export function AgentChat() {
   const efforts = modelDetail?.reasoningOptions ?? cli?.info?.reasoningOptions ?? [];
   const tiers = modelDetail?.serviceTierOptions ?? [];
   const ready = !!status && !!cli?.installed && (oauth ? status.openai.planEnabled && !!chosenModel : cli.authenticated !== false);
-  const locked = busy || authBusy || !historyReady;
+  const locked = busy || authBusy || !historyReady || (!!userId&&historyOwner!==userId);
   const nativeImageAvailable = agent==="codex" && status?.capabilities.sandbox!=="read-only" && cli?.info?.transport!=="exec-json";
-  const canSend = ready && !locked && !checking && !!prompt.trim() && (outputMode!=="imagegen" || nativeImageAvailable);
+  const canSend = ready && !locked && !checking && !historyUnavailable && !!prompt.trim() && (outputMode!=="imagegen" || nativeImageAvailable);
   const previousAgent=messages.slice().reverse().find(m=>m.role==="assistant")?.agent;
   const connectionTransition=messages.length>0&&codexMode(agent)&&((!!previousAgent&&previousAgent!==agent)||(oauth&&!!status?.openai.connectionId&&oauthConnectionId!==status.openai.connectionId));
   function providerState(id: AgentId) {
@@ -264,15 +311,36 @@ export function AgentChat() {
     const current=currentChat();
     setArchives(prev=>[...(hasContent(current)?[current]:[]),...prev.filter(c=>c.id!==chatId&&c.id!==exclude)]);
   }
-  function newChat() {
+  async function newChat() {
     if(locked)return;
+    if(remoteHistory&&userId){
+      setBusy(true);
+      try{await saveServerHistory({...currentChat(),updatedAt:Date.now()});}
+      catch(e){setError(errorText(e));setBusy(false);return;}
+      if(ownerRef.current!==userId)return;
+      setBusy(false);
+    }
     followTail.current=true;
     archiveCurrent();
     const nextId=createChatId();currentChatId.current=nextId;
+    setLastPartial("");partialRef.current="";
     workspaceAbort.current?.abort(); setChatId(nextId); setMessages([]); setPending(null);setPrompt("");setError("");setResumeProblem(false);setFiles([]);setAttachments([]);setPreview(null);setOAuthConnectionId(undefined);
   }
-  function openChat(saved:SavedChat){
+  async function openChat(saved:SavedChat){
     if(locked||saved.id===chatId)return;
+    if(remoteHistory&&userId){
+      setBusy(true);
+      try{
+        await saveServerHistory({...currentChat(),updatedAt:Date.now()});
+        const fresh=await loadServerHistory(userId,new AbortController().signal);
+        if(ownerRef.current!==userId)return;
+        const next=fresh.chats.find(c=>c.id===saved.id);if(!next)throw new Error("Conversation not found.");
+        await saveServerHistory({...next,updatedAt:Date.now()});
+        if(ownerRef.current!==userId)return;
+        setArchives(fresh.chats.filter(c=>c.id!==next.id&&hasContent(c)));applySavedChat(next,connectionChosen.current&&ready?agent:undefined);setHistoryOpen(false);
+      }catch(e){if(ownerRef.current===userId){setError(errorText(e));setBusy(false);}}
+      return;
+    }
     archiveCurrent(saved.id);applySavedChat(saved,connectionChosen.current&&ready?agent:undefined);setHistoryOpen(false);
   }
   function renderedArtifact(file:WorkspaceFile){
@@ -286,9 +354,10 @@ export function AgentChat() {
     const text = prompt.trim();
     const content = text + (codexMode(agent)&&attachments.length ? "\n\nAttached workspace files: "+attachments.join(", ") : "");
     const sent: DisplayMessage[] = [...messages,{role:"user",content}];
-    const data: ChatRequest = { agent,chatId,messages:sent.map(({role,content})=>({role,content})),skill:skill!=="none",...(restartThread?{restartThread:true}:{}),
+    const data: ChatRequest = { agent,chatId,...(remoteHistory?{durable:{runId:createChatId(),expectedCount:messages.length,settings:historySettings({...currentChat(),draft:text,updatedAt:Date.now()})}}:{}),messages:sent.map(({role,content})=>({role,content})),skill:skill!=="none",...(restartThread?{restartThread:true}:{}),
       ...(codexMode(agent)?{skillId:skill,outputMode,continueAcrossConnection:true,model:chosenModel,reasoning:oauth?"default":reasoning,serviceTier:oauth?"default":tier,attachments,...(oauth&&status?.openai.connectionId?{connectionId:status.openai.connectionId}:{})}: {}) };
     const controller=new AbortController();active.current=controller;setBusy(true);setError("");setResumeProblem(false);setPrompt("");
+    setLastPartial("");partialRef.current="";
     setPending({prompt:text,text:"",status:tr("Đang kết nối…","Connecting…"),tools:{},plan:[]});
     const statusText=(progress:Extract<Progress,{type:"status"}>)=>{
       if(progress.label==="connection_thread_started")return tr("Đang tiếp tục bằng kết nối đã chọn…","Continuing with the selected connection…");
@@ -302,6 +371,8 @@ export function AgentChat() {
     };
     try {
       const result=await chat(data,controller.signal,progress=>{
+        if(controller.signal.aborted||currentChatId.current!==chatId)return;
+        if(progress.type==="delta")partialRef.current+=progress.text;
         setPending(previous=>{
           if(!previous)return previous;
           switch(progress.type) {
@@ -317,10 +388,13 @@ export function AgentChat() {
           }
         });
       });
+      if(controller.signal.aborted||currentChatId.current!==chatId)return;
       setMessages([...sent,{role:"assistant",content:result.answer,agent,...(result.artifacts?.length?{artifacts:result.artifacts}:{}),...(result.warnings?.length?{warnings:result.warnings}:{})}]);setAttachments([]);
       if(oauth&&data.connectionId&&/^[a-f0-9]{64}$/.test(data.connectionId))setOAuthConnectionId(data.connectionId);
       if(result.artifacts?.length)setWorkspaceOpen(true);
     } catch(e) {
+      if(currentChatId.current!==chatId)return;
+      setLastPartial(partialRef.current);
       setResumeProblem(e instanceof AgentStreamError&&e.code==="resume_required");
       const failureCode=e instanceof AgentStreamError?e.code:undefined;
       const guidance:Record<string,string>={
@@ -333,6 +407,7 @@ export function AgentChat() {
       };
       setPrompt(text);setError(controller.signal.aborted||errorText(e)==="Canceled."?tr("Đã hủy lượt chạy.","Turn cancelled."):(failureCode&&guidance[failureCode])||errorText(e));
     } finally {
+      if(currentChatId.current!==chatId)return;
       setPending(null);setBusy(false);active.current=null;
       if(codexMode(agent))void refreshFiles(chatId);
       inputRef.current?.focus();
@@ -341,6 +416,11 @@ export function AgentChat() {
   async function stop() {
     const controller=active.current;
     if (!controller) return;
+    if(remoteHistory){
+      try{await agentRequest("/api/chat/cancel",{chatId},AbortSignal.timeout(3000));}
+      catch(e){setError(errorText(e));}
+      return; // Keep polling until the durable run records its terminal state.
+    }
     if(codexMode(agent)) {
       try { await agentRequest("/api/chat/cancel",{chatId},AbortSignal.timeout(3000)); }
       catch { /* The stream abort below also cancels the server request. */ }
@@ -362,13 +442,13 @@ export function AgentChat() {
         <Button type="button" variant="outline" size="sm" onClick={newChat} disabled={locked}><Plus />{tr("Chat mới","New chat")}</Button>
       </div></div>
     {historyOpen&&<section className={styles.historyPanel} aria-label={tr("Lịch sử trò chuyện","Chat history")}>
-      <div className={styles.historyHeader}><strong>{tr("Lịch sử trò chuyện","Chat history")}</strong><small>{tr("Lưu trên trình duyệt này","Saved in this browser")}</small></div>
+      <div className={styles.historyHeader}><strong>{tr("Lịch sử trò chuyện","Chat history")}</strong><small>{remoteHistory?tr("Lưu trên máy (SQLite)","Saved locally (SQLite)"):tr("Lưu trên trình duyệt này","Saved in this browser")}</small></div>
       {currentTitle&&<div className={styles.historyCurrent}><span>{currentTitle}</span><small>{tr("Đang mở","Current chat")}</small></div>}
       {archives.length?archives.map(saved=><button type="button" key={saved.id} onClick={()=>openChat(saved)} disabled={locked} className={styles.historyEntry}>
         <span>{chatTitle(saved)||tr("Cuộc trò chuyện","Conversation")}</span><small>{providers.find(p=>p.id===saved.agent)?.label} · {new Date(saved.updatedAt).toLocaleString(vi?"vi-VN":"en-US",{dateStyle:"short",timeStyle:"short"})}</small>
       </button>):!currentTitle?<p className={styles.hint}>{tr("Chưa có cuộc trò chuyện đã lưu.","No saved conversations yet.")}</p>:null}
     </section>}
-    {storageWarning&&<p className={styles.errorText} role="alert">{tr("Không thể lưu lịch sử vào trình duyệt. Hãy kiểm tra dung lượng lưu trữ.","Unable to save chat history. Check browser storage space.")}</p>}
+    {storageWarning&&<p className={styles.errorText} role="alert">{tr("Không thể lưu lịch sử mới vào SQLite. Hãy kiểm tra backend và dung lượng lưu trữ.","Unable to save history to SQLite. Check backend and storage space.")}</p>}
     <section className={styles.providerGrid} aria-label={tr("Chọn agent","Choose an agent")}>
       {providers.map(p=><button key={p.id} type="button" className={styles.provider} aria-pressed={agent===p.id} onClick={()=>selectProvider(p.id)} disabled={locked}>
         <span className={styles.providerIcon} data-provider={p.color}><p.icon size={21}/></span><span className={styles.providerText}><strong>{p.label}</strong><small>{providerState(p.id)}</small></span>{agent===p.id&&<Check className={styles.selectedCheck} size={16}/>}
@@ -412,6 +492,7 @@ export function AgentChat() {
           {message.role==="assistant"&&message.artifacts?.length?<InlineArtifacts chatId={chatId} files={message.artifacts} onPreview={setPreview} tr={tr}/>:null}
           {message.warnings?.map((warning,j)=><p key={j} className={styles.exportWarning}>{warning}</p>)}
         </div>)}
+        {!pending&&lastPartial&&<div className={styles.assistantMessage}><span className={styles.messageRole}>{tr("Lượt trước chưa hoàn thành","Previous incomplete turn")}</span><details className={styles.bubble}><summary>{tr("Xem nội dung đã lưu","View saved partial response")}</summary><ChatText text={lastPartial} files={allFiles} chatId={chatId} onPreview={setPreview}/></details></div>}
         {pending&&<><div className={styles.userMessage}><span className={styles.messageRole}>{tr("Bạn","You")}</span><div className={styles.bubble}><ChatText text={pending.prompt} files={allFiles} chatId={chatId} onPreview={setPreview}/></div></div><div className={styles.assistantMessage}><span className={styles.messageRole}>{selected.label}</span><div className={styles.bubble}>{pending.text?<ChatText text={pending.text} files={allFiles} chatId={chatId} onPreview={setPreview}/>:<span className={styles.processing}><LoaderCircle size={17} className="animate-spin"/>{pending.status}</span>}</div>
           {Object.values(pending.tools).map(tool=><div key={tool.id} className={styles.tool}>{tool.state==="completed"?<Check size={14}/>:tool.state==="failed"?<CircleAlert size={14}/>:<LoaderCircle size={14} className="animate-spin"/>}{tool.name}{tool.detail?" · "+tool.detail:""}</div>)}
           {!!pending.plan.length&&<ul className={styles.plan}>{pending.plan.map((step,i)=><li key={i}>{step.status}: {step.step}</li>)}</ul>}{pending.usage&&<small className={styles.hint}>{pending.usage}</small>}

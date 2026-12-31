@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readAgentStream, agentRequest, workspaceFileUrl, chat } from "./client";
+import { readAgentStream, agentRequest, workspaceFileUrl, chat, waitHistoryRun } from "./client";
 function stream(chunks:string[]){
   const encode=new TextEncoder();
   return new ReadableStream<Uint8Array>({ start(c){for(const chunk of chunks)c.enqueue(encode.encode(chunk));c.close();} });
@@ -38,6 +38,22 @@ describe("embedded agent SSE",()=>{
 
 
 describe("same-origin Go agent API",()=>{
+  it("starts a durable run with only the latest message and reads its saved result",async()=>{
+    const progress={type:"delta",text:"done"};const request=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({id:"run-1",status:"running"}),{status:202})).mockResolvedValueOnce(new Response(JSON.stringify({run:{status:"completed",result:{answer:"done"}},events:[{seq:4,progress}],more:false})));
+    vi.stubGlobal("fetch",request);
+    try{
+      const events:unknown[]=[];
+      const result=await chat({agent:"codex",chatId:"chat-1",messages:[{role:"user",content:"old"},{role:"assistant",content:"old response"},{role:"user",content:"new"}],skill:true,durable:{runId:"run-1",expectedCount:2,settings:{id:"chat-1",agent:"codex"}}},new AbortController().signal,p=>events.push(p));
+      expect(result.answer).toBe("done");expect(events).toEqual([progress]);
+      const payload=JSON.parse(request.mock.calls[0][1].body);expect(payload.messages).toEqual([{role:"user",content:"new"}]);expect(payload.runId).toBe("run-1");
+      expect(request.mock.calls[1][0]).toBe("/api/agents/history/run?runId=run-1&after=0");
+    }finally{vi.unstubAllGlobals();}
+  });
+  it("replays additional persisted event pages by sequence without submitting a new turn",async()=>{
+    const request=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({run:{status:"completed",result:{answer:"AB"}},events:[{seq:10,progress:{type:"delta",text:"A"}}],more:true}))).mockResolvedValueOnce(new Response(JSON.stringify({run:{status:"completed",result:{answer:"AB"}},events:[{seq:11,progress:{type:"delta",text:"B"}}],more:false})));
+    vi.stubGlobal("fetch",request);
+    try{const events:unknown[]=[];expect((await waitHistoryRun("run-1",new AbortController().signal,p=>events.push(p))).answer).toBe("AB");expect(events).toHaveLength(2);expect(request.mock.calls[1][0]).toContain("after=10");expect(request.mock.calls.every(c=>c[1].method==="GET")).toBe(true);}finally{vi.unstubAllGlobals();}
+  });
   it("uses the authenticated API rewrite, not a separate local server",async()=>{
     const request=vi.fn().mockResolvedValue(new Response(JSON.stringify({ok:true}),{status:200}));
     vi.stubGlobal("fetch",request);

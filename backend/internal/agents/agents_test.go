@@ -442,6 +442,13 @@ func testService(t *testing.T) *Service {
 	s.probe = filepath.Join(root, "probe")
 	s.legacy = filepath.Join(root, "legacy")
 	s.oauth = newOAuth(root)
+	t.Cleanup(func() {
+		s.historyMu.Lock()
+		defer s.historyMu.Unlock()
+		if s.historyDB != nil {
+			_ = s.historyDB.Close()
+		}
+	})
 	os.MkdirAll(s.probe, 0700)
 	return s
 }

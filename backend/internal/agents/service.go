@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -33,6 +34,9 @@ type Service struct {
 	detections                              map[string]detection
 	logins                                  map[string]bool
 	oauth                                   *OAuth
+	historyMu                               sync.Mutex
+	historyDB                               *sql.DB
+	historyRunner                           func(context.Context, string, ChatRequest, progress) (M, error)
 	renderer                                func(context.Context, []byte, bool) ([]byte, error)
 }
 
@@ -216,6 +220,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/agents")
 	ctx := r.Context()
 	switch r.Method + " " + path {
+	case "GET /history", "POST /history/import", "POST /history/save", "POST /history/run", "GET /history/run":
+		s.serveHistory(w, r, user, path)
 	case "GET /health":
 		jsonResponse(w, 200, M{"service": "infocraft-api", "agents": true})
 	case "GET /status":
@@ -388,6 +394,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, 400, e)
 			return
 		}
+		s.linkHistoryArtifact(user, d.ChatID, file)
 		jsonResponse(w, 200, M{"file": file})
 	case "POST /workspace/render":
 		var d struct{ ChatID, Path string }
@@ -412,6 +419,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, 400, e)
 			return
 		}
+		s.linkHistoryArtifact(user, d.ChatID, file)
 		jsonResponse(w, 200, M{"file": file})
 	case "POST /chat/cancel":
 		var d struct{ ChatID string }
