@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
@@ -32,6 +33,8 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 	ErrDocumentChanged     = errors.New("artifact document changed or target unavailable")
 	ErrProviderUnavailable = errors.New("image generation provider is currently unavailable")
+
+	ErrInvalidIdempotencyKey = errors.New("invalid idempotency key")
 )
 
 func newUUID() string {
@@ -1204,6 +1207,14 @@ func (r *DBRepository) ResolveProjectDocument(ctx context.Context, projectID str
 	return uuidToString(docID), spec, nil
 }
 
+func isJobIdempotencyViolation(err error) bool {
+	// 00001_init.sql defines UNIQUE (project_id, idempotency_key) on jobs.
+	const uniqueViolation = "23505"
+	const jobIdempotencyConstraint = "jobs_project_id_idempotency_key_key"
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == jobIdempotencyConstraint
+}
+
 func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
 	var projUUID pgtype.UUID
 	if err := projUUID.Scan(scope.ProjectID); err != nil {
@@ -1361,7 +1372,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		ProviderRequestKey: pgtype.Text{String: provReqKey, Valid: true},
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "unique") {
+		if isJobIdempotencyViolation(err) {
 			_ = tx.Rollback(context.Background())
 			if exRow, qErr := r.queries.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
 				ProjectID:      projUUID,
@@ -2121,14 +2132,11 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return nil, errors.New("targetId is required")
 	}
 
-	idempotencyKey := params.IdempotencyKey
-	if idempotencyKey != "" {
-		trimmed := strings.TrimSpace(idempotencyKey)
-		if trimmed == "" || len(idempotencyKey) > 200 {
-			return nil, errors.New("invalid idempotency key")
-		}
-		idempotencyKey = trimmed
-	} else {
+	idempotencyKey, validKey := normalizeIdempotencyKey(params.IdempotencyKey)
+	if !validKey {
+		return nil, ErrInvalidIdempotencyKey
+	}
+	if idempotencyKey == "" {
 		idempotencyKey = newUUID()
 	}
 

@@ -214,9 +214,8 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	if params.QuoteToken != "" && !metered {
 		return nil, credits.InvalidRequest
 	}
-	key := strings.TrimSpace(params.IdempotencyKey)
-	if !params.validEdit() ||
-		(params.IdempotencyKey != "" && (key == "" || len(params.IdempotencyKey) > 200)) {
+	key, validKey := normalizeIdempotencyKey(params.IdempotencyKey)
+	if !params.validEdit() || !validKey {
 		return nil, errInvalidEdit
 	}
 	if !params.OwnerID.Valid || !params.ProjectID.Valid || !params.ArtifactID.Valid {

@@ -62,6 +62,19 @@ type OpenAIAdapter struct {
 	cache map[string]images.GenerateResult
 }
 
+// Keep the original job error text and cause while exposing the HTTP failure
+// to callers without relying on the provider's wording.
+type providerHTTPError struct {
+	error
+	status int
+}
+
+func (e providerHTTPError) Unwrap() error { return e.error }
+
+func (e providerHTTPError) Is(target error) bool {
+	return e.status == http.StatusServiceUnavailable && target == images.ErrDependencyUnavailable
+}
+
 func NewOpenAIAdapter(cfg Config) *OpenAIAdapter {
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = "https://api.openai.com/v1"
@@ -152,7 +165,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 		return images.GenerateResult{
 			Status: "failed",
 			Error:  fmt.Sprintf("provider request error: %v", err),
-		}, fmt.Errorf("%w: %v", ErrProviderFailure, err)
+		}, fmt.Errorf("%w: %w", ErrProviderFailure, err)
 	}
 	defer resp.Body.Close()
 
@@ -185,7 +198,10 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 		return images.GenerateResult{
 			Status: "failed",
 			Error:  msg,
-		}, fmt.Errorf("%w: HTTP %d - %s", ErrProviderFailure, resp.StatusCode, msg)
+		}, providerHTTPError{
+			error:  fmt.Errorf("%w: HTTP %d - %s", ErrProviderFailure, resp.StatusCode, msg),
+			status: resp.StatusCode,
+		}
 	}
 
 	var oaiResp openAIResponse
@@ -243,7 +259,10 @@ func (a *OpenAIAdapter) downloadImage(ctx context.Context, url string) ([]byte, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP GET image returned status %d", resp.StatusCode)
+		return nil, providerHTTPError{
+			error:  fmt.Errorf("HTTP GET image returned status %d", resp.StatusCode),
+			status: resp.StatusCode,
+		}
 	}
 	return io.ReadAll(resp.Body)
 }

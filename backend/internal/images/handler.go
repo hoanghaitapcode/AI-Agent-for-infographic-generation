@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -327,12 +328,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.IdempotencyKey != "" {
-		trimmed := strings.TrimSpace(req.IdempotencyKey)
-		if trimmed == "" || len(req.IdempotencyKey) > 200 {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
-			return
-		}
+	if _, valid := normalizeIdempotencyKey(req.IdempotencyKey); !valid {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+		return
 	}
 
 	ownerID := ownerIDFromContext(r)
@@ -402,9 +400,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
 		} else if errors.Is(err, ErrDocumentChanged) {
 			httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
-		} else if strings.Contains(err.Error(), "invalid idempotency key") {
+		} else if errors.Is(err, ErrInvalidIdempotencyKey) {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
-		} else if strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "unavailable") {
+		} else if generationDependencyUnavailable(err) {
 			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Underlying service unavailable.")
 		} else {
 			httpapi.ServiceError(w, r, err)
@@ -434,6 +432,14 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		resp["versionId"] = job.VersionID
 	}
 	httpapi.JSON(w, http.StatusAccepted, resp)
+}
+
+func generationDependencyUnavailable(err error) bool {
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, ErrDependencyUnavailable) || errors.Is(err, promptpipeline.ErrAnalysisUnavailable) {
+		return true
+	}
+	var failure *ClassifiedError
+	return errors.As(err, &failure) && failure.Code == "provider_unavailable"
 }
 
 // GetJobHandler (GET /api/v1/jobs/{jobId})
