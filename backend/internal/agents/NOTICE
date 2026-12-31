@@ -1,0 +1,5 @@
+InfoCraft local CLI agent implementation.
+Ported from the prior InfoCraft Node companion, adapted from OpenDesign's
+mini-agent-chat (Apache License 2.0; see LICENSE).
+Legacy Node source is not used at runtime. Existing user workspaces are
+preserved in agent-companion/.runtime during migration.

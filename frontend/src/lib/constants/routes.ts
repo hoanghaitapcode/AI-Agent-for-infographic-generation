@@ -2,6 +2,7 @@ export const ROUTES = {
   home: "/",
   projects: "/projects",
   templates: "/templates",
+  agents: "/agents",
   login: "/login",
   register: "/register",
 } as const;

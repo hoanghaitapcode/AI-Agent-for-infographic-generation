@@ -6,12 +6,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"infocraft.local/api/internal/agents"
 	"infocraft.local/api/internal/artifacts"
 	"infocraft.local/api/internal/auth"
 	"infocraft.local/api/internal/editing"
@@ -19,7 +21,6 @@ import (
 	"infocraft.local/api/internal/images/credentials"
 	"infocraft.local/api/internal/images/mock"
 	imgprovider "infocraft.local/api/internal/images/provider"
-	"infocraft.local/api/internal/promptpipeline"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
 	"infocraft.local/api/internal/platform/config"
@@ -27,6 +28,7 @@ import (
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/textprovider"
 	"infocraft.local/api/internal/projects"
+	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/versions"
 )
 
@@ -220,8 +222,19 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		MaxAge:           300,
 	}))
 
-	router.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
-	router.Use(middleware.Timeout(60 * time.Second))
+	router.Use(middleware.RequestID, middleware.Recoverer)
+	// Agent turns own a longer, cancelable deadline. Do not log their URL
+	// queries (in particular the OAuth code/state callback).
+	router.Use(func(next http.Handler) http.Handler {
+		ordinary := middleware.Logger(middleware.Timeout(60 * time.Second)(next))
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/agents/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ordinary.ServeHTTP(w, r)
+		})
+	})
 	webCSRF := auth.CSRFProtectionWithConfig(allowedOrigins, cfg.RequireOrigin)
 
 	// Liveness probe (/api/healthz, /healthz): pure in-process check — never queries DB/provider.
@@ -251,6 +264,17 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		RedirectURL:  cfg.GoogleRedirectURL,
 	})
 	authHandler.SetRecoveryMailSender(auth.NewResendRecoveryMailSender(cfg.RecoveryResendKey, cfg.RecoveryMailFrom))
+
+	// Local CLI/OAuth chat is a native Go HTTP feature, separate from MCP.
+	localAgents := agents.New(cfg.APIAddr, allowedOrigins, cfg.AppEnv == config.EnvProduction)
+	router.Get("/api/agents/auth/openai/callback", localAgents.Callback)
+	router.Group(func(r chi.Router) {
+		if authenticate != nil {
+			r.Use(authenticate)
+		}
+		r.Use(httpapi.RequireUser, auth.CSRFProtectionWithConfig(allowedOrigins, true))
+		r.Handle("/api/agents/*", localAgents)
+	})
 
 	// Register auth feature routes
 	router.With(webCSRF).Post("/api/v1/auth/register", authHandler.RegisterHandler)

@@ -1,4 +1,4 @@
-import { FolderOpen, LayoutTemplate } from "lucide-react";
+import { FolderOpen, LayoutTemplate, Bot } from "lucide-react";
 import { ROUTES } from "@/lib/constants/routes";
 
 export const PROJECT_PAGE_SIZE = 12;
@@ -12,4 +12,5 @@ export const THUMBNAIL_ROOT_MARGIN = "120px";
 export const DASHBOARD_NAV = [
   { key: "projects", href: ROUTES.projects, icon: FolderOpen },
   { key: "templates", href: ROUTES.templates, icon: LayoutTemplate },
+  { key: "agents", href: ROUTES.agents, icon: Bot },
 ] as const;

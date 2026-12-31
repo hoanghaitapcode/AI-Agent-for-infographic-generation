@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"infocraft.local/api/internal/agents"
 	"infocraft.local/api/internal/auth"
 	infomcp "infocraft.local/api/internal/mcp"
 	"infocraft.local/api/internal/planning"
@@ -27,6 +28,7 @@ import (
 )
 
 func main() {
+	agents.CaptureCLIEnvironment()
 	if err := run(); err != nil {
 		slog.Error("api stopped", "error", err)
 		os.Exit(1)

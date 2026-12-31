@@ -569,6 +569,7 @@
       "navigationDescription": "Dự án, cảm hứng và tùy chọn tài khoản của bạn.",
       "openNavigation": "Mở menu điều hướng",
       "nav": {
+        "agents": "AI Agent",
         "projects": "Dự án",
         "templates": "Mẫu thiết kế",
         "demo": "Editor mẫu",

@@ -26,3 +26,7 @@ task/
 !/backend/internal/layouts/guided/*.md
 !/docs/implementation/mcp-infographic/HANDOFF.md
 backend/storage/
+
+!/backend/internal/agents/skills/**/*.md
+backend/.runtime/
+agent-companion/.runtime/

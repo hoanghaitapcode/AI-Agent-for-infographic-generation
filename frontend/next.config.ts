@@ -11,6 +11,8 @@ if (legacyPublicApiUrl && legacyPublicApiUrl.trim()) {
 }
 
 const nextConfig: NextConfig = {
+  // Native local-agent turns can run for up to 15 minutes (ordinary Go routes retain their own deadlines).
+  experimental: { proxyTimeout: 16 * 60 * 1000, proxyClientMaxBodySize: '16mb' },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${process.env.API_INTERNAL_URL ?? "http://127.0.0.1:18080"}/api/:path*` }];
   },

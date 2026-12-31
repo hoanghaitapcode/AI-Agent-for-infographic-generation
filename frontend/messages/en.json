@@ -569,6 +569,7 @@
       "navigationDescription": "Your projects, inspiration, and account preferences.",
       "openNavigation": "Open navigation menu",
       "nav": {
+        "agents": "AI Agent",
         "projects": "Projects",
         "templates": "Templates",
         "demo": "Sample editor",

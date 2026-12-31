@@ -29,14 +29,14 @@ export function HomeLayout({ children }: { children: ReactNode }) {
     <Brand />{session.failed ? <><p role="alert" className="max-w-md text-center text-sm text-destructive">{t("projects.checkError")}</p><Button onClick={session.retry}>{t("projects.retry")}</Button></>
       : <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />{t("projects.checking")}</p>}
   </main>;
-  return <HomeContext.Provider key={session.user.id} value={{ query, setQuery, guardNavigation: navigation.guardNavigation, reportNavigationState: navigation.reportNavigationState }}>
+  return <HomeContext.Provider key={session.user.id} value={{ userId:session.user.id, query, setQuery, guardNavigation: navigation.guardNavigation, reportNavigationState: navigation.reportNavigationState }}>
     <MotionConfig reducedMotion="user"><div className={`${APP_THEME_CLASS} ${styles.shell}`}>
       <aside className={styles.sidebar}><div className={styles.sidebarBrand}><Brand href={ROUTES.projects} onNavigate={event => navigation.guardNavigation(event, ROUTES.projects)} /></div>
         <DashboardNavigation onSettings={() => setSettingsOpen(true)} />
       </aside>
       <div className={styles.workspace}>
         <DashboardHeader user={session.user} query={query} onQueryChange={setQuery} onSettings={() => setSettingsOpen(true)} showSearch={pathname === ROUTES.projects}
-          title={t(pathname === ROUTES.templates ? "projects.dashboard.nav.templates" : "projects.dashboard.nav.projects")} />
+          title={t(pathname === ROUTES.agents ? "projects.dashboard.nav.agents" : pathname === ROUTES.templates ? "projects.dashboard.nav.templates" : "projects.dashboard.nav.projects")} />
         {children}
       </div>
       <AccountDialog user={session.user} open={settingsOpen} onOpenChange={setSettingsOpen} loggingOut={session.loggingOut}
