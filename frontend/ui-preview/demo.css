@@ -1,0 +1,90 @@
+body {
+  margin: 0;
+  background: var(--ic-page);
+}
+.ic-bar a {
+  font-size: var(--ic-label);
+  color: var(--ic-muted);
+  text-decoration: none;
+}
+.ic-bar a:hover {
+  color: var(--ic-primary);
+}
+.demo {
+  max-width: 1320px;
+  padding: 48px 4% 96px;
+  margin: auto;
+}
+.demo h1 {
+  font-size: var(--ic-display);
+  letter-spacing: -1.4px;
+  font-weight: 600;
+  text-align: center;
+  margin: 0;
+}
+.demo em {
+  font: italic 1.2em var(--ic-serif);
+  color: var(--ic-editorial);
+}
+.demo > p {
+  text-align: center;
+  color: var(--ic-muted);
+  margin: 8px auto 0;
+}
+.demo section {
+  margin-top: 48px;
+  scroll-margin: 24px;
+}
+.demo section > h2 {
+  margin: 0 0 20px;
+  font-size: var(--ic-panel);
+  font-weight: 600;
+}
+.examples {
+  background: white;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+  padding: 24px;
+}
+.examples > div {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ic .sample {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  background: white;
+  width: min(100%, 300px);
+  box-shadow: var(--ic-shadow-sheet);
+  text-align: left;
+  overflow-wrap: anywhere;
+  border: none;
+}
+.sample strong {
+  font-size: var(--ic-section);
+  line-height: 1.25;
+  letter-spacing: -0.7px;
+}
+.sample img {
+  width: 100%;
+}
+.sample span {
+  color: var(--ic-muted);
+  font-size: var(--ic-caption);
+}
+@media (max-width: 760px) {
+  .examples {
+    grid-template-columns: 1fr;
+  }
+  .ic-bar a {
+    display: none;
+  }
+  .demo {
+    padding: 28px 4%;
+  }
+}

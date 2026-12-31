@@ -1,0 +1,264 @@
+@import url("./tokens.css");
+/* Không reset các phần tử ngoài phạm vi .ic */
+.ic {
+  font: var(--ic-body) / var(--ic-leading) var(--ic-font);
+  color: var(--ic-text);
+}
+.ic *,
+.ic *::before,
+.ic *::after {
+  box-sizing: border-box;
+}
+.ic :where(input, button, textarea, select) {
+  font: inherit;
+  color: inherit;
+}
+.ic :where(button, a, summary, select) {
+  cursor: pointer;
+}
+.ic :where(button, a, summary, select, input, textarea):focus-visible {
+  outline: 2px solid var(--ic-primary);
+  outline-offset: 3px;
+}
+.ic .ic-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ic-space-2);
+  border: 1px solid transparent;
+  background: var(--ic-primary);
+  color: var(--ic-surface);
+  text-decoration: none;
+  padding: 0 18px;
+  min-height: var(--ic-control);
+  border-radius: var(--ic-radius-control);
+  letter-spacing: -0.3px;
+  transition:
+    background var(--ic-fast),
+    color var(--ic-fast);
+}
+.ic .ic-button:hover {
+  background: var(--ic-primary-hover);
+}
+.ic .ic-button:active {
+  transform: translateY(1px);
+}
+.ic .ic-secondary {
+  background: var(--ic-surface);
+  border-color: var(--ic-field-line);
+  color: var(--ic-text);
+}
+.ic .ic-ghost {
+  background: transparent;
+  color: var(--ic-text);
+  padding-inline: 8px;
+}
+.ic .ic-compact {
+  min-height: var(--ic-compact);
+  font-size: var(--ic-label);
+  padding-inline: 10px;
+}
+.ic :is(.ic-secondary, .ic-ghost):hover,
+.ic .ic-button[aria-pressed="true"] {
+  background: var(--ic-active);
+  color: var(--ic-primary);
+}
+.ic .ic-button:disabled {
+  cursor: default;
+  background: var(--ic-disabled);
+  color: var(--ic-disabled-text);
+  transform: none;
+}
+.ic .ic-button[aria-busy="true"]::before {
+  content: "";
+  height: 15px;
+  width: 15px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ic-spin 0.9s linear infinite;
+}
+@keyframes ic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ic .ic-field {
+  display: grid;
+  gap: 6px;
+  font-size: var(--ic-label);
+  font-weight: var(--ic-semibold);
+}
+.ic .ic-input {
+  width: 100%;
+  min-height: var(--ic-control);
+  padding: 8px 11px;
+  font: var(--ic-body) / 1.5 var(--ic-font);
+  border: 1px solid var(--ic-field-line);
+  background: var(--ic-surface);
+  border-radius: var(--ic-radius-control);
+}
+.ic .ic-input:focus {
+  border-color: var(--ic-primary);
+}
+.ic .ic-input[aria-invalid="true"] {
+  border-color: var(--ic-danger);
+}
+.ic .ic-error {
+  color: var(--ic-danger);
+  font-size: var(--ic-label);
+  font-weight: 400;
+}
+.ic .ic-switch {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  min-height: var(--ic-compact);
+  cursor: pointer;
+}
+.ic .ic-switch input {
+  appearance: none;
+  margin: 0;
+  width: 33px;
+  height: 19px;
+  border-radius: 20px;
+  background: var(--ic-switch-off);
+  padding: 3px;
+  cursor: pointer;
+  transition: background var(--ic-fast);
+}
+.ic .ic-switch input:before {
+  display: block;
+  content: "";
+  background: var(--ic-surface);
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  transition: transform var(--ic-fast);
+}
+.ic .ic-switch input:checked {
+  background: var(--ic-primary);
+}
+.ic .ic-switch input:checked:before {
+  transform: translateX(14px);
+}
+.ic .ic-switch input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ic .ic-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ic-space-2);
+  flex-wrap: wrap;
+}
+.ic .ic-composer {
+  padding: 0 22px;
+  background: var(--ic-surface);
+  box-shadow: var(--ic-shadow-composer);
+  border: 1px solid #d8dee9;
+  border-radius: var(--ic-radius-composer);
+}
+.ic .ic-composer:focus-within {
+  border-color: var(--ic-primary);
+}
+.ic .ic-composer textarea {
+  display: block;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  resize: vertical;
+  min-height: 126px;
+  padding: 18px 0;
+  width: 100%;
+  font-size: var(--ic-input);
+}
+.ic .ic-composer > .ic-row {
+  border-top: 1px solid var(--ic-line);
+  padding: 12px 0;
+}
+.ic .ic-dialog {
+  width: min(448px, 94vw);
+  max-height: 90dvh;
+  padding: 22px;
+  border: 1px solid var(--ic-line);
+  border-radius: var(--ic-radius-dialog);
+  box-shadow: var(--ic-shadow-dialog);
+  color: inherit;
+}
+.ic .ic-dialog::backdrop {
+  background: #101b3344;
+}
+.ic .ic-drawer {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+}
+.ic .ic-dialog h2 {
+  margin: 0;
+  font-size: var(--ic-dialog-title);
+}
+.ic .ic-choice {
+  display: inline-grid;
+  gap: 8px;
+  padding: 0;
+  font-size: var(--ic-caption);
+  background: transparent;
+  border: 0;
+  max-width: 145px;
+}
+.ic .ic-choice img {
+  width: 100%;
+  border-radius: var(--ic-radius-control);
+  border: 1px solid var(--ic-line);
+}
+.ic .ic-choice[aria-pressed="true"] {
+  color: var(--ic-primary);
+  font-weight: 600;
+}
+.ic .ic-choice[aria-pressed="true"] img {
+  outline: 2px solid var(--ic-primary);
+  outline-offset: 1px;
+}
+.ic .ic-choice:hover img {
+  border-color: var(--ic-primary);
+}
+.ic .ic-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--ic-header-input);
+  padding: 0 2%;
+  background: var(--ic-surface);
+  border-bottom: 1px solid var(--ic-line);
+}
+.ic .ic-bar strong {
+  font-size: 21px;
+  letter-spacing: -1px;
+  margin-right: auto;
+}
+.ic .ic-disclosure {
+  padding: 12px 0;
+  border-top: 1px solid var(--ic-line);
+}
+.ic .ic-disclosure summary {
+  font-weight: 600;
+}
+@media (max-width: 540px) {
+  .ic .ic-composer {
+    padding: 0 14px;
+  }
+  .ic .ic-composer .ic-switch {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ic *,
+  .ic *:before {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,0 +1,63 @@
+/* InfoCraft v1.0-rc.1 · stylesheet dùng chung cho trang mới */
+@font-face{font-family:ICViet;src:url("fonts/400.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:ICViet;src:url("fonts/600.ttf") format("truetype");font-weight:600;font-display:swap}
+@font-face{font-family:ICBook;src:url("fonts/Italic.ttf") format("truetype");font-style:italic;font-display:swap}
+:root{
+ --ic-primary:#164dff;
+ --ic-primary-hover:#103bd3;
+ --ic-editorial:#1644e8;
+ --ic-text:#12141b;
+ --ic-heading:#0d0e12;
+ --ic-muted:#687080;
+ --ic-surface:#ffffff;
+ --ic-page:#f6f8fc;
+ --ic-stage:#f2f4f9;
+ --ic-canvas:#eff2f7;
+ --ic-line:#e0e3ea;
+ --ic-field-line:#ccd1db;
+ --ic-active:#edf2ff;
+ --ic-disabled:#e4e5e9;
+ --ic-disabled-text:#555962;
+ --ic-danger:#ad3030;
+ --ic-switch-off:#a1a7b3;
+ --ic-font:ICViet,Arial,sans-serif;
+ --ic-serif:ICBook,Georgia,serif;
+ --ic-regular:400;
+ --ic-semibold:600;
+ --ic-caption:12px;
+ --ic-label:13px;
+ --ic-body:14px;
+ --ic-input:16px;
+ --ic-panel:17px;
+ --ic-dialog-title:20px;
+ --ic-section:clamp(21px,1.78vw,27px);
+ --ic-display:clamp(30px,2.35vw,38px);
+ --ic-leading:1.55;
+ --ic-space-1:4px;
+ --ic-space-2:8px;
+ --ic-space-3:12px;
+ --ic-space-4:16px;
+ --ic-space-5:20px;
+ --ic-space-6:24px;
+ --ic-space-8:32px;
+ --ic-space-10:40px;
+ --ic-space-12:48px;
+ --ic-radius-control:8px;
+ --ic-radius-menu:7px;
+ --ic-radius-dialog:14px;
+ --ic-radius-composer:17px;
+ --ic-control:40px;
+ --ic-compact:34px;
+ --ic-header-input:56px;
+ --ic-header-proposal:64px;
+ --ic-header-workspace:62px;
+ --ic-composer:clamp(720px,60vw,900px);
+ --ic-gallery:min(80%,1200px);
+ --ic-proposal:clamp(304px,26vw,420px) minmax(0,1fr) clamp(284px,22vw,360px);
+ --ic-inspector:clamp(282px,23vw,342px);
+ --ic-shadow-composer:0 4px 13px #1c31550a,0 1px 3px #1c315505;
+ --ic-shadow-dialog:0 10px 42px #1823421c;
+ --ic-shadow-sheet:0 4px 20px #1620351a,0 1px 3px #16203512;
+ --ic-fast:150ms;
+ --ic-normal:200ms;
+}

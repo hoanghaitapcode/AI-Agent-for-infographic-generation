@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "ui:preview": "vite --config ui-preview/vite.config.mts",
+    "ui:sync": "node scripts/sync-infocraft.mjs"
   },
   "dependencies": {
     "@radix-ui/react-accordion": "1.2.21",

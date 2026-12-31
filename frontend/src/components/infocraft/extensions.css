@@ -1,0 +1,183 @@
+.ic .ic-note {
+  color: var(--ic-muted);
+  font-size: var(--ic-label);
+  font-weight: 400;
+}
+.ic .ic-icon {
+  padding: 0;
+  min-width: var(--ic-control);
+}
+.ic .ic-icon.ic-compact {
+  min-width: var(--ic-compact);
+}
+.ic .ic-upload {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+.ic .ic-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.ic .ic-upload:focus-within {
+  outline: 2px solid var(--ic-primary);
+  outline-offset: 3px;
+}
+.ic .ic-unavailable,
+.ic .ic-choice:disabled,
+.ic .ic-upload:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.ic.ic-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #101b3344;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+}
+.ic .ic-dialog {
+  background: var(--ic-surface);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ic-space-4);
+}
+.ic .ic-dialog > * {
+  flex-shrink: 0;
+  margin-block: 0;
+}
+.ic .ic-tip {
+  position: relative;
+  display: inline-flex;
+}
+.ic .ic-tip [role="tooltip"] {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: var(--ic-radius-menu);
+  font-size: var(--ic-caption);
+  background: var(--ic-text);
+  color: var(--ic-surface);
+  width: max-content;
+  max-width: min(220px, 70vw);
+  z-index: 5;
+}
+.ic .ic-bar {
+  flex-wrap: wrap;
+}
+.ic .ic-bar[data-stage="proposal"] {
+  min-height: var(--ic-header-proposal);
+}
+.ic .ic-bar[data-stage="workspace"] {
+  min-height: var(--ic-header-workspace);
+}
+.ic .ic-sidebar,
+.ic .ic-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ic-space-4);
+  min-width: 0;
+}
+.ic .ic-sidebar {
+  padding: var(--ic-space-5);
+  background: var(--ic-surface);
+}
+.ic .ic-sidebar h2 {
+  font-size: var(--ic-panel);
+  margin: 0;
+  font-weight: 600;
+}
+.ic .ic-composer {
+  width: min(100%, var(--ic-composer));
+  margin-inline: auto;
+}
+.ic .ic-tools,
+.ic .ic-options,
+.ic .ic-source {
+  display: flex;
+  align-items: center;
+  gap: var(--ic-space-2);
+  flex-wrap: wrap;
+}
+.ic .ic-tools {
+  margin: 0;
+  min-width: 0;
+  border: none;
+  padding: 0;
+}
+.ic .ic-tools:empty {
+  display: none;
+}
+.ic .ic-source {
+  font-size: var(--ic-label);
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.ic .ic-source > :first-child {
+  margin-right: auto;
+}
+.ic .ic-options {
+  gap: var(--ic-space-3);
+}
+.ic .ic-choice {
+  flex: 1 1 96px;
+}
+.ic .ic-proposal {
+  display: grid;
+  grid-template-columns: var(--ic-proposal);
+  background: var(--ic-stage);
+}
+.ic .ic-proposal > * {
+  min-width: 0;
+}
+.ic .ic-preview {
+  display: grid;
+  place-items: center;
+  padding: var(--ic-space-4);
+}
+.ic .ic-mobile {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .ic .ic-proposal {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--ic-space-2);
+  }
+  .ic .ic-preview {
+    display: none;
+  }
+  .ic .ic-mobile {
+    display: block;
+    grid-column: 1/-1;
+    text-align: center;
+    padding: var(--ic-space-3);
+  }
+}
+@media (max-width: 760px) {
+  .ic .ic-proposal {
+    grid-template-columns: 1fr;
+  }
+}
+.ic .ic-proposal > div > .ic-sidebar {
+  height: 100%;
+}
+.ic .ic-sidebar,
+.ic .ic-field,
+.ic .ic-dialog h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ic .ic-field .ic-input {
+  min-width: 0;
+}
+.ic .ic-switch input {
+  flex-shrink: 0;
+  border: none;
+}
