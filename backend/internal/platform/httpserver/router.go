@@ -45,25 +45,16 @@ func poolAsPinger(pool *pgxpool.Pool) DBPinger {
 	return pool
 }
 
-// pingDeadline is the maximum time allowed for a single DB ping.
-const pingDeadline = 3 * time.Second
-
-// safeReadinessError returns a public-safe error string and a log-only diagnostic.
-// It guarantees no DSN, sentinel values, passwords, or raw driver messages reach
-// the HTTP response body.
-func safeReadinessError(err error) (publicMsg string, errorCode string) {
-	if err == nil {
-		return "", ""
-	}
-	// Always return the same opaque message to the public; real cause goes to log.
-	return "Database is unavailable.", "database_unavailable"
-}
+const (
+	pingDeadline               = 3 * time.Second
+	databaseUnavailableCode    = "database_unavailable"
+	databaseUnavailableMessage = "Database is unavailable."
+)
 
 // newReadinessHandler builds an http.HandlerFunc that pings pinger.
 // If pinger is nil the pool is considered disconnected (503/disconnected).
-// A successful ping returns 200/connected; any error returns 503/unhealthy
-// with a safe opaque message — the raw error is only emitted to the
-// structured log with the correlation request-ID from the chi middleware.
+// A successful ping returns 200/connected. Failures return 503/unhealthy.
+// Driver errors may contain credentials. Log only the failure class and request metadata.
 func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -90,8 +81,8 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 				"status":    "unavailable",
 				"service":   "infocraft-api",
 				"database":  "disconnected",
-				"errorCode": "database_unavailable",
-				"error":     "Database is unavailable.",
+				"errorCode": databaseUnavailableCode,
+				"error":     databaseUnavailableMessage,
 			})
 			return
 		}
@@ -100,8 +91,6 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 		defer cancel()
 
 		if err := pinger.Ping(pingCtx); err != nil {
-			publicMsg, errCode := safeReadinessError(err)
-
 			// Classify timeout vs other failure for diagnostic log only.
 			errorClass := "unhealthy"
 			if errors.Is(err, context.DeadlineExceeded) {
@@ -114,8 +103,6 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 				"operation", "ping",
 				"errorClass", errorClass,
 				"requestId", requestID,
-				// err.Error() goes to slog (structured sink) — never to HTTP body.
-				"cause", redactError(err),
 			)
 
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -123,8 +110,8 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 				"status":    "unavailable",
 				"service":   "infocraft-api",
 				"database":  "unhealthy",
-				"errorCode": errCode,
-				"error":     publicMsg,
+				"errorCode": databaseUnavailableCode,
+				"error":     databaseUnavailableMessage,
 			})
 			return
 		}
@@ -136,20 +123,6 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 			"database": "connected",
 		})
 	}
-}
-
-// redactError produces a safe string for structured logs.
-// It omits anything that looks like a URL with credentials (contains "://")
-// to avoid leaking DSNs that may have been wrapped in error chains.
-func redactError(err error) string {
-	if err == nil {
-		return ""
-	}
-	msg := err.Error()
-	if len(msg) > 200 {
-		msg = msg[:200] + "..."
-	}
-	return msg
 }
 
 // Adapters holds pluggable adapters for NewRouter.
