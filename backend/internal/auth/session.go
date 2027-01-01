@@ -33,7 +33,7 @@ func HashToken(rawToken string) string {
 
 // isCookieSecure checks whether the cookie should have the Secure flag.
 func isCookieSecure(r *http.Request) bool {
-	if os.Getenv("COOKIE_SECURE") == "true" {
+	if os.Getenv("COOKIE_SECURE") == trueValue {
 		return true
 	}
 	if r != nil && r.TLS != nil {

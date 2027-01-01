@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const defaultReturnPath = "/projects"
+
 const (
 	OAuthStateCookieName = "infocraft_oauth_state"
 	DefaultAuthURLBase   = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -91,9 +93,9 @@ func (c *GoogleConfig) GetRedirectURI(r *http.Request) string {
 	if c.RedirectURL != "" {
 		return c.RedirectURL
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
+	scheme := schemeHTTP
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), schemeHTTPS) {
+		scheme = schemeHTTPS
 	}
 	host := r.Host
 	if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
@@ -290,7 +292,7 @@ func parseBoolFlexible(val any) bool {
 		return v
 	case string:
 		clean := strings.ToLower(strings.TrimSpace(v))
-		return clean == "true" || clean == "1"
+		return clean == trueValue || clean == "1"
 	case float64:
 		return v == 1
 	default:
@@ -302,17 +304,17 @@ func parseBoolFlexible(val any) bool {
 func SafeDestination(dest string) string {
 	dest = strings.TrimSpace(dest)
 	if dest == "" {
-		return "/projects"
+		return defaultReturnPath
 	}
 	if !strings.HasPrefix(dest, "/") || strings.HasPrefix(dest, "//") || strings.HasPrefix(dest, "/\\") {
-		return "/projects"
+		return defaultReturnPath
 	}
 	if strings.ContainsAny(dest, "\r\n\t") {
-		return "/projects"
+		return defaultReturnPath
 	}
 	u, err := url.Parse(dest)
 	if err != nil || u.Scheme != "" || u.Host != "" {
-		return "/projects"
+		return defaultReturnPath
 	}
 	return dest
 }

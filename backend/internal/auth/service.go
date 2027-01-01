@@ -15,6 +15,8 @@ import (
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
+const userActive = "active"
+
 var (
 	ErrInvalidCredentials  = errors.New("invalid email or password")
 	ErrAccountDisabled     = errors.New("account is disabled")
@@ -100,7 +102,7 @@ func (s *Service) Register(ctx context.Context, email, password, displayName str
 		Email:        cleanEmail,
 		PasswordHash: string(hash),
 		DisplayName:  cleanDisplayName,
-		Status:       "active",
+		Status:       userActive,
 	})
 	if err != nil {
 		if uniqueViolation(err) {
@@ -154,7 +156,7 @@ func (s *Service) login(ctx context.Context, email, password string, link *googl
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
-	if current.Status != "active" {
+	if current.Status != userActive {
 		return nil, "", time.Time{}, ErrAccountDisabled
 	}
 
@@ -220,7 +222,7 @@ func (s *Service) ValidateSession(ctx context.Context, rawToken string) (*UserRe
 		return nil, emptyUUID, err
 	}
 
-	if session.UserStatus != "active" {
+	if session.UserStatus != userActive {
 		return nil, emptyUUID, ErrAccountDisabled
 	}
 
