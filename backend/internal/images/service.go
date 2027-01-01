@@ -1705,65 +1705,6 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		errMsg = row.ErrorMessage.String
 	}
 
-	var selection layouts.Selection
-	var illustrationOnly bool
-	var promptStr, sizeStr, qualityStr, billingOwnerID string
-	var edit editPayload
-	var paid *paidExecution
-	var design *generationDesign
-	var billing imagebilling.Selection
-	privateProvider := strings.HasPrefix(row.Provider, privateProviderPrefix)
-	billingInvalid := privateProvider
-	providerMode := row.Provider
-	if providerMode == providerGPTi2 || privateProvider {
-		providerMode = modeReal
-	}
-	if len(row.RequestPayload) > 0 {
-		var payload struct {
-			layouts.Selection
-			Paid             *paidExecution  `json:"creditExecution"`
-			Prompt           string          `json:"prompt"`
-			Size             string          `json:"size"`
-			Quality          string          `json:"quality"`
-			IllustrationOnly bool            `json:"illustrationOnly"`
-			ProviderMode     string          `json:"providerMode"`
-			Billing          json.RawMessage `json:"imageBilling"`
-			BillingOwner     string          `json:"imageBillingOwnerId"`
-			storedEdit
-			Design json.RawMessage `json:"generationDesign"`
-		}
-		if json.Unmarshal(row.RequestPayload, &payload) == nil {
-			paid = payload.Paid
-			selection = payload.Selection
-			illustrationOnly = payload.IllustrationOnly
-			if len(payload.Design) > 0 {
-				design = &generationDesign{}
-				if json.Unmarshal(payload.Design, design) != nil {
-					design = &generationDesign{}
-				}
-			}
-			promptStr, sizeStr, qualityStr = payload.Prompt, payload.Size, payload.Quality
-			if payload.ProviderMode != "" && !privateProvider {
-				providerMode = payload.ProviderMode
-			}
-			if row.Kind == JobKindEdit {
-				edit = payload.storedEdit.restore()
-			}
-			if len(payload.Billing) != 0 || payload.BillingOwner != "" {
-				billingOwnerID = payload.BillingOwner
-				billingInvalid = true
-				if (row.Kind == "" || row.Kind == JobKindGenerate || row.Kind == JobKindEdit) &&
-					json.Unmarshal(payload.Billing, &billing) == nil && billing.Source == imagebilling.User &&
-					billingOwnerID != "" && row.Provider == privateProviderPrefix+string(billing.Provider) {
-					billingInvalid = false
-				}
-			}
-		}
-	}
-	if providerMode == "" {
-		providerMode = modeMock
-	}
-
 	var reqFingerprint string
 	if row.RequestFingerprint.Valid {
 		reqFingerprint = row.RequestFingerprint.String
@@ -1803,26 +1744,22 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		}
 	}
 
-	return &Job{
-		ID:                 idStr,
-		paid:               paid,
-		ProjectID:          projStr,
-		DocumentID:         uuidToString(row.DocumentID),
-		Kind:               row.Kind,
-		TargetID:           row.TargetID.String,
-		BaseRevision:       int64(row.BaseRevision.Int32),
-		editPayload:        edit,
-		IdempotencyKey:     row.IdempotencyKey,
-		ProviderJobID:      providerJobID,
-		ProviderMode:       providerMode,
-		Status:             row.Status,
-		ResultAssetID:      resultAssetID,
-		ErrorMessage:       errMsg,
-		Selection:          selection,
-		Prompt:             promptStr,
-		Size:               sizeStr,
-		Quality:            qualityStr,
-		IllustrationOnly:   illustrationOnly,
+	job := &Job{
+		ID: idStr,
+
+		ProjectID:    projStr,
+		DocumentID:   uuidToString(row.DocumentID),
+		Kind:         row.Kind,
+		TargetID:     row.TargetID.String,
+		BaseRevision: int64(row.BaseRevision.Int32),
+
+		IdempotencyKey: row.IdempotencyKey,
+		ProviderJobID:  providerJobID,
+
+		Status:        row.Status,
+		ResultAssetID: resultAssetID,
+		ErrorMessage:  errMsg,
+
 		CreatedAt:          row.CreatedAt.Time,
 		UpdatedAt:          row.UpdatedAt.Time,
 		RequestFingerprint: reqFingerprint,
@@ -1834,10 +1771,64 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		StagedResultRef:    stagedRef,
 		ErrorCode:          errorCode,
 		Retryable:          retryable,
-		billing:            billing,
-		billingOwnerID:     billingOwnerID,
-		billingInvalid:     billingInvalid,
-		design:             design,
+	}
+	job.restoreRequest(row)
+	if job.ProviderMode == "" {
+		job.ProviderMode = modeMock
+	}
+	return job
+}
+
+func (job *Job) restoreRequest(row dbgen.Job) {
+	privateProvider := strings.HasPrefix(row.Provider, privateProviderPrefix)
+	job.billingInvalid = privateProvider
+	job.ProviderMode = row.Provider
+	if job.ProviderMode == providerGPTi2 || privateProvider {
+		job.ProviderMode = modeReal
+	}
+	if len(row.RequestPayload) == 0 {
+		return
+	}
+	var payload struct {
+		layouts.Selection
+		Paid             *paidExecution  `json:"creditExecution"`
+		Prompt           string          `json:"prompt"`
+		Size             string          `json:"size"`
+		Quality          string          `json:"quality"`
+		IllustrationOnly bool            `json:"illustrationOnly"`
+		ProviderMode     string          `json:"providerMode"`
+		Billing          json.RawMessage `json:"imageBilling"`
+		BillingOwner     string          `json:"imageBillingOwnerId"`
+		storedEdit
+		Design json.RawMessage `json:"generationDesign"`
+	}
+	if json.Unmarshal(row.RequestPayload, &payload) != nil {
+		return
+	}
+	job.paid = payload.Paid
+	job.Selection = payload.Selection
+	job.IllustrationOnly = payload.IllustrationOnly
+	if len(payload.Design) > 0 {
+		job.design = &generationDesign{}
+		if json.Unmarshal(payload.Design, job.design) != nil {
+			job.design = &generationDesign{}
+		}
+	}
+	job.Prompt, job.Size, job.Quality = payload.Prompt, payload.Size, payload.Quality
+	if payload.ProviderMode != "" && !privateProvider {
+		job.ProviderMode = payload.ProviderMode
+	}
+	if row.Kind == JobKindEdit {
+		job.editPayload = payload.storedEdit.restore()
+	}
+	if len(payload.Billing) != 0 || payload.BillingOwner != "" {
+		job.billingOwnerID = payload.BillingOwner
+		job.billingInvalid = true
+		if (row.Kind == "" || row.Kind == JobKindGenerate || row.Kind == JobKindEdit) &&
+			json.Unmarshal(payload.Billing, &job.billing) == nil && job.billing.Source == imagebilling.User &&
+			job.billingOwnerID != "" && row.Provider == privateProviderPrefix+string(job.billing.Provider) {
+			job.billingInvalid = false
+		}
 	}
 }
 
@@ -2369,29 +2360,8 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
 	if (job.Kind == "" || job.Kind == JobKindGenerate) && job.paid == nil && !hasWorker && !job.isBYOK() && s.adapter != nil &&
 		(job.Status == statusQueued || job.Status == statusRunning || job.Status == "pending") && job.ProviderJobID != "" {
-		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
-		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
-		if err == nil {
-			if pollRes.Status == statusSucceeded || pollRes.Status == statusDone {
-				if err := s.completeInlineJob(ctx, job, pollRes.ImageBytes); err != nil {
-					return nil, "", fmt.Errorf("failed to commit image job outcome: %w", err)
-				}
-			} else if pollRes.Status == statusFailed {
-				job.Status = statusFailed
-				job.ErrorMessage = pollRes.Error
-				job.UpdatedAt = time.Now()
-				_ = s.repo.SaveJob(ctx, job)
-			} else if pollRes.Status == statusRunning && job.Status != statusRunning {
-				job.Status = statusRunning
-				job.UpdatedAt = time.Now()
-				_ = s.repo.SaveJob(ctx, job)
-			} else if pollRes.Status == statusCancelled {
-				job.Status = statusCancelled
-				job.UpdatedAt = time.Now()
-				_ = s.repo.SaveJob(ctx, job)
-			}
-		} else {
-			log.Printf("[ImagesService] Poll error for job %s: %v", job.ProviderJobID, err)
+		if err := s.pollInlineJob(ctx, job); err != nil {
+			return nil, "", err
 		}
 	}
 
@@ -2406,4 +2376,34 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 	}
 
 	return job, assetURL, nil
+}
+
+func (s *Service) pollInlineJob(ctx context.Context, job *Job) error {
+	pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
+	log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
+
+	if err != nil {
+		log.Printf("[ImagesService] Poll error for job %s: %v", job.ProviderJobID, err)
+		return nil
+	}
+	switch pollRes.Status {
+	case statusSucceeded, statusDone:
+		if err := s.completeInlineJob(ctx, job, pollRes.ImageBytes); err != nil {
+			return fmt.Errorf("failed to commit image job outcome: %w", err)
+		}
+		return nil
+	case statusFailed:
+		job.ErrorMessage = pollRes.Error
+	case statusRunning:
+		if job.Status == statusRunning {
+			return nil
+		}
+	case statusCancelled:
+	default:
+		return nil
+	}
+	job.Status = pollRes.Status
+	job.UpdatedAt = time.Now()
+	_ = s.repo.SaveJob(ctx, job)
+	return nil
 }
