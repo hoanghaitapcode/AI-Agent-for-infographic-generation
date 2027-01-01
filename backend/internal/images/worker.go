@@ -136,217 +136,241 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 		leaseToken = *job.LeaseToken
 	}
 
-	// 1. Khởi chạy heartbeat gia hạn lease (180s lease, renew mỗi 15s)
 	heartbeatCtx, cancelHeartbeat := context.WithCancel(ctx)
 	defer cancelHeartbeat()
+	go w.renewLease(heartbeatCtx, job.ID, leaseToken)
 
-	go func() {
-		ticker := time.NewTicker(w.cfg.RenewInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-heartbeatCtx.Done():
+	switch job.ExecutionPhase {
+	case phaseReserved, phaseEditPolling:
+		return w.dispatchClaimedJob(ctx, job, leaseToken, cancelHeartbeat)
+	case phaseFinalizing:
+		return w.finalizeStagedJob(ctx, job, leaseToken)
+	default:
+		return nil
+	}
+}
+
+func (w *JobWorker) renewLease(ctx context.Context, jobID, leaseToken string) {
+	ticker := time.NewTicker(w.cfg.RenewInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			renewed, err := w.repo.RenewJobLease(ctx, jobID, leaseToken, w.cfg.LeaseDuration)
+			if err != nil || !renewed {
+				slog.Warn("Job lease renewal stopped or failed", "jobId", jobID, "leaseToken", leaseToken, "err", err)
 				return
-			case <-ticker.C:
-				renewed, err := w.repo.RenewJobLease(heartbeatCtx, job.ID, leaseToken, w.cfg.LeaseDuration)
-				if err != nil || !renewed {
-					slog.Warn("Job lease renewal stopped or failed", "jobId", job.ID, "leaseToken", leaseToken, "err", err)
-					return
-				}
 			}
 		}
-	}()
+	}
+}
 
-	// 2. State machine
+func (w *JobWorker) checkpointEdit(ctx context.Context, jobID, leaseToken, id string) error {
+	// Keep the receipt even when shutdown cancels the worker mid-response.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editCheckpointTimeout)
+	defer cancel()
+	var err error
+	for attempt := 0; attempt < editCheckpointMaxAttempts; attempt++ {
+		err = w.repo.SaveEditID(saveCtx, jobID, leaseToken, id)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-saveCtx.Done():
+			return err
+		case <-time.After(editCheckpointRetryDelay):
+		}
+	}
+	return err
+}
+
+func (w *JobWorker) dispatchClaimedJob(ctx context.Context, job *Job, leaseToken string, cancelHeartbeat context.CancelFunc) error {
 	resuming := job.ExecutionPhase == phaseEditPolling
-	if resuming || job.ExecutionPhase == phaseReserved {
-		if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= editResumeMaxAge) {
-			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "provider_outcome_unknown", "Cannot recover the original GPTi2 edit.")
+	if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= editResumeMaxAge) {
+		_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "provider_outcome_unknown", "Cannot recover the original GPTi2 edit.")
+		return err
+	}
+	req, err := prepareImageRequest(ctx, w.service, job)
+	if err == nil && job.paid != nil {
+		err = w.preparePaidDispatch(ctx, job, &req)
+	}
+	if err != nil {
+		var failure *ClassifiedError
+		if !errors.As(err, &failure) {
 			return err
 		}
-		req, err := prepareImageRequest(ctx, w.service, job)
-		if err == nil && job.paid != nil {
-			err = w.preparePaidDispatch(ctx, job, &req)
-		}
+		_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, failure.Code, failure.Message)
+		return finishErr
+	}
+	checkpointed := resuming
+	if resuming {
+		req.ResumeEditID = job.ProviderJobID
+	} else {
+		// CAS transition: reserved -> dispatching trước khi gọi provider
+		claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
 		if err != nil {
-			var failure *ClassifiedError
-			if !errors.As(err, &failure) {
-				return err
-			}
-			_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, failure.Code, failure.Message)
-			return finishErr
+			return fmt.Errorf("failed to transition to dispatching: %w", err)
 		}
-		checkpointed := resuming
-		if resuming {
-			req.ResumeEditID = job.ProviderJobID
-		} else {
-			// CAS transition: reserved -> dispatching trước khi gọi provider
-			claimed, err := w.repo.TransitionJobToDispatching(ctx, job.ID, leaseToken)
-			if err != nil {
-				return fmt.Errorf("failed to transition to dispatching: %w", err)
-			}
-			if !claimed {
-				return errors.New("lease token fencing rejected transition to dispatching")
-			}
+		if !claimed {
+			return errors.New("lease token fencing rejected transition to dispatching")
 		}
-		if job.Kind == JobKindEdit && !resuming {
-			req.SaveEditID = func(id string) error {
-				// Keep the receipt even when shutdown cancels the worker mid-response.
-				saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editCheckpointTimeout)
-				defer cancel()
-				var err error
-				for attempt := 0; attempt < editCheckpointMaxAttempts; attempt++ {
-					err = w.repo.SaveEditID(saveCtx, job.ID, leaseToken, id)
-					if err == nil {
-						checkpointed = true
-						return nil
-					}
-					select {
-					case <-saveCtx.Done():
-						return err
-					case <-time.After(editCheckpointRetryDelay):
-					}
-				}
-				return err
+	}
+	if job.Kind == JobKindEdit && !resuming {
+		req.SaveEditID = func(id string) error {
+			err := w.checkpointEdit(ctx, job.ID, leaseToken, id)
+			if err == nil {
+				checkpointed = true
 			}
-		}
-
-		// Gọi Executor với deadline độc lập (210s, bọc ngoài provider timeout 180s)
-		execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
-		defer cancelExec()
-
-		private := job.isBYOK()
-		execRes, execErr := w.executePreparedJob(execCtx, job, req)
-		fail := func(code, message string) error {
-			if job.paid != nil {
-				if repo, ok := w.repo.(*DBRepository); ok {
-					_, err := repo.finalizeFailure(ctx, job.ID, leaseToken, code, "Paid image execution failed.", &execRes)
-					return err
-				}
-			}
-			_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, message)
 			return err
 		}
+	}
 
-		if execErr != nil {
-			// A saved provider ID is recoverable after this lease expires. The
-			// next worker enters edit_polling and may only GET the original job.
-			var failure *ClassifiedError
-			if checkpointed && (execCtx.Err() != nil || (errors.As(execErr, &failure) &&
-				(failure.Code == "provider_outcome_unknown" || failure.Code == "source_image_unavailable"))) {
-				cancelHeartbeat()
-				// Let a fresh worker resume soon, even on graceful shutdown.
-				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editLeaseReleaseTimeout)
-				defer cancel()
-				_, _ = w.repo.RenewJobLease(releaseCtx, job.ID, leaseToken, editResumeLeaseDuration)
-				return nil
-			}
-			if private {
-				// Execution-time failures are sanitized before storage.
-				// Finalize as terminal; ambiguous outcomes are not enqueued again.
-				var e *ClassifiedError
-				code := "provider_outcome_unknown"
-				if errors.As(execErr, &e) && e != nil {
-					code = e.Code
-				}
-				safe := safeBYOKFailure(code)
-				slog.Warn("Personal image job failed", "jobId", job.ID, "errorCode", safe.Code)
-				_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, safe.Code, safe.Message)
-				return finishErr
-			}
-			var cErr *ClassifiedError
-			code := "provider_error"
-			if errors.As(execErr, &cErr) {
-				code = cErr.Code
-			} else if errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
-				code = "provider_timeout"
-			}
-			return fail(code, execErr.Error())
+	execCtx, cancelExec := context.WithTimeout(ctx, w.cfg.ExecTimeout)
+	defer cancelExec()
+
+	private := job.isBYOK()
+	execRes, execErr := w.executePreparedJob(execCtx, job, req)
+	if execErr != nil {
+		// A saved provider ID is recoverable after this lease expires. The
+		// next worker enters edit_polling and may only GET the original job.
+		var failure *ClassifiedError
+		if checkpointed && (execCtx.Err() != nil || (errors.As(execErr, &failure) &&
+			(failure.Code == "provider_outcome_unknown" || failure.Code == "source_image_unavailable"))) {
+			cancelHeartbeat()
+			// Let a fresh worker resume soon, even on graceful shutdown.
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editLeaseReleaseTimeout)
+			defer cancel()
+			_, _ = w.repo.RenewJobLease(releaseCtx, job.ID, leaseToken, editResumeLeaseDuration)
+			return nil
 		}
+		return w.handleExecutionError(ctx, execCtx, job, leaseToken, execRes, execErr, private)
+	}
+	return w.stageResult(ctx, job, leaseToken, execRes, private)
+}
 
-		// Validate bytes trước khi stage
-		valRes, valErr := w.validator.ValidateImage(ctx, execRes.ImageBytes)
-		if valErr != nil {
-			if private {
-				slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", "invalid_image_data", "validation", valErr.Error())
-			}
-			return fail("invalid_image_data", "Provider output validation failed: "+valErr.Error())
+func (w *JobWorker) handleExecutionError(ctx, execCtx context.Context, job *Job, leaseToken string, execRes ImageResult, execErr error, private bool) error {
+	if private {
+		// Execution-time failures are sanitized before storage.
+		// Finalize as terminal; ambiguous outcomes are not enqueued again.
+		var e *ClassifiedError
+		code := "provider_outcome_unknown"
+		if errors.As(execErr, &e) && e != nil {
+			code = e.Code
 		}
+		safe := safeBYOKFailure(code)
+		slog.Warn("Personal image job failed", "jobId", job.ID, "errorCode", safe.Code)
+		_, finishErr := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, safe.Code, safe.Message)
+		return finishErr
+	}
+	var cErr *ClassifiedError
+	code := "provider_error"
+	if errors.As(execErr, &cErr) {
+		code = cErr.Code
+	} else if errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+		code = "provider_timeout"
+	}
+	return w.failExecution(ctx, job, leaseToken, execRes, code, execErr.Error())
+}
 
-		// Ghi durable staging
-		receipt, stageErr := w.staging.Stage(ctx, job.ID, leaseToken, execRes.ImageBytes, valRes.MIME)
-		if stageErr != nil {
-			if private {
-				slog.Warn("Personal image staging failed", "jobId", job.ID, "errorCode", "staging_failed")
-			}
-			if err := fail("staging_failed", "Failed to stage result: "+stageErr.Error()); err != nil {
-				return err
-			}
-			return stageErr
+func (w *JobWorker) failExecution(ctx context.Context, job *Job, leaseToken string, execRes ImageResult, code, message string) error {
+	if job.paid != nil {
+		if repo, ok := w.repo.(*DBRepository); ok {
+			_, err := repo.finalizeFailure(ctx, job.ID, leaseToken, code, "Paid image execution failed.", &execRes)
+			return err
 		}
+	}
+	_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, code, message)
+	return err
+}
 
-		// Checkpoint staging receipt vào DB (chuyển sang 'finalizing')
-		receiptStr := receipt.String()
-		var staged bool
-		var stageDBErr error
-		if job.paid != nil {
-			staged, stageDBErr = w.repo.(*DBRepository).stagePaidJobResult(ctx, job.ID, leaseToken, receiptStr, execRes)
+func (w *JobWorker) stageResult(ctx context.Context, job *Job, leaseToken string, execRes ImageResult, private bool) error {
+	// Validate bytes trước khi stage
+	valRes, valErr := w.validator.ValidateImage(ctx, execRes.ImageBytes)
+	if valErr != nil {
+		if private {
+			slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", "invalid_image_data", "validation", valErr.Error())
+		}
+		return w.failExecution(ctx, job, leaseToken, execRes, "invalid_image_data", "Provider output validation failed: "+valErr.Error())
+	}
+
+	// Ghi durable staging
+	receipt, stageErr := w.staging.Stage(ctx, job.ID, leaseToken, execRes.ImageBytes, valRes.MIME)
+	if stageErr != nil {
+		if private {
+			slog.Warn("Personal image staging failed", "jobId", job.ID, "errorCode", "staging_failed")
+		}
+		if err := w.failExecution(ctx, job, leaseToken, execRes, "staging_failed", "Failed to stage result: "+stageErr.Error()); err != nil {
+			return err
+		}
+		return stageErr
+	}
+
+	// Checkpoint staging receipt vào DB (chuyển sang 'finalizing')
+	receiptStr := receipt.String()
+	var staged bool
+	var stageDBErr error
+	if job.paid != nil {
+		staged, stageDBErr = w.repo.(*DBRepository).stagePaidJobResult(ctx, job.ID, leaseToken, receiptStr, execRes)
+	} else {
+		staged, stageDBErr = w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+	}
+	if stageDBErr != nil || !staged {
+		slog.Warn("Failed to checkpoint staging receipt in DB", "jobId", job.ID, "err", stageDBErr)
+		return stageDBErr
+	}
+
+	job.ExecutionPhase = phaseFinalizing
+	job.StagedResultRef = &receiptStr
+	return w.finalizeStagedJob(ctx, job, leaseToken)
+}
+
+// Only publish durable bytes. A resumed finalization must not call the provider again.
+func (w *JobWorker) finalizeStagedJob(ctx context.Context, job *Job, leaseToken string) error {
+	if job.StagedResultRef == nil || *job.StagedResultRef == "" {
+		return nil
+	}
+	receipt, parseErr := ParseStagingReceipt(*job.StagedResultRef)
+	if parseErr != nil {
+		_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_staging_receipt", parseErr.Error())
+		return nil
+	}
+
+	// Kiểm tra window retry (300s)
+	if receipt.CreatedAt.Add(w.cfg.RetryWindow).Before(time.Now().UTC()) {
+		// Quá thời gian retry window mà chưa commit thành công -> terminal failed
+		_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "result_persistence_failed", "Failed to finalize job within retry window")
+		return nil
+	}
+
+	imageBytes, loadErr := w.staging.Load(ctx, receipt)
+	if loadErr != nil {
+		if errors.Is(loadErr, ErrStagingCorrupt) {
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", loadErr.Error())
 		} else {
-			staged, stageDBErr = w.repo.StageJobResult(ctx, job.ID, leaseToken, receiptStr, execRes.ProviderJobID)
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staged_data_lost", loadErr.Error())
 		}
-		if stageDBErr != nil || !staged {
-			slog.Warn("Failed to checkpoint staging receipt in DB", "jobId", job.ID, "err", stageDBErr)
-			return stageDBErr
-		}
-
-		job.ExecutionPhase = phaseFinalizing
-		job.StagedResultRef = &receiptStr
+		return nil
 	}
 
-	// 3. Finalizing: có durable receipt -> xuất bản asset và commit succeeded
-	if job.ExecutionPhase == phaseFinalizing && job.StagedResultRef != nil && *job.StagedResultRef != "" {
-		receipt, parseErr := ParseStagingReceipt(*job.StagedResultRef)
-		if parseErr != nil {
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_staging_receipt", parseErr.Error())
-			return nil
-		}
-
-		// Kiểm tra window retry (300s)
-		if receipt.CreatedAt.Add(w.cfg.RetryWindow).Before(time.Now().UTC()) {
-			// Quá thời gian retry window mà chưa commit thành công -> terminal failed
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "result_persistence_failed", "Failed to finalize job within retry window")
-			return nil
-		}
-
-		imageBytes, loadErr := w.staging.Load(ctx, receipt)
-		if loadErr != nil {
-			if errors.Is(loadErr, ErrStagingCorrupt) {
-				_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", loadErr.Error())
-			} else {
-				_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staged_data_lost", loadErr.Error())
-			}
-			return nil
-		}
-
-		// Publish asset bằng cơ chế R02
-		prompt := job.Prompt
-		asset, _, uploadErr := w.service.UploadAssetWithSource(ctx, "", job.ProjectID, imageBytes, receipt.MIMEType, &prompt, "generated")
-		if uploadErr != nil {
-			slog.Error("Failed to upload/publish asset from staged bytes", "jobId", job.ID, "err", uploadErr)
-			return uploadErr
-		}
-
-		// CAS job thành succeeded
-		finalized, finErr := w.repo.FinalizeJobSuccess(ctx, job.ID, leaseToken, asset.ID)
-		if finErr != nil || !finalized {
-			slog.Error("Failed to finalize job status to succeeded in DB", "jobId", job.ID, "err", finErr)
-			return finErr
-		}
-
-		// Dọn dẹp staging sau khi đã commit thành công vào DB
-		_ = w.staging.Delete(ctx, receipt)
+	// Publish asset bằng cơ chế R02
+	prompt := job.Prompt
+	asset, _, uploadErr := w.service.UploadAssetWithSource(ctx, "", job.ProjectID, imageBytes, receipt.MIMEType, &prompt, "generated")
+	if uploadErr != nil {
+		slog.Error("Failed to upload/publish asset from staged bytes", "jobId", job.ID, "err", uploadErr)
+		return uploadErr
 	}
 
+	// CAS job thành succeeded
+	finalized, finErr := w.repo.FinalizeJobSuccess(ctx, job.ID, leaseToken, asset.ID)
+	if finErr != nil || !finalized {
+		slog.Error("Failed to finalize job status to succeeded in DB", "jobId", job.ID, "err", finErr)
+		return finErr
+	}
+
+	// Dọn dẹp staging sau khi đã commit thành công vào DB
+	_ = w.staging.Delete(ctx, receipt)
 	return nil
 }
 
