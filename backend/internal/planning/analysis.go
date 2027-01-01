@@ -261,7 +261,7 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 	units, facts, ambiguities, notes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[int]bool{}
 	var issues []string
 	addIssue := func(issue string) {
-		if len(issues) < 12 {
+		if len(issues) < maxAnalysisIssues {
 			issues = append(issues, issue)
 		}
 	}
@@ -273,24 +273,7 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 			addIssue(fmt.Sprintf("units[%d] requires a unique id and nonblank text.", i))
 		}
 		units[unit.ID] = true
-		for j, evidence := range unit.Evidence {
-			if len(issues) < 12 && !validAnalysisEvidence(source, input.SourceID, evidence) {
-				path := fmt.Sprintf("units[%d].evidence[%d]", i, j)
-				addIssue(analysisEvidenceIssue(path, input.SourceText, evidence))
-			}
-		}
-		for j, fact := range unit.Facts {
-			if len(issues) < 12 {
-				path := fmt.Sprintf("units[%d].facts[%d]", i, j)
-				if facts[fact.ID] || strings.TrimSpace(fact.Literal) == "" || !strings.Contains(fact.Evidence.Quote, fact.Literal) {
-					addIssue(path + " requires a globally unique fact id and an exact literal within the quote.")
-				}
-				if !validAnalysisEvidence(source, input.SourceID, fact.Evidence) {
-					addIssue(analysisEvidenceIssue(path+".evidence", input.SourceText, fact.Evidence))
-				}
-			}
-			facts[fact.ID] = true
-		}
+		issues = validateUnitEvidence(input, source, i, unit, facts, issues)
 	}
 	for i, ambiguity := range content.Ambiguities {
 		if ambiguities[ambiguity.ID] || strings.TrimSpace(ambiguity.Message) == "" {
@@ -315,6 +298,30 @@ func validateAnalysisOutput(input AnalysisInput, raw []byte) (AnalysisContent, [
 		return AnalysisContent{}, issues
 	}
 	return content, nil
+}
+
+const maxAnalysisIssues = 12
+
+func validateUnitEvidence(input AnalysisInput, source []rune, i int, unit Unit, facts map[string]bool, issues []string) []string {
+	for j, evidence := range unit.Evidence {
+		if len(issues) < maxAnalysisIssues && !validAnalysisEvidence(source, input.SourceID, evidence) {
+			path := fmt.Sprintf("units[%d].evidence[%d]", i, j)
+			issues = append(issues, analysisEvidenceIssue(path, input.SourceText, evidence))
+		}
+	}
+	for j, fact := range unit.Facts {
+		if len(issues) < maxAnalysisIssues {
+			path := fmt.Sprintf("units[%d].facts[%d]", i, j)
+			if facts[fact.ID] || strings.TrimSpace(fact.Literal) == "" || !strings.Contains(fact.Evidence.Quote, fact.Literal) {
+				issues = append(issues, path+" requires a globally unique fact id and an exact literal within the quote.")
+			}
+			if len(issues) < maxAnalysisIssues && !validAnalysisEvidence(source, input.SourceID, fact.Evidence) {
+				issues = append(issues, analysisEvidenceIssue(path+".evidence", input.SourceText, fact.Evidence))
+			}
+		}
+		facts[fact.ID] = true
+	}
+	return issues
 }
 
 func validAnalysisEvidence(source []rune, sourceID string, evidence Evidence) bool {
