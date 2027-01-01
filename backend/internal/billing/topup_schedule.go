@@ -25,7 +25,7 @@ type paymentSchedule struct {
 // A nil next check stops reconciliation. Only unsettled orders need review
 // when repeated gateway failures exhaust the verification window.
 func nextPaymentCheck(now, deadline time.Time, order paymentSchedule) (next *time.Time, needsReview bool) {
-	unsettled := order.status == "pending" || order.status == "expired"
+	unsettled := order.status == orderPending || order.status == orderExpired
 	firstFollowUp := order.created.Add(firstPaymentFollowUp)
 	var at time.Time
 	switch {
@@ -42,9 +42,9 @@ func nextPaymentCheck(now, deadline time.Time, order paymentSchedule) (next *tim
 		if order.notifiedAtClaim {
 			at = now.Add(webhookPollInterval)
 		}
-	case order.status == "pending" && !now.Before(order.expires):
+	case order.status == orderPending && !now.Before(order.expires):
 		at = now.Add(postExpiryPollInterval)
-	case order.status == "pending":
+	case order.status == orderPending:
 		at = now.Add(gatewayPollInterval)
 		if order.qr {
 			at = now.Add(qrPollInterval)

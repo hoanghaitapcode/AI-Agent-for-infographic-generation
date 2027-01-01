@@ -185,7 +185,7 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, claim paymentCla
 			// Transfer.Verify checked the bank timestamp against the original
 			// payment window. A delayed lookup may recover an expired QR order.
 			qr := claim.transfer.Bank != ""
-			eligible := status == "pending" || (qr && status == "expired")
+			eligible := status == orderPending || (qr && status == orderExpired)
 			if !eligible || (!qr && !timely && !observed.Before(order.expires)) || observed.After(deadline) {
 				return quarantinePayment(ctx, tx, claim.id, "late_payment")
 			}
@@ -201,13 +201,13 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, claim paymentCla
 		}
 		status = "cancelled"
 	case sepay.VerificationPending, sepay.VerificationRetry:
-		if status == "pending" || status == "expired" {
+		if status == orderPending || status == orderExpired {
 			// A delayed QR webhook says nothing about the bank transfer time.
 			if firstPaid != nil && (!now.Before(deadline) || (claim.transfer.Bank == "" && !timely)) {
 				return quarantinePayment(ctx, tx, claim.id, "unconfirmed_payment")
 			}
 			if !timely && !now.Before(order.expires) {
-				status = "expired"
+				status = orderExpired
 			}
 		}
 	default:

@@ -112,7 +112,7 @@ func (s *Service) SaveBatch(ctx context.Context, tx pgx.Tx, owner, project, arti
 	if s == nil || !s.cfg.SpendingEnabled {
 		return Unavailable
 	}
-	if a == nil || a.Operation != "batch" || len(a.Lines) == 0 {
+	if a == nil || a.Operation != operationBatch || len(a.Lines) == 0 {
 		return QuoteMismatch
 	}
 	if err := spendable(ctx, tx, owner, a.Lines[0].Credits, a.ID); err != nil {
@@ -158,7 +158,7 @@ func (s *Service) Hold(ctx context.Context, tx pgx.Tx, owner, project, artifact,
 		}
 		index = page.Index - 1
 		pageID = page.PageID
-	} else if a == nil || a.Operation == "batch" || len(a.Lines) != 1 {
+	} else if a == nil || a.Operation == operationBatch || len(a.Lines) != 1 {
 		return nil, QuoteMismatch
 	}
 	amount := a.Lines[index].Credits
