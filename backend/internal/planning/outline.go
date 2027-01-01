@@ -23,6 +23,9 @@ const (
 	outlineOutputTokens  = 8192
 	outlineCallTimeout   = 60 * time.Second
 	outlineJobTimeout    = 130 * time.Second
+	maxOutlinePages      = 5
+	maxOutlineHeading    = 300
+	maxSectionText       = 1000
 	MaxCopyPerPage       = 1200
 	MaxSectionsTotal     = 30
 )
@@ -344,30 +347,13 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 
 	// 1. Page count
 	numPages := len(candidate.Pages)
-	if numPages < 1 || numPages > 5 {
+	if numPages < 1 || numPages > maxOutlinePages {
 		issues = append(issues, fmt.Sprintf("Page count must be 1–5, got %d", numPages))
 	} else if !isAuto && numPages != targetPages {
 		issues = append(issues, fmt.Sprintf("Exact page count of %d required, got %d", targetPages, numPages))
 	}
 
-	// Source units lookup
-	allUnits := make(map[string]Unit)
-	requiredUnits := make(map[string]bool)
-	optionalUnits := make(map[string]bool)
-	allFacts := make(map[string]Fact)
-
-	for _, u := range input.Analysis.Units {
-		allUnits[u.ID] = u
-		if u.Priority == "required" {
-			requiredUnits[u.ID] = true
-		} else {
-			optionalUnits[u.ID] = true
-		}
-		for _, f := range u.Facts {
-			allFacts[f.ID] = f
-		}
-	}
-
+	refs := indexOutlineReferences(input.Analysis)
 	// 2. Sections, limits, and IDs
 	pageIDs := make(map[string]bool)
 	sectionIDs := make(map[string]bool)
@@ -379,89 +365,22 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 
 	for pageIdx, page := range candidate.Pages {
 		pID := strings.TrimSpace(page.ID)
-		if pID == "" || !localIDPattern.MatchString(pID) {
-			issues = append(issues, fmt.Sprintf("Page %d has invalid ID %q", pageIdx+1, page.ID))
-		}
-		if pageIDs[pID] {
-			issues = append(issues, fmt.Sprintf("Duplicate page ID %q", pID))
-		}
-		pageIDs[pID] = true
-
 		title := strings.TrimSpace(page.Title)
-		if title == "" {
-			issues = append(issues, fmt.Sprintf("Page %s has an empty title", pID))
-		}
-		if utf8.RuneCountInString(title) > 300 {
-			issues = append(issues, fmt.Sprintf("Page %s title exceeds 300 code points", pID))
-		}
-
-		if len(page.Sections) == 0 {
-			issues = append(issues, fmt.Sprintf("Page %s has no sections", pID))
-		}
-
+		issues = append(issues, outlinePageIssues(page, pageIdx, pageIDs)...)
 		pageCopy := utf8.RuneCountInString(title)
 		var pageContentBuilder strings.Builder
 
 		for secIdx, sec := range page.Sections {
 			totalSections++
-			sID := strings.TrimSpace(sec.ID)
-			if sID == "" || !localIDPattern.MatchString(sID) {
-				issues = append(issues, fmt.Sprintf("Section %d on page %s has invalid ID %q", secIdx+1, pID, sec.ID))
-			}
-			if sectionIDs[sID] {
-				issues = append(issues, fmt.Sprintf("Duplicate section ID %q", sID))
-			}
-			sectionIDs[sID] = true
-
-			heading := strings.TrimSpace(sec.Heading)
-			text := strings.TrimSpace(sec.Text)
-			if heading == "" && text == "" {
-				issues = append(issues, fmt.Sprintf("Section %s has neither heading nor text", sID))
-			}
-			if utf8.RuneCountInString(heading) > 300 {
-				issues = append(issues, fmt.Sprintf("Section %s heading exceeds 300 code points", sID))
-			}
-			if utf8.RuneCountInString(text) > 1000 {
-				issues = append(issues, fmt.Sprintf("Section %s text exceeds 1000 code points", sID))
-			}
+			heading, text := strings.TrimSpace(sec.Heading), strings.TrimSpace(sec.Text)
+			issues = append(issues, outlineSectionIssues(sec, secIdx, pID, sectionIDs)...)
 			pageCopy += utf8.RuneCountInString(heading) + utf8.RuneCountInString(text)
 			pageContentBuilder.WriteString(heading)
 			pageContentBuilder.WriteString(" ")
 			pageContentBuilder.WriteString(text)
 			pageContentBuilder.WriteString(" ")
 
-			// Origin check
-			if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
-				if sec.Origin != "user" {
-					issues = append(issues, fmt.Sprintf("Section %s has no source units/facts; origin must be 'user'", sID))
-				}
-			} else {
-				if sec.Origin != "source" && sec.Origin != "user" {
-					issues = append(issues, fmt.Sprintf("Section %s has invalid origin %q", sID, sec.Origin))
-				}
-			}
-
-			// Unit references
-			combinedSecText := heading + " " + text
-			for _, uID := range sec.UnitIDs {
-				if _, exists := allUnits[uID]; !exists {
-					issues = append(issues, fmt.Sprintf("Section %s references unknown unit %q", sID, uID))
-				} else {
-					unitOccurrences[uID]++
-				}
-			}
-
-			// Preserved facts and literal verification (S4-05-T06)
-			for _, fID := range sec.PreservedFactIDs {
-				fact, exists := allFacts[fID]
-				if !exists {
-					issues = append(issues, fmt.Sprintf("Section %s references unknown fact %q", sID, fID))
-				} else {
-					if !strings.Contains(combinedSecText, fact.Literal) {
-						issues = append(issues, fmt.Sprintf("Section %s references fact %q but does not contain literal %q verbatim", sID, fID, fact.Literal))
-					}
-				}
-			}
+			issues = append(issues, refs.sectionIssues(sec, unitOccurrences)...)
 		}
 
 		if pageCopy > MaxCopyPerPage {
@@ -481,53 +400,7 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 		issues = append(issues, fmt.Sprintf("Total sections (%d) exceeds limit of %d", totalSections, MaxSectionsTotal))
 	}
 
-	// 3. Required units coverage (S4-05-T05)
-	for reqID := range requiredUnits {
-		if unitOccurrences[reqID] == 0 {
-			issues = append(issues, fmt.Sprintf("Required unit %q is not covered in any section", reqID))
-		}
-	}
-
-	// 4. Omitted units validation
-	omittedMap := make(map[string]string)
-	for _, omitted := range candidate.OmittedUnits {
-		if requiredUnits[omitted.UnitID] {
-			issues = append(issues, fmt.Sprintf("Required unit %q cannot be omitted", omitted.UnitID))
-		}
-		if _, exists := allUnits[omitted.UnitID]; !exists {
-			issues = append(issues, fmt.Sprintf("Omitted unit %q does not exist in analysis", omitted.UnitID))
-		}
-		if strings.TrimSpace(omitted.Reason) == "" {
-			issues = append(issues, fmt.Sprintf("Omitted unit %q is missing a reason", omitted.UnitID))
-		}
-		omittedMap[omitted.UnitID] = omitted.Reason
-	}
-
-	// Any optional unit not covered MUST be in omittedUnits
-	for optID := range optionalUnits {
-		if unitOccurrences[optID] == 0 {
-			if _, inOmitted := omittedMap[optID]; !inOmitted {
-				issues = append(issues, fmt.Sprintf("Optional unit %q is omitted from sections but not declared in omittedUnits", optID))
-			}
-		}
-	}
-
-	// 5. Repetitions validation (S4-05-T05)
-	repMap := make(map[string]string)
-	for _, rep := range candidate.Repetitions {
-		if strings.TrimSpace(rep.Reason) == "" {
-			issues = append(issues, fmt.Sprintf("Repeated unit %q is missing a reason in repetitions", rep.UnitID))
-		}
-		repMap[rep.UnitID] = rep.Reason
-	}
-	for uID, count := range unitOccurrences {
-		if count > 1 {
-			if _, inRep := repMap[uID]; !inRep {
-				issues = append(issues, fmt.Sprintf("Unit %q appears %d times but is not declared in repetitions with a reason", uID, count))
-			}
-		}
-	}
-
+	issues = append(issues, refs.coverageIssues(candidate, unitOccurrences)...)
 	return candidate, issues
 }
 
@@ -618,4 +491,173 @@ func requiredUnitIDs(analysis Analysis) []string {
 	}
 
 	return requiredIDs
+}
+
+type outlineReferences struct {
+	units              map[string]Unit
+	facts              map[string]Fact
+	required, optional map[string]bool
+}
+
+func indexOutlineReferences(analysis Analysis) outlineReferences {
+	// Source units lookup
+	allUnits := make(map[string]Unit)
+	requiredUnits := make(map[string]bool)
+	optionalUnits := make(map[string]bool)
+	allFacts := make(map[string]Fact)
+
+	for _, u := range analysis.Units {
+		allUnits[u.ID] = u
+		if u.Priority == "required" {
+			requiredUnits[u.ID] = true
+		} else {
+			optionalUnits[u.ID] = true
+		}
+		for _, f := range u.Facts {
+			allFacts[f.ID] = f
+		}
+	}
+
+	return outlineReferences{units: allUnits, facts: allFacts, required: requiredUnits, optional: optionalUnits}
+}
+
+func outlinePageIssues(page OutlinePage, pageIdx int, pageIDs map[string]bool) []string {
+	var issues []string
+	pID := strings.TrimSpace(page.ID)
+	if pID == "" || !localIDPattern.MatchString(pID) {
+		issues = append(issues, fmt.Sprintf("Page %d has invalid ID %q", pageIdx+1, page.ID))
+	}
+	if pageIDs[pID] {
+		issues = append(issues, fmt.Sprintf("Duplicate page ID %q", pID))
+	}
+	pageIDs[pID] = true
+
+	title := strings.TrimSpace(page.Title)
+	if title == "" {
+		issues = append(issues, fmt.Sprintf("Page %s has an empty title", pID))
+	}
+	if utf8.RuneCountInString(title) > maxOutlineHeading {
+		issues = append(issues, fmt.Sprintf("Page %s title exceeds 300 code points", pID))
+	}
+
+	if len(page.Sections) == 0 {
+		issues = append(issues, fmt.Sprintf("Page %s has no sections", pID))
+	}
+
+	return issues
+}
+
+func outlineSectionIssues(sec OutlineSection, secIdx int, pID string, sectionIDs map[string]bool) []string {
+	var issues []string
+	sID := strings.TrimSpace(sec.ID)
+	if sID == "" || !localIDPattern.MatchString(sID) {
+		issues = append(issues, fmt.Sprintf("Section %d on page %s has invalid ID %q", secIdx+1, pID, sec.ID))
+	}
+	if sectionIDs[sID] {
+		issues = append(issues, fmt.Sprintf("Duplicate section ID %q", sID))
+	}
+	sectionIDs[sID] = true
+
+	heading := strings.TrimSpace(sec.Heading)
+	text := strings.TrimSpace(sec.Text)
+	if heading == "" && text == "" {
+		issues = append(issues, fmt.Sprintf("Section %s has neither heading nor text", sID))
+	}
+	if utf8.RuneCountInString(heading) > maxOutlineHeading {
+		issues = append(issues, fmt.Sprintf("Section %s heading exceeds 300 code points", sID))
+	}
+	if utf8.RuneCountInString(text) > maxSectionText {
+		issues = append(issues, fmt.Sprintf("Section %s text exceeds 1000 code points", sID))
+	}
+	return issues
+}
+
+func (refs outlineReferences) sectionIssues(sec OutlineSection, unitOccurrences map[string]int) []string {
+	var issues []string
+	sID := strings.TrimSpace(sec.ID)
+	heading, text := strings.TrimSpace(sec.Heading), strings.TrimSpace(sec.Text)
+	// Origin check
+	if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
+		if sec.Origin != "user" {
+			issues = append(issues, fmt.Sprintf("Section %s has no source units/facts; origin must be 'user'", sID))
+		}
+	} else {
+		if sec.Origin != "source" && sec.Origin != "user" {
+			issues = append(issues, fmt.Sprintf("Section %s has invalid origin %q", sID, sec.Origin))
+		}
+	}
+
+	// Unit references
+	combinedSecText := heading + " " + text
+	for _, uID := range sec.UnitIDs {
+		if _, exists := refs.units[uID]; !exists {
+			issues = append(issues, fmt.Sprintf("Section %s references unknown unit %q", sID, uID))
+		} else {
+			unitOccurrences[uID]++
+		}
+	}
+
+	// Preserved facts and literal verification (S4-05-T06)
+	for _, fID := range sec.PreservedFactIDs {
+		fact, exists := refs.facts[fID]
+		if !exists {
+			issues = append(issues, fmt.Sprintf("Section %s references unknown fact %q", sID, fID))
+		} else {
+			if !strings.Contains(combinedSecText, fact.Literal) {
+				issues = append(issues, fmt.Sprintf("Section %s references fact %q but does not contain literal %q verbatim", sID, fID, fact.Literal))
+			}
+		}
+	}
+	return issues
+}
+func (refs outlineReferences) coverageIssues(candidate OutlineCandidate, unitOccurrences map[string]int) []string {
+	var issues []string
+	// 3. Required units coverage (S4-05-T05)
+	for reqID := range refs.required {
+		if unitOccurrences[reqID] == 0 {
+			issues = append(issues, fmt.Sprintf("Required unit %q is not covered in any section", reqID))
+		}
+	}
+
+	// 4. Omitted units validation
+	omittedMap := make(map[string]string)
+	for _, omitted := range candidate.OmittedUnits {
+		if refs.required[omitted.UnitID] {
+			issues = append(issues, fmt.Sprintf("Required unit %q cannot be omitted", omitted.UnitID))
+		}
+		if _, exists := refs.units[omitted.UnitID]; !exists {
+			issues = append(issues, fmt.Sprintf("Omitted unit %q does not exist in analysis", omitted.UnitID))
+		}
+		if strings.TrimSpace(omitted.Reason) == "" {
+			issues = append(issues, fmt.Sprintf("Omitted unit %q is missing a reason", omitted.UnitID))
+		}
+		omittedMap[omitted.UnitID] = omitted.Reason
+	}
+
+	// Any optional unit not covered MUST be in omittedUnits
+	for optID := range refs.optional {
+		if unitOccurrences[optID] == 0 {
+			if _, inOmitted := omittedMap[optID]; !inOmitted {
+				issues = append(issues, fmt.Sprintf("Optional unit %q is omitted from sections but not declared in omittedUnits", optID))
+			}
+		}
+	}
+
+	// 5. Repetitions validation (S4-05-T05)
+	repMap := make(map[string]string)
+	for _, rep := range candidate.Repetitions {
+		if strings.TrimSpace(rep.Reason) == "" {
+			issues = append(issues, fmt.Sprintf("Repeated unit %q is missing a reason in repetitions", rep.UnitID))
+		}
+		repMap[rep.UnitID] = rep.Reason
+	}
+	for uID, count := range unitOccurrences {
+		if count > 1 {
+			if _, inRep := repMap[uID]; !inRep {
+				issues = append(issues, fmt.Sprintf("Unit %q appears %d times but is not declared in repetitions with a reason", uID, count))
+			}
+		}
+	}
+
+	return issues
 }

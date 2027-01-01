@@ -366,84 +366,31 @@ func saveDraft(ctx context.Context, q *dbgen.Queries, sc scope, input saveOutlin
 
 func validateOutlineDraftStructure(analysis Analysis, content OutlineContent) error {
 	numPages := len(content.Pages)
-	if numPages < 1 || numPages > 5 {
+	if numPages < 1 || numPages > maxOutlinePages {
 		return invalidRequest(fmt.Sprintf("Page count must be 1 to 5, got %d.", numPages))
 	}
 	pageIDs := make(map[string]bool)
 	sectionIDs := make(map[string]bool)
 	totalSections := 0
 
-	analysisUnits := make(map[string]Unit)
-	analysisFacts := make(map[string]Fact)
-	for _, u := range analysis.Units {
-		analysisUnits[u.ID] = u
-		for _, f := range u.Facts {
-			analysisFacts[f.ID] = f
-		}
-	}
-
+	refs := indexOutlineReferences(analysis)
 	for pIdx, page := range content.Pages {
+		if issues := outlinePageIssues(page, pIdx, pageIDs); len(issues) > 0 {
+			return invalidRequest(issues[0] + ".")
+		}
 		pID := strings.TrimSpace(page.ID)
-		if pID == "" || !localIDPattern.MatchString(pID) {
-			return invalidRequest(fmt.Sprintf("Page %d has invalid ID %q.", pIdx+1, page.ID))
-		}
-		if pageIDs[pID] {
-			return invalidRequest(fmt.Sprintf("Duplicate page ID %q.", pID))
-		}
-		pageIDs[pID] = true
-
 		title := strings.TrimSpace(page.Title)
-		if title == "" {
-			return invalidRequest(fmt.Sprintf("Page %s has an empty title.", pID))
-		}
-		if utf8.RuneCountInString(title) > 300 {
-			return invalidRequest(fmt.Sprintf("Page %s title exceeds 300 code points.", pID))
-		}
-		if len(page.Sections) == 0 {
-			return invalidRequest(fmt.Sprintf("Page %s has no sections.", pID))
-		}
-
 		pageCopy := utf8.RuneCountInString(title)
 		for sIdx, sec := range page.Sections {
 			totalSections++
-			sID := strings.TrimSpace(sec.ID)
-			if sID == "" || !localIDPattern.MatchString(sID) {
-				return invalidRequest(fmt.Sprintf("Section %d on page %s has invalid ID %q.", sIdx+1, pID, sec.ID))
+			if issues := outlineSectionIssues(sec, sIdx, pID, sectionIDs); len(issues) > 0 {
+				return invalidRequest(issues[0] + ".")
 			}
-			if sectionIDs[sID] {
-				return invalidRequest(fmt.Sprintf("Duplicate section ID %q.", sID))
-			}
-			sectionIDs[sID] = true
-
-			heading := strings.TrimSpace(sec.Heading)
-			text := strings.TrimSpace(sec.Text)
-			if heading == "" && text == "" {
-				return invalidRequest(fmt.Sprintf("Section %s has neither heading nor text.", sID))
-			}
-			if utf8.RuneCountInString(heading) > 300 {
-				return invalidRequest(fmt.Sprintf("Section %s heading exceeds 300 code points.", sID))
-			}
-			if utf8.RuneCountInString(text) > 1000 {
-				return invalidRequest(fmt.Sprintf("Section %s text exceeds 1000 code points.", sID))
-			}
+			heading, text := strings.TrimSpace(sec.Heading), strings.TrimSpace(sec.Text)
 			pageCopy += utf8.RuneCountInString(heading) + utf8.RuneCountInString(text)
 
-			// Validate references
-			for _, uID := range sec.UnitIDs {
-				if _, ok := analysisUnits[uID]; !ok {
-					return errReferences
-				}
-			}
-			for _, fID := range sec.PreservedFactIDs {
-				fact, ok := analysisFacts[fID]
-				if !ok {
-					return errReferences
-				}
-				combined := heading + " " + text
-				if !strings.Contains(combined, fact.Literal) {
-					return problem(http.StatusUnprocessableEntity, "fake_evidence",
-						fmt.Sprintf("Section %s references fact %q but does not contain literal %q.", sID, fID, fact.Literal), false)
-				}
+			if err := refs.validateDraftEvidence(sec, heading+" "+text); err != nil {
+				return err
 			}
 		}
 
@@ -827,7 +774,7 @@ func checkAcknowledgments(analysis Analysis, pages []OutlinePage, acknowledgment
 
 func checkApprovalLimits(pages []OutlinePage) error {
 	// Limits check
-	if len(pages) < 1 || len(pages) > 5 {
+	if len(pages) < 1 || len(pages) > maxOutlinePages {
 		return problem(http.StatusUnprocessableEntity, "approval_blocked", "Dàn ý phải có từ 1 đến 5 trang.", false)
 	}
 	totalSections := 0
@@ -879,5 +826,27 @@ func checkApprovalEvidence(analysis Analysis, pages []OutlinePage) error {
 		}
 	}
 
+	return nil
+}
+
+func (refs outlineReferences) validateDraftEvidence(sec OutlineSection, combined string) error {
+	sID := strings.TrimSpace(sec.ID)
+	// Validate references
+	for _, uID := range sec.UnitIDs {
+		if _, ok := refs.units[uID]; !ok {
+			return errReferences
+		}
+	}
+	for _, fID := range sec.PreservedFactIDs {
+		fact, ok := refs.facts[fID]
+		if !ok {
+			return errReferences
+		}
+
+		if !strings.Contains(combined, fact.Literal) {
+			return problem(http.StatusUnprocessableEntity, "fake_evidence",
+				fmt.Sprintf("Section %s references fact %q but does not contain literal %q.", sID, fID, fact.Literal), false)
+		}
+	}
 	return nil
 }
