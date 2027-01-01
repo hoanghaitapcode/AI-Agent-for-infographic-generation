@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+const (
+	envCORSOrigins = "CORS_ALLOWED_ORIGINS"
+	envImageKeys   = "IMAGE_CREDENTIAL_KEYS"
+	httpsScheme    = "https"
+)
+
 // AppEnv constants
 const (
 	EnvDevelopment = "development"
@@ -108,47 +114,47 @@ func ParseBool(fieldName, val string, defaultVal bool) (bool, error) {
 func ParseAndValidateOrigin(raw string, isProduction bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "origin cannot be empty"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "origin cannot be empty"}
 	}
 	if strings.EqualFold(raw, "null") {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "origin cannot be null"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "origin cannot be null"}
 	}
 	if strings.Contains(raw, "*") {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "wildcard origin is not allowed"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "wildcard origin is not allowed"}
 	}
 
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "invalid origin URL syntax"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "invalid origin URL syntax"}
 	}
 
 	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "scheme must be http or https"}
+	if scheme != "http" && scheme != httpsScheme {
+		return "", &ValidationError{Field: envCORSOrigins, Message: "scheme must be http or https"}
 	}
-	if isProduction && scheme != "https" {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "production origins must use https"}
+	if isProduction && scheme != httpsScheme {
+		return "", &ValidationError{Field: envCORSOrigins, Message: "production origins must use https"}
 	}
 
 	if u.User != nil {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "origin cannot contain credentials or userinfo"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "origin cannot contain credentials or userinfo"}
 	}
 
 	if u.Path != "" && u.Path != "/" {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "origin cannot contain a path"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "origin cannot contain a path"}
 	}
 
 	if u.RawQuery != "" || u.Fragment != "" {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "origin cannot contain query or fragment"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "origin cannot contain query or fragment"}
 	}
 
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
-		return "", &ValidationError{Field: "CORS_ALLOWED_ORIGINS", Message: "origin host cannot be empty"}
+		return "", &ValidationError{Field: envCORSOrigins, Message: "origin host cannot be empty"}
 	}
 
 	port := u.Port()
-	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+	if (scheme == "http" && port == "80") || (scheme == httpsScheme && port == "443") {
 		port = ""
 	}
 
@@ -214,12 +220,28 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	}
 	cfg.DatabaseURL = dbURL
 
-	// 4. CORS_ALLOWED_ORIGINS
-	corsRaw := strings.TrimSpace(env("CORS_ALLOWED_ORIGINS"))
+	if err := cfg.loadOrigins(env, isProd); err != nil {
+		return cfg, err
+	}
+	if err := cfg.loadSecurityAndFallback(env, isProd); err != nil {
+		return cfg, err
+	}
+	if err := cfg.loadProviderSettings(env); err != nil {
+		return cfg, err
+	}
+	if err := cfg.loadImageKeyring(env); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func (cfg *RuntimeConfig) loadOrigins(env func(string) string, isProd bool) error {
+
+	corsRaw := strings.TrimSpace(env(envCORSOrigins))
 	if corsRaw == "" {
 		if isProd {
-			return cfg, &ValidationError{
-				Field:   "CORS_ALLOWED_ORIGINS",
+			return &ValidationError{
+				Field:   envCORSOrigins,
 				Message: "mandatory nonempty allowlist in production",
 			}
 		}
@@ -235,7 +257,7 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 			}
 			normalized, err := ParseAndValidateOrigin(trimmed, isProd)
 			if err != nil {
-				return cfg, err
+				return err
 			}
 			if _, exists := seen[normalized]; !exists {
 				seen[normalized] = struct{}{}
@@ -243,8 +265,8 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 			}
 		}
 		if isProd && len(cfg.CORSAllowedOrigins) == 0 {
-			return cfg, &ValidationError{
-				Field:   "CORS_ALLOWED_ORIGINS",
+			return &ValidationError{
+				Field:   envCORSOrigins,
 				Message: "mandatory nonempty allowlist in production",
 			}
 		}
@@ -253,7 +275,7 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	if raw := strings.TrimSpace(env("INFOCRAFT_MCP_WEB_ORIGIN")); raw != "" {
 		origin, err := ParseAndValidateOrigin(raw, isProd)
 		if err != nil || !slices.Contains(cfg.CORSAllowedOrigins, origin) {
-			return cfg, &ValidationError{
+			return &ValidationError{
 				Field:   "INFOCRAFT_MCP_WEB_ORIGIN",
 				Message: "must be a valid web origin listed in CORS_ALLOWED_ORIGINS",
 			}
@@ -261,41 +283,35 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 		cfg.MCPWebOrigin = origin
 	}
 
-	// 5. REQUIRE_ORIGIN
-	defaultRequireOrigin := false
-	if isProd {
-		defaultRequireOrigin = true
-	}
-	requireOrigin, err := ParseBool("REQUIRE_ORIGIN", env("REQUIRE_ORIGIN"), defaultRequireOrigin)
+	return nil
+}
+
+func (cfg *RuntimeConfig) loadSecurityAndFallback(env func(string) string, isProd bool) error {
+
+	requireOrigin, err := ParseBool("REQUIRE_ORIGIN", env("REQUIRE_ORIGIN"), isProd)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	if isProd && !requireOrigin {
-		return cfg, &ValidationError{
+		return &ValidationError{
 			Field:   "REQUIRE_ORIGIN",
 			Message: "must not be disabled in production",
 		}
 	}
 	cfg.RequireOrigin = requireOrigin
 
-	// 6. COOKIE_SECURE
-	defaultCookieSecure := false
-	if isProd {
-		defaultCookieSecure = true
-	}
-	cookieSecure, err := ParseBool("COOKIE_SECURE", env("COOKIE_SECURE"), defaultCookieSecure)
+	cookieSecure, err := ParseBool("COOKIE_SECURE", env("COOKIE_SECURE"), isProd)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	if isProd && !cookieSecure {
-		return cfg, &ValidationError{
+		return &ValidationError{
 			Field:   "COOKIE_SECURE",
 			Message: "must be true in production",
 		}
 	}
 	cfg.CookieSecure = cookieSecure
 
-	// 7. ALLOW_DB_FALLBACK / DEV_MODE
 	allowFallbackRaw := env("ALLOW_DB_FALLBACK")
 	devModeRaw := env("DEV_MODE")
 
@@ -303,30 +319,34 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	if allowFallbackRaw != "" {
 		v, err := ParseBool("ALLOW_DB_FALLBACK", allowFallbackRaw, false)
 		if err != nil {
-			return cfg, err
+			return err
 		}
 		allowFallbackVal = v
 	}
 	if devModeRaw != "" {
 		v, err := ParseBool("DEV_MODE", devModeRaw, false)
 		if err != nil {
-			return cfg, err
+			return err
 		}
 		allowFallbackVal = allowFallbackVal || v
 	}
 
 	if isProd && allowFallbackVal {
-		return cfg, &ValidationError{
+		return &ValidationError{
 			Field:   "ALLOW_DB_FALLBACK",
 			Message: "database fallback is not allowed in production",
 		}
 	}
 	cfg.AllowDBFallback = allowFallbackVal
 
-	// 8. USE_MOCK_IMAGE_ADAPTER & ImageProviderMode
+	return nil
+}
+
+func (cfg *RuntimeConfig) loadProviderSettings(env func(string) string) error {
+
 	useMock, err := ParseBool("USE_MOCK_IMAGE_ADAPTER", env("USE_MOCK_IMAGE_ADAPTER"), false)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	cfg.UseMockImageAdapter = useMock
 
@@ -336,7 +356,7 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 		for _, entry := range strings.Split(raw, ",") {
 			origin, originErr := ParseAndValidateOrigin(entry, true)
 			if originErr != nil {
-				return cfg, &ValidationError{Field: "GPTI2_RESULT_ORIGINS", Message: "must contain exact HTTPS origins without paths, credentials or wildcards"}
+				return &ValidationError{Field: "GPTI2_RESULT_ORIGINS", Message: "must contain exact HTTPS origins without paths, credentials or wildcards"}
 			}
 			cfg.GPTI2ResultOrigins = append(cfg.GPTI2ResultOrigins, origin)
 		}
@@ -353,7 +373,6 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 		cfg.ImageProviderMode = ProviderModeUnavailable
 	}
 
-	// 9. Other optional provider & storage settings
 	assetDir := strings.TrimSpace(env("ASSET_STORAGE_DIR"))
 	if assetDir == "" {
 		assetDir = "./storage/assets"
@@ -369,34 +388,38 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	cfg.GeminiModel = strings.TrimSpace(env("GEMINI_MODEL"))
 	cfg.MCPGeminiPlanning, err = ParseBool("INFOCRAFT_MCP_GEMINI_PLANNING", env("INFOCRAFT_MCP_GEMINI_PLANNING"), false)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	cfg.OpenAIImageModel = strings.TrimSpace(env("OPENAI_IMAGE_MODEL"))
 	cfg.GeminiImageModel = strings.TrimSpace(env("GEMINI_IMAGE_MODEL"))
 	cfg.ImageBYOKEnabled, err = ParseBool("IMAGE_BYOK_ENABLED", env("IMAGE_BYOK_ENABLED"), false)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	cfg.StudioStylesEnabled, err = ParseBool("IMAGE_STYLES_ENABLED", env("IMAGE_STYLES_ENABLED"), true)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	cfg.BatchStylesEnabled, err = ParseBool("BATCH_STYLES_ENABLED", env("BATCH_STYLES_ENABLED"), true)
 	if err != nil {
-		return cfg, err
+		return err
 	}
 	cfg.ImageBYOKBatchEnabled, err = ParseBool("IMAGE_BYOK_BATCH_ENABLED", env("IMAGE_BYOK_BATCH_ENABLED"), false)
 	if err != nil {
-		return cfg, err
+		return err
 	}
+	return nil
+}
+
+func (cfg *RuntimeConfig) loadImageKeyring(env func(string) string) error {
 	cfg.ImageCredentialKeyVersion = strings.TrimSpace(env("IMAGE_CREDENTIAL_KEY_VERSION"))
-	keyring := strings.TrimSpace(env("IMAGE_CREDENTIAL_KEYS"))
+	keyring := strings.TrimSpace(env(envImageKeys))
 	if keyring != "" || cfg.ImageCredentialKeyVersion != "" {
 		if cfg.ImageCredentialKeyVersion == "" || json.Unmarshal([]byte(keyring), &cfg.ImageCredentialKeys) != nil {
-			return cfg, &ValidationError{Field: "IMAGE_CREDENTIAL_KEYS", Message: "configure a versioned JSON keyring and active key version"}
+			return &ValidationError{Field: envImageKeys, Message: "configure a versioned JSON keyring and active key version"}
 		}
 		if _, ok := cfg.ImageCredentialKeys[cfg.ImageCredentialKeyVersion]; !ok {
-			return cfg, &ValidationError{Field: "IMAGE_CREDENTIAL_KEYS", Message: "active key version is missing"}
+			return &ValidationError{Field: envImageKeys, Message: "active key version is missing"}
 		}
 		for _, key := range cfg.ImageCredentialKeys {
 			raw, err := base64.StdEncoding.Strict().DecodeString(key)
@@ -404,7 +427,7 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 				raw, err = base64.RawStdEncoding.Strict().DecodeString(key)
 			}
 			if err != nil || len(raw) != 32 {
-				return cfg, &ValidationError{Field: "IMAGE_CREDENTIAL_KEYS", Message: "keys must be 32-byte standard-base64 values"}
+				return &ValidationError{Field: envImageKeys, Message: "keys must be 32-byte standard-base64 values"}
 			}
 		}
 	}
@@ -420,5 +443,5 @@ func LoadRuntimeConfig(env func(string) string) (RuntimeConfig, error) {
 	cfg.RecoveryMailFrom = strings.TrimSpace(env("AUTH_RECOVERY_MAIL_FROM"))
 	cfg.GoogleRedirectURL = strings.TrimSpace(env("GOOGLE_REDIRECT_URL"))
 
-	return cfg, nil
+	return nil
 }
