@@ -32,10 +32,10 @@ func (s *Service) PrepareBatchQuote(ctx context.Context, req billing.Request) ([
 	}
 	fields := parseFields(req.Input, "approvedOutlineId", "contentHash", "baseWorkspaceVersion", "styleId")
 	input := readBatchInput(&fields)
-	if fields.err != nil || (s.batchStylesDisabled && input.StyleID != "") || !layouts.ValidStyle(input.StyleID) {
+	if fields.err != nil || !s.acceptsBatchStyle(input.StyleID) {
 		return nil, billing.InvalidRequest
 	}
-	if cap := s.batchCapability(); !cap.Enabled || cap.ProviderMode != "real" {
+	if cap := s.batchCapability(); !cap.Enabled || cap.ProviderMode != modeReal {
 		return nil, batchQuoteError(errBatchUnavailable)
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -86,7 +86,7 @@ func batchQuoteItems(ctx context.Context, sc scope, input batchInput, pages []Co
 }
 
 func (s *Service) authorizeBatch(ctx context.Context, sc scope, input batchInput, params dbgen.InsertGenerationBatchParams, pages []CompiledPage) (*billing.Approval, error) {
-	if params.BillingSource != string(imagebilling.Platform) || params.ProviderMode != "real" || !s.billing.Enabled() {
+	if params.BillingSource != string(imagebilling.Platform) || params.ProviderMode != modeReal || !s.billing.Enabled() {
 		if input.QuoteToken != "" {
 			return nil, invalidRequest("This batch does not use a quote token.")
 		}

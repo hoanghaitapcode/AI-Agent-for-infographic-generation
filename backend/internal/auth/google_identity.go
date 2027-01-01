@@ -56,7 +56,7 @@ func (s *Service) LoginOrRegisterOAuth(ctx context.Context, info GoogleUserInfo)
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
-	if user.Status != "active" {
+	if user.Status != userActive {
 		return nil, "", time.Time{}, ErrAccountDisabled
 	}
 	return commitLoginSession(ctx, tx, q, user)
@@ -77,7 +77,7 @@ func (s *Service) createGoogleUser(ctx context.Context, identity dbgen.GetOAuthU
 	defer tx.Rollback(ctx)
 	q := s.queries.WithTx(tx)
 	user, err := q.CreateUser(ctx, dbgen.CreateUserParams{
-		Email: email, PasswordHash: googleOnlyPasswordHash, DisplayName: name, Status: "active",
+		Email: email, PasswordHash: googleOnlyPasswordHash, DisplayName: name, Status: userActive,
 	})
 	if err != nil {
 		return pgtype.UUID{}, err

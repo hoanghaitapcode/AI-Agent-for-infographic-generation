@@ -13,6 +13,17 @@ import (
 	"infocraft.local/api/internal/layouts"
 )
 
+const (
+	goalCommunicate  = "communicate"
+	goalGuide        = "guide"
+	goalSummarize    = "summarize"
+	formatComparison = "comparison"
+	formatProcess    = "process"
+	formatStatistics = "statistics"
+	formatTimeline   = "timeline"
+	formatList       = "list"
+)
+
 const DirectionCatalogVersion = "s4-r2"
 
 type Direction struct {
@@ -43,7 +54,7 @@ type directionSet struct {
 	DirectionSuggestions
 }
 
-var directionFormats = []string{"list", "process", "timeline", "comparison", "statistics"}
+var directionFormats = []string{formatList, formatProcess, formatTimeline, formatComparison, formatStatistics}
 
 // SuggestDirections applies the versioned catalog to validated analysis data.
 // Its content depends only on the supplied snapshot and goal.
@@ -69,7 +80,7 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 				if hasEventDate(unit) {
 					events = append(events, unit.ID)
 				}
-			case "comparison":
+			case formatComparison:
 				comparisons = append(comparisons, unit.ID)
 			}
 		}
@@ -84,17 +95,17 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 	}
 	orderInstructions(instructions, analysis.Units)
 	support := map[string][]string{
-		"list": all, "process": instructions, "timeline": events, "comparison": comparisons, "statistics": statistics,
+		formatList: all, formatProcess: instructions, formatTimeline: events, formatComparison: comparisons, formatStatistics: statistics,
 	}
 	eligible := map[string]bool{
-		"list": true, "process": len(instructions) >= 2, "timeline": len(events) >= 2,
-		"comparison": len(comparisons) > 0, "statistics": len(numericFacts) >= 2,
+		formatList: true, formatProcess: len(instructions) >= 2, formatTimeline: len(events) >= 2,
+		formatComparison: len(comparisons) > 0, formatStatistics: len(numericFacts) >= 2,
 	}
 	missingReasons := map[string]string{
-		"process":    "Cần ít nhất hai ý hướng dẫn có thứ tự trong nguồn.",
-		"timeline":   "Cần ít nhất hai sự kiện có ngày đầy đủ và hợp lệ.",
-		"comparison": "Bài chưa có ý đối chiếu kèm dẫn chứng.",
-		"statistics": "Cần ít nhất hai dữ kiện số có ngữ cảnh số lượng, tỷ lệ hoặc phép đo.",
+		formatProcess:    "Cần ít nhất hai ý hướng dẫn có thứ tự trong nguồn.",
+		formatTimeline:   "Cần ít nhất hai sự kiện có ngày đầy đủ và hợp lệ.",
+		formatComparison: "Bài chưa có ý đối chiếu kèm dẫn chứng.",
+		formatStatistics: "Cần ít nhất hai dữ kiện số có ngữ cảnh số lượng, tỷ lệ hoặc phép đo.",
 	}
 	for _, format := range directionFormats[1:] {
 		if hasDirectionAmbiguity(analysis.Ambiguities, support[format]) {
@@ -105,28 +116,13 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 			result.Unavailable = append(result.Unavailable, UnavailableDirection{Format: format, Reason: missingReasons[format]})
 		}
 	}
-	ranking := []string{"timeline", "comparison", "statistics", "process", "list"}
-	style := "minimal"
-	switch goal {
-	case "guide":
-		// The secondary guide order follows the catalog enum after process/list.
-		ranking = []string{"process", "list", "timeline", "comparison", "statistics"}
-		style = "friendly"
-	case "communicate":
-		style = "editorial"
-	}
-	selected := map[string]bool{"list": true}
-	for _, format := range ranking {
-		if format != "list" && eligible[format] && len(selected) < 3 {
-			selected[format] = true
-		}
-	}
+	ranking, style, selected := rankDirectionFormats(goal, eligible)
 	reasons := map[string]string{
-		"list":       fmt.Sprintf("Có thể gom %d ý chính thành danh sách để người đọc dễ tra cứu.", len(all)),
-		"process":    fmt.Sprintf("Có %d ý hướng dẫn. Thứ tự đề xuất theo vị trí dẫn chứng trong nguồn để người dùng duyệt.", len(instructions)),
-		"timeline":   fmt.Sprintf("Có %d sự kiện với ngày đầy đủ và hợp lệ để trình bày theo mốc thời gian.", len(events)),
-		"comparison": fmt.Sprintf("Có %d ý đối chiếu kèm dẫn chứng. Giữ các đối tượng và tiêu chí đã có trong bài.", len(comparisons)),
-		"statistics": fmt.Sprintf("Có %d dữ kiện số kèm ngữ cảnh để làm điểm nhấn. Giữ nguyên chủ thể và đơn vị trong nguồn.", len(numericFacts)),
+		formatList:       fmt.Sprintf("Có thể gom %d ý chính thành danh sách để người đọc dễ tra cứu.", len(all)),
+		formatProcess:    fmt.Sprintf("Có %d ý hướng dẫn. Thứ tự đề xuất theo vị trí dẫn chứng trong nguồn để người dùng duyệt.", len(instructions)),
+		formatTimeline:   fmt.Sprintf("Có %d sự kiện với ngày đầy đủ và hợp lệ để trình bày theo mốc thời gian.", len(events)),
+		formatComparison: fmt.Sprintf("Có %d ý đối chiếu kèm dẫn chứng. Giữ các đối tượng và tiêu chí đã có trong bài.", len(comparisons)),
+		formatStatistics: fmt.Sprintf("Có %d dữ kiện số kèm ngữ cảnh để làm điểm nhấn. Giữ nguyên chủ thể và đơn vị trong nguồn.", len(numericFacts)),
 	}
 	for _, format := range ranking {
 		if selected[format] {
@@ -138,6 +134,26 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 		}
 	}
 	return result
+}
+
+func rankDirectionFormats(goal string, eligible map[string]bool) ([]string, string, map[string]bool) {
+	ranking := []string{formatTimeline, formatComparison, formatStatistics, formatProcess, formatList}
+	style := "minimal"
+	switch goal {
+	case goalGuide:
+		// The secondary guide order follows the catalog enum after process/list.
+		ranking = []string{formatProcess, formatList, formatTimeline, formatComparison, formatStatistics}
+		style = "friendly"
+	case goalCommunicate:
+		style = "editorial"
+	}
+	selected := map[string]bool{formatList: true}
+	for _, format := range ranking {
+		if format != formatList && eligible[format] && len(selected) < 3 {
+			selected[format] = true
+		}
+	}
+	return ranking, style, selected
 }
 
 func hasDirectionAmbiguity(ambiguities []Ambiguity, supporting []string) bool {

@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const textField = "text"
+
 type EditOperation struct {
 	Type     string  `json:"type"`
 	TargetID string  `json:"targetId"`
@@ -69,8 +71,8 @@ func ApplyToSpec(current Spec, input EditRequest) (Spec, TextDiff, error) {
 		if element["kind"] != "text" || element["locks"].(map[string]any)["content"] == true {
 			return Spec{}, TextDiff{}, &InvalidDocument{"Selected target must be an unlocked text element."}
 		}
-		diff := TextDiff{input.TargetID, "text", element["text"].(string), *input.Operations[0].Text}
-		element["text"] = diff.After
+		diff := TextDiff{input.TargetID, textField, element[textField].(string), *input.Operations[0].Text}
+		element[textField] = diff.After
 		return next, diff, nil
 	}
 	return Spec{}, TextDiff{}, &InvalidDocument{"Selected text target does not exist."}

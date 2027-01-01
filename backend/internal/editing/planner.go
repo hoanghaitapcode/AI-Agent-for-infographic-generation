@@ -60,7 +60,7 @@ func planOnSpec(ctx context.Context, current Spec, input ProposalRequest, provid
 	var before string
 	for _, element := range current.Elements {
 		if element["id"] == input.TargetID && element["kind"] == "text" {
-			before = element["text"].(string)
+			before = element[textField].(string)
 		}
 	}
 	validation := EditRequest{input.BaseRevision, input.TargetID, []EditOperation{{"replace_text", input.TargetID, &before}}}

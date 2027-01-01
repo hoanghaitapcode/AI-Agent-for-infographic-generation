@@ -31,7 +31,7 @@ func (s *Service) attachImageVersion(ctx context.Context, job *Job) error {
 		job.CreditCharge = charge
 	}
 	repo, ok := s.repo.(*DBRepository)
-	if !ok || job.Status != "succeeded" {
+	if !ok || job.Status != statusSucceeded {
 		return nil
 	}
 	var id pgtype.UUID
@@ -66,7 +66,7 @@ func imageVersion(row dbgen.ImageVersion) ImageVersion {
 		Operation: row.Operation, AssetID: row.AssetID.String(),
 		AssetURL: "/api/v1/assets/" + row.AssetID.String(), CreatedAt: row.CreatedAt.Time,
 	}
-	if row.JobID.Valid && row.Operation == "generate" {
+	if row.JobID.Valid && row.Operation == operationGenerate {
 		version.JobID = row.JobID.String()
 	}
 	if row.ParentVersionID.Valid {

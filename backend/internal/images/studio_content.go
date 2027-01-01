@@ -17,6 +17,11 @@ import (
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
+const (
+	actionImport = "import"
+	modeGuided   = "guided"
+)
+
 type studioContent struct {
 	pool         *pgxpool.Pool
 	editor       *GeminiEnhancer
@@ -40,15 +45,19 @@ func (s contentSnapshot) respond(w http.ResponseWriter) {
 
 type contentScope struct{ owner, project, artifact string }
 
-func (h *Handler) ContentRoutes(r chi.Router, pool *pgxpool.Pool, editor *GeminiEnhancer, mock bool) {
+// ConfigureStudio initializes the content shared by web requests and billing quotes.
+func (h *Handler) ConfigureStudio(pool *pgxpool.Pool, editor *GeminiEnhancer, mock bool) {
 	h.studio = studioContent{pool, editor, mock, !h.DisableStyles}
+}
+
+func (s studioContent) routes(r chi.Router) {
 	const base = "/projects/{id}/artifacts/{artifactId}/content"
-	r.Get(base, h.studio.handle("read"))
-	r.Post(base+"/plans", h.studio.handle("plans"))
-	r.Post(base+"/analyze", h.studio.handle("analyze"))
-	r.Post(base+"/import", h.studio.handle("import"))
-	r.Put(base, h.studio.handle("save"))
-	r.Post(base+"/approve", h.studio.handle("approve"))
+	r.Get(base, s.handle("read"))
+	r.Post(base+"/plans", s.handle("plans"))
+	r.Post(base+"/analyze", s.handle("analyze"))
+	r.Post(base+"/import", s.handle(actionImport))
+	r.Put(base, s.handle("save"))
+	r.Post(base+"/approve", s.handle("approve"))
 }
 
 func (s studioContent) load(ctx context.Context, key contentScope) (contentSnapshot, error) {
@@ -133,89 +142,108 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			snap.respond(w)
 			return
 		}
-		var req struct {
-			Version int64 `json:"version"`
-			Options struct {
-				layouts.Selection
-				Size string `json:"size"`
-			} `json:"options"`
-			Input contentInput `json:"input"`
-			Draft contentDraft `json:"draft"`
-		}
-		if !httpapi.Decode(w, r, &req) {
-			return
-		}
-		if req.Version != snap.Version {
-			staleContent(w)
-			return
-		}
-		if action == "plans" {
-			if snap.Version == 0 {
-				staleContent(w)
-				return
-			}
-			options := req.Options
-			aspect := imageAspectRatio(options.Size)
-			if !options.Valid() || (!s.styles && options.StyleID != "") || options.Size != "" && aspect == "" {
-				httpapi.Error(w, 400, "invalid_request", "Invalid design.")
-				return
-			}
-			_, in := snap.planInput(aspect)
-			httpapi.JSON(w, 200, designplanner.Preview(in, s.styles, options.Selection))
-			return
-		}
-		if action == "analyze" || action == "import" {
-			in := req.Input
-			in.Manual = action == "import" || in.SourceOnly
-			in.Audience = strings.TrimSpace(in.Audience)
-			in.Goal = strings.TrimSpace(in.Goal)
-			in.Prompt = strings.TrimSpace(in.Prompt)
-			in.Source = strings.TrimSpace(in.Source)
-			if !in.valid() {
-				httpapi.Error(w, 400, "invalid_input", "Enter a topic or source and select the output language.")
-				return
-			}
-			if snap.Version > 0 && in == snap.Input {
-				snap.respond(w)
-				return
-			}
-			snap.Input = in
-			if in.Manual {
-				snap.Draft = importCopy(in)
-			} else if s.mock {
-				snap.Draft = mockContent(in)
-			} else {
-				snap.Draft, err = s.editor.analyzeContent(ctx, in)
-			}
-			if err != nil {
-				httpapi.Error(w, 502, "analysis_failed", "No valid draft returned. Retry or refine the source.")
-				return
-			}
-		} else {
-			if snap.Version == 0 {
-				staleContent(w)
-				return
-			}
-			snap.Draft = snap.Draft.reviewed(req.Draft)
-		}
-		snap.Approved = action == "approve"
-		if !snap.Draft.valid(snap.Input, action != "save") {
-			if snap.Input.Manual && action == "import" {
-				httpapi.Error(w, 422, "import_too_large", "Check the text. Import at most 10 groups and 48 items.")
-				return
-			}
-			httpapi.Error(w, 422, "invalid_draft", "Check the title, item lengths and source excerpts.")
-			return
-		}
-		err = s.store(ctx, key, &snap)
-		if errors.Is(err, pgx.ErrNoRows) {
-			staleContent(w)
-			return
-		}
-		if err != nil {
-			httpapi.Error(w, 503, "content_unavailable", "Cannot save draft.")
-			return
-		}
-		snap.respond(w)
+		s.updateContent(w, r, key, action, snap)
 	}
+}
+
+type studioRequest struct {
+	Version int64 `json:"version"`
+	Options struct {
+		layouts.Selection
+		Size string `json:"size"`
+	} `json:"options"`
+	Input contentInput `json:"input"`
+	Draft contentDraft `json:"draft"`
+}
+
+func (s studioContent) updateContent(w http.ResponseWriter, r *http.Request, key contentScope, action string, snap contentSnapshot) {
+	ctx := r.Context()
+	var req studioRequest
+	if !httpapi.Decode(w, r, &req) {
+		return
+	}
+	if req.Version != snap.Version {
+		staleContent(w)
+		return
+	}
+	if action == "plans" {
+		s.previewPlans(w, req, snap)
+		return
+	}
+	if action == "analyze" || action == actionImport {
+		if !s.prepareDraft(ctx, w, &snap, req.Input, action) {
+			return
+		}
+	} else {
+		if snap.Version == 0 {
+			staleContent(w)
+			return
+		}
+		snap.Draft = snap.Draft.reviewed(req.Draft)
+	}
+	snap.Approved = action == "approve"
+	if !snap.Draft.valid(snap.Input, action != "save") {
+		if snap.Input.Manual && action == actionImport {
+			httpapi.Error(w, 422, "import_too_large", "Check the text. Import at most 10 groups and 48 items.")
+			return
+		}
+		httpapi.Error(w, 422, "invalid_draft", "Check the title, item lengths and source excerpts.")
+		return
+	}
+	err := s.store(ctx, key, &snap)
+	if errors.Is(err, pgx.ErrNoRows) {
+		staleContent(w)
+		return
+	}
+	if err != nil {
+		httpapi.Error(w, 503, "content_unavailable", "Cannot save draft.")
+		return
+	}
+	snap.respond(w)
+}
+
+func (s studioContent) previewPlans(w http.ResponseWriter, req studioRequest, snap contentSnapshot) {
+	if snap.Version == 0 {
+		staleContent(w)
+		return
+	}
+	options := req.Options
+	aspect := imageAspectRatio(options.Size)
+	if !options.Valid() || (!s.styles && options.StyleID != "") || options.Size != "" && aspect == "" {
+		httpapi.Error(w, 400, "invalid_request", "Invalid design.")
+		return
+	}
+	_, in := snap.planInput(aspect)
+	httpapi.JSON(w, 200, designplanner.Preview(in, s.styles, options.Selection))
+}
+
+func (s studioContent) prepareDraft(ctx context.Context, w http.ResponseWriter, snap *contentSnapshot, in contentInput, action string) bool {
+	var err error
+
+	in.Manual = action == actionImport || in.SourceOnly
+	in.Audience = strings.TrimSpace(in.Audience)
+	in.Goal = strings.TrimSpace(in.Goal)
+	in.Prompt = strings.TrimSpace(in.Prompt)
+	in.Source = strings.TrimSpace(in.Source)
+	if !in.valid() {
+		httpapi.Error(w, 400, "invalid_input", "Enter a topic or source and select the output language.")
+		return false
+	}
+	if snap.Version > 0 && in == snap.Input {
+		snap.respond(w)
+		return false
+	}
+	snap.Input = in
+	if in.Manual {
+		snap.Draft = importCopy(in)
+	} else if s.mock {
+		snap.Draft = mockContent(in)
+	} else {
+		snap.Draft, err = s.editor.analyzeContent(ctx, in)
+	}
+	if err != nil {
+		httpapi.Error(w, 502, "analysis_failed", "No valid draft returned. Retry or refine the source.")
+		return false
+	}
+	return true
 }

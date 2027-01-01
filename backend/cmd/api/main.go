@@ -26,6 +26,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const mockProvider = "mock"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("api stopped", "error", err)
@@ -66,7 +68,7 @@ func run() error {
 	}
 
 	var provider textprovider.Provider
-	if cfg.TextProvider == "mock" {
+	if cfg.TextProvider == mockProvider {
 		provider = textprovider.LiteralMock{}
 	}
 	planningService := planning.NewService(dbPool, flagEnabled("ENABLE_ARTICLE_PLANNING"), planningProvider())
@@ -126,7 +128,7 @@ func run() error {
 
 func planningProvider() planning.AnalysisProvider {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFOCRAFT_PLANNING_TEXT_PROVIDER"))) {
-	case "mock":
+	case mockProvider:
 		if flagEnabled("DEV_MODE") {
 			return planning.MockAnalysisProvider{}
 		}
@@ -145,7 +147,7 @@ func planningProvider() planning.AnalysisProvider {
 
 func outlineProvider() planning.OutlineProvider {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFOCRAFT_PLANNING_TEXT_PROVIDER"))) {
-	case "mock":
+	case mockProvider:
 		if flagEnabled("DEV_MODE") {
 			return planning.MockOutlineProvider{}
 		}
@@ -202,13 +204,6 @@ func loadDotEnv() error {
 		}
 	}
 	return nil
-}
-
-// checkDBFallbackAllowed checks if dev/mock mode is explicitly enabled
-// via ALLOW_DB_FALLBACK or DEV_MODE environment variables.
-// Defaults to false to prevent unintended fallback outside local dev.
-func checkDBFallbackAllowed() bool {
-	return flagEnabled("ALLOW_DB_FALLBACK") || flagEnabled("DEV_MODE")
 }
 
 // setupDB initializes the database pool. If connection fails:

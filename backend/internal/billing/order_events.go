@@ -103,7 +103,7 @@ func (s *Service) orderEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		// Keep the last minute of notifications after QR expiry, but never
 		// extend the transfer window or expose an expired QR.
-		if (o.Status != "pending" && o.Status != "expired") || !message.Order.ServerTime.Before(o.ExpiresAt.Add(time.Minute)) {
+		if (o.Status != orderPending && o.Status != orderExpired) || !message.Order.ServerTime.Before(o.ExpiresAt.Add(time.Minute)) {
 			return
 		}
 		select {

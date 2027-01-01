@@ -13,6 +13,14 @@ import (
 )
 
 const (
+	codeConstraintUnsatisfied  = "constraint_unsatisfied"
+	codeContextLimitExceeded   = "context_limit_exceeded"
+	codeInvalidModelOutput     = "invalid_model_output"
+	codeProviderOutcomeUnknown = "provider_outcome_unknown"
+	codeProviderUnavailable    = "provider_unavailable"
+)
+
+const (
 	analysisBudget = 130 * time.Second
 	leaseHeartbeat = 10 * time.Second
 	workerPoll     = 500 * time.Millisecond
@@ -40,7 +48,7 @@ func (s *Service) runWorker(ctx context.Context) {
 		row, err := s.queries.ClaimPlanningJob(ctx, newID())
 		if err == nil {
 			switch row.Kind {
-			case "analysis":
+			case stageAnalysis:
 				err = s.processAnalysis(ctx, row)
 			case "outline":
 				err = s.processOutline(ctx, row)
@@ -94,15 +102,15 @@ func (s *Service) processAnalysis(ctx context.Context, row dbgen.PlanningJob) er
 		return s.finalizeAnalysis(leaseCtx, row)
 	}
 	if row.CallsStarted != 0 {
-		return s.failJob(leaseCtx, row, "provider_outcome_unknown", false)
+		return s.failJob(leaseCtx, row, codeProviderOutcomeUnknown, false)
 	}
 	if s.provider == nil || s.provider.Mode() != row.ProviderMode {
-		return s.failJob(leaseCtx, row, "provider_unavailable", true)
+		return s.failJob(leaseCtx, row, codeProviderUnavailable, true)
 	}
 	analysisCtx, stop := context.WithDeadline(leaseCtx, row.RunStartedAt.Time.Add(analysisBudget))
 	defer stop()
 	if analysisCtx.Err() != nil {
-		return s.failJob(leaseCtx, row, "provider_unavailable", true)
+		return s.failJob(leaseCtx, row, codeProviderUnavailable, true)
 	}
 	input, err := s.analysisInput(analysisCtx, row)
 	if err != nil {
@@ -125,7 +133,7 @@ func (s *Service) processAnalysis(ctx context.Context, row dbgen.PlanningJob) er
 			return s.failJob(leaseCtx, row, analysisErr.Code, analysisErr.Retryable)
 		}
 		if leaseCtx.Err() == nil && errors.Is(analysisCtx.Err(), context.DeadlineExceeded) && calls > 0 {
-			return s.failJob(leaseCtx, row, "provider_outcome_unknown", false)
+			return s.failJob(leaseCtx, row, codeProviderOutcomeUnknown, false)
 		}
 		// A lost lease or interrupted intent write leaves recovery to the next worker.
 		return err
@@ -212,15 +220,15 @@ func (s *Service) finalizeAnalysis(ctx context.Context, row dbgen.PlanningJob) e
 func (s *Service) failJob(ctx context.Context, row dbgen.PlanningJob, code string, retryable bool) error {
 	message := "The operation could not be completed."
 	switch code {
-	case "provider_outcome_unknown":
+	case codeProviderOutcomeUnknown:
 		message = "The result is unknown. Starting a new request may use additional provider quota."
-	case "provider_unavailable":
+	case codeProviderUnavailable:
 		message = "The provider is unavailable."
-	case "context_limit_exceeded":
+	case codeContextLimitExceeded:
 		message = "The content does not fit the provider's context limit."
-	case "invalid_model_output":
+	case codeInvalidModelOutput:
 		message = "The model returned invalid content."
-	case "constraint_unsatisfied":
+	case codeConstraintUnsatisfied:
 		message = "The requested layout constraints could not be satisfied with the provided content."
 	}
 	data, err := json.Marshal(JobError{Code: code, Message: message, Retryable: retryable})
@@ -246,15 +254,15 @@ func (s *Service) processOutline(ctx context.Context, row dbgen.PlanningJob) err
 		return s.finalizeOutline(leaseCtx, row)
 	}
 	if row.CallsStarted != 0 {
-		return s.failJob(leaseCtx, row, "provider_outcome_unknown", false)
+		return s.failJob(leaseCtx, row, codeProviderOutcomeUnknown, false)
 	}
 	if s.outlineProvider == nil || s.outlineProvider.Mode() != row.ProviderMode {
-		return s.failJob(leaseCtx, row, "provider_unavailable", true)
+		return s.failJob(leaseCtx, row, codeProviderUnavailable, true)
 	}
 	outlineCtx, stop := context.WithDeadline(leaseCtx, row.RunStartedAt.Time.Add(analysisBudget))
 	defer stop()
 	if outlineCtx.Err() != nil {
-		return s.failJob(leaseCtx, row, "provider_unavailable", true)
+		return s.failJob(leaseCtx, row, codeProviderUnavailable, true)
 	}
 	input, err := s.outlineInput(outlineCtx, row)
 	if err != nil {
@@ -277,7 +285,7 @@ func (s *Service) processOutline(ctx context.Context, row dbgen.PlanningJob) err
 			return s.failJob(leaseCtx, row, outlineErr.Code, outlineErr.Retryable)
 		}
 		if leaseCtx.Err() == nil && errors.Is(outlineCtx.Err(), context.DeadlineExceeded) && calls > 0 {
-			return s.failJob(leaseCtx, row, "provider_outcome_unknown", false)
+			return s.failJob(leaseCtx, row, codeProviderOutcomeUnknown, false)
 		}
 		return err
 	}

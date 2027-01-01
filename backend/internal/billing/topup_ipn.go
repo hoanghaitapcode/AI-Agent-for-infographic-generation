@@ -142,7 +142,7 @@ func (s *Service) recordNotification(ctx context.Context, n paymentNotice, id pg
 			reason = "notification_mismatch"
 		case o.status == "paid" || o.status == "review":
 			continue
-		case o.status == "cancelled" || o.status == "expired" || !received.Before(o.expires):
+		case o.status == "cancelled" || o.status == orderExpired || !received.Before(o.expires):
 			reason = "late_payment"
 		}
 		if reason != "" {

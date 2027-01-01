@@ -23,6 +23,8 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
+const mimePNG = "image/png"
+
 const PNGPrefix = Path + "/exports/"
 
 var (
@@ -53,17 +55,9 @@ func (s *service) renderPNG(ctx context.Context, jobID string) (pngResult, []byt
 	if err != nil {
 		return pngResult{}, nil, err
 	}
-	var spec []byte
-	if job.Kind != images.JobKindEdit {
-		snapshot, err := s.queries.GetMCPDesignSnapshot(ctx, dbgen.GetMCPDesignSnapshotParams{
-			JobID: id, OwnerID: owner, TargetID: illustrationID, KeyPrefix: designKeyPrefix,
-		})
-		if err != nil {
-			return pngResult{}, nil, err
-		}
-		if snapshot.Output != "png" {
-			spec = snapshot.Spec
-		}
+	spec, err := s.exportSpec(ctx, job.Kind, id, owner)
+	if err != nil {
+		return pngResult{}, nil, err
 	}
 	out := pngResult{JobID: job.ID, ProjectID: job.ProjectID, ArtifactID: job.DocumentID, VersionID: job.VersionID, Status: job.Status}
 	if job.ErrorCode != nil {
@@ -93,7 +87,7 @@ func (s *service) renderPNG(ctx context.Context, jobID string) (pngResult, []byt
 	}
 	// Original image bytes already have a fingerprint in assets. Record the
 	// actual delivered file if this export rendered layers or converted a JPEG.
-	if job.VersionID != "" && (spec != nil || asset.MIMEType != "image/png") {
+	if job.VersionID != "" && (spec != nil || asset.MIMEType != mimePNG) {
 		var version pgtype.UUID
 		if err := version.Scan(job.VersionID); err != nil {
 			return pngResult{}, nil, err
@@ -115,9 +109,25 @@ func (s *service) renderPNG(ctx context.Context, jobID string) (pngResult, []byt
 	return out, data, nil
 }
 
+func (s *service) exportSpec(ctx context.Context, kind string, id, owner pgtype.UUID) ([]byte, error) {
+	if kind == images.JobKindEdit {
+		return nil, nil
+	}
+	snapshot, err := s.queries.GetMCPDesignSnapshot(ctx, dbgen.GetMCPDesignSnapshotParams{
+		JobID: id, OwnerID: owner, TargetID: illustrationID, KeyPrefix: designKeyPrefix,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if snapshot.Output == outputPNG {
+		return nil, nil
+	}
+	return snapshot.Spec, nil
+}
+
 func providerPNG(mimeType string, data []byte) ([]byte, error) {
 	switch mimeType {
-	case "image/png":
+	case mimePNG:
 		return data, nil
 	case "image/jpeg":
 		img, err := jpeg.Decode(bytes.NewReader(data))
@@ -148,7 +158,7 @@ func (s *service) png(ctx context.Context, _ *sdk.CallToolRequest, in jobInput) 
 	}
 	return &sdk.CallToolResult{Content: []sdk.Content{
 		&sdk.TextContent{Text: "The PNG is ready. Authenticated download: " + out.DownloadPath},
-		&sdk.ImageContent{Data: data, MIMEType: "image/png"},
+		&sdk.ImageContent{Data: data, MIMEType: mimePNG},
 	}}, out, nil
 }
 
@@ -172,7 +182,7 @@ func PNGHandler(pool *pgxpool.Pool, imageService *images.Service) http.HandlerFu
 		case len(data) == 0:
 			httpapi.Error(w, http.StatusConflict, "png_not_ready", "A successful image job is required to export the PNG.")
 		default:
-			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Content-Type", mimePNG)
 			w.Header().Set("Content-Disposition", "attachment; filename=infocraft.png")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			_, _ = w.Write(data)

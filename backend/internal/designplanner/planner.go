@@ -8,6 +8,18 @@ import (
 	"infocraft.local/api/internal/layouts"
 )
 
+const (
+	layoutCircular  = "circular-flow"
+	layoutHubSpoke  = "hub-spoke"
+	layoutBreakdown = "structural-breakdown"
+	layoutLinear    = "linear-progression"
+	layoutBento     = "bento-grid"
+	shapePath       = "path"
+	relationParts   = "parts"
+	heroSmall       = "small"
+	heroLarge       = "large"
+)
+
 type Group struct {
 	Lines                                        []int // Rune lengths of visible heading, labels and descriptions.
 	Relationship                                 string
@@ -35,34 +47,34 @@ func Analyze(in Input) Profile {
 	allSteps, allCompare := true, true
 	hasLoop := false
 	for _, g := range in.Groups {
-		hasLoop = hasLoop || g.Relationship == "cycle" && g.Items >= 2
+		hasLoop = hasLoop || g.Relationship == structureCycle && g.Items >= 2
 		p.Items += g.Items
 		p.Characters += g.Characters
-		allSteps = allSteps && g.Kind == "process"
-		allCompare = allCompare && g.Kind == "comparison"
+		allSteps = allSteps && g.Kind == kindProcess
+		allCompare = allCompare && g.Kind == structureComparison
 	}
 	switch {
 	case p.Count == 0:
-		p.Structure = "title"
-	case p.Count == 1 && in.Groups[0].Relationship == "timeline" && p.Items >= 2:
-		p.Structure = "timeline"
-	case hasLoop && (p.Count == 1 || p.Structure == "cycle"):
-		p.Structure = "cycle"
+		p.Structure = titleOnly
+	case p.Count == 1 && in.Groups[0].Relationship == structureTimeline && p.Items >= 2:
+		p.Structure = structureTimeline
+	case hasLoop && (p.Count == 1 || p.Structure == structureCycle):
+		p.Structure = structureCycle
 	case allCompare:
-		p.Structure = "comparison"
+		p.Structure = structureComparison
 	case allSteps:
 		if !has("timeline cycle funnel narrative components hierarchy", p.Structure) {
-			p.Structure = "sequence"
+			p.Structure = structureSequence
 		}
 	// Ordered stages can each contain a list of tasks and deliverables.
 	case p.Count == 1 && has("sequence timeline", p.Structure):
-		p.Structure = "overview"
-	case p.Structure == "comparison" && p.Count >= 2:
+		p.Structure = intentOverview
+	case p.Structure == structureComparison && p.Count >= 2:
 	// Each side may be a list of attributes.
-	case p.Structure == "cycle" && (hasLoop || p.Count >= 3):
+	case p.Structure == structureCycle && (hasLoop || p.Count >= 3):
 	// Individual stages may each contain supporting items.
 	case p.Structure == "" || has("comparison cycle funnel", p.Structure) || p.Structure == "metrics" && !in.Numeric:
-		p.Structure = "overview"
+		p.Structure = intentOverview
 	}
 	if p.Characters > 350 || p.Items > 8 {
 		p.Density = "medium"
@@ -111,7 +123,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	s := layouts.StylePlanning(sel.StyleID)
 	free := sel.LayoutID == ""
 	if free {
-		l = layouts.LayoutRule{Shape: "auto", Max: 10, Characters: 1000, Hero: true}
+		l = layouts.LayoutRule{Shape: intentAuto, Max: 10, Characters: 1000, Hero: true}
 	}
 	exact := has(l.Structures, p.Structure)
 	flexible := has("bento-grid hub-spoke", sel.LayoutID)
@@ -119,13 +131,13 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	if sel.LayoutID == "binary-comparison" && (p.Count > 2 || p.Count == 1 && p.Items > 2 || pairedRows(in.Groups) && in.Groups[0].Items > 2) {
 		mismatch = true
 	}
-	if sel.LayoutID == "hub-spoke" && p.Structure == "cycle" {
+	if sel.LayoutID == layoutHubSpoke && p.Structure == structureCycle {
 		mismatch = true
 	}
 	if sel.LayoutID == "dashboard" && !in.Numeric || sel.LayoutID == "dense-modules" && (!in.Numeric || p.Count < 6 || p.Count > 7) {
 		mismatch = true
 	}
-	if p.Structure == "title" && !free {
+	if p.Structure == titleOnly && !free {
 		mismatch = true
 	}
 	reading := readability(in, p, l, s)
@@ -135,7 +147,7 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 		scores.ContentLayout = 0
 	}
 	reason := "flexible"
-	if sel.LayoutID == "hub-spoke" && has("sequence timeline", p.Structure) {
+	if sel.LayoutID == layoutHubSpoke && has("sequence timeline", p.Structure) {
 		reason = "clockwise"
 	}
 	if exact {
@@ -143,66 +155,71 @@ func evaluate(in Input, p Profile, sel layouts.Selection) Plan {
 	}
 	return Plan{Reading: reading, Selection: sel, StyleConflict: !free && sel.StyleID != "" && scores.LayoutStyle <= 35, Scores: scores, Score: scores.total(), Shape: l.Shape, Dense: dense, Mismatch: mismatch, Reason: reason}
 }
-func compose(in Input, p Plan) Plan {
-	p.Hero = "title only"
+func heroPlacement(in Input, p Plan) string {
+	hero := "title only"
 	if in.Hero && in.Intent.Hero != "none" {
-		p.Hero = "small illustration next to title"
+		hero = "small illustration next to title"
 		switch {
 		case p.Mismatch:
 			// Do not imply a relationship that the copy cannot support.
 		case p.Dense && hasCopyDetails(in.Groups):
 			// Keep text space ahead of a decorative hero in a crowded layout.
-			if p.LayoutID == "hub-spoke" {
-				p.Hero = "small symbol in central hub"
+			if p.LayoutID == layoutHubSpoke {
+				hero = "small symbol in central hub"
 			}
-		case p.LayoutID == "hub-spoke":
-			p.Hero = "central hub"
-			if in.Intent.Hero == "small" {
-				p.Hero = "small symbol in central hub"
+		case p.LayoutID == layoutHubSpoke:
+			hero = "central hub"
+			if in.Intent.Hero == heroSmall {
+				hero = "small symbol in central hub"
 			}
-		case p.LayoutID == "bento-grid" && in.Intent.Hero != "small":
-			p.Hero = "large upper right illustration beside title"
+		case p.LayoutID == layoutBento && in.Intent.Hero != heroSmall:
+			hero = "large upper right illustration beside title"
 			if portrait(in.Aspect) {
-				p.Hero = "large centered illustration below title"
+				hero = "large centered illustration below title"
 			}
-		case in.Intent.Hero == "large" && (p.LayoutID == "" || layouts.LayoutPlanning(p.LayoutID).Hero):
-			p.Hero = "prominent illustration integrated into the main region"
+		case in.Intent.Hero == heroLarge && (p.LayoutID == "" || layouts.LayoutPlanning(p.LayoutID).Hero):
+			hero = "prominent illustration integrated into the main region"
 		}
 	}
+	return hero
+}
+
+func compose(in Input, p Plan) Plan {
+	p.Hero = heroPlacement(in, p)
 	for j, g := range in.Groups {
 		pos := fmt.Sprintf("reading order %d", j+1)
 		switch {
 		case p.Mismatch:
-		case p.LayoutID == "structural-breakdown" && g.Relationship == "ordered":
+		case p.LayoutID == layoutBreakdown && g.Relationship == "ordered":
 			pos = "separate transaction strip"
-		case p.LayoutID == "structural-breakdown" && g.Relationship == "parts":
+		case p.LayoutID == layoutBreakdown && g.Relationship == relationParts:
 			pos = "component callouts on the diagram"
-		case p.LayoutID == "circular-flow" && !hasNestedCycle(in.Groups) && len(in.Groups) > 1:
+		case p.LayoutID == layoutCircular && !hasNestedCycle(in.Groups) && len(in.Groups) > 1:
 			pos = fmt.Sprintf("ring node %d in order", j+1)
-		case p.LayoutID == "circular-flow" && g.Relationship == "cycle" && g.Items >= 2:
+		case p.LayoutID == layoutCircular && g.Relationship == structureCycle && g.Items >= 2:
 			pos = "stages on the closed ring"
-		case p.LayoutID == "circular-flow" && hasNestedCycle(in.Groups):
+		case p.LayoutID == layoutCircular && hasNestedCycle(in.Groups):
 			pos = "separate explanatory inset outside the cycle"
-		case p.LayoutID == "bento-grid":
+		case p.LayoutID == layoutBento:
 			pos = fmt.Sprintf("tile %d in reading order", j+1)
-			if g.Kind == "process" && g.Items > 1 && !portrait(in.Aspect) {
+			if g.Kind == kindProcess && g.Items > 1 && !portrait(in.Aspect) {
 				pos += " spanning the row"
 			}
-		case p.LayoutID == "hub-spoke":
+		case p.LayoutID == layoutHubSpoke:
 			pos = fmt.Sprintf("clockwise branch %d", j+1)
-		case p.LayoutID == "linear-progression":
+		case p.LayoutID == layoutLinear:
 			pos = fmt.Sprintf("track segment %d", j+1)
 		case has("binary-comparison comparison-matrix", p.LayoutID) && pairedRows(in.Groups):
 			pos = fmt.Sprintf("criterion row %d, align alternatives by item order", j+1)
 		case p.LayoutID == "binary-comparison" && len(in.Groups) == 2:
 			pos = []string{"left", "right"}[j]
-		case p.Shape == "path":
+		case p.Shape == shapePath:
 			pos = fmt.Sprintf("stage %d", j+1)
 		case p.Shape == "stack":
 			pos = fmt.Sprintf("level %d", j+1)
 		}
 		display := presentation(g, p)
-		emphasis := blockEmphasis(in, g, p)
+		emphasis := blockEmphasis(g, p)
 		p.Blocks = append(p.Blocks, Block{ID: fmt.Sprintf("group%d", j+1), Position: pos, Presentation: display, Emphasis: emphasis, PairStarts: g.PairStarts, PairCount: g.Descriptions})
 	}
 	return p
@@ -237,6 +254,11 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 	if fixed.LayoutID != "" && (fixed.StyleID != "" || !withStyles) {
 		return []Plan{Compose(in, fixed)}
 	}
+	ranked := rankPlans(in, profile, withStyles, fixed)
+	return selectPlans(in, ranked, withStyles, fixed)
+}
+
+func rankPlans(in Input, profile Profile, withStyles bool, fixed layouts.Selection) []Plan {
 	styles := layouts.Styles()
 	if !withStyles {
 		styles = []layouts.Style{{}}
@@ -250,15 +272,7 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 			if fixed.StyleID != "" && style.ID != fixed.StyleID {
 				continue
 			}
-			sel := layouts.Selection{LayoutID: layout.ID, StyleID: style.ID}
-			if fixed.LayoutID != "" {
-				sel.VariantID = fixed.VariantID
-			} else if layout.ID == "linear-progression" {
-				sel.VariantID = "process"
-				if profile.Structure == "timeline" {
-					sel.VariantID = "timeline"
-				}
-			}
+			sel := planSelection(layout.ID, style.ID, fixed, profile)
 			plan := evaluate(in, profile, sel)
 			if !plan.StyleConflict && (!plan.Mismatch || fixed.LayoutID != "") && sel.Valid() {
 				ranked = append(ranked, plan)
@@ -272,6 +286,23 @@ func RecommendFor(in Input, withStyles bool, fixed layouts.Selection) []Plan {
 		}
 		return b.Score - a.Score
 	})
+	return ranked
+}
+
+func planSelection(layoutID, styleID string, fixed layouts.Selection, profile Profile) layouts.Selection {
+	sel := layouts.Selection{LayoutID: layoutID, StyleID: styleID}
+	if fixed.LayoutID != "" {
+		sel.VariantID = fixed.VariantID
+	} else if layoutID == layoutLinear {
+		sel.VariantID = kindProcess
+		if profile.Structure == structureTimeline {
+			sel.VariantID = structureTimeline
+		}
+	}
+	return sel
+}
+
+func selectPlans(in Input, ranked []Plan, withStyles bool, fixed layouts.Selection) []Plan {
 	// Vary layouts first, then offer another look. A locked dimension may repeat.
 	result := make([]Plan, 0, 3)
 	used, look := map[string]int{}, map[string]bool{}
@@ -309,23 +340,23 @@ func (p Plan) Contract(i Intent) *Contract {
 	identity := p.GuidedIdentity()
 	if i.Valid() && p.StyleID == "" {
 		identity += " Visual treatment: " + i.Visual + ". Tone: " + i.Tone + "."
-		if i.Palette != "auto" {
+		if i.Palette != intentAuto {
 			identity += " Palette: " + i.Palette + "."
 		}
 	}
 	if p.Reason == "clockwise" {
 		adapt += " Respect the supplied order clockwise from the top. Keep the final step distinct from the beginning."
 	}
-	if p.Reason == "comparison" && !p.Mismatch {
+	if p.Reason == structureComparison && !p.Mismatch {
 		adapt += " Use matching attributes across alternatives. Never invent data for an empty cell."
 	}
-	if p.Reason == "components" && p.LayoutID == "structural-breakdown" {
+	if p.Reason == "components" && p.LayoutID == layoutBreakdown {
 		adapt += " Distinguish component callouts from the ordered transaction. Use consistent symbols for recurring actors."
 	}
 	if p.Dense {
 		adapt += " Expand dense text regions and remove decoration first. Keep the focal region, readable type and all wording."
 		if p.Reading.Group > 0 {
-			if p.Reason == "comparison" || p.Reason == "timeline" || p.Reason == "sequence" {
+			if p.Reason == structureComparison || p.Reason == structureTimeline || p.Reason == structureSequence {
 				adapt += fmt.Sprintf(" Allow extra lines in group%d without moving markers or breaking alignment.", p.Reading.Group)
 			} else {
 				adapt += fmt.Sprintf(" Reserve extra width for group%d.", p.Reading.Group)

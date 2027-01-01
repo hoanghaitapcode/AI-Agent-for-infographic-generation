@@ -23,18 +23,20 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
+const resourceSource = "source"
+
 func (s *Service) Routes(r chi.Router) {
 	r.Route("/projects/{id}/artifacts/{artifactId}/planning", func(r chi.Router) {
 		r.Get("/workspace", s.scoped(s.workspaceHandler))
 		r.Put("/workspace", s.scoped(s.saveWorkspaceHandler))
 		r.Post("/sources", s.scoped(s.createSourceHandler))
-		r.Get("/sources/{resourceId}", s.scoped(s.snapshotHandler("source")))
+		r.Get("/sources/{resourceId}", s.scoped(s.snapshotHandler(resourceSource)))
 		r.Post("/briefs", s.scoped(s.createBriefHandler))
 		r.Get("/briefs/{resourceId}", s.scoped(s.snapshotHandler("brief")))
 		r.Post("/analysis-jobs", s.scoped(s.enqueueHandler))
 		r.Get("/jobs", s.scoped(s.listJobsHandler))
 		r.Get("/jobs/{resourceId}", s.scoped(s.jobHandler))
-		r.Get("/analyses/{resourceId}", s.scoped(s.snapshotHandler("analysis")))
+		r.Get("/analyses/{resourceId}", s.scoped(s.snapshotHandler(stageAnalysis)))
 		r.Post("/direction-sets", s.scoped(s.createDirectionSetHandler))
 		r.Get("/direction-sets/{resourceId}", s.scoped(s.snapshotHandler("directionSet")))
 		r.Post("/outline-jobs", s.scoped(s.enqueueOutlineHandler))
@@ -210,7 +212,7 @@ func (s *Service) createSourceHandler(w http.ResponseWriter, r *http.Request, sc
 		return
 	}
 	value, err := s.createSource(r.Context(), sc, key, input)
-	respondValue(w, r, http.StatusCreated, "source", value, err)
+	respondValue(w, r, http.StatusCreated, resourceSource, value, err)
 }
 
 func validateSource(input sourceInput) error {
@@ -257,7 +259,7 @@ func decodeBriefContent(data []byte) (briefContent, error) {
 	}
 	content.Audience = strings.TrimSpace(content.Audience)
 	if !validBriefText(content.Audience) || len(notes) > 10 ||
-		!slices.Contains([]string{"summarize", "communicate", "guide"}, content.Goal) ||
+		!slices.Contains([]string{goalSummarize, goalCommunicate, goalGuide}, content.Goal) ||
 		!slices.Contains([]string{"concise", "standard"}, content.Detail) || content.ContentLanguage != "vi" {
 		return content, invalidRequest("Invalid brief values.")
 	}
@@ -311,11 +313,11 @@ func (s *Service) snapshotHandler(kind string) func(http.ResponseWriter, *http.R
 		var data []byte
 		var err error
 		switch kind {
-		case "source":
+		case resourceSource:
 			data, err = s.queries.GetPlanningSource(ctx, dbgen.GetPlanningSourceParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
 		case "brief":
 			data, err = s.queries.GetPlanningBrief(ctx, dbgen.GetPlanningBriefParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
-		case "analysis":
+		case stageAnalysis:
 			data, err = s.queries.GetPlanningAnalysis(ctx, dbgen.GetPlanningAnalysisParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
 		case "directionSet":
 			data, err = s.queries.GetPlanningDirectionSet(ctx, dbgen.GetPlanningDirectionSetParams{ProjectID: sc.project, ArtifactID: sc.artifact, ID: id})
@@ -348,7 +350,7 @@ func (s *Service) listJobsHandler(w http.ResponseWriter, r *http.Request, sc sco
 	input := dbgen.ListPlanningJobsParams{OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, PageSize: 20}
 	if query.Has("kind") {
 		kind := query.Get("kind")
-		if !slices.Contains([]string{"analysis", "url_import", "outline"}, kind) {
+		if !slices.Contains([]string{stageAnalysis, "url_import", stageOutline}, kind) {
 			respondProblem(w, r, invalidRequest("Invalid job kind."))
 			return
 		}

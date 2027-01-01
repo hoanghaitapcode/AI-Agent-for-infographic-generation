@@ -31,6 +31,14 @@ import (
 	"infocraft.local/api/internal/versions"
 )
 
+const serviceField = "service"
+
+const (
+	databaseDependency = "database"
+	apiServiceName     = "infocraft-api"
+	statusField        = "status"
+)
+
 // DBPinger is the narrow seam used by the readiness handler.
 // *pgxpool.Pool satisfies this interface; tests may inject a fake.
 type DBPinger interface {
@@ -45,25 +53,16 @@ func poolAsPinger(pool *pgxpool.Pool) DBPinger {
 	return pool
 }
 
-// pingDeadline is the maximum time allowed for a single DB ping.
-const pingDeadline = 3 * time.Second
-
-// safeReadinessError returns a public-safe error string and a log-only diagnostic.
-// It guarantees no DSN, sentinel values, passwords, or raw driver messages reach
-// the HTTP response body.
-func safeReadinessError(err error) (publicMsg string, errorCode string) {
-	if err == nil {
-		return "", ""
-	}
-	// Always return the same opaque message to the public; real cause goes to log.
-	return "Database is unavailable.", "database_unavailable"
-}
+const (
+	pingDeadline               = 3 * time.Second
+	databaseUnavailableCode    = "database_unavailable"
+	databaseUnavailableMessage = "Database is unavailable."
+)
 
 // newReadinessHandler builds an http.HandlerFunc that pings pinger.
 // If pinger is nil the pool is considered disconnected (503/disconnected).
-// A successful ping returns 200/connected; any error returns 503/unhealthy
-// with a safe opaque message — the raw error is only emitted to the
-// structured log with the correlation request-ID from the chi middleware.
+// A successful ping returns 200/connected. Failures return 503/unhealthy.
+// Driver errors may contain credentials. Log only the failure class and request metadata.
 func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -80,19 +79,12 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 		if pinger == nil {
 			slog.WarnContext(r.Context(),
 				"readiness: database pool is nil",
-				"dependency", "database",
+				"dependency", databaseDependency,
 				"operation", "ping",
 				"errorClass", "disconnected",
 				"requestId", requestID,
 			)
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status":    "unavailable",
-				"service":   "infocraft-api",
-				"database":  "disconnected",
-				"errorCode": "database_unavailable",
-				"error":     "Database is unavailable.",
-			})
+			writeDatabaseUnavailable(w, "disconnected")
 			return
 		}
 
@@ -100,8 +92,6 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 		defer cancel()
 
 		if err := pinger.Ping(pingCtx); err != nil {
-			publicMsg, errCode := safeReadinessError(err)
-
 			// Classify timeout vs other failure for diagnostic log only.
 			errorClass := "unhealthy"
 			if errors.Is(err, context.DeadlineExceeded) {
@@ -110,46 +100,23 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 
 			slog.WarnContext(r.Context(),
 				"readiness: database ping failed",
-				"dependency", "database",
+				"dependency", databaseDependency,
 				"operation", "ping",
 				"errorClass", errorClass,
 				"requestId", requestID,
-				// err.Error() goes to slog (structured sink) — never to HTTP body.
-				"cause", redactError(err),
 			)
 
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status":    "unavailable",
-				"service":   "infocraft-api",
-				"database":  "unhealthy",
-				"errorCode": errCode,
-				"error":     publicMsg,
-			})
+			writeDatabaseUnavailable(w, "unhealthy")
 			return
 		}
 
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":   "ready",
-			"service":  "infocraft-api",
-			"database": "connected",
+			statusField:        "ready",
+			serviceField:       apiServiceName,
+			databaseDependency: "connected",
 		})
 	}
-}
-
-// redactError produces a safe string for structured logs.
-// It omits anything that looks like a URL with credentials (contains "://")
-// to avoid leaking DSNs that may have been wrapped in error chains.
-func redactError(err error) string {
-	if err == nil {
-		return ""
-	}
-	msg := err.Error()
-	if len(msg) > 200 {
-		msg = msg[:200] + "..."
-	}
-	return msg
 }
 
 // Adapters holds pluggable adapters for NewRouter.
@@ -182,10 +149,6 @@ func New(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler) http.
 
 func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider) http.Handler {
 	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider})
-}
-
-func NewWithPlanning(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider, service *planning.Service) http.Handler {
-	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider, PlanningService: service})
 }
 
 func NewRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters) http.Handler {
@@ -232,8 +195,8 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"status":  "ok",
-			"service": "infocraft-api",
+			statusField:  "ok",
+			serviceField: apiServiceName,
 		})
 	}
 	router.Get("/api/healthz", healthHandler)
@@ -268,112 +231,22 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		r.Get("/api/v1/auth/me", authHandler.MeHandler)
 	})
 
-	// Khởi tạo ImageAdapter: cấu hình rõ ràng dev/mock, tránh tự fallback ngoài dự kiến
-	var imgAdapter images.ImageAdapter = adapters.ImageAdapter
-	if imgAdapter == nil {
-		switch cfg.ImageProviderMode {
-		case config.ProviderModeMock:
-			imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
-		case config.ProviderModeReal:
-			imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
-				APIKey:        cfg.GPTI2APIKey,
-				BaseURL:       cfg.GPTI2BaseURL,
-				ResultOrigins: cfg.GPTI2ResultOrigins,
-				Model:         cfg.GPTI2Model,
-				Size:          cfg.GPTI2Size,
-				Quality:       cfg.GPTI2Quality,
-			})
-		case config.ProviderModeUnavailable:
-			imgAdapter = nil
-		default:
-			imgAdapter = nil
-		}
-	}
-
-	var store images.AssetStore = adapters.AssetStore
-	if store == nil {
-		assetDir := cfg.AssetStorageDir
-		if assetDir == "" {
-			assetDir = "./storage/assets"
-		}
-		fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
-		store = fileStore
-		if cfg.CloudinaryCloudName != "" {
-			store = images.NewCloudinaryStore(images.CloudinaryConfig{
-				CloudName: cfg.CloudinaryCloudName,
-				APIKey:    cfg.CloudinaryAPIKey,
-				APISecret: cfg.CloudinaryAPISecret,
-				Folder:    cfg.CloudinaryFolder,
-			}, fileStore)
-		}
-	}
-
-	var repo images.Repository = adapters.ImageRepo
-	if repo == nil {
-		if pool != nil {
-			database := images.NewDBRepository(pool)
-			database.OnJobSuccess = infomcp.AttachIllustration
-			repo = database
-		} else {
-			slog.Warn("Database pool is nil, using in-memory image repository")
-			repo = images.NewMemoryRepository()
-		}
-	}
-
+	imgAdapter := imageAdapter(cfg, adapters)
+	store := assetStore(cfg, adapters)
+	repo := imageRepository(pool, adapters)
 	imageService := images.NewService(store, imgAdapter, repo)
 	imageService.SetProviderMode(cfg.ImageProviderMode)
 	imageService.SetBilling(adapters.Billing)
-	var gemini *images.GeminiEnhancer
-	if cfg.GeminiAPIKey != "" {
-		gemini = images.NewGeminiEnhancer(images.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel})
-	}
-	if adapters.ImageEnhancer != nil {
-		imageService.SetEnhancer(adapters.ImageEnhancer)
-	} else if gemini != nil {
-		imageService.SetEnhancer(gemini)
-	}
-	analyzer := adapters.DesignAnalyzer
-	if analyzer == nil {
-		switch {
-		case cfg.ImageProviderMode == config.ProviderModeMock:
-			analyzer = promptpipeline.MockAnalyzer{}
-		case gemini != nil:
-			analyzer = promptpipeline.NewAnalyzer(gemini)
-		}
-	}
-	imageService.SetDesignCache(promptpipeline.NewDesignCache(pool, analyzer))
+	gemini := configureDesign(pool, cfg, adapters, imageService)
 	billingVault := configureImageBilling(pool, cfg, imageService)
 	var worker *images.JobWorker = adapters.JobWorker
 	if worker == nil && (imgAdapter != nil || billingVault != nil) && enableWorker {
-		var executor images.Executor = adapters.ImageExecutor
-		if executor == nil {
-			if ex, ok := imgAdapter.(images.Executor); ok {
-				executor = ex
-			} else {
-				executor = images.NewAdapterExecutor(imgAdapter)
-			}
-		}
-		var staging images.StagingStore = adapters.StagingStore
-		if staging == nil {
-			staging = images.NewFileStagingStore("./storage/staging")
-		}
-		worker = images.NewJobWorker(imageService, repo, executor, store, staging, images.DefaultWorkerConfig())
+		worker = newImageWorker(adapters, imageService, imgAdapter, repo, store)
 	} else if worker != nil {
 		imageService.SetWorker(worker)
 	}
 
-	imageHandler := images.NewHandler(imageService)
-	if cfg.ImageProviderMode == config.ProviderModeReal && (cfg.GPTI2Model == "" || cfg.GPTI2Model == "gpt-image-2") {
-		size, quality := cfg.GPTI2Size, cfg.GPTI2Quality
-		if size == "" {
-			size = "1024x1024"
-		}
-		if quality == "" {
-			quality = "low"
-		}
-		imageHandler.EditDefaults = &images.EditDefaults{Size: size, Quality: quality}
-	}
-	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
+	imageHandler := studioHandler(pool, cfg, imageService, gemini)
 	if adapters.Billing != nil {
 		router.Post("/api/payments/sepay/ipn", adapters.Billing.IPN)
 		router.Post("/api/payments/sepay/webhook", adapters.Billing.Webhook)
@@ -403,22 +276,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			r.Use(authenticate)
 		}
 		r.Use(httpapi.RequireUser)
-		r.Get("/capabilities", imageHandler.CapabilitiesHandler)
-		if cfg.ImageProviderMode == config.ProviderModeReal {
-			pricing := adapters.ImagePricing
-			if pricing == nil {
-				pricing = imgprovider.NewGPTi2Pricing(cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality)
-			}
-			r.Get("/images/pricing", func(w http.ResponseWriter, r *http.Request) {
-				prices, err := pricing.Current(r.Context())
-				if err != nil {
-					httpapi.Error(w, http.StatusServiceUnavailable, "pricing_unavailable", "Image pricing is temporarily unavailable.")
-					return
-				}
-				httpapi.JSON(w, http.StatusOK, prices)
-			})
-		}
-		imageHandler.ContentRoutes(r, pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
+		imageHandler.Routes(r, currentImagePrices(cfg, adapters.ImagePricing))
 		if billingVault != nil && worker != nil {
 			credentials.NewHandler(billingVault).Routes(r)
 		}
@@ -446,20 +304,6 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			adapters.PlanningService.SetBatchStylesEnabled(cfg.BatchStylesEnabled)
 			adapters.PlanningService.Routes(r)
 		}
-		r.Post("/assets/upload", imageHandler.UploadAssetHandler)
-		r.Get("/assets/{id}", imageHandler.GetAssetHandler)
-		r.Post("/projects/{id}/images/generate", imageHandler.GenerateImageHandler)
-		r.Post("/projects/{id}/artifacts/{artifactId}/images/generate", imageHandler.GenerateImageHandler)
-		r.Post("/projects/{id}/artifacts/{artifactId}/images/edit", imageHandler.EditImageHandler)
-		r.Get("/projects/{id}/artifacts/{artifactId}/image-versions", imageHandler.ListImageVersionsHandler)
-		r.Post("/projects/{id}/artifacts/{artifactId}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
-		r.Get("/projects/{id}/artifacts/{artifactId}/jobs/latest", imageHandler.LatestArtifactJobHandler)
-		r.Post("/projects/{id}/images/enhance-prompt", imageHandler.EnhancePromptHandler)
-		r.Post("/projects/{id}/images/suggest-layouts", imageHandler.SuggestLayouts)
-		r.Post("/projects/{id}/images/plan-poster", imageHandler.PlanPoster)
-		r.Post("/projects/{id}/images/compose-poster", imageHandler.ComposePoster)
-		r.Post("/projects/{id}/images/suggest-designs", imageHandler.SuggestDesigns)
-		r.Get("/jobs/{jobId}", imageHandler.GetJobHandler)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -467,4 +311,146 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "not_found", "message": "Endpoint chưa được triển khai"}})
 	})
 	return router, worker
+}
+
+func writeDatabaseUnavailable(w http.ResponseWriter, state string) {
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		statusField:        "unavailable",
+		serviceField:       apiServiceName,
+		databaseDependency: state,
+		"errorCode":        databaseUnavailableCode,
+		"error":            databaseUnavailableMessage,
+	})
+}
+
+func imageAdapter(cfg config.RuntimeConfig, adapters Adapters) images.ImageAdapter {
+	// Khởi tạo ImageAdapter: cấu hình rõ ràng dev/mock, tránh tự fallback ngoài dự kiến
+	var imgAdapter images.ImageAdapter = adapters.ImageAdapter
+	if imgAdapter == nil {
+		switch cfg.ImageProviderMode {
+		case config.ProviderModeMock:
+			imgAdapter = mock.NewMockAdapter("testdata/placeholder.png")
+		case config.ProviderModeReal:
+			imgAdapter = imgprovider.NewGPTi2Adapter(imgprovider.Config{
+				APIKey:        cfg.GPTI2APIKey,
+				BaseURL:       cfg.GPTI2BaseURL,
+				ResultOrigins: cfg.GPTI2ResultOrigins,
+				Model:         cfg.GPTI2Model,
+				Size:          cfg.GPTI2Size,
+				Quality:       cfg.GPTI2Quality,
+			})
+		case config.ProviderModeUnavailable:
+			imgAdapter = nil
+		default:
+			imgAdapter = nil
+		}
+	}
+
+	return imgAdapter
+}
+
+func assetStore(cfg config.RuntimeConfig, adapters Adapters) images.AssetStore {
+	var store images.AssetStore = adapters.AssetStore
+	if store == nil {
+		assetDir := cfg.AssetStorageDir
+		if assetDir == "" {
+			assetDir = "./storage/assets"
+		}
+		fileStore := images.NewFileStore(assetDir, "/api/v1/assets/")
+		store = fileStore
+		if cfg.CloudinaryCloudName != "" {
+			store = images.NewCloudinaryStore(images.CloudinaryConfig{
+				CloudName: cfg.CloudinaryCloudName,
+				APIKey:    cfg.CloudinaryAPIKey,
+				APISecret: cfg.CloudinaryAPISecret,
+				Folder:    cfg.CloudinaryFolder,
+			}, fileStore)
+		}
+	}
+
+	return store
+}
+
+func imageRepository(pool *pgxpool.Pool, adapters Adapters) images.Repository {
+	var repo images.Repository = adapters.ImageRepo
+	if repo == nil {
+		if pool != nil {
+			database := images.NewDBRepository(pool)
+			database.OnJobSuccess = infomcp.AttachIllustration
+			repo = database
+		} else {
+			slog.Warn("Database pool is nil, using in-memory image repository")
+			repo = images.NewMemoryRepository()
+		}
+	}
+
+	return repo
+}
+
+func configureDesign(pool *pgxpool.Pool, cfg config.RuntimeConfig, adapters Adapters, imageService *images.Service) *images.GeminiEnhancer {
+	var gemini *images.GeminiEnhancer
+	if cfg.GeminiAPIKey != "" {
+		gemini = images.NewGeminiEnhancer(images.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel})
+	}
+	if adapters.ImageEnhancer != nil {
+		imageService.SetEnhancer(adapters.ImageEnhancer)
+	} else if gemini != nil {
+		imageService.SetEnhancer(gemini)
+	}
+	analyzer := adapters.DesignAnalyzer
+	if analyzer == nil {
+		switch {
+		case cfg.ImageProviderMode == config.ProviderModeMock:
+			analyzer = promptpipeline.MockAnalyzer{}
+		case gemini != nil:
+			analyzer = promptpipeline.NewAnalyzer(gemini)
+		}
+	}
+	imageService.SetDesignCache(promptpipeline.NewDesignCache(pool, analyzer))
+	return gemini
+}
+
+func newImageWorker(adapters Adapters, imageService *images.Service, imgAdapter images.ImageAdapter, repo images.Repository, store images.AssetStore) *images.JobWorker {
+	var executor images.Executor = adapters.ImageExecutor
+	if executor == nil {
+		if ex, ok := imgAdapter.(images.Executor); ok {
+			executor = ex
+		} else {
+			executor = images.NewAdapterExecutor(imgAdapter)
+		}
+	}
+	var staging images.StagingStore = adapters.StagingStore
+	if staging == nil {
+		staging = images.NewFileStagingStore("./storage/staging")
+	}
+	worker := images.NewJobWorker(imageService, repo, executor, store, staging, images.DefaultWorkerConfig())
+	return worker
+}
+
+func studioHandler(pool *pgxpool.Pool, cfg config.RuntimeConfig, imageService *images.Service, gemini *images.GeminiEnhancer) *images.Handler {
+	imageHandler := images.NewHandler(imageService)
+	if cfg.ImageProviderMode == config.ProviderModeReal && (cfg.GPTI2Model == "" || cfg.GPTI2Model == "gpt-image-2") {
+		size, quality := cfg.GPTI2Size, cfg.GPTI2Quality
+		if size == "" {
+			size = "1024x1024"
+		}
+		if quality == "" {
+			quality = "low"
+		}
+		imageHandler.EditDefaults = &images.EditDefaults{Size: size, Quality: quality}
+	}
+	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
+	imageHandler.ConfigureStudio(pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
+	return imageHandler
+}
+
+func currentImagePrices(cfg config.RuntimeConfig, pricing *imgprovider.GPTi2Pricing) images.CurrentPrices {
+	if cfg.ImageProviderMode != config.ProviderModeReal {
+		return nil
+	}
+	if pricing == nil {
+		pricing = imgprovider.NewGPTi2Pricing(cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality)
+	}
+	return pricing.Current
 }

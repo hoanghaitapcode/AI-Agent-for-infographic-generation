@@ -88,7 +88,7 @@ func (review layoutReview) valid() bool {
 }
 
 func reviewInfographicLayouts(ctx context.Context, generateJSON func(context.Context, string, string) (string, error), prompt, locale string) (layoutReview, bool) {
-	data, _ := json.Marshal(map[string]string{"source": prompt, "locale": locale})
+	data, _ := json.Marshal(map[string]string{fieldSource: prompt, "locale": locale})
 	result, err := generateJSON(ctx, layoutInstruction(), string(data))
 	var review layoutReview
 	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &review) != nil || !review.valid() {

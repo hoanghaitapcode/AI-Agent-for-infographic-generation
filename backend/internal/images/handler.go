@@ -5,17 +5,28 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
 	"infocraft.local/api/internal/platform/httpapi"
 	"infocraft.local/api/internal/platform/identity"
 	"infocraft.local/api/internal/promptpipeline"
+)
+
+const (
+	fieldProjectID = "projectId"
+	fieldPrompt    = "prompt"
+	fieldFile      = "file"
+	mimeJSON       = "application/json"
+	fieldSource    = "source"
 )
 
 type Handler struct {
@@ -45,132 +56,17 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 	mr, err := r.MultipartReader()
 	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-			return
-		}
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Expected multipart/form-data request.")
+		uploadReadError(w, err, "Expected multipart/form-data request.")
 		return
 	}
 
-	var (
-		projectIDVal      string
-		hasProjectID      bool
-		projectIDAliasVal string
-		hasProjectIDAlias bool
-		promptVal         string
-		hasPrompt         bool
-		fileBytes         []byte
-		fileCount         int
-		totalMetadataSize int64
-	)
-
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			var maxErr *http.MaxBytesError
-			if errors.As(err, &maxErr) {
-				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-				return
-			}
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Malformed multipart request.")
-			return
-		}
-
-		formName := part.FormName()
-		fileName := part.FileName()
-
-		if formName == "file" || fileName != "" {
-			if formName != "file" {
-				_ = part.Close()
-				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unexpected file field name: "+formName)
-				return
-			}
-			fileCount++
-			if fileCount > 1 {
-				_ = part.Close()
-				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Multiple files are not allowed.")
-				return
-			}
-
-			// Đọc tối đa fileLimit+1 để phân biệt đúng bằng và vượt limit
-			lr := io.LimitReader(part, limits.MaxFileBytes+1)
-			data, readErr := io.ReadAll(lr)
-			_ = part.Close()
-			if readErr != nil {
-				var maxErr *http.MaxBytesError
-				if errors.As(readErr, &maxErr) {
-					httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-					return
-				}
-				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to read file part.")
-				return
-			}
-			if int64(len(data)) > limits.MaxFileBytes {
-				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds maximum allowed size.")
-				return
-			}
-			fileBytes = data
-			continue
-		}
-
-		// Non-file metadata fields
-		switch formName {
-		case "projectId":
-			hasProjectID = true
-		case "project_id":
-			hasProjectIDAlias = true
-		case "prompt":
-			hasPrompt = true
-		default:
-			_ = part.Close()
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unknown field: "+formName)
-			return
-		}
-
-		totalMetadataSize += int64(len(formName))
-		if totalMetadataSize > limits.MaxMetadataBytes {
-			_ = part.Close()
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Metadata exceeds allowed limit.")
-			return
-		}
-
-		remaining := limits.MaxMetadataBytes - totalMetadataSize + 1
-		valBytes, readErr := io.ReadAll(io.LimitReader(part, remaining))
-		_ = part.Close()
-		if readErr != nil {
-			var maxErr *http.MaxBytesError
-			if errors.As(readErr, &maxErr) {
-				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-				return
-			}
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to read form field.")
-			return
-		}
-		totalMetadataSize += int64(len(valBytes))
-		if totalMetadataSize > limits.MaxMetadataBytes {
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Metadata exceeds allowed limit.")
-			return
-		}
-
-		switch formName {
-		case "projectId":
-			projectIDVal = string(valBytes)
-		case "project_id":
-			projectIDAliasVal = string(valBytes)
-		case "prompt":
-			promptVal = string(valBytes)
-		}
-	}
-
-	if fileCount == 0 {
-		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
+	fileBytes, fields, ok := readUploadParts(w, mr, limits)
+	if !ok {
 		return
 	}
+	projectIDVal, hasProjectID := fields[fieldProjectID]
+	projectIDAliasVal, hasProjectIDAlias := fields["project_id"]
+	promptVal, hasPrompt := fields[fieldPrompt]
 
 	// Hai project fields khác nhau trả 400
 	if hasProjectID && hasProjectIDAlias && projectIDVal != projectIDAliasVal {
@@ -226,12 +122,12 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusCreated, map[string]any{
-		"assetId":   asset.ID,
-		"projectId": asset.ProjectID,
-		"url":       url,
-		"mimeType":  asset.MIMEType,
-		"sizeBytes": asset.SizeBytes,
-		"createdAt": asset.CreatedAt,
+		"assetId":      asset.ID,
+		fieldProjectID: asset.ProjectID,
+		"url":          url,
+		"mimeType":     asset.MIMEType,
+		"sizeBytes":    asset.SizeBytes,
+		"createdAt":    asset.CreatedAt,
 	})
 }
 
@@ -279,6 +175,32 @@ type GenerateImageReq struct {
 	AnalysisID      string          `json:"analysisId,omitempty"`
 }
 
+// Quotes accept only generation options, never submission credentials or replay keys.
+const generateQuoteFields = "targetId baseRevision prompt size quality styleId layoutId variantId locale outputLanguage analysisId contentMode contentVersion"
+
+func (req *GenerateImageReq) normalizeAnalysis() bool {
+	if req.AnalysisID == "" {
+		return true
+	}
+	var id pgtype.UUID
+	if !parseImageUUID(req.AnalysisID, &id) {
+		return false
+	}
+	if req.Locale == "" {
+		req.Locale = "en"
+	}
+	return true
+}
+
+func (req GenerateImageReq) params(scope GenerationScope, artifact string) GenerateImageParams {
+	return GenerateImageParams{
+		OwnerID: scope.OwnerID, ProjectID: scope.ProjectID, ArtifactID: artifact,
+		TargetID: req.TargetID, BaseRevision: req.BaseRevision, Prompt: req.Prompt,
+		Selection: req.Selection, Size: req.Size, Quality: req.Quality,
+		DesignLocale: req.Locale, OutputLanguage: req.OutputLanguage, AnalysisID: req.AnalysisID,
+	}
+}
+
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
 func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	projIDStr := chi.URLParam(r, "id")
@@ -295,13 +217,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid style or layout selection or prompt longer than 10000 characters.")
 		return
 	}
-	if req.AnalysisID != "" {
-		if _, ok := httpapi.UUID(w, req.AnalysisID); !ok {
-			return
-		}
-		if req.Locale == "" {
-			req.Locale = "en"
-		}
+	if !req.normalizeAnalysis() {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid resource ID.")
+		return
 	}
 	var billing *imagebilling.Selection
 	if len(req.ImageBilling) != 0 {
@@ -318,21 +236,17 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetID := req.TargetID
-	if targetID == "" {
-		targetID = req.TargetElementID
+	if req.TargetID == "" {
+		req.TargetID = req.TargetElementID
 	}
-	if targetID == "" {
+	if req.TargetID == "" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "targetId is required.")
 		return
 	}
 
-	if req.IdempotencyKey != "" {
-		trimmed := strings.TrimSpace(req.IdempotencyKey)
-		if trimmed == "" || len(req.IdempotencyKey) > 200 {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
-			return
-		}
+	if _, valid := normalizeIdempotencyKey(req.IdempotencyKey); !valid {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+		return
 	}
 
 	ownerID := ownerIDFromContext(r)
@@ -355,85 +269,60 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		artifactID = id.String()
 	}
-	var prepared *promptpipeline.PromptDesign
+	scope := GenerationScope{OwnerID: ownerID, ProjectID: projUUID.String()}
+	params := req.params(scope, artifactID)
+	params.web = true
+	params.stylesDisabled = h.DisableStyles
+	params.QuoteToken = req.QuoteToken
+	params.IdempotencyKey = req.IdempotencyKey
+	params.ImageBilling = billing
 	if req.ContentMode != "" || req.ContentVersion != 0 {
 		var err error
-		prepared, err = h.prepareSubmission(r.Context(), contentScope{ownerID, projUUID.String(), artifactID}, req, billing)
+		params.ApprovedDesign, err = h.prepareSubmission(r.Context(), contentScope{ownerID, scope.ProjectID, artifactID}, req, billing)
 		if err != nil {
 			credits.WriteError(w, err)
 			return
 		}
 	}
-	job, err := h.service.GenerateImageAdvanced(r.Context(), GenerateImageParams{
-		web:            true,
-		QuoteToken:     req.QuoteToken,
-		AnalysisID:     req.AnalysisID,
-		ApprovedDesign: prepared,
-		OwnerID:        ownerID,
-		ProjectID:      projUUID.String(),
-		TargetID:       targetID,
-		BaseRevision:   req.BaseRevision,
-		Selection:      req.Selection,
-		stylesDisabled: h.DisableStyles,
-		Prompt:         req.Prompt,
-		IdempotencyKey: req.IdempotencyKey,
-		ArtifactID:     artifactID,
-		Size:           req.Size,
-		Quality:        req.Quality,
-		ImageBilling:   billing,
-		DesignLocale:   req.Locale,
-		OutputLanguage: req.OutputLanguage,
-	})
-	if err != nil {
-		if credits.WriteError(w, err) {
-			return
-		}
-		if errors.Is(err, promptpipeline.ErrInvalidInput) {
-			httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
-		} else if errors.Is(err, imagebilling.ErrInvalidSelection) {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
-		} else if errors.Is(err, ErrImageCredentialNotFound) {
-			httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
-		} else if errors.Is(err, ErrProviderUnavailable) {
-			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "The selected image generation provider is currently unavailable.")
-		} else if errors.Is(err, ErrIdempotencyConflict) {
-			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
-		} else if errors.Is(err, ErrProjectNotFound) {
-			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
-		} else if errors.Is(err, ErrDocumentChanged) {
-			httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
-		} else if strings.Contains(err.Error(), "invalid idempotency key") {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
-		} else if strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "unavailable") {
-			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Underlying service unavailable.")
-		} else {
-			httpapi.ServiceError(w, r, err)
-		}
+	job, err := h.service.GenerateImageAdvanced(r.Context(), params)
+	switch {
+	case err == nil:
+		resp := jobSummary(job)
+		resp["targetId"] = job.TargetID
+		resp["baseRevision"] = job.BaseRevision
+		resp["providerJobId"] = job.ProviderJobID
+		httpapi.JSON(w, http.StatusAccepted, resp)
+	case credits.WriteError(w, err):
 		return
+	case errors.Is(err, promptpipeline.ErrInvalidInput):
+		httpapi.Error(w, http.StatusBadRequest, codeDesignContentInvalid, "Provide meaningful content for the infographic.")
+	case errors.Is(err, imagebilling.ErrInvalidSelection):
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
+	case errors.Is(err, ErrImageCredentialNotFound):
+		httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
+	case errors.Is(err, ErrProviderUnavailable):
+		httpapi.Error(w, http.StatusServiceUnavailable, CodeProviderUnavailable, "The selected image generation provider is currently unavailable.")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
+	case errors.Is(err, ErrProjectNotFound):
+		httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
+	case errors.Is(err, ErrDocumentChanged):
+		httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
+	case errors.Is(err, ErrInvalidIdempotencyKey):
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+	case generationDependencyUnavailable(err):
+		httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Underlying service unavailable.")
+	default:
+		httpapi.ServiceError(w, r, err)
 	}
+}
 
-	resp := map[string]any{
-		"jobId":          job.ID,
-		"kind":           job.Kind,
-		"status":         job.Status,
-		"projectId":      job.ProjectID,
-		"artifactId":     job.DocumentID,
-		"targetId":       job.TargetID,
-		"baseRevision":   job.BaseRevision,
-		"providerJobId":  job.ProviderJobID,
-		"providerMode":   job.ProviderMode,
-		"idempotencyKey": job.IdempotencyKey,
+func generationDependencyUnavailable(err error) bool {
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, ErrDependencyUnavailable) || errors.Is(err, promptpipeline.ErrAnalysisUnavailable) {
+		return true
 	}
-	if job.CreditCharge != nil {
-		resp["creditCharge"] = job.CreditCharge
-	}
-	if job.ResultAssetID != nil {
-		resp["resultAssetId"] = *job.ResultAssetID
-	}
-	if job.VersionID != "" {
-		resp["versionId"] = job.VersionID
-	}
-	httpapi.JSON(w, http.StatusAccepted, resp)
+	var failure *ClassifiedError
+	return errors.As(err, &failure) && failure.Code == CodeProviderUnavailable
 }
 
 // GetJobHandler (GET /api/v1/jobs/{jobId})
@@ -462,23 +351,34 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, resp)
 }
 
-func jobResponse(job *Job) map[string]any {
+func jobSummary(job *Job) map[string]any {
 	resp := map[string]any{
 		"jobId":          job.ID,
 		"kind":           job.Kind,
 		"status":         job.Status,
-		"projectId":      job.ProjectID,
+		fieldProjectID:   job.ProjectID,
 		"artifactId":     job.DocumentID,
 		"idempotencyKey": job.IdempotencyKey,
 		"providerMode":   job.ProviderMode,
-		"executionPhase": job.ExecutionPhase,
-		"retryable":      job.Retryable,
-		"createdAt":      job.CreatedAt,
-		"updatedAt":      job.UpdatedAt,
 	}
 	if job.CreditCharge != nil {
 		resp["creditCharge"] = job.CreditCharge
 	}
+	if job.ResultAssetID != nil {
+		resp["resultAssetId"] = *job.ResultAssetID
+	}
+	if job.VersionID != "" {
+		resp["versionId"] = job.VersionID
+	}
+	return resp
+}
+
+func jobResponse(job *Job) map[string]any {
+	resp := jobSummary(job)
+	resp["executionPhase"] = job.ExecutionPhase
+	resp["retryable"] = job.Retryable
+	resp["createdAt"] = job.CreatedAt
+	resp["updatedAt"] = job.UpdatedAt
 	if job.Kind == JobKindEdit {
 		if job.Region != nil {
 			resp["region"] = job.Region
@@ -492,12 +392,6 @@ func jobResponse(job *Job) map[string]any {
 		resp["baseRevision"] = job.BaseRevision
 	}
 
-	if job.ResultAssetID != nil {
-		resp["resultAssetId"] = *job.ResultAssetID
-	}
-	if job.VersionID != "" {
-		resp["versionId"] = job.VersionID
-	}
 	if job.ErrorMessage != "" {
 		resp["error"] = job.ErrorMessage
 	}
@@ -507,7 +401,7 @@ func jobResponse(job *Job) map[string]any {
 
 	if job.design != nil && job.design.Approved != nil && job.design.Approved.StudioPrompt != "" {
 		resp["compiledPrompt"] = job.design.Approved.StudioPrompt
-		if job.Status == "succeeded" && job.ResultAssetID != nil && job.Kind != JobKindEdit {
+		if job.Status == statusSucceeded && job.ResultAssetID != nil && job.Kind != JobKindEdit {
 			if copy := transcript(job.design.Approved); copy != nil {
 				resp["approvedCopy"] = copy
 			}
@@ -540,7 +434,7 @@ type ImageCapability struct {
 // CapabilitiesHandler (GET /api/v1/capabilities)
 func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	mode := h.service.ProviderMode()
-	available := mode != "unavailable"
+	available := mode != modeUnavailable
 
 	w.Header().Set("Cache-Control", "no-store")
 	var styles []layouts.Style
@@ -596,7 +490,7 @@ func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Reques
 	}
 	if job != nil && kind == JobKindEdit {
 		resp := jobResponse(job)
-		resp["prompt"] = job.Prompt
+		resp[fieldPrompt] = job.Prompt
 		job.addSelection(resp)
 		httpapi.JSON(w, http.StatusOK, map[string]any{"job": resp})
 		return
@@ -658,4 +552,85 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 		"originalPrompt": req.Prompt,
 		"enhancedPrompt": enhanced,
 	})
+}
+
+func uploadReadError(w http.ResponseWriter, err error, message string) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
+		return
+	}
+	httpapi.Error(w, http.StatusBadRequest, "invalid_request", message)
+}
+
+func readUploadParts(w http.ResponseWriter, mr *multipart.Reader, limits ValidationLimits) ([]byte, map[string]string, bool) {
+	fields := make(map[string]string)
+	var file []byte
+	var hasFile bool
+	var metadataSize int64
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			uploadReadError(w, err, "Malformed multipart request.")
+			return nil, nil, false
+		}
+		name := part.FormName()
+		if name == fieldFile || part.FileName() != "" {
+			if name != fieldFile || hasFile {
+				_ = part.Close()
+				message := "Multiple files are not allowed."
+				if name != fieldFile {
+					message = "Unexpected file field name: " + name
+				}
+				httpapi.Error(w, http.StatusBadRequest, "invalid_request", message)
+				return nil, nil, false
+			}
+			file, hasFile = readUploadPart(w, part, limits.MaxFileBytes, "Failed to read file part.", "File exceeds maximum allowed size.")
+			if !hasFile {
+				return nil, nil, false
+			}
+			continue
+		}
+		switch name {
+		case fieldProjectID, "project_id", fieldPrompt:
+		default:
+			_ = part.Close()
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unknown field: "+name)
+			return nil, nil, false
+		}
+		metadataSize += int64(len(name))
+		data, ok := readUploadPart(w, part, limits.MaxMetadataBytes-metadataSize, "Failed to read form field.", "Metadata exceeds allowed limit.")
+		if !ok {
+			return nil, nil, false
+		}
+		metadataSize += int64(len(data))
+		fields[name] = string(data)
+	}
+	if !hasFile {
+		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
+		return nil, nil, false
+	}
+	return file, fields, true
+}
+
+func readUploadPart(w http.ResponseWriter, part *multipart.Part, limit int64, readFailure, tooLarge string) ([]byte, bool) {
+	if limit < 0 {
+		_ = part.Close()
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", tooLarge)
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(part, limit+1))
+	_ = part.Close()
+	if err != nil {
+		uploadReadError(w, err, readFailure)
+		return nil, false
+	}
+	if int64(len(data)) > limit {
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", tooLarge)
+		return nil, false
+	}
+	return data, true
 }

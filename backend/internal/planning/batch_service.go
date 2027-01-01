@@ -50,6 +50,10 @@ func (s *Service) SetBatchBYOKEnabled(enabled bool) { s.batchBYOKEnabled = enabl
 
 func (s *Service) SetBatchStylesEnabled(enabled bool) { s.batchStylesDisabled = !enabled }
 
+func (s *Service) acceptsBatchStyle(styleID string) bool {
+	return styleID == "" || (!s.batchStylesDisabled && layouts.ValidStyle(styleID))
+}
+
 type batchCapability struct {
 	Styles          []layouts.Style         `json:"styles,omitempty"`
 	BYOKProviders   []imagebilling.Provider `json:"byokProviders,omitempty"`
@@ -60,8 +64,8 @@ type batchCapability struct {
 }
 
 func (s *Service) batchCapability() batchCapability {
-	mode := "unavailable"
-	if s.imageJobs != nil && (s.imageJobs.ProviderMode() == "mock" || s.imageJobs.ProviderMode() == "real") {
+	mode := modeUnavailable
+	if s.imageJobs != nil && (s.imageJobs.ProviderMode() == modeMock || s.imageJobs.ProviderMode() == modeReal) {
 		mode = s.imageJobs.ProviderMode()
 	}
 	var providers []imagebilling.Provider
@@ -75,7 +79,7 @@ func (s *Service) batchCapability() batchCapability {
 	return batchCapability{
 		BYOKProviders: providers,
 		Styles:        styles,
-		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != "unavailable" || len(providers) > 0),
+		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != modeUnavailable || len(providers) > 0),
 		ProviderMode:  mode, MaxPages: batchMaxPages, CompilerVersion: BatchCompilerVersion,
 	}
 }
@@ -120,7 +124,7 @@ func (c batchCapability) admit(ctx context.Context, q *dbgen.Queries, owner pgty
 		return params, errBatchUnavailable
 	}
 	if billing == nil || billing.Source == imagebilling.Platform {
-		if c.ProviderMode == "unavailable" {
+		if c.ProviderMode == modeUnavailable {
 			return params, errBatchUnavailable
 		}
 		params.BillingSource, params.ProviderMode = string(imagebilling.Platform), c.ProviderMode
@@ -142,7 +146,7 @@ func (c batchCapability) admit(ctx context.Context, q *dbgen.Queries, owner pgty
 	if err != nil {
 		return params, err
 	}
-	params.BillingSource, params.ProviderMode = string(imagebilling.User), "real"
+	params.BillingSource, params.ProviderMode = string(imagebilling.User), modeReal
 	params.BillingProvider, params.BillingCredentialID = string(billing.Provider), id
 	return params, nil
 }
@@ -280,7 +284,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if !bytes.Equal(existing.RequestHash, hash) {
 			return GenerationBatch{}, errKeyConflict
 		}
-		if input.QuoteToken != "" && existing.ProviderMode != "real" {
+		if input.QuoteToken != "" && existing.ProviderMode != modeReal {
 			return GenerationBatch{}, invalidRequest("A simulated batch does not use a quote token.")
 		}
 		return loadBatch(ctx, q, existing)
@@ -288,7 +292,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return GenerationBatch{}, err
 	}
-	if (s.batchStylesDisabled && input.StyleID != "") || !layouts.ValidStyle(input.StyleID) {
+	if !s.acceptsBatchStyle(input.StyleID) {
 		return GenerationBatch{}, invalidRequest("Invalid styleId.")
 	}
 	params, err := s.batchCapability().admit(ctx, q, sc.owner, input.ImageBilling)
@@ -327,37 +331,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		}
 	}
 	for index, page := range compiled {
-		name := page.Title
-		if utf8.RuneCountInString(name) > 120 {
-			name = string([]rune(name)[:120])
-		}
-		if err := s.fault("artifact"); err != nil {
-			return GenerationBatch{}, err
-		}
-		output, err := artifacts.CreateTx(ctx, tx, sc.project, artifacts.Input{Name: &name, Prompt: &page.Prompt})
-		if err != nil {
-			return GenerationBatch{}, err
-		}
-		if err := s.fault("frame"); err != nil {
-			return GenerationBatch{}, err
-		}
-		saved, err := s.documents.ForDocument(output.Artifact.ID).CommitTx(ctx, tx, sc.owner, sc.project, output.Artifact.Revision, prepareFrame(page.Title))
-		if err != nil {
-			return GenerationBatch{}, err
-		}
-		var prepared struct{ Revision int32 }
-		if err := json.Unmarshal(saved, &prepared); err != nil {
-			return GenerationBatch{}, err
-		}
-		snapshot, err := json.Marshal(page.DesignSnapshot)
-		if err != nil {
-			return GenerationBatch{}, err
-		}
-		if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
-			BatchID: row.ID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
-			OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
-			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID, DesignSnapshot: snapshot,
-		}); err != nil {
+		if err := s.createBatchPage(ctx, tx, sc, row.ID, index, page); err != nil {
 			return GenerationBatch{}, err
 		}
 	}
@@ -373,6 +347,44 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	}
 	s.wakeBatches()
 	return batch, nil
+}
+
+func (s *Service) createBatchPage(ctx context.Context, tx pgx.Tx, sc scope, batchID pgtype.UUID, index int, page CompiledPage) error {
+	q := s.queries.WithTx(tx)
+	name := page.Title
+	if utf8.RuneCountInString(name) > 120 {
+		name = string([]rune(name)[:120])
+	}
+	if err := s.fault("artifact"); err != nil {
+		return err
+	}
+	output, err := artifacts.CreateTx(ctx, tx, sc.project, artifacts.Input{Name: &name, Prompt: &page.Prompt})
+	if err != nil {
+		return err
+	}
+	if err := s.fault("frame"); err != nil {
+		return err
+	}
+	saved, err := s.documents.ForDocument(output.Artifact.ID).CommitTx(ctx, tx, sc.owner, sc.project, output.Artifact.Revision, prepareFrame(page.Title))
+	if err != nil {
+		return err
+	}
+	var prepared struct{ Revision int32 }
+	if err := json.Unmarshal(saved, &prepared); err != nil {
+		return err
+	}
+	snapshot, err := json.Marshal(page.DesignSnapshot)
+	if err != nil {
+		return err
+	}
+	if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
+		BatchID: batchID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
+		OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
+		Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID, DesignSnapshot: snapshot,
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) getBatch(ctx context.Context, sc scope, id pgtype.UUID) (GenerationBatch, error) {
@@ -543,7 +555,7 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 	if err != nil {
 		return GenerationBatch{}, nil, err
 	}
-	replay := page.Application == "applied" && page.ApplyIdempotencyKey == key
+	replay := page.Application == stateApplied && page.ApplyIdempotencyKey == key
 	if !replay && frame.asset != page.AssetID.String() {
 		if frame.revision != baseRevision {
 			conflict := batchConflict("revision_conflict", "The output artifact changed in another session.")
@@ -553,15 +565,7 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 		if frame.locked {
 			return GenerationBatch{}, nil, errTargetLocked
 		}
-		document, err = s.documents.ForDocument(page.OutputArtifactID).CommitTx(ctx, tx, sc.owner, sc.project, baseRevision, func(spec editing.Spec) (editing.Spec, error) {
-			for _, element := range spec.Elements {
-				if element["id"] == page.TargetID {
-					element["assetId"] = page.AssetID.String()
-					delete(element, "imageVersionId")
-				}
-			}
-			return spec, nil
-		})
+		document, err = s.documents.ForDocument(page.OutputArtifactID).CommitTx(ctx, tx, sc.owner, sc.project, baseRevision, applyPageAsset(page))
 		var invalid *editing.InvalidDocument
 		if errors.As(err, &invalid) {
 			return GenerationBatch{}, nil, errTargetGone
@@ -572,8 +576,8 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 		frame.revision++
 	}
 	// An image that is already in the frame is recorded without a new revision.
-	if page.Application != "applied" {
-		page.Application, page.ApplyIdempotencyKey = "applied", key
+	if page.Application != stateApplied {
+		page.Application, page.ApplyIdempotencyKey = stateApplied, key
 		page.AppliedRevision = pgtype.Int4{Int32: frame.revision, Valid: true}
 		if err := savePage(ctx, q, *page); err != nil {
 			return GenerationBatch{}, nil, err
@@ -587,4 +591,16 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 		return GenerationBatch{}, nil, err
 	}
 	return batch, document, nil
+}
+
+func applyPageAsset(page *dbgen.GenerationBatchPage) func(editing.Spec) (editing.Spec, error) {
+	return func(spec editing.Spec) (editing.Spec, error) {
+		for _, element := range spec.Elements {
+			if element["id"] == page.TargetID {
+				element["assetId"] = page.AssetID.String()
+				delete(element, "imageVersionId")
+			}
+		}
+		return spec, nil
+	}
 }

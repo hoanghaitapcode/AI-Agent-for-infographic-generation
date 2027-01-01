@@ -22,7 +22,10 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
-func ValidatePaymentConfig(c PaymentConfig) error { return c.Validate() }
+const (
+	orderPending = "pending"
+	orderExpired = "expired"
+)
 
 // BindPaymentEnvironment prevents admission and recovery against the wrong ledger.
 func (s *Service) BindPaymentEnvironment(ctx context.Context) error {
@@ -115,7 +118,7 @@ func scanOrder(row pgx.Row) (topupOrder, error) {
 	var o topupOrder
 	var dst TransferDestination
 	err := row.Scan(&o.ID, &o.Invoice, &o.Amount, &o.Credits, &o.Status, &o.CreditedAt, &o.CreatedAt, &o.ExpiresAt, &o.customer, &o.origin, &dst.Bank, &dst.Account)
-	if dst.Bank != "" && o.Status == "pending" {
+	if dst.Bank != "" && o.Status == orderPending {
 		o.Transfer = &dst
 	}
 	o.CreatedAt, o.ExpiresAt = o.CreatedAt.UTC(), o.ExpiresAt.UTC()
@@ -312,7 +315,7 @@ func (s *Service) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var checkout *sepay.Form
-	if o.Transfer == nil && o.Status == "pending" && s.now().Before(o.ExpiresAt) && c.TopupsEnabled {
+	if o.Transfer == nil && o.Status == orderPending && s.now().Before(o.ExpiresAt) && c.TopupsEnabled {
 		c.ReturnOrigin = o.origin
 		form := c.Checkout(o.ID.String(), o.Invoice, o.customer, o.Amount)
 		checkout = &form

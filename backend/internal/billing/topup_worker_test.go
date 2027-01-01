@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"infocraft.local/api/internal/billing/sepay"
 )
 
 type transferGateway struct {
@@ -222,5 +224,33 @@ func TestPaymentLostLeaseAndRestart(t *testing.T) {
 	r = paymentCall(restarted, owner, "GET", paymentEndpoint+"/"+o.ID, "")
 	if !strings.Contains(r.Body.String(), `"status":"paid"`) {
 		t.Fatalf("could not recover: %s", r.Body.String())
+	}
+}
+
+func TestPaymentDecisionCreditBoundaries(t *testing.T) {
+	created := time.Unix(1700000000, 0)
+	expires := created.Add(time.Hour)
+	deadline := created.Add(paymentVerificationWindow)
+	paid := sepay.Verification{Status: sepay.VerificationPaid}
+	for _, tc := range []struct {
+		name, status string
+		qr, credited bool
+		observed     time.Time
+		want         paymentAction
+	}{
+		{"gateway before expiry", "pending", false, false, expires.Add(-time.Nanosecond), paymentAction{status: "paid", credit: true}},
+		{"gateway at expiry", "pending", false, false, expires, paymentAction{review: "late_payment"}},
+		{"QR at verification deadline", "expired", true, false, deadline, paymentAction{status: "paid", credit: true}},
+		{"QR after deadline", "expired", true, false, deadline.Add(time.Nanosecond), paymentAction{review: "late_payment"}},
+		{"already credited", "paid", true, true, deadline, paymentAction{status: "paid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			order := paymentState{created: created, expires: expires, status: tc.status}
+			order.transaction.Valid = tc.credited
+			got, err := paymentDecision(order, paid, tc.qr, nil, tc.observed, tc.observed)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %+v, %v, want %+v", got, err, tc.want)
+			}
+		})
 	}
 }

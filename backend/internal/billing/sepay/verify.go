@@ -13,6 +13,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const (
+	statusApproved     = "APPROVED"
+	bankTransfer       = "BANK_TRANSFER"
+	currencyVND        = "VND"
+	gatewayUnavailable = "gateway_unavailable"
+)
+
 // Keep only the identifiers and settlement evidence needed for reconciliation.
 type Order struct {
 	Invoice  string `json:"order_invoice_number"`
@@ -59,20 +66,30 @@ func money(s string, amount int64) bool {
 }
 
 func (o Order) matches(amount int64) bool {
-	return o.Currency == "VND" && money(o.Amount, amount)
+	return o.Currency == currencyVND && money(o.Amount, amount)
 }
 func (x Transaction) matches(amount int64) bool {
-	return x.Method == "BANK_TRANSFER" && x.Type == "PAYMENT" && x.Status == "APPROVED" && x.Currency == "VND" && money(x.Amount, amount)
+	return x.Method == bankTransfer && x.Type == "PAYMENT" && x.Status == statusApproved && x.Currency == currencyVND && money(x.Amount, amount)
 }
 
 // ConsistentIPN checks optional IPN fields. Only the independent REST response
 // is allowed to supply missing financial evidence.
 func ConsistentIPN(o Order, x Transaction, amount int64) bool {
-	return (o.Status == "" || o.Status == "CAPTURED") && (o.Currency == "" || o.Currency == "VND") &&
-		(o.Amount == "" || money(o.Amount, amount)) && (x.Method == "" || x.Method == "BANK_TRANSFER") &&
-		(x.Type == "" || x.Type == "PAYMENT") && (x.Status == "" || x.Status == "APPROVED") &&
-		(x.Currency == "" || x.Currency == "VND") && (x.Amount == "" || money(x.Amount, amount))
+	return (o.Status == "" || o.Status == "CAPTURED") && (o.Currency == "" || o.Currency == currencyVND) &&
+		(o.Amount == "" || money(o.Amount, amount)) && (x.Method == "" || x.Method == bankTransfer) &&
+		(x.Type == "" || x.Type == "PAYMENT") && (x.Status == "" || x.Status == statusApproved) &&
+		(x.Currency == "" || x.Currency == currencyVND) && (x.Amount == "" || money(x.Amount, amount))
 }
+
+// Both lookup methods report these outcomes in Verification.Status.
+// The worker separately decides which order status to persist.
+const (
+	VerificationPending   = "pending"
+	VerificationPaid      = "paid"
+	VerificationCancelled = "cancelled"
+	VerificationReview    = "review"
+	VerificationRetry     = "retry"
+)
 
 type Verification struct {
 	Status, Reason, OrderID, TransactionID string
@@ -81,7 +98,7 @@ type Verification struct {
 }
 
 func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice, customer string, amount int64) Verification {
-	v := Verification{Status: "retry", Reason: "gateway_unavailable"}
+	v := Verification{Status: VerificationRetry, Reason: gatewayUnavailable}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint("pgapi")+"order/detail/"+url.PathEscape(invoice), nil)
 	if err != nil {
 		return v
@@ -91,7 +108,7 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 	req.Header.Set("Content-Type", "application/json")
 	v, data := fetchVerification(req, transport)
 	if v.HTTPCode == 404 {
-		v.Status, v.Reason = "pending", "not_found"
+		v.Status, v.Reason = VerificationPending, "not_found"
 	}
 	if v.HTTPCode != 200 || data == nil {
 		return v
@@ -105,14 +122,14 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 			Transactions []Transaction `json:"transactions"`
 		} `json:"data"`
 	}
-	v.Status, v.Reason = "review", "invalid_detail"
+	v.Status, v.Reason = VerificationReview, "invalid_detail"
 	if len(data) > 1<<20 || !ValidJSON(data) || json.Unmarshal(data, &result) != nil {
 		return v
 	}
 	o := result.Data
 	if o.Invoice != invoice || o.Transactions == nil || (o.CustomerID != "" && o.CustomerID != customer) ||
 		(o.Merchant != "" && o.Merchant != c.MerchantID) || (o.MerchantID != "" && o.MerchantID != c.MerchantID) ||
-		(o.Amount != "" && !money(o.Amount, amount)) || (o.Currency != "" && o.Currency != "VND") {
+		(o.Amount != "" && !money(o.Amount, amount)) || (o.Currency != "" && o.Currency != currencyVND) {
 		v.Reason = "order_mismatch"
 		return v
 	}
@@ -123,7 +140,7 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 			v.Reason = "reversal"
 			return v
 		}
-		if x.Status != "APPROVED" {
+		if x.Status != statusApproved {
 			continue
 		}
 		approved++
@@ -136,11 +153,11 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 	}
 	switch {
 	case o.Status == "AUTHENTICATION_NOT_NEEDED" && approved == 0:
-		v.Status, v.Reason = "pending", "pending"
+		v.Status, v.Reason = VerificationPending, "pending"
 	case o.Status == "CANCELLED" && approved == 0:
-		v.Status, v.Reason = "cancelled", "cancelled"
+		v.Status, v.Reason = VerificationCancelled, "cancelled"
 	case o.Status == "CAPTURED" && approved == 1 && o.matches(amount):
-		v.Status, v.Reason = "paid", "captured"
+		v.Status, v.Reason = VerificationPaid, "captured"
 	default:
 		v.Reason = "conflicting_evidence"
 	}
@@ -148,7 +165,7 @@ func (c Config) Verify(ctx context.Context, transport http.RoundTripper, invoice
 }
 
 func fetchVerification(req *http.Request, transport http.RoundTripper) (Verification, []byte) {
-	v := Verification{Status: "retry", Reason: "gateway_unavailable"}
+	v := Verification{Status: VerificationRetry, Reason: gatewayUnavailable}
 	client := http.Client{
 		Timeout: 5 * time.Second, Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

@@ -14,24 +14,32 @@ import (
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
+const (
+	layerLocks = "locks"
+	keyWidth   = "width"
+	keyHeight  = "height"
+)
+
+const (
+	layerFrame  = "frame"
+	layerKind   = "kind"
+	lockContent = "content"
+	kindImage   = "image"
+	kindText    = "text"
+)
+
 const illustrationID = "mcp-illustration"
 
 func designImageLayer(title string, x, y, width, height int) map[string]any {
-	return map[string]any{"id": illustrationID, "kind": "image", "assetId": nil, "fit": "contain", "altText": title,
-		"frame": map[string]any{"x": x, "y": y, "width": width, "height": height},
-		"locks": map[string]any{"position": false, "size": false, "content": false}}
+	return map[string]any{"id": illustrationID, layerKind: kindImage, "assetId": nil, "fit": "contain", "altText": title,
+		layerFrame: layerBox(x, y, width, height),
+		layerLocks: unlocked()}
 }
 
 // Geometry is in the editor's 1080 × 1440 canvas coordinates.
 func designLayers(in createInput) []map[string]any {
-	frame := func(x, y, w, h int) map[string]any {
-		return map[string]any{"x": x, "y": y, "width": w, "height": h}
-	}
-	unlocked := func() map[string]any {
-		return map[string]any{"position": false, "size": false, "content": false}
-	}
 	text := func(id, role, value string, box map[string]any, size int, weight, color string) map[string]any {
-		return map[string]any{"id": id, "kind": "text", "role": role, "text": value, "frame": box, "locks": unlocked(),
+		return map[string]any{"id": id, layerKind: kindText, "role": role, "text": value, layerFrame: box, layerLocks: unlocked(),
 			"style": map[string]any{"fontSize": size, "fontWeight": weight, "color": color, "textAlign": "left"}}
 	}
 	// Allow a second or third line for long headings. Keep the illustration
@@ -45,14 +53,14 @@ func designLayers(in createInput) []map[string]any {
 	case n > 16:
 		titleSize, top = 68, 56
 	}
-	heading := text("title", "heading", in.Title, frame(64, top, 952, 280-top), titleSize, "700", "#10574D")
+	heading := text("title", "heading", in.Title, layerBox(64, top, 952, 280-top), titleSize, "700", "#10574D")
 	heading["style"].(map[string]any)["textAlign"] = "center"
 	layers := []map[string]any{
 		designImageLayer(in.Title, 100, 300, 880, 374),
 		heading,
 	}
 	columns := 1
-	if in.Layout == "columns" && len(in.Content) > 1 {
+	if in.Layout == layoutColumns && len(in.Content) > 1 {
 		columns = 2
 	}
 	rows := (len(in.Content) + columns - 1) / columns
@@ -78,13 +86,13 @@ func designLayers(in createInput) []map[string]any {
 	step := min(maxStep, max(172, height(size)+64))
 	start := 724 + (660-rows*step)/3
 	for i, point := range in.Content {
-		box := frame(100+(i%columns)*(width+48), start+(i/columns)*step+24, width, step-32)
+		box := layerBox(100+(i%columns)*(width+48), start+(i/columns)*step+24, width, step-32)
 		layers = append(layers, text(fmt.Sprintf("point-%d", i+1), "body", point, box, size, "600", "#18312F"))
 	}
 	for row := range rows {
 		layers = append(layers, map[string]any{
-			"id": fmt.Sprintf("divider-%d", row+1), "kind": "shape", "shapeType": "rectangle",
-			"frame": frame(100, start+row*step, 880, 5), "locks": unlocked(),
+			"id": fmt.Sprintf("divider-%d", row+1), layerKind: "shape", "shapeType": "rectangle",
+			layerFrame: layerBox(100, start+row*step, 880, 5), layerLocks: unlocked(),
 			"style": map[string]any{"fill": "#70B6A5", "stroke": "#70B6A5", "strokeWidth": 0},
 		})
 	}
@@ -112,7 +120,7 @@ func AttachIllustration(ctx context.Context, tx pgx.Tx, job dbgen.Job) error {
 	_, err = editing.NewService(tx).ForDocument(job.DocumentID).CommitTx(ctx, tx, owner, job.ProjectID, job.BaseRevision.Int32,
 		func(spec editing.Spec) (editing.Spec, error) {
 			for _, layer := range spec.Elements {
-				if layer["id"] == illustrationID && layer["kind"] == "image" && layer["assetId"] == nil {
+				if layer["id"] == illustrationID && layer[layerKind] == kindImage && layer["assetId"] == nil {
 					layer["assetId"] = job.ResultAssetID.String()
 					break
 				}
@@ -124,4 +132,11 @@ func AttachIllustration(ctx context.Context, tx pgx.Tx, job dbgen.Job) error {
 		return nil
 	}
 	return err
+}
+
+func layerBox(x, y, w, h int) map[string]any {
+	return map[string]any{"x": x, "y": y, keyWidth: w, keyHeight: h}
+}
+func unlocked() map[string]any {
+	return map[string]any{"position": false, "size": false, lockContent: false}
 }

@@ -138,47 +138,8 @@ func (s *Service) CommitTx(ctx context.Context, tx pgx.Tx, owner, project pgtype
 	if err := ValidateLocks(previous, next); err != nil {
 		return nil, err
 	}
-	assets := make([]pgtype.UUID, 0)
-	seenAssets := make(map[pgtype.UUID]bool)
-	for _, element := range next.Elements {
-		if element["kind"] != "image" {
-			continue
-		}
-		if rawVersion, ok := element["imageVersionId"].(string); ok {
-			var versionID pgtype.UUID
-			if err := versionID.Scan(rawVersion); err != nil {
-				return nil, &InvalidDocument{"Invalid image version ID."}
-			}
-			version, err := q.GetImageVersion(ctx, dbgen.GetImageVersionParams{
-				OwnerID: owner, ProjectID: project, DocumentID: doc.ID, VersionID: versionID,
-			})
-			if errors.Is(err, pgx.ErrNoRows) || (err == nil && element["assetId"] != version.AssetID.String()) {
-				return nil, &InvalidDocument{"Image version must belong to this document and match the image asset."}
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-		if element["assetId"] == nil {
-			continue
-		}
-		var asset pgtype.UUID
-		if err := asset.Scan(element["assetId"].(string)); err != nil {
-			return nil, &InvalidDocument{"Invalid image asset ID."}
-		}
-		if !seenAssets[asset] {
-			seenAssets[asset] = true
-			assets = append(assets, asset)
-		}
-	}
-	if len(assets) > 0 {
-		owned, err := q.GetAssetsForDocument(ctx, dbgen.GetAssetsForDocumentParams{AssetIds: assets, ProjectID: project})
-		if err != nil {
-			return nil, err
-		}
-		if len(owned) != len(assets) {
-			return nil, &InvalidDocument{"Image assets must exist and belong to this project."}
-		}
+	if err := validateDocumentAssets(ctx, q, owner, project, doc.ID, next); err != nil {
+		return nil, err
 	}
 	next.Revision = doc.Revision + 1
 	encoded, err := json.Marshal(next)
@@ -201,4 +162,50 @@ func (s *Service) CommitTx(ctx context.Context, tx pgx.Tx, owner, project pgtype
 		return nil, err
 	}
 	return saved.Spec, nil
+}
+
+func validateDocumentAssets(ctx context.Context, q *dbgen.Queries, owner, project, document pgtype.UUID, next Spec) error {
+	assets := make([]pgtype.UUID, 0)
+	seenAssets := make(map[pgtype.UUID]bool)
+	for _, element := range next.Elements {
+		if element["kind"] != "image" {
+			continue
+		}
+		if rawVersion, ok := element["imageVersionId"].(string); ok {
+			var versionID pgtype.UUID
+			if err := versionID.Scan(rawVersion); err != nil {
+				return &InvalidDocument{"Invalid image version ID."}
+			}
+			version, err := q.GetImageVersion(ctx, dbgen.GetImageVersionParams{
+				OwnerID: owner, ProjectID: project, DocumentID: document, VersionID: versionID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && element["assetId"] != version.AssetID.String()) {
+				return &InvalidDocument{"Image version must belong to this document and match the image asset."}
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if element["assetId"] == nil {
+			continue
+		}
+		var asset pgtype.UUID
+		if err := asset.Scan(element["assetId"].(string)); err != nil {
+			return &InvalidDocument{"Invalid image asset ID."}
+		}
+		if !seenAssets[asset] {
+			seenAssets[asset] = true
+			assets = append(assets, asset)
+		}
+	}
+	if len(assets) > 0 {
+		owned, err := q.GetAssetsForDocument(ctx, dbgen.GetAssetsForDocumentParams{AssetIds: assets, ProjectID: project})
+		if err != nil {
+			return err
+		}
+		if len(owned) != len(assets) {
+			return &InvalidDocument{"Image assets must exist and belong to this project."}
+		}
+	}
+	return nil
 }

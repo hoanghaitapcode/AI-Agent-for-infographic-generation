@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { tmpdir } from "node:os";
 import { randomUUID, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { psqlConnection } from "./psql-connection.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { values } = parseArgs({ options: {
@@ -72,6 +73,8 @@ try {
   if (url) {
     const parsed = new URL(url);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol) || !["require", "verify-ca", "verify-full"].includes(parsed.searchParams.get("sslmode"))) throw new Error("TLS_PostgreSQL_URL_required");
+    const seed = psqlConnection(url);
+    secrets.push(...Object.values(seed.env));
     const goose = process.env.GOOSE_BIN || "goose";
     const gooseEnv = { GOOSE_DRIVER: "postgres", GOOSE_DBSTRING: url };
     if (!step("goose-version", goose, ["-version"]).includes("v3.27.3")) throw new Error("goose_version_must_be_3.27.3");
@@ -79,7 +82,7 @@ try {
     if (containerName) step("seed-copy", "docker", ["cp", resolve(backend, "db/seed.sql"), `${containerName}:/tmp/r14-seed.sql`]);
     for (const name of ["seed-first", "seed-again"]) {
       if (containerName) step(name, "docker", ["exec", containerName, "psql", "-U", "r14_test", "-d", "r14_test", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/r14-seed.sql"]);
-      else step(name, process.env.PSQL_BIN || "psql", ["--no-psqlrc", "-v", "ON_ERROR_STOP=1", "-f", "db/seed.sql"], { PGDATABASE: url });
+      else step(name, process.env.PSQL_BIN || "psql", ["--no-psqlrc", ...seed.args, "-v", "ON_ERROR_STOP=1", "-f", "db/seed.sql"], seed.env);
     }
     // Packages share this disposable DB and its job queue. Keep their workers from claiming each other's fixtures.
     const goArgs = ["test", "-p=1", "-count=1", "-json", "./..."];

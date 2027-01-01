@@ -1,11 +1,8 @@
 package images
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,9 +28,9 @@ type AssetStore interface {
 
 func getExtension(mimeType string) string {
 	switch mimeType {
-	case "image/png":
+	case mimePNG:
 		return ".png"
-	case "image/jpeg", "image/jpg":
+	case mimeJPEG, "image/jpg":
 		return ".jpg"
 	case "image/svg+xml":
 		return ".svg"
@@ -185,139 +182,5 @@ func (f *FileStore) URL(storagePath string) string {
 	return strings.TrimRight(f.BaseURL, "/") + "/" + strings.TrimLeft(storagePath, "/")
 }
 
-// SupabaseStore quản lý lưu trữ qua Supabase Storage REST API.
-type SupabaseStore struct {
-	ProjectURL string
-	Bucket     string
-	ServiceKey string
-	HTTPClient *http.Client
-}
-
-func NewSupabaseStore(projectURL, bucket, serviceKey string) *SupabaseStore {
-	return &SupabaseStore{
-		ProjectURL: strings.TrimRight(projectURL, "/"),
-		Bucket:     bucket,
-		ServiceKey: serviceKey,
-		HTTPClient: &http.Client{Timeout: 15 * time.Second},
-	}
-}
-
-func (s *SupabaseStore) CreateCandidate(ctx context.Context, projectID, contentHash, mimeType string, data []byte, attemptID string) (OwnedObject, error) {
-	ext := getExtension(mimeType)
-	var storagePath string
-	if projectID != "" {
-		storagePath = fmt.Sprintf("%s/%s/%s%s", projectID, contentHash, attemptID, ext)
-	} else {
-		storagePath = fmt.Sprintf("%s/%s%s", contentHash, attemptID, ext)
-	}
-	url := fmt.Sprintf("%s/storage/v1/object/%s/%s", s.ProjectURL, s.Bucket, storagePath)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
-	if err != nil {
-		return OwnedObject{}, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+s.ServiceKey)
-	req.Header.Set("Content-Type", mimeType)
-	req.Header.Set("x-upsert", "false") // Không ghi đè candidate đã có
-
-	resp, err := s.HTTPClient.Do(req)
-	if err != nil {
-		return OwnedObject{}, fmt.Errorf("failed to upload object to Supabase storage: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return OwnedObject{}, fmt.Errorf("supabase storage upload error (status %d): %s", resp.StatusCode, string(body))
-	}
-
-	return OwnedObject{
-		StoragePath: storagePath,
-		Backend:     "supabase",
-		AttemptID:   attemptID,
-	}, nil
-}
-
-func (s *SupabaseStore) Save(ctx context.Context, projectID, contentHash, mimeType string, data []byte) (string, error) {
-	ext := getExtension(mimeType)
-
-	storagePath := fmt.Sprintf("%s/%s%s", projectID, contentHash, ext)
-	url := fmt.Sprintf("%s/storage/v1/object/%s/%s", s.ProjectURL, s.Bucket, storagePath)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+s.ServiceKey)
-	req.Header.Set("Content-Type", mimeType)
-	req.Header.Set("x-upsert", "true")
-
-	resp, err := s.HTTPClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to upload object to Supabase storage: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("supabase storage upload error (status %d): %s", resp.StatusCode, string(body))
-	}
-
-	return storagePath, nil
-}
-
-func (s *SupabaseStore) Load(ctx context.Context, storagePath string) ([]byte, error) {
-	url := fmt.Sprintf("%s/storage/v1/object/%s/%s", s.ProjectURL, s.Bucket, storagePath)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+s.ServiceKey)
-
-	resp, err := s.HTTPClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to download object from Supabase storage: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("supabase storage download error (status %d): %s", resp.StatusCode, string(body))
-	}
-
-	return io.ReadAll(resp.Body)
-}
-
-func (s *SupabaseStore) Delete(ctx context.Context, storagePath string) error {
-	url := fmt.Sprintf("%s/storage/v1/object/%s/%s", s.ProjectURL, s.Bucket, storagePath)
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+s.ServiceKey)
-	resp, err := s.HTTPClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotFound {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("supabase storage delete error (status %d): %s", resp.StatusCode, string(body))
-	}
-	return nil
-}
-
-func (s *SupabaseStore) DeleteOwned(ctx context.Context, obj OwnedObject) error {
-	return s.Delete(ctx, obj.StoragePath)
-}
-
-func (s *SupabaseStore) URL(storagePath string) string {
-	return fmt.Sprintf("%s/storage/v1/object/public/%s/%s", s.ProjectURL, s.Bucket, storagePath)
-}
-
 // Ensure type safety
 var _ AssetStore = (*FileStore)(nil)
-var _ AssetStore = (*SupabaseStore)(nil)

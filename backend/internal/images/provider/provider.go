@@ -15,6 +15,13 @@ import (
 	"infocraft.local/api/internal/images"
 )
 
+const (
+	statusFailed    = "failed"
+	statusSucceeded = "succeeded"
+	statusQueued    = "queued"
+	statusRunning   = "running"
+)
+
 var (
 	ErrProviderConfigMissing = errors.New("image provider configuration or API key missing")
 	ErrRateLimitExceeded     = errors.New("rate limit exceeded (HTTP 429)")
@@ -60,6 +67,19 @@ func (c *Config) EstimateCost() string {
 type OpenAIAdapter struct {
 	cfg   Config
 	cache map[string]images.GenerateResult
+}
+
+// Keep the original job error text and cause while exposing the HTTP failure
+// to callers without relying on the provider's wording.
+type providerHTTPError struct {
+	error
+	status int
+}
+
+func (e providerHTTPError) Unwrap() error { return e.error }
+
+func (e providerHTTPError) Is(target error) bool {
+	return e.status == http.StatusServiceUnavailable && target == images.ErrDependencyUnavailable
 }
 
 func NewOpenAIAdapter(cfg Config) *OpenAIAdapter {
@@ -109,7 +129,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		log.Printf("[RealImageProvider] Submit REJECTED: APIKey missing (redactedKey=%s)", a.cfg.RedactKey())
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  ErrProviderConfigMissing.Error(),
 		}, ErrProviderConfigMissing
 	}
@@ -129,13 +149,13 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return images.GenerateResult{Status: "failed", Error: err.Error()}, err
+		return images.GenerateResult{Status: statusFailed, Error: err.Error()}, err
 	}
 
 	url := strings.TrimRight(a.cfg.BaseURL, "/") + "/images/generations"
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return images.GenerateResult{Status: "failed", Error: err.Error()}, err
+		return images.GenerateResult{Status: statusFailed, Error: err.Error()}, err
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -150,9 +170,9 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	if err != nil {
 		log.Printf("[RealImageProvider] Submit FAILED: error=%v latency=%v", err, latency)
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  fmt.Sprintf("provider request error: %v", err),
-		}, fmt.Errorf("%w: %v", ErrProviderFailure, err)
+		}, fmt.Errorf("%w: %w", ErrProviderFailure, err)
 	}
 	defer resp.Body.Close()
 
@@ -161,7 +181,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	if resp.StatusCode == http.StatusUnauthorized {
 		log.Printf("[RealImageProvider] Submit FAILED: status=401 key=%s latency=%v", a.cfg.RedactKey(), latency)
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  "Invalid API key or unauthorized",
 		}, ErrProviderUnauthorized
 	}
@@ -169,7 +189,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		log.Printf("[RealImageProvider] Submit FAILED: status=429 (Rate Limit Exceeded) latency=%v", latency)
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  "Rate limit or quota exceeded. Please try again later.",
 		}, ErrRateLimitExceeded
 	}
@@ -183,16 +203,19 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 		}
 		log.Printf("[RealImageProvider] Submit FAILED: status=%d error=%q latency=%v", resp.StatusCode, msg, latency)
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  msg,
-		}, fmt.Errorf("%w: HTTP %d - %s", ErrProviderFailure, resp.StatusCode, msg)
+		}, providerHTTPError{
+			error:  fmt.Errorf("%w: HTTP %d - %s", ErrProviderFailure, resp.StatusCode, msg),
+			status: resp.StatusCode,
+		}
 	}
 
 	var oaiResp openAIResponse
 	if err := json.Unmarshal(respBody, &oaiResp); err != nil || len(oaiResp.Data) == 0 {
 		log.Printf("[RealImageProvider] Submit FAILED: invalid response envelope latency=%v", latency)
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  "Invalid response from OpenAI image API",
 		}, fmt.Errorf("%w: invalid envelope", ErrProviderFailure)
 	}
@@ -204,7 +227,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	if err != nil {
 		log.Printf("[RealImageProvider] Download FAILED: url=%s err=%v", imgURL, err)
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  fmt.Sprintf("Failed to download generated image: %v", err),
 		}, err
 	}
@@ -212,7 +235,7 @@ func (a *OpenAIAdapter) Submit(ctx context.Context, req images.GenerateRequest) 
 	jobID := fmt.Sprintf("real-dalle-%d", time.Now().UnixNano())
 	res := images.GenerateResult{
 		ProviderJobID: jobID,
-		Status:        "succeeded",
+		Status:        statusSucceeded,
 		ImageBytes:    imgBytes,
 	}
 
@@ -227,7 +250,7 @@ func (a *OpenAIAdapter) Poll(ctx context.Context, providerJobID string) (images.
 	}
 	return images.GenerateResult{
 		ProviderJobID: providerJobID,
-		Status:        "failed",
+		Status:        statusFailed,
 		Error:         "job not found in provider cache",
 	}, errors.New("job not found")
 }
@@ -243,7 +266,10 @@ func (a *OpenAIAdapter) downloadImage(ctx context.Context, url string) ([]byte, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP GET image returned status %d", resp.StatusCode)
+		return nil, providerHTTPError{
+			error:  fmt.Errorf("HTTP GET image returned status %d", resp.StatusCode),
+			status: resp.StatusCode,
+		}
 	}
 	return io.ReadAll(resp.Body)
 }

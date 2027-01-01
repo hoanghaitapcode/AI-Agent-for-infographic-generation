@@ -145,7 +145,7 @@ func imageMIME(b []byte) string {
 		return ""
 	}
 	switch mime := http.DetectContentType(b); mime {
-	case "image/png", "image/jpeg":
+	case "image/png", mimeJPEG:
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImagePixels/cfg.Height {
 			return ""

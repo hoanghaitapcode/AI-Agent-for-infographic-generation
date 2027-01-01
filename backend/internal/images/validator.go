@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+const (
+	mimeJPEG = "image/jpeg"
+	mimePNG  = "image/png"
+)
+
 var (
 	ErrInvalidImage            = errors.New("corrupt or truncated image data")
 	ErrImageDimensionsExceeded = errors.New("image dimensions exceed allowed limits")
@@ -166,11 +171,4 @@ func (v *ImageValidator) ValidateImage(ctx context.Context, boundedBytes []byte)
 		Height: cfg.Height,
 		Hash:   contentHash,
 	}, nil
-}
-
-var defaultValidator = NewImageValidator(DefaultLimits())
-
-// ValidateImage là hàm package-level kiểm tra ảnh độc lập (không network/DB).
-func ValidateImage(boundedBytes []byte) (*ValidatedImage, error) {
-	return defaultValidator.ValidateImage(context.Background(), boundedBytes)
 }

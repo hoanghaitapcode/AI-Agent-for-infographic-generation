@@ -1,9 +1,12 @@
 package httpserver_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,7 +81,7 @@ func TestR08_T01_NilPool(t *testing.T) {
 	}
 }
 
-// R08-T02: ping returns internal sentinel/DSN-like error → sanitized in response
+// R08-T02: driver diagnostics must stay out of both the response and the log.
 func TestR08_T02_SentinelAndDSNErrorSanitized(t *testing.T) {
 	sentinels := []struct {
 		name string
@@ -94,6 +97,13 @@ func TestR08_T02_SentinelAndDSNErrorSanitized(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pinger := &fakeDBPinger{err: errors.New(tc.err)}
 			handler := testRouterWithPinger(pinger)
+			// SetDefault also redirects the standard logger.
+			defer log.SetOutput(log.Writer())
+			defer log.SetFlags(log.Flags())
+			defer slog.SetDefault(slog.Default())
+			var logs bytes.Buffer
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest("GET", "/api/readyz", nil))
 
@@ -101,13 +111,18 @@ func TestR08_T02_SentinelAndDSNErrorSanitized(t *testing.T) {
 				t.Fatalf("expected 503, got %d", rec.Code)
 			}
 
-			body := rec.Body.String()
-			if strings.Contains(body, tc.err) {
-				t.Errorf("raw error leaked in response body: %s", body)
+			var diagnostic map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &diagnostic); err != nil {
+				t.Fatalf("invalid readiness diagnostic: %v", err)
 			}
-			for _, forbidden := range []string{"secret", "password", "postgres://", "FATAL"} {
-				if strings.Contains(body, forbidden) {
-					t.Errorf("sensitive fragment %q found in response: %s", forbidden, body)
+			requestID := rec.Header().Get("X-Request-Id")
+			if requestID == "" || diagnostic["requestId"] != requestID || diagnostic["errorClass"] != "unhealthy" {
+				t.Error("readiness diagnostic must correlate the failure class with the response request ID")
+			}
+
+			for _, forbidden := range []string{tc.err, "secret", "password", "postgres://", "FATAL"} {
+				if strings.Contains(rec.Body.String(), forbidden) || strings.Contains(logs.String(), forbidden) {
+					t.Fatal("database diagnostic leaked in the response or log")
 				}
 			}
 

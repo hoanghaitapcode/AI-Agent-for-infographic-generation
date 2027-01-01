@@ -24,6 +24,13 @@ import (
 )
 
 const (
+	billingPlatform = "platform"
+	billingUser     = "user"
+	providerGemini  = "gemini"
+	plannerRules    = "rules"
+)
+
+const (
 	Path        = "/api/mcp"
 	AssetPrefix = Path + "/assets/"
 )
@@ -91,7 +98,7 @@ func Handler(pool *pgxpool.Pool, imageService *images.Service, integrations Inte
 	switch imageService.ProviderMode() {
 	case "mock":
 		imageGeneration = "This server uses a free sample image asynchronously. No paid image provider is called."
-	case "unavailable":
+	case modeUnavailable:
 		imageGeneration = "Image generation is currently unavailable. Only existing requests can be replayed."
 	}
 	if integrations.PlanJSON != nil {
@@ -222,11 +229,11 @@ func (s *service) start(ctx context.Context, owner pgtype.UUID, in generateInput
 		strings.ContainsRune(in.Prompt, 0) || strings.ContainsRune(in.IdempotencyKey, 0) {
 		return nil, errInvalidInput
 	}
-	selection := BillingSelection{Source: "platform"}
+	selection := BillingSelection{Source: billingPlatform}
 	if in.ImageBilling != nil {
 		selection = *in.ImageBilling
 	}
-	if selection.Source == "user" {
+	if selection.Source == billingUser {
 		if s.integrations.GeneratePersonal == nil {
 			return nil, errBillingUnsupported
 		}
@@ -235,21 +242,21 @@ func (s *service) start(ctx context.Context, owner pgtype.UUID, in generateInput
 			return nil, errInvalidInput
 		}
 		switch selection.Provider {
-		case "openai", "gpti2", "gemini":
+		case "openai", "gpti2", providerGemini:
 		default:
 			return nil, errInvalidInput
 		}
 		selection.CredentialID = credential.String()
-	} else if selection.Source != "platform" || selection.Provider != "" || selection.CredentialID != "" {
+	} else if selection.Source != billingPlatform || selection.Provider != "" || selection.CredentialID != "" {
 		return nil, errInvalidInput
 	}
 	fields := []string{in.Prompt, artifact.String(), selection.Source}
-	if selection.Source == "user" {
+	if selection.Source == billingUser {
 		fields = append(fields, selection.Provider, selection.CredentialID)
 	}
 	payload, _ := json.Marshal(fields)
 	fingerprint := sha256.Sum256(payload)
-	request, err := s.reserve(ctx, owner, project, artifact, in, selection.Source == "platform", fingerprint[:])
+	request, err := s.reserve(ctx, owner, project, artifact, in, selection.Source == billingPlatform, fingerprint[:])
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +282,7 @@ func (s *service) dispatch(ctx context.Context, request dbgen.McpRequest, params
 	// concurrent request and a retry after a crash use the same image job key.
 	params.OwnerID, params.ProjectID, params.ArtifactID = owner.String(), project.String(), request.ArtifactID.String()
 	params.TargetID, params.BaseRevision, params.IdempotencyKey = request.TargetID, int64(request.BaseRevision), key
-	if selection.Source == "user" {
+	if selection.Source == billingUser {
 		return s.integrations.GeneratePersonal(ctx, s.images, params, selection)
 	}
 	return s.images.GenerateImageAdvanced(ctx, params)
@@ -301,7 +308,7 @@ func (s *service) reserve(ctx context.Context, owner, project, artifact pgtype.U
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return dbgen.McpRequest{}, err
 	}
-	if platform && s.images.ProviderMode() == "unavailable" {
+	if platform && s.images.ProviderMode() == modeUnavailable {
 		return dbgen.McpRequest{}, images.ErrProviderUnavailable
 	}
 
@@ -336,8 +343,8 @@ func prepareTarget(ctx context.Context, tx pgx.Tx, owner, project, artifact pgty
 		}
 		var targetID string
 		for _, element := range spec.Elements {
-			locks, _ := element["locks"].(map[string]any)
-			if element["kind"] == "image" && locks["content"] != true {
+			locks, _ := element[layerLocks].(map[string]any)
+			if element[layerKind] == kindImage && locks[lockContent] != true {
 				if targetID != "" {
 					return imageTarget{}, 0, errTargetUnavailable
 				}
@@ -358,9 +365,9 @@ func prepareTarget(ctx context.Context, tx pgx.Tx, owner, project, artifact pgty
 	saved, err := editing.NewService(tx).ForDocument(target.artifact).CommitTx(ctx, tx, owner, project, doc.Artifact.Revision,
 		func(spec editing.Spec) (editing.Spec, error) {
 			spec.Elements = append(spec.Elements, map[string]any{
-				"id": target.frame, "kind": "image", "assetId": nil, "fit": "contain", "altText": "Infographic",
-				"frame": map[string]any{"x": 0, "y": 0, "width": spec.Canvas["width"], "height": spec.Canvas["height"]},
-				"locks": map[string]any{"position": false, "size": false, "content": false},
+				"id": target.frame, layerKind: kindImage, "assetId": nil, "fit": "contain", "altText": "Infographic",
+				layerFrame: map[string]any{"x": 0, "y": 0, keyWidth: spec.Canvas[keyWidth], keyHeight: spec.Canvas[keyHeight]},
+				layerLocks: unlocked(),
 			})
 			return spec, nil
 		})

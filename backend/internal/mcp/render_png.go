@@ -51,7 +51,7 @@ func canPrintText(face *opentype.Font, text string) bool {
 // completed illustration supplied separately. User edits in the web Editor
 // are exported through the Editor's existing version and PNG tools.
 func renderDesignPNG(ctx context.Context, spec editing.Spec, illustration []byte) ([]byte, error) {
-	width, height := int(spec.Canvas["width"].(float64)), int(spec.Canvas["height"].(float64))
+	width, height := int(spec.Canvas[keyWidth].(float64)), int(spec.Canvas[keyHeight].(float64))
 	if width != 1080 || height != 1440 {
 		return nil, errors.New("unsupported MCP canvas dimensions")
 	}
@@ -74,14 +74,14 @@ func renderDesignPNG(ctx context.Context, spec editing.Spec, illustration []byte
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		frame := layer["frame"].(map[string]any)
+		frame := layer[layerFrame].(map[string]any)
 		x, y := int(frame["x"].(float64)), int(frame["y"].(float64))
-		box := image.Rect(x, y, x+int(frame["width"].(float64)), y+int(frame["height"].(float64)))
+		box := image.Rect(x, y, x+int(frame[keyWidth].(float64)), y+int(frame[keyHeight].(float64)))
 		if box.Empty() || !box.In(canvas.Bounds()) {
 			return nil, errors.New("MCP layer is outside the PNG canvas")
 		}
-		switch layer["kind"] {
-		case "image":
+		switch layer[layerKind] {
+		case kindImage:
 			if layer["id"] != illustrationID {
 				return nil, errors.New("unexpected MCP illustration layer")
 			}
@@ -94,7 +94,7 @@ func renderDesignPNG(ctx context.Context, spec editing.Spec, illustration []byte
 				return nil, errors.New("unexpected MCP divider style")
 			}
 			draw.Draw(canvas, box, image.NewUniform(c), image.Point{}, draw.Over)
-		case "text":
+		case kindText:
 			if err := drawPNGText(canvas, box, layer); err != nil {
 				return nil, err
 			}

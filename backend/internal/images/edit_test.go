@@ -33,6 +33,7 @@ import (
 type editCall struct {
 	references [][]byte
 	prompt     string
+	size       string
 	key        string
 	source     []byte
 	mime       string
@@ -48,7 +49,7 @@ func (e *recordingImageEditor) Execute(context.Context, images.GenerateRequest, 
 }
 
 func (e *recordingImageEditor) Edit(_ context.Context, req images.GenerateRequest, key string, source []byte, mime string) (images.ImageResult, error) {
-	e.calls = append(e.calls, editCall{references: req.EditReferences, prompt: req.Prompt, key: key, source: bytes.Clone(source), mime: mime})
+	e.calls = append(e.calls, editCall{size: req.Size, references: req.EditReferences, prompt: req.Prompt, key: key, source: bytes.Clone(source), mime: mime})
 	return images.ImageResult{ProviderJobID: "provider-edit-" + key, ImageBytes: e.result, MIMEType: "image/png"}, nil
 }
 

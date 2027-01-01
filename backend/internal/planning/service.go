@@ -18,6 +18,14 @@ import (
 	"infocraft.local/api/internal/platform/dbgen"
 )
 
+const (
+	stageAnalysis   = "analysis"
+	stageOutline    = "outline"
+	modeMock        = "mock"
+	modeReal        = "real"
+	modeUnavailable = "unavailable"
+)
+
 type Service struct {
 	pool            *pgxpool.Pool
 	queries         *dbgen.Queries
@@ -39,7 +47,7 @@ type Service struct {
 
 func NewService(pool *pgxpool.Pool, enabled bool, provider AnalysisProvider) *Service {
 	var outlineProvider OutlineProvider
-	if provider != nil && provider.Mode() == "mock" {
+	if provider != nil && provider.Mode() == modeMock {
 		outlineProvider = MockOutlineProvider{}
 	}
 	return &Service{
@@ -330,7 +338,7 @@ func (s *Service) enqueueAnalysis(ctx context.Context, sc scope, key pgtype.UUID
 		return job{}, err
 	}
 	existing, err := q.GetPlanningJobByKey(ctx, dbgen.GetPlanningJobByKeyParams{
-		OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, Kind: "analysis", IdempotencyKey: key,
+		OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, Kind: stageAnalysis, IdempotencyKey: key,
 	})
 	if err == nil {
 		if !bytes.Equal(existing.RequestHash, hash) {

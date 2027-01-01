@@ -15,6 +15,11 @@ import (
 )
 
 const (
+	actionRetryPage = "retry_page"
+	stateApplied    = "applied"
+)
+
+const (
 	batchRunning        = "running"
 	batchPaused         = "paused"
 	batchNeedsAttention = "needs_attention"
@@ -189,8 +194,8 @@ func imageOutcome(job *images.Job) (state string, asset pgtype.UUID, failure []b
 		if job.ErrorCode != nil && *job.ErrorCode != "" {
 			code = *job.ErrorCode
 		}
-		if code == "provider_outcome_unknown" || job.ExecutionPhase == "unknown" {
-			return pageUnknown, pgtype.UUID{}, pageError("provider_outcome_unknown",
+		if code == codeProviderOutcomeUnknown || job.ExecutionPhase == "unknown" {
+			return pageUnknown, pgtype.UUID{}, pageError(codeProviderOutcomeUnknown,
 				"The provider may still have produced an image, so this page is not retried automatically.", false)
 		}
 		msg := "Image generation failed for this page."
@@ -205,7 +210,7 @@ func imageOutcome(job *images.Job) (state string, asset pgtype.UUID, failure []b
 
 func isRetryablePageErrorCode(code string) bool {
 	switch code {
-	case "provider_error", "provider_unavailable", "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs":
+	case "provider_error", codeProviderUnavailable, "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs":
 		return true
 	default:
 		return false
@@ -244,7 +249,7 @@ func controlBatch(status string, pages []dbgen.GenerationBatchPage, action, page
 			return status, errBatchUnknown
 		}
 		return settleBatch(batchRunning, pages), nil
-	case "retry_page":
+	case actionRetryPage:
 		if status == batchRunning {
 			return status, errBatchState
 		}

@@ -50,6 +50,39 @@ func TestBatchQuoteRejectsProviderAndPriceOverrides(t *testing.T) {
 	}
 }
 
+func TestBatchQuoteStyleAdmission(t *testing.T) {
+	// Without an image provider, valid requests reach the availability check.
+	ctx := identity.WithUserID(t.Context(), newID())
+	for _, test := range []struct {
+		name    string
+		enabled bool
+		styleID string
+		want    string
+	}{
+		{"empty style", true, "", "generation_unavailable"},
+		{"empty style when disabled", false, "", "generation_unavailable"},
+		{"known style", true, "chalkboard", "generation_unavailable"},
+		{"disabled style", false, "chalkboard", "invalid_request"},
+		{"unknown style", true, "unknown-style", "invalid_request"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := NewService(nil, true, MockAnalysisProvider{})
+			s.SetBatchStylesEnabled(test.enabled)
+			input, err := json.Marshal(map[string]any{
+				"approvedOutlineId": newID(), "baseWorkspaceVersion": 1, "contentHash": "approved", "styleId": test.styleID,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.PrepareBatchQuote(ctx, billing.Request{ProjectID: newID().String(), ArtifactID: newID().String(), Operation: "batch", Input: input})
+			var issue *billing.Error
+			if !errors.As(err, &issue) || issue.Code != test.want {
+				t.Fatalf("expected %s, got %v", test.want, err)
+			}
+		})
+	}
+}
+
 func TestIntegrationPersonalBatchWithSpendingDisabled(t *testing.T) {
 	b := newPersonalBatch(t, imagebilling.GPTi2)
 	b.restart(true, true)

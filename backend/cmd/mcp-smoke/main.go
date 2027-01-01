@@ -106,27 +106,10 @@ func run(ctx context.Context, opts options, out io.Writer, poll time.Duration) e
 	fmt.Fprintln(out, "PASS tool discovery, second account authentication and expired bearer rejection")
 	job := opts.job
 	if opts.createKey != "" {
-		if !strings.Contains(description, "No paid image provider is called.") || strings.Contains(description, "Layout planning uses Gemini") {
-			return errors.New("sample creation requires the mock image provider with Gemini planning disabled; use -job for a live job")
-		}
-		args := map[string]any{"title": "MCP staging smoke", "content": []string{"Read 15 minutes", "Write 1 note"}, "layout": "stacked", "idempotencyKey": opts.createKey}
-		first, err := call(ctx, owner, "create_infographic", args)
+		job, err = createSample(ctx, owner, opts.createKey, description, web, out)
 		if err != nil {
 			return err
 		}
-		if !uuid(first.JobID) || !uuid(first.ProjectID) || !uuid(first.ArtifactID) ||
-			first.EditorURL != web+"/projects/"+first.ProjectID+"/artifacts/"+first.ArtifactID+"?mode=layers" {
-			return errors.New("create_infographic returned unexpected identifiers or an editor URL on the wrong origin")
-		}
-		replay, err := call(ctx, owner, "create_infographic", args)
-		if err != nil || replay.JobID != first.JobID || replay.ProjectID != first.ProjectID ||
-			replay.ArtifactID != first.ArtifactID || replay.EditorURL != first.EditorURL {
-			return errors.New("replaying the same sample changed its project, artifact, job or editor URL")
-		}
-		job = first.JobID
-		fmt.Fprintln(out, "PASS editor URL and replay")
-		fmt.Fprintln(out, first.EditorURL)
-		fmt.Fprintln(out, "Job", job)
 	}
 	if job == "" {
 		return nil
@@ -139,6 +122,36 @@ func run(ctx context.Context, opts options, out io.Writer, poll time.Duration) e
 	}) {
 		return errors.New("second account did not receive not_found for the owner's job")
 	}
+	return pollJob(ctx, owner, opts, job, api, out, poll)
+}
+
+func createSample(ctx context.Context, owner *sdk.ClientSession, key, description, web string, out io.Writer) (string, error) {
+	if !strings.Contains(description, "No paid image provider is called.") || strings.Contains(description, "Layout planning uses Gemini") {
+		return "", errors.New("sample creation requires the mock image provider with Gemini planning disabled; use -job for a live job")
+	}
+	args := map[string]any{"title": "MCP staging smoke", "content": []string{"Read 15 minutes", "Write 1 note"}, "layout": "stacked", "idempotencyKey": key}
+	first, err := call(ctx, owner, "create_infographic", args)
+	if err != nil {
+		return "", err
+	}
+	if !uuid(first.JobID) || !uuid(first.ProjectID) || !uuid(first.ArtifactID) ||
+		first.EditorURL != web+"/projects/"+first.ProjectID+"/artifacts/"+first.ArtifactID+"?mode=layers" {
+		return "", errors.New("create_infographic returned unexpected identifiers or an editor URL on the wrong origin")
+	}
+	replay, err := call(ctx, owner, "create_infographic", args)
+	if err != nil || replay.JobID != first.JobID || replay.ProjectID != first.ProjectID ||
+		replay.ArtifactID != first.ArtifactID || replay.EditorURL != first.EditorURL {
+		return "", errors.New("replaying the same sample changed its project, artifact, job or editor URL")
+	}
+	job := first.JobID
+	fmt.Fprintln(out, "PASS editor URL and replay")
+	fmt.Fprintln(out, first.EditorURL)
+	fmt.Fprintln(out, "Job", job)
+	return job, nil
+}
+
+func pollJob(ctx context.Context, owner *sdk.ClientSession, opts options, job, api string, out io.Writer, poll time.Duration) error {
+	args := map[string]any{"jobId": job}
 	for {
 		result, err := call(ctx, owner, "get_infographic_job", args)
 		if err != nil {

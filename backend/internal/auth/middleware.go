@@ -12,6 +12,12 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+	trueValue   = "true"
+)
+
 type contextKey string
 
 const (
@@ -82,7 +88,7 @@ func NormalizeOrigin(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS {
 		return "", errors.New("invalid scheme")
 	}
 	if u.User != nil {
@@ -100,7 +106,7 @@ func NormalizeOrigin(raw string) (string, error) {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	port := u.Port()
-	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+	if (scheme == schemeHTTP && port == "80") || (scheme == schemeHTTPS && port == "443") {
 		port = ""
 	}
 	if port != "" {
@@ -124,30 +130,17 @@ func CSRFProtectionWithConfig(allowedOrigins []string, requireOrigin bool) func(
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-				rawOrigin := r.Header.Get("Origin")
-				var origin string
-				if rawOrigin != "" {
-					norm, err := NormalizeOrigin(rawOrigin)
-					if err != nil {
-						httpapi.Error(w, http.StatusForbidden, "forbidden", "Invalid request Origin.")
-						return
-					}
-					origin = norm
-				} else if referer := r.Header.Get("Referer"); referer != "" {
-					if parsed, err := url.Parse(referer); err == nil && parsed.Host != "" {
-						refOrigin := parsed.Scheme + "://" + parsed.Host
-						if norm, err := NormalizeOrigin(refOrigin); err == nil {
-							origin = norm
-						}
-					}
+				origin, err := mutationOrigin(r)
+				if err != nil {
+					httpapi.Error(w, http.StatusForbidden, "forbidden", "Invalid request Origin.")
+					return
 				}
-
 				if origin != "" {
 					if _, allowed := allowedSet[origin]; !allowed {
 						httpapi.Error(w, http.StatusForbidden, "forbidden", "Untrusted request Origin.")
 						return
 					}
-				} else if requireOrigin || os.Getenv("REQUIRE_ORIGIN") == "true" {
+				} else if requireOrigin || os.Getenv("REQUIRE_ORIGIN") == trueValue {
 					httpapi.Error(w, http.StatusForbidden, "forbidden", "Missing Origin or Referer header.")
 					return
 				}
@@ -160,4 +153,19 @@ func CSRFProtectionWithConfig(allowedOrigins []string, requireOrigin bool) func(
 // CSRFProtection verifies that mutation requests (POST/PUT/DELETE/PATCH) have a trusted Origin or Referer.
 func CSRFProtection(allowedOrigins []string) func(http.Handler) http.Handler {
 	return CSRFProtectionWithConfig(allowedOrigins, false)
+}
+
+// A malformed explicit Origin is rejected. An unusable Referer counts as missing.
+func mutationOrigin(r *http.Request) (string, error) {
+	if raw := r.Header.Get("Origin"); raw != "" {
+		return NormalizeOrigin(raw)
+	}
+	if referer := r.Header.Get("Referer"); referer != "" {
+		if parsed, err := url.Parse(referer); err == nil && parsed.Host != "" {
+			if norm, err := NormalizeOrigin(parsed.Scheme + "://" + parsed.Host); err == nil {
+				return norm, nil
+			}
+		}
+	}
+	return "", nil
 }

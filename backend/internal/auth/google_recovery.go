@@ -36,7 +36,7 @@ func (s *Service) sendGoogleRecovery(ctx context.Context, proof *googleLinkProof
 		return ErrDatabaseUnavailable
 	}
 	user, err := s.queries.GetUserByEmail(ctx, proof.Email)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && user.Status != "active") {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && user.Status != userActive) {
 		return errGoogleRecoveryInvalid
 	}
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Service) redeemGoogleRecovery(ctx context.Context, proof *googleLinkPro
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
-	if user.Status != "active" || user.Email != proof.Email {
+	if user.Status != userActive || user.Email != proof.Email {
 		return nil, "", time.Time{}, errGoogleRecoveryInvalid
 	}
 	err = q.CreateOAuthIdentity(ctx, dbgen.CreateOAuthIdentityParams{
@@ -131,7 +131,7 @@ func (h *Handler) GoogleRecoveryHandler(w http.ResponseWriter, r *http.Request) 
 		}
 		err = h.service.sendGoogleRecovery(r.Context(), proof, h.recoveryMail)
 		if err == nil {
-			httpapi.JSON(w, http.StatusOK, map[string]string{"message": "Recovery code sent."})
+			httpapi.JSON(w, http.StatusOK, map[string]string{responseMessage: "Recovery code sent."})
 			return
 		}
 	case "verify":
@@ -147,7 +147,7 @@ func (h *Handler) GoogleRecoveryHandler(w http.ResponseWriter, r *http.Request) 
 		if err == nil {
 			h.clearGoogleLinkProof(w, r)
 			SetSessionCookieWithSecure(w, r, token, expiresAt, h.isSecure(r))
-			httpapi.JSON(w, http.StatusOK, map[string]any{"message": "Login successful", "user": user})
+			httpapi.JSON(w, http.StatusOK, map[string]any{responseMessage: loginSuccess, responseUser: user})
 			return
 		}
 	default:

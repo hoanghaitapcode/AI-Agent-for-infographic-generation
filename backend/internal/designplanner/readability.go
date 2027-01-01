@@ -19,7 +19,7 @@ func readability(in Input, p Profile, l layouts.LayoutRule, s layouts.StyleRule)
 	if in.Aspect == "2.35:1" {
 		budget = budget * 85 / 100
 	}
-	if in.Hero && in.Intent.Hero == "large" && l.Hero {
+	if in.Hero && in.Intent.Hero == heroLarge && l.Hero {
 		budget = budget * 95 / 100
 	}
 	if s.Legibility == 1 {
@@ -88,7 +88,7 @@ func regionLines(in Input, l layouts.LayoutRule, s layouts.StyleRule, g Group) (
 	switch l.Shape {
 	case "columns":
 		cols = min(2, count)
-	case "path":
+	case shapePath:
 		cols = count
 	case "stack":
 		cols = 1
@@ -102,7 +102,7 @@ func regionLines(in Input, l layouts.LayoutRule, s layouts.StyleRule, g Group) (
 		cols = 1
 	}
 	rows := (count + cols - 1) / cols
-	if in.Hero && in.Intent.Hero == "large" && l.Hero {
+	if in.Hero && in.Intent.Hero == heroLarge && l.Hero {
 		height -= 3
 	}
 	chars := max(10, width/cols-4)

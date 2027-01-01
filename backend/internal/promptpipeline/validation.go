@@ -46,11 +46,11 @@ func validCopy(s Section, mode string) bool {
 		return false
 	}
 	switch mode {
-	case "none":
+	case textModeNone:
 		return s.Heading == "" && len(s.TextLabels)+len(s.Dialogues) == 0
-	case "minimal":
+	case textModeMinimal:
 		return (s.Heading == "" || cleanText(s.Heading, 100)) && cleanList(s.TextLabels, 3, 100) && len(s.Dialogues) == 0
-	case "standard":
+	case textModeStandard:
 		return s.Heading != "" || len(s.TextLabels)+len(s.Dialogues) > 0
 	}
 	return false
@@ -78,8 +78,8 @@ func validateContent(in Input, d Design) error {
 	if lang := requestedLanguage(in); lang != "" && !strings.EqualFold(c.Language, lang) {
 		return ErrInvalidDesign
 	}
-	if (c.TextMode == "none") != noText.MatchString(in.Prompt) ||
-		(c.TextMode == "none" && c.Title != "") || (c.TextMode != "none" && !cleanText(c.Title, 240)) {
+	if (c.TextMode == textModeNone) != noText.MatchString(in.Prompt) ||
+		(c.TextMode == textModeNone && c.Title != "") || (c.TextMode != textModeNone && !cleanText(c.Title, 240)) {
 		return ErrInvalidDesign
 	}
 
@@ -102,6 +102,30 @@ func validateContent(in Input, d Design) error {
 		facts[fact] = true
 	}
 
+	if err := validateSections(c, facts); err != nil {
+		return err
+	}
+	retained := numericLiterals(strings.Join(a.PreservedFacts, "\n"))
+	for n := range numericLiterals(source) {
+		if !retained[n] {
+			return ErrInvalidDesign
+		}
+	}
+	originals := numericLiterals(in.Prompt)
+	for n := range retained {
+		if !originals[n] {
+			return ErrInvalidDesign
+		}
+	}
+	for n := range numericLiterals(c.Title) {
+		if !retained[n] {
+			return ErrInvalidDesign
+		}
+	}
+	return nil
+}
+
+func validateSections(c StructuredContent, facts map[string]bool) error {
 	ids, covered := make(map[string]bool), make(map[string]bool)
 	for _, s := range c.Sections {
 		if !sectionID.MatchString(s.ID) || credentialPattern.MatchString(s.ID) || ids[s.ID] || !cleanText(s.Content, 10000) ||
@@ -127,23 +151,6 @@ func validateContent(in Input, d Design) error {
 	}
 	if len(covered) != len(facts) {
 		return ErrInvalidDesign
-	}
-	retained := numericLiterals(strings.Join(a.PreservedFacts, "\n"))
-	for n := range numericLiterals(source) {
-		if !retained[n] {
-			return ErrInvalidDesign
-		}
-	}
-	originals := numericLiterals(in.Prompt)
-	for n := range retained {
-		if !originals[n] {
-			return ErrInvalidDesign
-		}
-	}
-	for n := range numericLiterals(c.Title) {
-		if !retained[n] {
-			return ErrInvalidDesign
-		}
 	}
 	return nil
 }

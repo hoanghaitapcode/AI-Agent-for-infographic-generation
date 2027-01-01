@@ -13,6 +13,8 @@ import (
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
+const layoutBinaryComparison = "binary-comparison"
+
 // The model only proposes copy and art direction. The editor owns geometry,
 // asset references and markup for both renderers.
 type posterPlan struct {
@@ -40,7 +42,7 @@ func (p posterPlan) validCopy(edited bool) bool {
 		return false
 	}
 	switch p.Structure {
-	case "comparison":
+	case sectionComparison:
 		if len(p.Sections) != 2 {
 			return false
 		}
@@ -80,16 +82,16 @@ func (g *GeminiEnhancer) planPoster(ctx context.Context, req posterRequest) (pos
 	if guidance := req.PlanningGuidance(); guidance != "" {
 		instruction += "\nUse this layout reference for content grouping and art direction only. Keep the response schema and limits above." + guidance
 	}
-	if req.LayoutID == "binary-comparison" {
+	if req.LayoutID == layoutBinaryComparison {
 		instruction += "\nReturn exactly two sections, one per side, with structure comparison."
 	}
 	result, err := g.generate(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{Text: string(data)}}}},
-		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 2048},
+		Config:   jsonResponseConfig(2048),
 	})
 	var plan posterPlan
-	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &plan) != nil || !plan.valid() || (req.LayoutID == "binary-comparison" && len(plan.Sections) != 2) {
+	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &plan) != nil || !plan.valid() || (req.LayoutID == layoutBinaryComparison && len(plan.Sections) != 2) {
 		return posterPlan{}, false
 	}
 	return plan, true

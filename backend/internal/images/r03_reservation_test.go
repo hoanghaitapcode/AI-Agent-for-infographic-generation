@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"infocraft.local/api/internal/images"
 	"infocraft.local/api/internal/testutil"
 )
@@ -558,4 +560,67 @@ func TestR03_T09_PostgreSQLTwoInstancesUniqueAndCAS(t *testing.T) {
 	if adapter.Count() != 1 {
 		t.Errorf("expected exactly 1 provider submit call across instances, got %d", adapter.Count())
 	}
+
+	t.Run("only a duplicate idempotency key permits replay after insert failure", func(t *testing.T) {
+		scope := images.GenerationScope{ProjectID: projID, OwnerID: ownerID}
+		input := images.NormalizedGenerationInput{
+			ArtifactID: docID, TargetID: "img-target", BaseRevision: 1, Prompt: "prompt concurrent",
+			IdempotencyKey: sharedKey, Fingerprint: results[0].job.RequestFingerprint,
+		}
+		db := &insertCollisionDB{DB: pool}
+		repo := images.NewDBRepository(db)
+		provider := images.ProviderInfo{ProviderName: "mock", ProviderMode: "mock"}
+		replay, err := repo.ReserveGeneration(ctx, scope, input, provider)
+		if err != nil || replay.Created || replay.Job.ID != results[0].job.ID {
+			t.Fatalf("expected existing job after duplicate insert, got %+v, %v", replay, err)
+		}
+		input.Fingerprint = "different-payload"
+		if _, err := repo.ReserveGeneration(ctx, scope, input, provider); !errors.Is(err, images.ErrIdempotencyConflict) {
+			t.Fatalf("expected conflicting payload, got %v", err)
+		}
+		for _, cause := range []error{
+			&pgconn.PgError{Code: "23505", TableName: "jobs", ConstraintName: "jobs_pkey"},
+			&pgconn.PgError{Code: "23514", TableName: "jobs", ConstraintName: "jobs_project_id_idempotency_key_key"},
+			errors.New("unrelated failure mentioning unique and 23505"),
+		} {
+			db.insertErr = cause
+			if _, err := repo.ReserveGeneration(ctx, scope, input, provider); !errors.Is(err, cause) {
+				t.Fatalf("expected original insert error %v, got %v", cause, err)
+			}
+		}
+	})
+}
+
+// Hide the winner from the transactional lookup to exercise the insert race.
+// PostgreSQL still enforces the real unique constraint and serves the replay.
+type insertCollisionDB struct {
+	images.DB
+	insertErr error
+}
+
+func (db *insertCollisionDB) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := db.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return insertCollisionTx{tx, db.insertErr}, nil
+}
+
+type insertCollisionTx struct {
+	pgx.Tx
+	insertErr error
+}
+
+type collisionRow struct{ err error }
+
+func (r collisionRow) Scan(...any) error { return r.err }
+
+func (tx insertCollisionTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if strings.HasPrefix(sql, "-- name: GetJobByIdempotencyKey ") {
+		return collisionRow{pgx.ErrNoRows}
+	}
+	if tx.insertErr != nil && strings.HasPrefix(sql, "-- name: CreateJob ") {
+		return collisionRow{tx.insertErr}
+	}
+	return tx.Tx.QueryRow(ctx, sql, args...)
 }

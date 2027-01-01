@@ -33,7 +33,7 @@ func HashToken(rawToken string) string {
 
 // isCookieSecure checks whether the cookie should have the Secure flag.
 func isCookieSecure(r *http.Request) bool {
-	if os.Getenv("COOKIE_SECURE") == "true" {
+	if os.Getenv("COOKIE_SECURE") == trueValue {
 		return true
 	}
 	if r != nil && r.TLS != nil {
@@ -56,11 +56,6 @@ func SetSessionCookieWithSecure(w http.ResponseWriter, r *http.Request, rawToken
 	})
 }
 
-// SetSessionCookie injects the HttpOnly session cookie into the ResponseWriter.
-func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, expiresAt time.Time) {
-	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, isCookieSecure(r))
-}
-
 // ClearSessionCookieWithSecure sets MaxAge to -1 to instruct the browser to discard the cookie.
 func ClearSessionCookieWithSecure(w http.ResponseWriter, r *http.Request, secure bool) {
 	http.SetCookie(w, &http.Cookie{
@@ -73,11 +68,6 @@ func ClearSessionCookieWithSecure(w http.ResponseWriter, r *http.Request, secure
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-// ClearSessionCookie sets MaxAge to -1 to instruct the browser to discard the cookie.
-func ClearSessionCookie(w http.ResponseWriter, r *http.Request) {
-	ClearSessionCookieWithSecure(w, r, isCookieSecure(r))
 }
 
 // GetSessionToken retrieves the raw token from the request cookie if present.

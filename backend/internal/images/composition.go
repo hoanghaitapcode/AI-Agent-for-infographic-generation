@@ -7,6 +7,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const maxReferenceImages = 7
+
 // RegionNumbers pairs each asset with a one-based region. Older jobs use positional order.
 type Composition struct {
 	Mode          string   `json:"mode"`
@@ -27,7 +29,7 @@ func (r *EditRegion) validComposition() bool {
 		return true
 	}
 	count := 1 + len(r.Additional)
-	if c.Mode != "references" || len(c.AssetIDs) == 0 || len(c.AssetIDs) > 7 ||
+	if c.Mode != "references" || len(c.AssetIDs) == 0 || len(c.AssetIDs) > maxReferenceImages ||
 		(c.RegionNumbers == nil && len(c.AssetIDs) != count) ||
 		(c.RegionNumbers != nil && len(c.RegionNumbers) != len(c.AssetIDs)) {
 		return false
@@ -52,13 +54,13 @@ func (w *JobWorker) loadReferences(ctx context.Context, project string, ids []st
 	for _, id := range ids {
 		asset, data, err := w.loadEditAsset(ctx, id)
 		if err != nil || asset.ProjectID != project {
-			return nil, safeBYOKFailure("source_image_unavailable")
+			return nil, safeBYOKFailure(codeSourceImageUnavailable)
 		}
 		if len(data) > maxEditSourceBytes {
-			return nil, safeBYOKFailure("invalid_source_image")
+			return nil, safeBYOKFailure(CodeInvalidSourceImage)
 		}
 		if _, err = w.validator.ValidateImage(ctx, data); err != nil {
-			return nil, safeBYOKFailure("invalid_source_image")
+			return nil, safeBYOKFailure(CodeInvalidSourceImage)
 		}
 		refs = append(refs, data)
 	}

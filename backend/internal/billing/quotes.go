@@ -16,6 +16,12 @@ import (
 	"unicode"
 )
 
+const (
+	operationBatch    = "batch"
+	operationEdit     = "edit"
+	operationGenerate = "generate"
+)
+
 const maxSafe int64 = 1<<53 - 1
 const Sizes = "1024x1024 1280x720 720x1280 1024x768 768x1024 1536x1024 1024x1536 1280x544 1536x1536 2560x1440 1440x2560 2048x1536 1536x2048 2400x1600 1600x2400 2560x1088 2048x2048 3840x2160 2160x3840 3200x2400 2400x3200 3360x2240 2240x3360 3840x1632"
 
@@ -168,7 +174,7 @@ func (s *Service) Quote(ctx context.Context, owner, project, operation string, i
 	if s == nil || !s.cfg.SpendingEnabled || len(s.cfg.QuoteKey) < 32 || s.cfg.Pricing == nil {
 		return nil, Unavailable
 	}
-	if len(items) < 1 || len(items) > 5 || operation != "batch" && (len(items) != 1 || operation != "generate" && operation != "edit") {
+	if len(items) < 1 || len(items) > 5 || operation != operationBatch && (len(items) != 1 || operation != operationGenerate && operation != operationEdit) {
 		return nil, InvalidRequest
 	}
 	p, err := s.cfg.Pricing(ctx)
@@ -194,28 +200,13 @@ func (s *Service) Quote(ctx context.Context, owner, project, operation string, i
 			q.Size, q.Quality = i.Size, i.Quality
 		}
 		base := table[[2]string{i.Size, i.Quality}]
-		if base == 0 || i.Size != q.Size || i.Quality != q.Quality || i.Edit != (operation == "edit") || strings.TrimSpace(i.Prompt) == "" {
+		if base == 0 || i.Size != q.Size || i.Quality != q.Quality || i.Edit != (operation == operationEdit) || strings.TrimSpace(i.Prompt) == "" {
 			return nil, InvalidRequest
 		}
-		tokens, err := p.tokens(i.Prompt)
+		l, err := p.quoteLine(i, idx+1, base)
 		if err != nil {
 			return nil, err
 		}
-		l := Line{Index: idx + 1, BaseVND: base, PromptTokensEstimated: tokens}
-		if i.Edit {
-			if i.AdditionalReferences < 0 || i.AdditionalReferences > 7 {
-				return nil, InvalidRequest
-			}
-			l.ReferenceCount = 1 + i.AdditionalReferences
-			l.EditSurchargeVND = int64(p.EditSurchargeVND) * int64(l.ReferenceCount)
-		}
-		extra := max(int64(0), tokens-int64(p.PromptFreeTokens))
-		rate := int64(p.PromptSurchargePer1K)
-		if extra > 0 && rate > (maxSafe-999)/extra {
-			return nil, PricingUnavailable
-		}
-		l.PromptSurchargeVND = (extra*rate + 999) / 1000
-		l.Credits = base + l.EditSurchargeVND + l.PromptSurchargeVND
 		q.TotalCredits += l.Credits
 		if q.TotalCredits > maxSafe {
 			return nil, PricingUnavailable
@@ -232,6 +223,29 @@ func (s *Service) Quote(ctx context.Context, owner, project, operation string, i
 	enc := base64.RawURLEncoding
 	q.QuoteToken = enc.EncodeToString(data) + "." + enc.EncodeToString(s.mac(data))
 	return &q, nil
+}
+
+func (p *Prices) quoteLine(i Item, index int, base int64) (Line, error) {
+	tokens, err := p.tokens(i.Prompt)
+	if err != nil {
+		return Line{}, err
+	}
+	l := Line{Index: index, BaseVND: base, PromptTokensEstimated: tokens}
+	if i.Edit {
+		if i.AdditionalReferences < 0 || i.AdditionalReferences > 7 {
+			return Line{}, InvalidRequest
+		}
+		l.ReferenceCount = 1 + i.AdditionalReferences
+		l.EditSurchargeVND = int64(p.EditSurchargeVND) * int64(l.ReferenceCount)
+	}
+	extra := max(int64(0), tokens-int64(p.PromptFreeTokens))
+	rate := int64(p.PromptSurchargePer1K)
+	if extra > 0 && rate > (maxSafe-999)/extra {
+		return Line{}, PricingUnavailable
+	}
+	l.PromptSurchargeVND = (extra*rate + 999) / 1000
+	l.Credits = base + l.EditSurchargeVND + l.PromptSurchargeVND
+	return l, nil
 }
 func (s *Service) mac(data []byte) []byte {
 	h := hmac.New(sha256.New, s.cfg.QuoteKey)

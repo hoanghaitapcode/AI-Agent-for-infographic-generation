@@ -16,6 +16,35 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const fieldQuote = "quote"
+
+const (
+	fieldLabel     = "label"
+	fieldOrigin    = "origin"
+	fieldGoal      = "goal"
+	fieldSections  = "sections"
+	schemaRequired = "required"
+)
+
+const (
+	schemaType        = "type"
+	schemaProperties  = "properties"
+	schemaItems       = "items"
+	schemaEnum        = "enum"
+	schemaDescription = "description"
+)
+
+const (
+	detailBrief       = "brief"
+	sectionList       = "list"
+	sectionProcess    = "process"
+	sectionComparison = "comparison"
+	originUser        = "user"
+	originSource      = "source"
+	fieldAudience     = "audience"
+	fieldTitle        = "title"
+)
+
 //go:embed content_editor.md
 var editorialInstructions string
 
@@ -35,7 +64,7 @@ type contentInput struct {
 func (in contentInput) copyTarget() int {
 	target := 650
 	switch in.Detail {
-	case "brief":
+	case detailBrief:
 		target = 420
 	case "detailed":
 		target = 850
@@ -44,9 +73,9 @@ func (in contentInput) copyTarget() int {
 		target = 420
 	}
 	switch in.Aspect {
-	case "2.35:1":
+	case aspectCinema:
 		return target * 7 / 10
-	case "9:16", "2:3":
+	case "9:16", aspectTwoThree:
 		return target * 9 / 10
 	}
 	return target
@@ -60,7 +89,7 @@ type copyRange struct {
 
 func (in contentInput) suggestedCopy() copyRange {
 	target := in.copyTarget()
-	if in.Detail == "brief" || shortWorkflow.MatchString(in.Prompt) {
+	if in.Detail == detailBrief || shortWorkflow.MatchString(in.Prompt) {
 		return copyRange{High: target}
 	}
 	r := copyRange{Low: target * 8 / 10, High: target * 12 / 10}
@@ -99,63 +128,76 @@ type contentItem struct {
 
 var relationships = []string{"independent", "ordered", "progression", "paired", "parts", "cycle", "timeline"}
 
-var sectionKinds = []string{"definition", "list", "icon_grid", "process", "comparison"}
+var sectionKinds = []string{"definition", sectionList, "icon_grid", sectionProcess, sectionComparison}
 
 // Constrain only explicit counts of top-level groups, never counts of steps or examples.
 var exactSections = regexp.MustCompile(`(?i)(?:^|[[:space:]])(?:đúng|chính xác|exactly)\s+([1-9]|10)\s+(?:nhóm|phần|sections?|groups?)(?:[[:space:],.:!?]|$)`)
 
 func editorialSchema(in contentInput) map[string]any {
 	type schema = map[string]any
-	str := schema{"type": "string"}
+	const textType = "string"
+	str := schema{schemaType: textType}
+	describedText := func(hint string) schema { return schema{schemaType: textType, schemaDescription: hint} }
+	choice := func(values []string) schema { return schema{schemaType: textType, schemaEnum: values} }
 	object := func(fields schema) schema {
 		keys := make([]string, 0, len(fields))
 		for k := range fields {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		return schema{"type": "object", "properties": fields, "required": keys}
+		return schema{schemaType: "object", schemaProperties: fields, schemaRequired: keys}
 	}
-	array := func(item schema) schema { return schema{"type": "array", "items": item} }
+	array := func(item schema) schema { return schema{schemaType: "array", schemaItems: item} }
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
-		"label":       schema{"type": "string", "description": "A concrete self-contained idea. Preserve required values and units."},
-		"description": schema{"type": "string", "description": "Explain how, why or with which concrete result. Keep named examples, units and conditions. Omit only when the label is self-explanatory."},
-		"quote":       str, "origin": schema{"type": "string", "enum": []string{"source", "user", "ai"}},
+		fieldLabel:    describedText("A concrete self-contained idea. Preserve required values and units."),
+		"description": describedText("Explain how, why or with which concrete result. Keep named examples, units and conditions. Omit only when the label is self-explanatory."),
+		fieldQuote:    str, fieldOrigin: choice([]string{originSource, originUser, "ai"}),
 	})
 	// JSON may omit an explanation. Go still serializes a string for the Studio editor.
-	item["required"] = []string{"label", "origin", "quote"}
+	item[schemaRequired] = []string{fieldLabel, fieldOrigin, fieldQuote}
 	taxonomy := func(key string) schema {
-		return schema{"type": "string", "enum": strings.Fields(designplanner.Vocabulary[key])}
+		return choice(strings.Fields(designplanner.Vocabulary[key]))
 	}
 	section := object(schema{
-		"relationship": schema{"type": "string", "enum": relationships, "description": "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
-		"priority":     schema{"type": "string", "enum": []string{"high", "medium", "low"}}, "heading": schema{"type": "string", "description": "Short distinct criterion, stage, period or topic. Avoid repeated synonyms."}, "kind": schema{"type": "string", "enum": []string{"definition", "list", "process", "comparison"}}, "items": array(item)})
+		"relationship": schema{schemaType: textType, schemaEnum: relationships, schemaDescription: "Relation WITHIN the group only. Default independent. Use progression only for increasing levels, ordered for steps, paired for corresponding attributes, parts for components. Do not repeat the global relation by default."},
+		"priority":     choice([]string{"high", "medium", "low"}),
+		"heading":      describedText("Short distinct criterion, stage, period or topic. Avoid repeated synonyms."),
+		"kind":         choice([]string{"definition", sectionList, sectionProcess, sectionComparison}),
+		schemaItems:    array(item),
+	})
 	sections := array(section)
-	sections["description"] = "At most 10 groups."
+	sections[schemaDescription] = "At most 10 groups."
 
 	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
 		// Generate the label before its optional elaboration.
-		item["propertyOrdering"] = []string{"label", "origin", "quote", "description"}
+		item["propertyOrdering"] = []string{fieldLabel, fieldOrigin, fieldQuote, "description"}
 	}
 	if groups > 0 {
 		sections["minItems"], sections["maxItems"] = groups, groups
-		items := section["properties"].(schema)["items"].(schema)
+		items := section[schemaProperties].(schema)[schemaItems].(schema)
 		if perGroup > 0 {
 			items["minItems"], items["maxItems"] = perGroup, perGroup
 		}
 	}
-	fields := item["properties"].(schema)
+	fields := item[schemaProperties].(schema)
 	if in.Source == "" {
-		fields["origin"].(schema)["enum"] = []string{"ai", "user"}
-		fields["quote"] = schema{"type": "string", "description": "Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated."}
+		fields[fieldOrigin].(schema)[schemaEnum] = []string{"ai", originUser}
+		fields[fieldQuote] = describedText("Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated.")
 	} else if in.SourceOnly {
-		fields["origin"].(schema)["enum"] = []string{"source"}
+		fields[fieldOrigin].(schema)[schemaEnum] = []string{originSource}
 	}
 	result := object(schema{
-		"structure": taxonomy("structure"), "domain": taxonomy("domain"), "reader": taxonomy("audience"), "purpose": taxonomy("purpose"),
-		"title": schema{"type": "string", "description": "Short subject title without a slogan or question."}, "subtitle": schema{"type": "string", "description": "One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."}, "goal": schema{"type": "string", "description": "The reader outcome in one sentence."}, "audience": str, "sections": sections, "missing": array(str)})
-	result["propertyOrdering"] = []string{"title", "audience", "goal", "structure", "subtitle", "sections", "missing", "domain", "reader", "purpose"}
+		"structure": taxonomy("structure"), "domain": taxonomy("domain"), "reader": taxonomy(fieldAudience), "purpose": taxonomy("purpose"),
+		fieldTitle:    describedText("Short subject title without a slogan or question."),
+		"subtitle":    describedText("One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."),
+		fieldGoal:     describedText("The reader outcome in one sentence."),
+		fieldAudience: str,
+		fieldSections: sections,
+		"missing":     array(str),
+	})
+	result["propertyOrdering"] = []string{fieldTitle, fieldAudience, fieldGoal, "structure", "subtitle", fieldSections, "missing", "domain", "reader", "purpose"}
 	return result
 }
 
@@ -164,8 +206,8 @@ func fits(s string, n int) bool {
 }
 
 func (in contentInput) valid() bool {
-	return fits(in.Audience, 240) && fits(in.Goal, 400) && slices.Contains([]string{"", "brief", "standard", "detailed"}, in.Detail) &&
-		slices.Contains([]string{"", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2.35:1"}, in.Aspect) &&
+	return fits(in.Audience, 240) && fits(in.Goal, 400) && slices.Contains([]string{"", detailBrief, "standard", "detailed"}, in.Detail) &&
+		slices.Contains([]string{"", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", aspectTwoThree, aspectCinema}, in.Aspect) &&
 		(in.Source == "" || promptpipeline.ValidSource(in.Source)) &&
 		(in.Prompt == "" || promptpipeline.ValidSource(in.Prompt)) &&
 		(in.Language == "vi" || in.Language == "en") &&
@@ -174,12 +216,12 @@ func (in contentInput) valid() bool {
 }
 
 func (d contentDraft) valid(in contentInput, final bool) bool {
-	printable := func(s string, n int) bool { return fits(s, n) && (!in.SourceOnly || strings.Contains(in.Source, s)) }
+
 	if d.Intent != nil && !d.Intent.Valid() {
 		return false
 	}
 	if d.Sections == nil || d.Missing == nil || len(d.Sections) > 10 || len(d.Missing) > 12 ||
-		final && strings.TrimSpace(d.Title) == "" || !printable(d.Title, 160) || !printable(d.Subtitle, 240) ||
+		final && strings.TrimSpace(d.Title) == "" || !in.printable(d.Title, 160) || !in.printable(d.Subtitle, 240) ||
 		!fits(d.Hero, 600) || !fits(d.Goal, 400) || !fits(d.Audience, 240) {
 		return false
 	}
@@ -197,38 +239,49 @@ func (d contentDraft) valid(in contentInput, final bool) bool {
 			return false
 		}
 		count += len(s.Items)
-		if count > 48 || s.Items == nil || !slices.Contains(sectionKinds, s.Kind) || !fits(s.Visual, 400) || !printable(s.Heading, 120) {
+		if count > 48 || s.Items == nil || !slices.Contains(sectionKinds, s.Kind) || !fits(s.Visual, 400) || !in.printable(s.Heading, 120) {
 			return false
 		}
 		for _, i := range s.Items {
-			if !printable(i.Label, 160) || !printable(i.Description, 320) || !fits(i.Quote, 1000) || final && !s.Excluded && !i.Excluded && strings.TrimSpace(i.Label) == "" {
-				return false
-			}
-			if !final && i.Label == "" && i.Description == "" && i.Quote == "" && i.Origin == "source" {
-				continue
-			}
-			if in.SourceOnly && (i.Origin != "source" || !strings.Contains(i.Quote, i.Label) || !strings.Contains(i.Quote, i.Description)) {
-				return false
-			}
-			switch i.Origin {
-			case "source":
-				if strings.TrimSpace(i.Quote) == "" || !strings.Contains(in.Source, i.Quote) {
-					return false
-				}
-			case "user":
-				if i.Quote != "" && !strings.Contains(in.Prompt, i.Quote) {
-					return false
-				}
-			case "ai":
-				if i.Quote != "" {
-					return false
-				}
-			default:
+			if !i.valid(in, final, s.Excluded) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+func (i contentItem) valid(in contentInput, final, sectionExcluded bool) bool {
+	if !in.printable(i.Label, 160) || !in.printable(i.Description, 320) || !fits(i.Quote, 1000) || final && !sectionExcluded && !i.Excluded && strings.TrimSpace(i.Label) == "" {
+		return false
+	}
+	if !final && i.Label == "" && i.Description == "" && i.Quote == "" && i.Origin == originSource {
+		return true
+	}
+	if in.SourceOnly && (i.Origin != originSource || !strings.Contains(i.Quote, i.Label) || !strings.Contains(i.Quote, i.Description)) {
+		return false
+	}
+	switch i.Origin {
+	case originSource:
+		if strings.TrimSpace(i.Quote) == "" || !strings.Contains(in.Source, i.Quote) {
+			return false
+		}
+	case originUser:
+		if i.Quote != "" && !strings.Contains(in.Prompt, i.Quote) {
+			return false
+		}
+	case "ai":
+		if i.Quote != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func (in contentInput) printable(s string, n int) bool {
+	return fits(s, n) && (!in.SourceOnly || strings.Contains(in.Source, s))
 }
 
 func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (contentDraft, error) {
@@ -245,12 +298,13 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 func (g *GeminiEnhancer) requestEditorialJSON(ctx context.Context, in contentInput, system string, schema map[string]any) (string, error) {
 	// Send editorial inputs only. Canvas dimensions stay local.
 	input, err := json.Marshal(map[string]any{
-		"audience": in.Audience, "goal": in.Goal, "prompt": in.Prompt, "source": in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
+		fieldAudience: in.Audience, fieldGoal: in.Goal, fieldPrompt: in.Prompt, fieldSource: in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
 	})
 	if err != nil {
 		return "", err
 	}
-	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": schema, "maxOutputTokens": 8192}
+	config := jsonResponseConfig(8192)
+	config["responseJsonSchema"] = schema
 	if strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
@@ -306,9 +360,9 @@ func (in contentInput) applyBrief(d *contentDraft) {
 
 // Local providers use input excerpts so the review path works without Gemini.
 func mockContent(in contentInput) contentDraft {
-	text, origin := in.Prompt, "user"
+	text, origin := in.Prompt, originUser
 	if in.Source != "" {
-		text, origin = in.Source, "source"
+		text, origin = in.Source, originSource
 	}
 	items := []contentItem{}
 	for _, word := range strings.Fields(text) {
@@ -319,5 +373,5 @@ func mockContent(in contentInput) contentDraft {
 		items = append(items, contentItem{Label: label, Origin: origin, Quote: label})
 	}
 	title := string([]rune(text)[:min(80, utf8.RuneCountInString(text))])
-	return contentDraft{Audience: in.Audience, Goal: in.Goal, Title: title, Sections: []contentSection{{Kind: "list", Items: items}}, Missing: []string{}}
+	return contentDraft{Audience: in.Audience, Goal: in.Goal, Title: title, Sections: []contentSection{{Kind: sectionList, Items: items}}, Missing: []string{}}
 }

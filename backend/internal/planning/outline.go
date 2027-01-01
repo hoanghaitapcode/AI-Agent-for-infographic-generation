@@ -16,6 +16,13 @@ import (
 )
 
 const (
+	priorityRequired = "required"
+	severityWarning  = "warning"
+	originUser       = "user"
+	originSource     = "source"
+)
+
+const (
 	OutlinePromptVersion = "s4-outline-v1"
 	OutlineSchemaVersion = "s4-outline-v1"
 	maxOutlineOutput     = 256 << 10
@@ -23,6 +30,9 @@ const (
 	outlineOutputTokens  = 8192
 	outlineCallTimeout   = 60 * time.Second
 	outlineJobTimeout    = 130 * time.Second
+	maxOutlinePages      = 5
+	maxOutlineHeading    = 300
+	maxSectionText       = 1000
 	MaxCopyPerPage       = 1200
 	MaxSectionsTotal     = 30
 )
@@ -151,7 +161,7 @@ func RecommendPageCount(analysis Analysis, desiredRaw json.RawMessage) (target i
 	// Auto mode: total code points of required units divided by 1,000, rounded up, bounded 1–5.
 	totalRequiredCodePoints := 0
 	for _, u := range analysis.Units {
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			totalRequiredCodePoints += utf8.RuneCountInString(u.Text)
 		}
 	}
@@ -168,7 +178,7 @@ func RecommendPageCount(analysis Analysis, desiredRaw json.RawMessage) (target i
 func requiredUnitsTotalCodePoints(analysis Analysis) int {
 	total := 0
 	for _, u := range analysis.Units {
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			total += utf8.RuneCountInString(u.Text)
 		}
 	}
@@ -184,31 +194,20 @@ func computeOutlineContentHash(pages []OutlinePage) string {
 // GenerateOutline coordinates calls to the OutlineProvider with validation and repair.
 func GenerateOutline(ctx context.Context, provider OutlineProvider, input OutlineInput, beforeCall func(context.Context, int) error) (OutlineContent, ProviderMetadata, []Issue, error) {
 	if provider == nil {
-		return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{Code: "provider_unavailable", Message: "The outline provider is unavailable.", Retryable: true}
+		return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{Code: codeProviderUnavailable, Message: "The outline provider is unavailable.", Retryable: true}
 	}
 	ctx, stop := context.WithTimeout(ctx, outlineJobTimeout)
 	defer stop()
 
 	targetPages, isAuto := RecommendPageCount(input.Analysis, input.DesiredPageCount)
 
-	// Pre-dispatch budget & constraint checks
-	reqCopy := requiredUnitsTotalCodePoints(input.Analysis)
 	if !isAuto {
-		// S4-05-T03: User asked for specific pages, but required copy exceeds the total page budget.
-		if reqCopy > targetPages*MaxCopyPerPage {
-			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
-				Code:      "constraint_unsatisfied",
-				Message:   fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
-				Retryable: false,
-			}
+		reqCopy := requiredUnitsTotalCodePoints(input.Analysis)
+		if err := checkOutlineBudget(targetPages, reqCopy); err != nil {
+			return OutlineContent{}, ProviderMetadata{}, nil, err
 		}
-		// S4-05-T04: User asked for 5 pages, but source has too little content (e.g. 1-2 units, or total content < 200 code points).
-		if targetPages == 5 && (len(input.Analysis.Units) < 3 || (len(input.Analysis.Units) < 5 && reqCopy < 200)) {
-			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
-				Code:      "constraint_unsatisfied",
-				Message:   "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
-				Retryable: false,
-			}
+		if err := checkOutlineDensity(targetPages, len(input.Analysis.Units), reqCopy); err != nil {
+			return OutlineContent{}, ProviderMetadata{}, nil, err
 		}
 	}
 
@@ -232,7 +231,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 	}
 
 	request := OutlineRequest{
-		Input: input, Stage: "outline", SchemaVersion: OutlineSchemaVersion,
+		Input: input, Stage: stageOutline, SchemaVersion: OutlineSchemaVersion,
 		PromptVersion: OutlinePromptVersion, TargetPages: targetPages, IsAuto: isAuto,
 		data: string(payloadData),
 	}
@@ -244,7 +243,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		if len(request.data)+len(request.instruction())+outlineOutputTokens+128 > contextLimit {
-			return OutlineContent{}, metadata, nil, &OutlineError{Code: "context_limit_exceeded", Message: "Context limit exceeded."}
+			return OutlineContent{}, metadata, nil, &OutlineError{Code: codeContextLimitExceeded, Message: "Context limit exceeded."}
 		}
 		if err := ctx.Err(); err != nil {
 			return OutlineContent{}, metadata, nil, err
@@ -263,7 +262,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 			return OutlineContent{}, metadata, nil, err
 		}
 		if callErr != nil {
-			return OutlineContent{}, metadata, nil, &OutlineError{Code: "provider_outcome_unknown", Message: "The outline provider timed out."}
+			return OutlineContent{}, metadata, nil, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "The outline provider timed out."}
 		}
 		metadata.Calls = attempt
 		metadata.Model = result.Model
@@ -278,7 +277,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 			if errors.As(err, &failure) {
 				return OutlineContent{}, metadata, nil, failure
 			}
-			return OutlineContent{}, metadata, nil, &OutlineError{Code: "provider_outcome_unknown", Message: "Provider call failed."}
+			return OutlineContent{}, metadata, nil, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "Provider call failed."}
 		default:
 			candidate, validationIssues := validateOutlineOutput(input, targetPages, isAuto, result.Raw)
 			if len(validationIssues) == 0 {
@@ -289,9 +288,31 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 		}
 	}
 	return OutlineContent{}, metadata, nil, &OutlineError{
-		Code:    "invalid_model_output",
+		Code:    codeInvalidModelOutput,
 		Message: "The outline candidate failed structural or coverage validation after repair: " + strings.Join(request.RepairIssues, "; "),
 	}
+}
+
+func checkOutlineBudget(targetPages, reqCopy int) error {
+	if reqCopy > targetPages*MaxCopyPerPage {
+		return &OutlineError{
+			Code:      codeConstraintUnsatisfied,
+			Message:   fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
+			Retryable: false,
+		}
+	}
+	return nil
+}
+
+func checkOutlineDensity(targetPages, unitCount, reqCopy int) error {
+	if targetPages == maxOutlinePages && (unitCount < 3 || (unitCount < 5 && reqCopy < 200)) {
+		return &OutlineError{
+			Code:      codeConstraintUnsatisfied,
+			Message:   "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
+			Retryable: false,
+		}
+	}
+	return nil
 }
 
 const outlineInstruction = `
@@ -344,30 +365,13 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 
 	// 1. Page count
 	numPages := len(candidate.Pages)
-	if numPages < 1 || numPages > 5 {
+	if numPages < 1 || numPages > maxOutlinePages {
 		issues = append(issues, fmt.Sprintf("Page count must be 1–5, got %d", numPages))
 	} else if !isAuto && numPages != targetPages {
 		issues = append(issues, fmt.Sprintf("Exact page count of %d required, got %d", targetPages, numPages))
 	}
 
-	// Source units lookup
-	allUnits := make(map[string]Unit)
-	requiredUnits := make(map[string]bool)
-	optionalUnits := make(map[string]bool)
-	allFacts := make(map[string]Fact)
-
-	for _, u := range input.Analysis.Units {
-		allUnits[u.ID] = u
-		if u.Priority == "required" {
-			requiredUnits[u.ID] = true
-		} else {
-			optionalUnits[u.ID] = true
-		}
-		for _, f := range u.Facts {
-			allFacts[f.ID] = f
-		}
-	}
-
+	refs := indexOutlineReferences(input.Analysis)
 	// 2. Sections, limits, and IDs
 	pageIDs := make(map[string]bool)
 	sectionIDs := make(map[string]bool)
@@ -379,89 +383,22 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 
 	for pageIdx, page := range candidate.Pages {
 		pID := strings.TrimSpace(page.ID)
-		if pID == "" || !localIDPattern.MatchString(pID) {
-			issues = append(issues, fmt.Sprintf("Page %d has invalid ID %q", pageIdx+1, page.ID))
-		}
-		if pageIDs[pID] {
-			issues = append(issues, fmt.Sprintf("Duplicate page ID %q", pID))
-		}
-		pageIDs[pID] = true
-
 		title := strings.TrimSpace(page.Title)
-		if title == "" {
-			issues = append(issues, fmt.Sprintf("Page %s has an empty title", pID))
-		}
-		if utf8.RuneCountInString(title) > 300 {
-			issues = append(issues, fmt.Sprintf("Page %s title exceeds 300 code points", pID))
-		}
-
-		if len(page.Sections) == 0 {
-			issues = append(issues, fmt.Sprintf("Page %s has no sections", pID))
-		}
-
+		issues = append(issues, outlinePageIssues(page, pageIdx, pageIDs)...)
 		pageCopy := utf8.RuneCountInString(title)
 		var pageContentBuilder strings.Builder
 
 		for secIdx, sec := range page.Sections {
 			totalSections++
-			sID := strings.TrimSpace(sec.ID)
-			if sID == "" || !localIDPattern.MatchString(sID) {
-				issues = append(issues, fmt.Sprintf("Section %d on page %s has invalid ID %q", secIdx+1, pID, sec.ID))
-			}
-			if sectionIDs[sID] {
-				issues = append(issues, fmt.Sprintf("Duplicate section ID %q", sID))
-			}
-			sectionIDs[sID] = true
-
-			heading := strings.TrimSpace(sec.Heading)
-			text := strings.TrimSpace(sec.Text)
-			if heading == "" && text == "" {
-				issues = append(issues, fmt.Sprintf("Section %s has neither heading nor text", sID))
-			}
-			if utf8.RuneCountInString(heading) > 300 {
-				issues = append(issues, fmt.Sprintf("Section %s heading exceeds 300 code points", sID))
-			}
-			if utf8.RuneCountInString(text) > 1000 {
-				issues = append(issues, fmt.Sprintf("Section %s text exceeds 1000 code points", sID))
-			}
+			heading, text := strings.TrimSpace(sec.Heading), strings.TrimSpace(sec.Text)
+			issues = append(issues, outlineSectionIssues(sec, secIdx, pID, sectionIDs)...)
 			pageCopy += utf8.RuneCountInString(heading) + utf8.RuneCountInString(text)
 			pageContentBuilder.WriteString(heading)
 			pageContentBuilder.WriteString(" ")
 			pageContentBuilder.WriteString(text)
 			pageContentBuilder.WriteString(" ")
 
-			// Origin check
-			if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
-				if sec.Origin != "user" {
-					issues = append(issues, fmt.Sprintf("Section %s has no source units/facts; origin must be 'user'", sID))
-				}
-			} else {
-				if sec.Origin != "source" && sec.Origin != "user" {
-					issues = append(issues, fmt.Sprintf("Section %s has invalid origin %q", sID, sec.Origin))
-				}
-			}
-
-			// Unit references
-			combinedSecText := heading + " " + text
-			for _, uID := range sec.UnitIDs {
-				if _, exists := allUnits[uID]; !exists {
-					issues = append(issues, fmt.Sprintf("Section %s references unknown unit %q", sID, uID))
-				} else {
-					unitOccurrences[uID]++
-				}
-			}
-
-			// Preserved facts and literal verification (S4-05-T06)
-			for _, fID := range sec.PreservedFactIDs {
-				fact, exists := allFacts[fID]
-				if !exists {
-					issues = append(issues, fmt.Sprintf("Section %s references unknown fact %q", sID, fID))
-				} else {
-					if !strings.Contains(combinedSecText, fact.Literal) {
-						issues = append(issues, fmt.Sprintf("Section %s references fact %q but does not contain literal %q verbatim", sID, fID, fact.Literal))
-					}
-				}
-			}
+			issues = append(issues, refs.sectionIssues(sec, unitOccurrences)...)
 		}
 
 		if pageCopy > MaxCopyPerPage {
@@ -481,8 +418,220 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 		issues = append(issues, fmt.Sprintf("Total sections (%d) exceeds limit of %d", totalSections, MaxSectionsTotal))
 	}
 
+	issues = append(issues, refs.coverageIssues(candidate, unitOccurrences)...)
+	return candidate, issues
+}
+
+func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (OutlineContent, []Issue) {
+	content := OutlineContent{
+		Pages:           candidate.Pages,
+		RequiredUnitIDs: requiredUnitIDs(input.Analysis),
+		OmittedUnits:    candidate.OmittedUnits,
+		Repetitions:     candidate.Repetitions,
+		Acknowledgments: candidate.Acknowledgments,
+	}
+	if content.OmittedUnits == nil {
+		content.OmittedUnits = []OmittedUnit{}
+	}
+	if content.Repetitions == nil {
+		content.Repetitions = []RepetitionUnit{}
+	}
+	if content.Acknowledgments == nil {
+		content.Acknowledgments = []string{}
+	}
+
+	var issues []Issue
+
+	// Derive issues/warnings for UI
+	// 1. Ambiguities warnings
+	for _, amb := range input.Analysis.Ambiguities {
+		issues = append(issues, Issue{
+			Code:     "ambiguity_present",
+			Message:  amb.Message,
+			Severity: severityWarning,
+			UnitID:   strings.Join(amb.UnitIDs, ","),
+		})
+	}
+
+	// 2. Unmet notes warnings
+	for _, noteIdx := range input.Analysis.UnmetMustKeepNotes {
+		if noteIdx >= 0 && noteIdx < len(input.Brief.MustKeepNotes) {
+			issues = append(issues, Issue{
+				Code:     "unmet_note",
+				Message:  fmt.Sprintf("Yêu cầu cần giữ %q không tìm thấy trong bài viết gốc", input.Brief.MustKeepNotes[noteIdx]),
+				Severity: severityWarning,
+			})
+		}
+	}
+
+	// 3. User origin sections requiring review
+	for _, p := range candidate.Pages {
+		for _, s := range p.Sections {
+			if s.Origin == originUser {
+				issues = append(issues, Issue{
+					Code:      "user_origin_review",
+					Message:   fmt.Sprintf("Mục %q chứa nội dung do AI đề xuất không có trong nguồn gốc (origin=user)", s.ID),
+					Severity:  severityWarning,
+					PageID:    p.ID,
+					SectionID: s.ID,
+				})
+			}
+		}
+	}
+
+	// 4. Omitted optional units notes
+	for _, o := range content.OmittedUnits {
+		issues = append(issues, Issue{
+			Code:     "optional_unit_omitted",
+			Message:  fmt.Sprintf("Ý %s được bỏ qua: %s", o.UnitID, o.Reason),
+			Severity: severityWarning,
+			UnitID:   o.UnitID,
+		})
+	}
+
+	return content, issues
+}
+
+type OutlineContent struct {
+	Pages           []OutlinePage    `json:"pages"`
+	RequiredUnitIDs []string         `json:"requiredUnitIds"`
+	OmittedUnits    []OmittedUnit    `json:"omittedUnits"`
+	Repetitions     []RepetitionUnit `json:"repetitions"`
+	Acknowledgments []string         `json:"acknowledgments"`
+}
+
+func requiredUnitIDs(analysis Analysis) []string {
+	requiredIDs := make([]string, 0)
+	for _, u := range analysis.Units {
+		if u.Priority == priorityRequired {
+			requiredIDs = append(requiredIDs, u.ID)
+		}
+	}
+
+	return requiredIDs
+}
+
+type outlineReferences struct {
+	units              map[string]Unit
+	facts              map[string]Fact
+	required, optional map[string]bool
+}
+
+func indexOutlineReferences(analysis Analysis) outlineReferences {
+	// Source units lookup
+	allUnits := make(map[string]Unit)
+	requiredUnits := make(map[string]bool)
+	optionalUnits := make(map[string]bool)
+	allFacts := make(map[string]Fact)
+
+	for _, u := range analysis.Units {
+		allUnits[u.ID] = u
+		if u.Priority == priorityRequired {
+			requiredUnits[u.ID] = true
+		} else {
+			optionalUnits[u.ID] = true
+		}
+		for _, f := range u.Facts {
+			allFacts[f.ID] = f
+		}
+	}
+
+	return outlineReferences{units: allUnits, facts: allFacts, required: requiredUnits, optional: optionalUnits}
+}
+
+func outlinePageIssues(page OutlinePage, pageIdx int, pageIDs map[string]bool) []string {
+	var issues []string
+	pID := strings.TrimSpace(page.ID)
+	if pID == "" || !localIDPattern.MatchString(pID) {
+		issues = append(issues, fmt.Sprintf("Page %d has invalid ID %q", pageIdx+1, page.ID))
+	}
+	if pageIDs[pID] {
+		issues = append(issues, fmt.Sprintf("Duplicate page ID %q", pID))
+	}
+	pageIDs[pID] = true
+
+	title := strings.TrimSpace(page.Title)
+	if title == "" {
+		issues = append(issues, fmt.Sprintf("Page %s has an empty title", pID))
+	}
+	if utf8.RuneCountInString(title) > maxOutlineHeading {
+		issues = append(issues, fmt.Sprintf("Page %s title exceeds 300 code points", pID))
+	}
+
+	if len(page.Sections) == 0 {
+		issues = append(issues, fmt.Sprintf("Page %s has no sections", pID))
+	}
+
+	return issues
+}
+
+func outlineSectionIssues(sec OutlineSection, secIdx int, pID string, sectionIDs map[string]bool) []string {
+	var issues []string
+	sID := strings.TrimSpace(sec.ID)
+	if sID == "" || !localIDPattern.MatchString(sID) {
+		issues = append(issues, fmt.Sprintf("Section %d on page %s has invalid ID %q", secIdx+1, pID, sec.ID))
+	}
+	if sectionIDs[sID] {
+		issues = append(issues, fmt.Sprintf("Duplicate section ID %q", sID))
+	}
+	sectionIDs[sID] = true
+
+	heading := strings.TrimSpace(sec.Heading)
+	text := strings.TrimSpace(sec.Text)
+	if heading == "" && text == "" {
+		issues = append(issues, fmt.Sprintf("Section %s has neither heading nor text", sID))
+	}
+	if utf8.RuneCountInString(heading) > maxOutlineHeading {
+		issues = append(issues, fmt.Sprintf("Section %s heading exceeds 300 code points", sID))
+	}
+	if utf8.RuneCountInString(text) > maxSectionText {
+		issues = append(issues, fmt.Sprintf("Section %s text exceeds 1000 code points", sID))
+	}
+	return issues
+}
+
+func (refs outlineReferences) sectionIssues(sec OutlineSection, unitOccurrences map[string]int) []string {
+	var issues []string
+	sID := strings.TrimSpace(sec.ID)
+	heading, text := strings.TrimSpace(sec.Heading), strings.TrimSpace(sec.Text)
+	// Origin check
+	if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
+		if sec.Origin != originUser {
+			issues = append(issues, fmt.Sprintf("Section %s has no source units/facts; origin must be 'user'", sID))
+		}
+	} else {
+		if sec.Origin != originSource && sec.Origin != originUser {
+			issues = append(issues, fmt.Sprintf("Section %s has invalid origin %q", sID, sec.Origin))
+		}
+	}
+
+	// Unit references
+	combinedSecText := heading + " " + text
+	for _, uID := range sec.UnitIDs {
+		if _, exists := refs.units[uID]; !exists {
+			issues = append(issues, fmt.Sprintf("Section %s references unknown unit %q", sID, uID))
+		} else {
+			unitOccurrences[uID]++
+		}
+	}
+
+	// Preserved facts and literal verification (S4-05-T06)
+	for _, fID := range sec.PreservedFactIDs {
+		fact, exists := refs.facts[fID]
+		if !exists {
+			issues = append(issues, fmt.Sprintf("Section %s references unknown fact %q", sID, fID))
+		} else {
+			if !strings.Contains(combinedSecText, fact.Literal) {
+				issues = append(issues, fmt.Sprintf("Section %s references fact %q but does not contain literal %q verbatim", sID, fID, fact.Literal))
+			}
+		}
+	}
+	return issues
+}
+func (refs outlineReferences) coverageIssues(candidate OutlineCandidate, unitOccurrences map[string]int) []string {
+	var issues []string
 	// 3. Required units coverage (S4-05-T05)
-	for reqID := range requiredUnits {
+	for reqID := range refs.required {
 		if unitOccurrences[reqID] == 0 {
 			issues = append(issues, fmt.Sprintf("Required unit %q is not covered in any section", reqID))
 		}
@@ -491,10 +640,10 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 	// 4. Omitted units validation
 	omittedMap := make(map[string]string)
 	for _, omitted := range candidate.OmittedUnits {
-		if requiredUnits[omitted.UnitID] {
+		if refs.required[omitted.UnitID] {
 			issues = append(issues, fmt.Sprintf("Required unit %q cannot be omitted", omitted.UnitID))
 		}
-		if _, exists := allUnits[omitted.UnitID]; !exists {
+		if _, exists := refs.units[omitted.UnitID]; !exists {
 			issues = append(issues, fmt.Sprintf("Omitted unit %q does not exist in analysis", omitted.UnitID))
 		}
 		if strings.TrimSpace(omitted.Reason) == "" {
@@ -504,7 +653,7 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 	}
 
 	// Any optional unit not covered MUST be in omittedUnits
-	for optID := range optionalUnits {
+	for optID := range refs.optional {
 		if unitOccurrences[optID] == 0 {
 			if _, inOmitted := omittedMap[optID]; !inOmitted {
 				issues = append(issues, fmt.Sprintf("Optional unit %q is omitted from sections but not declared in omittedUnits", optID))
@@ -528,90 +677,5 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 		}
 	}
 
-	return candidate, issues
-}
-
-func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (OutlineContent, []Issue) {
-	requiredIDs := make([]string, 0)
-	for _, u := range input.Analysis.Units {
-		if u.Priority == "required" {
-			requiredIDs = append(requiredIDs, u.ID)
-		}
-	}
-
-	content := OutlineContent{
-		Pages:           candidate.Pages,
-		RequiredUnitIDs: requiredIDs,
-		OmittedUnits:    candidate.OmittedUnits,
-		Repetitions:     candidate.Repetitions,
-		Acknowledgments: candidate.Acknowledgments,
-	}
-	if content.OmittedUnits == nil {
-		content.OmittedUnits = []OmittedUnit{}
-	}
-	if content.Repetitions == nil {
-		content.Repetitions = []RepetitionUnit{}
-	}
-	if content.Acknowledgments == nil {
-		content.Acknowledgments = []string{}
-	}
-
-	var issues []Issue
-
-	// Derive issues/warnings for UI
-	// 1. Ambiguities warnings
-	for _, amb := range input.Analysis.Ambiguities {
-		issues = append(issues, Issue{
-			Code:     "ambiguity_present",
-			Message:  amb.Message,
-			Severity: "warning",
-			UnitID:   strings.Join(amb.UnitIDs, ","),
-		})
-	}
-
-	// 2. Unmet notes warnings
-	for _, noteIdx := range input.Analysis.UnmetMustKeepNotes {
-		if noteIdx >= 0 && noteIdx < len(input.Brief.MustKeepNotes) {
-			issues = append(issues, Issue{
-				Code:     "unmet_note",
-				Message:  fmt.Sprintf("Yêu cầu cần giữ %q không tìm thấy trong bài viết gốc", input.Brief.MustKeepNotes[noteIdx]),
-				Severity: "warning",
-			})
-		}
-	}
-
-	// 3. User origin sections requiring review
-	for _, p := range candidate.Pages {
-		for _, s := range p.Sections {
-			if s.Origin == "user" {
-				issues = append(issues, Issue{
-					Code:      "user_origin_review",
-					Message:   fmt.Sprintf("Mục %q chứa nội dung do AI đề xuất không có trong nguồn gốc (origin=user)", s.ID),
-					Severity:  "warning",
-					PageID:    p.ID,
-					SectionID: s.ID,
-				})
-			}
-		}
-	}
-
-	// 4. Omitted optional units notes
-	for _, o := range content.OmittedUnits {
-		issues = append(issues, Issue{
-			Code:     "optional_unit_omitted",
-			Message:  fmt.Sprintf("Ý %s được bỏ qua: %s", o.UnitID, o.Reason),
-			Severity: "warning",
-			UnitID:   o.UnitID,
-		})
-	}
-
-	return content, issues
-}
-
-type OutlineContent struct {
-	Pages           []OutlinePage    `json:"pages"`
-	RequiredUnitIDs []string         `json:"requiredUnitIds"`
-	OmittedUnits    []OmittedUnit    `json:"omittedUnits"`
-	Repetitions     []RepetitionUnit `json:"repetitions"`
-	Acknowledgments []string         `json:"acknowledgments"`
+	return issues
 }

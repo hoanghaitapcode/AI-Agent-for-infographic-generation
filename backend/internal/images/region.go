@@ -14,6 +14,18 @@ import (
 	"infocraft.local/api/internal/images/imagebilling"
 )
 
+const (
+	regionRectangle = "rectangle"
+	regionFreehand  = "freehand"
+)
+
+const (
+	regionCoordinateScale = 10_000
+	minFreehandPoints     = 3
+	maxFreehandPoints     = 512
+	maxAdditionalRegions  = 7
+)
+
 // Coordinates are ten-thousandths of the displayed source, independent of zoom.
 type RegionPoint struct {
 	X int `json:"x"`
@@ -35,10 +47,11 @@ func (r *EditRegion) valid() bool {
 	if r == nil {
 		return true
 	}
-	if !(0 <= r.Left && r.Left < r.Right && r.Right <= 10000 && 0 <= r.Top && r.Top < r.Bottom && r.Bottom <= 10000) {
+	if !(0 <= r.Left && r.Left < r.Right && r.Right <= regionCoordinateScale &&
+		0 <= r.Top && r.Top < r.Bottom && r.Bottom <= regionCoordinateScale) {
 		return false
 	}
-	if !r.validComposition() || len(r.Additional) > 7 {
+	if !r.validComposition() || len(r.Additional) > maxAdditionalRegions {
 		return false
 	}
 	for _, part := range r.Additional {
@@ -47,13 +60,13 @@ func (r *EditRegion) valid() bool {
 		}
 	}
 	switch r.Shape {
-	case "", "rectangle", "square", "circle", "ellipse":
+	case "", regionRectangle, "square", "circle", "ellipse":
 		return len(r.Points) == 0
-	case "freehand":
-		if len(r.Points) < 3 || len(r.Points) > 512 {
+	case regionFreehand:
+		if len(r.Points) < minFreehandPoints || len(r.Points) > maxFreehandPoints {
 			return false
 		}
-		left, top, right, bottom := 10000, 10000, 0, 0
+		left, top, right, bottom := regionCoordinateScale, regionCoordinateScale, 0, 0
 		for _, p := range r.Points {
 			if p.X < r.Left || p.X > r.Right || p.Y < r.Top || p.Y > r.Bottom {
 				return false
@@ -66,25 +79,29 @@ func (r *EditRegion) valid() bool {
 }
 
 func (r EditRegion) pixels(w, h int) image.Rectangle {
-	return image.Rect(r.Left*w/10000, r.Top*h/10000, (r.Right*w+9999)/10000, (r.Bottom*h+9999)/10000)
+	const roundUp = regionCoordinateScale - 1
+	return image.Rect(
+		r.Left*w/regionCoordinateScale, r.Top*h/regionCoordinateScale,
+		(r.Right*w+roundUp)/regionCoordinateScale, (r.Bottom*h+roundUp)/regionCoordinateScale,
+	)
 }
 
 // Rasterize at source resolution. The even-odd rule also handles a lasso
 // crossing itself, matching the SVG overlay. Only pixel centers inside count.
 func (r EditRegion) stencil(bounds, target image.Rectangle) (*image.Alpha, bool) {
-	if r.Shape == "" || r.Shape == "rectangle" || r.Shape == "square" {
+	if r.Shape == "" || r.Shape == regionRectangle || r.Shape == "square" {
 		return nil, true
 	}
 	mask := image.NewAlpha(target)
 	anyPixel := false
 	crossings := make([]float64, 0, len(r.Points))
-	w, h := float64(bounds.Dx())/10000, float64(bounds.Dy())/10000
+	w, h := float64(bounds.Dx())/regionCoordinateScale, float64(bounds.Dy())/regionCoordinateScale
 	cx, cy := float64(r.Left+r.Right)*w/2, float64(r.Top+r.Bottom)*h/2
 	rx, ry := float64(r.Right-r.Left)*w/2, float64(r.Bottom-r.Top)*h/2
 	for y := target.Min.Y; y < target.Max.Y; y++ {
 		py := float64(y) + 0.5
 		crossings = crossings[:0]
-		if r.Shape == "freehand" {
+		if r.Shape == regionFreehand {
 			a := r.Points[len(r.Points)-1]
 			for _, b := range r.Points {
 				ay, by := float64(a.Y)*h, float64(b.Y)*h
@@ -194,16 +211,18 @@ func (p regionPlan) prompt(bounds image.Rectangle, prompt string) string {
 		box := p.project(region.pixels(bounds.Dx(), bounds.Dy()))
 		shape := region.Shape
 		if shape == "" {
-			shape = "rectangle"
+			shape = regionRectangle
 		}
-		if shape == "freehand" {
+		if shape == regionFreehand {
 			var outline strings.Builder
 			outline.WriteString("freehand area with approximate outline")
 			for i, p := range region.Points {
 				if i%((len(region.Points)+31)/32) != 0 {
 					continue
 				}
-				fmt.Fprintf(&outline, " (%d,%d)", (p.X*bounds.Dx()/10000-window.Min.X)*frame.Dx()/window.Dx(), (p.Y*bounds.Dy()/10000-window.Min.Y)*frame.Dy()/window.Dy())
+				x := p.X*bounds.Dx()/regionCoordinateScale - window.Min.X
+				y := p.Y*bounds.Dy()/regionCoordinateScale - window.Min.Y
+				fmt.Fprintf(&outline, " (%d,%d)", x*frame.Dx()/window.Dx(), y*frame.Dy()/window.Dy())
 			}
 			shape = outline.String()
 		}
@@ -219,7 +238,7 @@ func (p regionPlan) prompt(bounds image.Rectangle, prompt string) string {
 
 func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateRequest, source *ValidatedImage,
 	send func(GenerateRequest, []byte, string) (ImageResult, error)) (ImageResult, error) {
-	invalid := safeBYOKFailure("invalid_source_image")
+	invalid := safeBYOKFailure(CodeInvalidSourceImage)
 	if !job.Region.valid() {
 		return ImageResult{}, invalid
 	}
@@ -228,16 +247,17 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 		return ImageResult{}, invalid
 	}
 	bounds := original.Bounds()
-	plan := job.Region.plan(bounds)
+	edit := job.planEdit(bounds, req)
+	plan := edit.geometry
 	target, window, frame := plan.target, plan.window, plan.frame
 	stencil, ok := combinedStencil(plan.regions, bounds, target)
 	if !ok {
 		return ImageResult{}, invalid
 	}
-	if job.paid != nil && req.Size != plan.size {
+	if job.paid != nil && req.Size != edit.size {
 		return ImageResult{}, &ClassifiedError{Code: "quote_mismatch", Message: "Edit dimensions changed."}
 	}
-	req.Size = plan.size
+	req.Size, req.Prompt = edit.size, edit.prompt
 	input, mime := source.Bytes, source.MIME
 	if c := job.Region.Composition; c != nil && req.ResumeEditID == "" {
 		req.EditReferences, err = w.loadReferences(ctx, job.ProjectID, c.AssetIDs)
@@ -254,12 +274,9 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 		if png.Encode(&buf, crop) != nil {
 			return ImageResult{}, invalid
 		}
-		input, mime = buf.Bytes(), "image/png"
+		input, mime = buf.Bytes(), mimePNG
 	}
 	local := plan.project(target)
-	if job.paid == nil {
-		req.Prompt = plan.prompt(bounds, req.Prompt)
-	}
 	if job.billing.Provider == imagebilling.OpenAI {
 		mask := image.NewNRGBA(frame)
 		draw.Draw(mask, frame, image.White, image.Point{}, draw.Src)
@@ -283,7 +300,7 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	if err != nil {
 		return result, err
 	}
-	badOutput := safeBYOKFailure("invalid_image_data")
+	badOutput := safeBYOKFailure(CodeInvalidImageData)
 	if _, err = w.validator.ValidateImage(ctx, result.ImageBytes); err != nil {
 		return result, badOutput
 	}
@@ -296,27 +313,31 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	draw.Draw(out, bounds, original, bounds.Min, draw.Src)
 	draw.CatmullRom.Scale(out.SubImage(target).(*image.NRGBA), window, edited, edited.Bounds(), draw.Src, nil)
 	if stencil != nil {
-		// Restore unselected runs exactly, including any source transparency.
-		for y := target.Min.Y; y < target.Max.Y; y++ {
-			for x := target.Min.X; x < target.Max.X; {
-				if stencil.AlphaAt(x, y).A != 0 {
-					x++
-					continue
-				}
-				start := x
-				for x < target.Max.X && stencil.AlphaAt(x, y).A == 0 {
-					x++
-				}
-				draw.Draw(out, image.Rect(start, y, x, y+1), original, image.Pt(start, y), draw.Src)
-			}
-		}
+		restoreUnselectedPixels(out, original, target, stencil)
 	}
 	var merged bytes.Buffer
 	if png.Encode(&merged, out) != nil {
 		return result, badOutput
 	}
-	result.ImageBytes, result.MIMEType = merged.Bytes(), "image/png"
+	result.ImageBytes, result.MIMEType = merged.Bytes(), mimePNG
 	return result, nil
+}
+
+func restoreUnselectedPixels(out *image.NRGBA, original image.Image, target image.Rectangle, stencil *image.Alpha) {
+	// Restore unselected runs exactly, including any source transparency.
+	for y := target.Min.Y; y < target.Max.Y; y++ {
+		for x := target.Min.X; x < target.Max.X; {
+			if stencil.AlphaAt(x, y).A != 0 {
+				x++
+				continue
+			}
+			start := x
+			for x < target.Max.X && stencil.AlphaAt(x, y).A == 0 {
+				x++
+			}
+			draw.Draw(out, image.Rect(start, y, x, y+1), original, image.Pt(start, y), draw.Src)
+		}
+	}
 }
 
 func referenceSize(width, height int) string {

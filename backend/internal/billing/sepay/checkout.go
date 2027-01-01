@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+const environmentSandbox = "sandbox"
+
 type Config struct {
 	Environment                                    string
 	TopupsEnabled                                  bool
@@ -20,7 +22,7 @@ type Config struct {
 }
 
 func (c Config) Validate() error {
-	if c.Environment != "sandbox" && c.Environment != "production" {
+	if c.Environment != environmentSandbox && c.Environment != "production" {
 		return errors.New("invalid SePay environment")
 	}
 	if c.MinTopupVND <= 0 || c.MinTopupVND > c.MaxTopupVND || c.MaxTopupVND > 1<<53-1 {
@@ -31,7 +33,7 @@ func (c Config) Validate() error {
 		strings.ContainsAny(c.MerchantID, " \r\n\t:,=") || strings.TrimSpace(c.SecretKey) == "" ||
 		strings.TrimSpace(c.IPNSecret) == "" || c.SecretKey == c.IPNSecret ||
 		strings.ContainsAny(c.SecretKey+c.IPNSecret, "\r\n") ||
-		(c.Environment == "sandbox" && strings.HasPrefix(c.SecretKey, "spsk_live_")) ||
+		(c.Environment == environmentSandbox && strings.HasPrefix(c.SecretKey, "spsk_live_")) ||
 		(c.Environment == "production" && strings.HasPrefix(c.SecretKey, "spsk_test_")) {
 		return errors.New("missing or inconsistent SePay credentials")
 	}
@@ -54,7 +56,7 @@ type Form struct {
 }
 
 func (c Config) endpoint(host string) string {
-	if c.Environment == "sandbox" {
+	if c.Environment == environmentSandbox {
 		host += "-sandbox"
 	}
 	return "https://" + host + ".sepay.vn/v1/"
@@ -65,9 +67,9 @@ func (c Config) Checkout(id, invoice, customer string, amount int64) Form {
 	back := strings.TrimSuffix(c.ReturnOrigin, "/") + "/billing/orders/" + id
 	price := strconv.FormatInt(amount, 10)
 	fields := []Field{
-		{"order_amount", price}, {"merchant", c.MerchantID}, {"currency", "VND"},
+		{"order_amount", price}, {"merchant", c.MerchantID}, {"currency", currencyVND},
 		{"operation", "PURCHASE"}, {"order_description", "InfoCraft " + price},
-		{"order_invoice_number", invoice}, {"customer_id", customer}, {"payment_method", "BANK_TRANSFER"},
+		{"order_invoice_number", invoice}, {"customer_id", customer}, {"payment_method", bankTransfer},
 		{"success_url", back}, {"error_url", back}, {"cancel_url", back},
 	}
 	values := make([]string, 0, len(fields))

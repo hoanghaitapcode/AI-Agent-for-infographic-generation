@@ -99,9 +99,9 @@ func (s *Service) controlBatchHandler(w http.ResponseWriter, r *http.Request, sc
 	f.read("pageId", &pageID, true)
 	key := f.uuid("idempotencyKey", false)
 	if f.err == nil {
-		retry := input.Action == "retry_page"
+		retry := input.Action == actionRetryPage
 		switch {
-		case !slices.Contains([]string{"pause", "resume", "retry_page", "abandon"}, input.Action):
+		case !slices.Contains([]string{"pause", "resume", actionRetryPage, "abandon"}, input.Action):
 			f.err = invalidRequest("Unknown batch action.")
 		case retry != (pageID != nil) || (retry && !localIDPattern.MatchString(*pageID)):
 			f.err = invalidRequest("pageId is required for retry_page and must be null otherwise.")

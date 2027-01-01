@@ -95,8 +95,8 @@ func (s *Service) quoteHandler(images, batches Prepare) http.HandlerFunc {
 		delete(fields, "operation")
 		prepare := images
 		switch req.Operation {
-		case "generate", "edit":
-		case "batch":
+		case operationGenerate, operationEdit:
+		case operationBatch:
 			prepare = batches
 		default:
 			invalidPaymentRequest(w)
@@ -108,7 +108,7 @@ func (s *Service) quoteHandler(images, batches Prepare) http.HandlerFunc {
 			return
 		}
 		req.ProjectID = project
-		if _, exists := fields["artifactId"]; exists || req.Operation != "generate" {
+		if _, exists := fields["artifactId"]; exists || req.Operation != operationGenerate {
 			req.ArtifactID, ok = readScope(fields, "artifactId")
 			if !ok {
 				invalidPaymentRequest(w)
@@ -130,18 +130,20 @@ func (s *Service) quoteHandler(images, batches Prepare) http.HandlerFunc {
 		}
 		items, err := prepare(r.Context(), req)
 		if err != nil {
-			if !WriteError(w, err) {
-				paymentUnavailable(w)
-			}
+			writeQuoteError(w, err)
 			return
 		}
 		quote, err := s.Quote(r.Context(), owner.String(), req.ProjectID, req.Operation, items)
 		if err != nil {
-			if !WriteError(w, err) {
-				paymentUnavailable(w)
-			}
+			writeQuoteError(w, err)
 			return
 		}
 		httpapi.JSON(w, 200, quote)
+	}
+}
+
+func writeQuoteError(w http.ResponseWriter, err error) {
+	if !WriteError(w, err) {
+		paymentUnavailable(w)
 	}
 }

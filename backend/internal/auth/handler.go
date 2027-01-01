@@ -11,6 +11,12 @@ import (
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
+const (
+	responseMessage = "message"
+	responseUser    = "user"
+	loginSuccess    = "Login successful"
+)
+
 type RegisterRequest struct {
 	Email       string `json:"email"`
 	Password    string `json:"password"`
@@ -69,8 +75,8 @@ func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 
 	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
 	httpapi.JSON(w, http.StatusCreated, map[string]any{
-		"message": "User registered successfully",
-		"user":    user,
+		responseMessage: "User registered successfully",
+		responseUser:    user,
 	})
 }
 
@@ -114,8 +120,8 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
-		"message": "Login successful",
-		"user":    user,
+		responseMessage: loginSuccess,
+		responseUser:    user,
 	})
 }
 
@@ -124,7 +130,7 @@ func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
 	// Tận dụng verified context khi đã qua RequireAuth middleware, tránh query DB hai lần
 	if user, ok := UserFromContext(r.Context()); ok {
 		httpapi.JSON(w, http.StatusOK, map[string]any{
-			"user": user,
+			responseUser: user,
 		})
 		return
 	}
@@ -154,7 +160,7 @@ func (h *Handler) MeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusOK, map[string]any{
-		"user": user,
+		responseUser: user,
 	})
 }
 
@@ -164,7 +170,7 @@ func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	if rawToken == "" {
 		ClearSessionCookieWithSecure(w, r, h.isSecure(r))
 		httpapi.JSON(w, http.StatusOK, map[string]any{
-			"message": "Logged out successfully",
+			responseMessage: "Logged out successfully",
 		})
 		return
 	}
@@ -180,7 +186,7 @@ func (h *Handler) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 
 	ClearSessionCookieWithSecure(w, r, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
-		"message": "Logged out successfully",
+		responseMessage: "Logged out successfully",
 	})
 }
 
@@ -340,7 +346,7 @@ func (h *Handler) GoogleTokenHandler(w http.ResponseWriter, r *http.Request) {
 
 	SetSessionCookieWithSecure(w, r, rawToken, expiresAt, h.isSecure(r))
 	httpapi.JSON(w, http.StatusOK, map[string]any{
-		"message": "Login successful",
-		"user":    user,
+		responseMessage: loginSuccess,
+		responseUser:    user,
 	})
 }

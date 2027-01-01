@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { psqlConnection } from "./psql-connection.mjs";
 
 const cli = fileURLToPath(new URL("./database.mjs", import.meta.url));
 const requiredTestCount = JSON.parse(readFileSync(new URL("./required-db-tests.json", import.meta.url), "utf8")).length;
@@ -18,6 +19,21 @@ function run(env = {}, args = []) {
     return { ...result, report: JSON.parse(readFileSync(join(dir, "report.json"), "utf8")) };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
+
+test("seed passes the disposable URL to psql with credentials outside the command line", () => {
+  const url = "postgres://fixture%40user:p%40ss%2Bword@127.0.0.1:49999/isolated?sslmode=require&connect_timeout=3";
+  const { args, env } = psqlConnection(url);
+  assert.deepEqual(args, ["--dbname", "postgres://127.0.0.1:49999/isolated?sslmode=require&connect_timeout=3"]);
+  assert.deepEqual(env, { PGUSER: "fixture@user", PGPASSWORD: "p@ss+word" });
+});
+
+test("seed removes query credentials without rewriting TLS or session options", () => {
+  const target = "postgresql://[::1]:49999/isolated?sslmode=verify-full&options=-c%20timezone%3DUTC";
+  const connection = psqlConnection(target + "&user=test&password=a%2Bb%3Dc");
+  assert.deepEqual(connection.args, ["--dbname", target]);
+  assert.deepEqual(connection.env, { PGUSER: "test", PGPASSWORD: "a+b=c" });
+  assert.throws(() => psqlConnection(target + "&sslpassword=secret"), /psql_sslpassword_on_command_line/);
+});
 
 test("R14-T05: missing database is explicitly not_run in optional local mode", () => {
   const result = run();

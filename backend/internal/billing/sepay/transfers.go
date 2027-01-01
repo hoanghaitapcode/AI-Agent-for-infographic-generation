@@ -47,7 +47,7 @@ func TransferCode(code, content string) string {
 }
 
 func (t Transfer) Verify(ctx context.Context, transport http.RoundTripper, token string) Verification {
-	retry := Verification{Status: "retry", Reason: "gateway_unavailable"}
+	retry := Verification{Status: VerificationRetry, Reason: gatewayUnavailable}
 	if strings.TrimSpace(token) == "" {
 		return retry
 	}
@@ -85,9 +85,9 @@ func (t Transfer) Verify(ctx context.Context, transport http.RoundTripper, token
 	if !ValidJSON(data) || json.Unmarshal(data, &result) != nil || result.Status != "success" || result.Data == nil {
 		return v
 	}
-	v.Status, v.Reason = "pending", "pending"
+	v.Status, v.Reason = VerificationPending, "pending"
 	if result.Meta.Pagination.More || result.Meta.Pagination.Total > len(result.Data) {
-		v.Status, v.Reason = "review", "ambiguous_transfer"
+		v.Status, v.Reason = VerificationReview, "ambiguous_transfer"
 		return v
 	}
 	for _, x := range result.Data {
@@ -102,10 +102,10 @@ func (t Transfer) Verify(ctx context.Context, transport http.RoundTripper, token
 		creationMinute := strings.EqualFold(t.Bank, "MBBank") && at.Equal(t.Created.Truncate(time.Minute))
 		if !valid || !money(x.In.String(), t.Amount) || NormalizeAmount(x.Out.String()) != "0" ||
 			err != nil || (at.Before(t.Created.Truncate(time.Second)) && !creationMinute) || !at.Before(t.Expires) || v.TransactionID != "" {
-			v.Status, v.Reason = "review", "ambiguous_transfer"
+			v.Status, v.Reason = VerificationReview, "ambiguous_transfer"
 			return v
 		}
-		v.Status, v.Reason, v.TransactionID = "paid", "transfer_confirmed", id.String()
+		v.Status, v.Reason, v.TransactionID = VerificationPaid, "transfer_confirmed", id.String()
 	}
 	return v
 }
