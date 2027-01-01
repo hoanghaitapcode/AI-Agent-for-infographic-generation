@@ -110,13 +110,8 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		return "", err
 	}
 	if c := design.Contract; c != nil {
-		if c.Selection != selection || content.TextMode != textModeStandard || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
+		if !matchesContract(c, selection, content) {
 			return "", ErrInvalidPromptDesign
-		}
-		for i, block := range c.Blocks {
-			if block.ID != sections[i+1].ID {
-				return "", ErrInvalidPromptDesign
-			}
 		}
 		var rules strings.Builder
 		if err := tmpl.ExecuteTemplate(&rules, "renderRules", promptTemplateData{TextMode: content.TextMode}); err != nil {
@@ -135,6 +130,19 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		return "", err
 	}
 	return strings.TrimSpace(result.String()), nil
+}
+
+func matchesContract(c *designplanner.Contract, selection layouts.Selection, content StructuredContent) bool {
+	sections := content.Sections
+	if c.Selection != selection || content.TextMode != textModeStandard || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
+		return false
+	}
+	for i, block := range c.Blocks {
+		if block.ID != sections[i+1].ID {
+			return false
+		}
+	}
+	return true
 }
 
 func carriesCredential(values ...string) bool {

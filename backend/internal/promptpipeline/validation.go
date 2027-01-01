@@ -102,6 +102,30 @@ func validateContent(in Input, d Design) error {
 		facts[fact] = true
 	}
 
+	if err := validateSections(c, facts); err != nil {
+		return err
+	}
+	retained := numericLiterals(strings.Join(a.PreservedFacts, "\n"))
+	for n := range numericLiterals(source) {
+		if !retained[n] {
+			return ErrInvalidDesign
+		}
+	}
+	originals := numericLiterals(in.Prompt)
+	for n := range retained {
+		if !originals[n] {
+			return ErrInvalidDesign
+		}
+	}
+	for n := range numericLiterals(c.Title) {
+		if !retained[n] {
+			return ErrInvalidDesign
+		}
+	}
+	return nil
+}
+
+func validateSections(c StructuredContent, facts map[string]bool) error {
 	ids, covered := make(map[string]bool), make(map[string]bool)
 	for _, s := range c.Sections {
 		if !sectionID.MatchString(s.ID) || credentialPattern.MatchString(s.ID) || ids[s.ID] || !cleanText(s.Content, 10000) ||
@@ -127,23 +151,6 @@ func validateContent(in Input, d Design) error {
 	}
 	if len(covered) != len(facts) {
 		return ErrInvalidDesign
-	}
-	retained := numericLiterals(strings.Join(a.PreservedFacts, "\n"))
-	for n := range numericLiterals(source) {
-		if !retained[n] {
-			return ErrInvalidDesign
-		}
-	}
-	originals := numericLiterals(in.Prompt)
-	for n := range retained {
-		if !originals[n] {
-			return ErrInvalidDesign
-		}
-	}
-	for n := range numericLiterals(c.Title) {
-		if !retained[n] {
-			return ErrInvalidDesign
-		}
 	}
 	return nil
 }
