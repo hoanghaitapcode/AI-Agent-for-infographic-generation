@@ -7,6 +7,18 @@ import (
 	"infocraft.local/api/internal/layouts"
 )
 
+const (
+	intentAuto          = "auto"
+	intentOverview      = "overview"
+	intentGeneral       = "general"
+	structureComparison = "comparison"
+	structureCycle      = "cycle"
+	structureTimeline   = "timeline"
+	structureSequence   = "sequence"
+	titleOnly           = "title"
+	kindProcess         = "process"
+)
+
 func has(tags, value string) bool {
 	return value != "" && strings.Contains(" "+tags+" ", " "+value+" ")
 }
@@ -37,18 +49,18 @@ func (i Intent) Valid() bool {
 // ContentIntent maps editorial classifications to local defaults. A chosen
 // style or layout remains authoritative in Compose.
 func ContentIntent(structure, domain, reader, purpose string) Intent {
-	i := Intent{Structure: structure, Domain: domain, Audience: reader, Purpose: purpose, Tone: "neutral", Visual: "graphic", Palette: "auto", Hero: "small"}
+	i := Intent{Structure: structure, Domain: domain, Audience: reader, Purpose: purpose, Tone: "neutral", Visual: "graphic", Palette: intentAuto, Hero: heroSmall}
 	if structure == "" {
-		i.Structure = "overview"
+		i.Structure = intentOverview
 	}
 	if domain == "" {
-		i.Domain = "general"
+		i.Domain = intentGeneral
 	}
 	if reader == "" {
-		i.Audience = "general"
+		i.Audience = intentGeneral
 	}
 	if purpose == "" {
-		i.Purpose = "overview"
+		i.Purpose = intentOverview
 	}
 	switch reader {
 	case "children":

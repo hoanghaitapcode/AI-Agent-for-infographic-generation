@@ -42,20 +42,20 @@ var layoutTerms, styleTerms = func() (map[string]fitTerms, map[string]fitTerms) 
 }()
 
 var relatedTerms = map[string][]string{
-	"sequence":        {"workflow", "process", "processes", "steps", "instructions"},
-	"timeline":        {"milestones", "roadmaps", "chronology"},
-	"comparison":      {"contrast", "comparisons", "versus"},
-	"cycle":           {"cycles", "cyclical"},
-	"metrics":         {"dashboard", "statistics", "kpi"},
-	"components":      {"parts", "systems"},
-	"students":        {"student", "lessons", "educational"},
-	"education":       {"educational", "learning", "teaching"},
-	"career_overview": {"career", "careers", "jobs"},
+	structureSequence:   {"workflow", "process", "processes", "steps", "instructions"},
+	structureTimeline:   {"milestones", "roadmaps", "chronology"},
+	structureComparison: {"contrast", "comparisons", "versus"},
+	structureCycle:      {"cycles", "cyclical"},
+	"metrics":           {"dashboard", "statistics", "kpi"},
+	"components":        {relationParts, "systems"},
+	"students":          {"student", "lessons", "educational"},
+	"education":         {"educational", "learning", "teaching"},
+	"career_overview":   {"career", "careers", "jobs"},
 }
 
 func (terms fitTerms) bonus(tags ...string) int {
 	for _, tag := range tags {
-		if tag == "" || tag == "general" {
+		if tag == "" || tag == intentGeneral {
 			continue
 		}
 		if terms[tag] || terms[tag+"s"] {
@@ -99,22 +99,22 @@ func layoutFit(in Input, p Profile, sel layouts.Selection, l layouts.LayoutRule,
 	ordered := has("sequence timeline", p.Structure)
 	for _, g := range in.Groups {
 		// Ordered groups may each contain a list of tasks instead of a process item.
-		if has(l.Kinds, g.Kind) || ordered && p.Count > 1 && l.Shape == "path" {
+		if has(l.Kinds, g.Kind) || ordered && p.Count > 1 && l.Shape == shapePath {
 			matched++
 		}
 	}
 	score := points(exact, 45) + 20*matched/max(1, p.Count) + points(p.Count >= l.Min && p.Count <= l.Max, 15) + points(!portrait(in.Aspect) || !has("columns radial", l.Shape), 8) + points(!in.Hero || l.Hero, 4)
-	if ordered && sel.LayoutID == "linear-progression" {
+	if ordered && sel.LayoutID == layoutLinear {
 		score += 4
 	}
-	if p.Structure == "sequence" && p.Count == 1 && sel.LayoutID != "linear-progression" {
+	if p.Structure == structureSequence && p.Count == 1 && sel.LayoutID != layoutLinear {
 		score -= 15
 	}
 	// A spoke diagram needs an additional cue to communicate time order.
-	if ordered && sel.LayoutID == "hub-spoke" {
+	if ordered && sel.LayoutID == layoutHubSpoke {
 		score -= 12
 	}
-	if p.Structure == "comparison" && sel.LayoutID == "comparison-matrix" && p.Count > 2 {
+	if p.Structure == structureComparison && sel.LayoutID == "comparison-matrix" && p.Count > 2 {
 		score += 5
 	}
 	return min(100, max(0, score+layoutTerms[sel.LayoutID].bonus(p.Structure, in.Intent.Purpose)))
