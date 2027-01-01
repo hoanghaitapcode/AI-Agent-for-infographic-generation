@@ -31,6 +31,8 @@ import (
 	"infocraft.local/api/internal/versions"
 )
 
+const serviceField = "service"
+
 const (
 	databaseDependency = "database"
 	apiServiceName     = "infocraft-api"
@@ -111,7 +113,7 @@ func newReadinessHandler(pinger DBPinger) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			statusField:        "ready",
-			"service":          apiServiceName,
+			serviceField:       apiServiceName,
 			databaseDependency: "connected",
 		})
 	}
@@ -193,8 +195,8 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			statusField: "ok",
-			"service":   apiServiceName,
+			statusField:  "ok",
+			serviceField: apiServiceName,
 		})
 	}
 	router.Get("/api/healthz", healthHandler)
@@ -274,15 +276,7 @@ func buildRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handle
 			r.Use(authenticate)
 		}
 		r.Use(httpapi.RequireUser)
-		var currentPrices images.CurrentPrices
-		if cfg.ImageProviderMode == config.ProviderModeReal {
-			pricing := adapters.ImagePricing
-			if pricing == nil {
-				pricing = imgprovider.NewGPTi2Pricing(cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality)
-			}
-			currentPrices = pricing.Current
-		}
-		imageHandler.Routes(r, currentPrices)
+		imageHandler.Routes(r, currentImagePrices(cfg, adapters.ImagePricing))
 		if billingVault != nil && worker != nil {
 			credentials.NewHandler(billingVault).Routes(r)
 		}
@@ -323,7 +317,7 @@ func writeDatabaseUnavailable(w http.ResponseWriter, state string) {
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		statusField:        "unavailable",
-		"service":          apiServiceName,
+		serviceField:       apiServiceName,
 		databaseDependency: state,
 		"errorCode":        databaseUnavailableCode,
 		"error":            databaseUnavailableMessage,
@@ -449,4 +443,14 @@ func studioHandler(pool *pgxpool.Pool, cfg config.RuntimeConfig, imageService *i
 	imageHandler.DisableStyles = !cfg.StudioStylesEnabled
 	imageHandler.ConfigureStudio(pool, gemini, cfg.ImageProviderMode == config.ProviderModeMock)
 	return imageHandler
+}
+
+func currentImagePrices(cfg config.RuntimeConfig, pricing *imgprovider.GPTi2Pricing) images.CurrentPrices {
+	if cfg.ImageProviderMode != config.ProviderModeReal {
+		return nil
+	}
+	if pricing == nil {
+		pricing = imgprovider.NewGPTi2Pricing(cfg.GPTI2Model, cfg.GPTI2Size, cfg.GPTI2Quality)
+	}
+	return pricing.Current
 }
