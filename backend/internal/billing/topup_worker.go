@@ -239,30 +239,32 @@ func paymentDecision(order paymentState, verification sepay.Verification, qr boo
 		if order.gatewayID != nil && *order.gatewayID != verification.OrderID {
 			return paymentAction{review: "order_id_mismatch"}, nil
 		}
-		if !order.transaction.Valid {
-			// Transfer.Verify checked the bank timestamp against the original
-			// payment window. A delayed lookup may recover an expired QR order.
-			eligible := status == orderPending || (qr && status == orderExpired)
-			if !eligible || (!qr && !timely && !observed.Before(order.expires)) || observed.After(deadline) {
-				return paymentAction{review: "late_payment"}, nil
-			}
-			status = "paid"
-			credit = true
+		if order.transaction.Valid {
+			return paymentAction{status: status}, nil
 		}
+		// Transfer.Verify checked the bank timestamp against the original
+		// payment window. A delayed lookup may recover an expired QR order.
+		eligible := status == orderPending || (qr && status == orderExpired)
+		if !eligible || (!qr && !timely && !observed.Before(order.expires)) || observed.After(deadline) {
+			return paymentAction{review: "late_payment"}, nil
+		}
+		status = "paid"
+		credit = true
 	case sepay.VerificationCancelled:
 		if firstPaid != nil || order.transaction.Valid {
 			return paymentAction{review: "conflicting_cancellation"}, nil
 		}
 		status = "cancelled"
 	case sepay.VerificationPending, sepay.VerificationRetry:
-		if status == orderPending || status == orderExpired {
-			// A delayed QR webhook says nothing about the bank transfer time.
-			if firstPaid != nil && (!now.Before(deadline) || (!qr && !timely)) {
-				return paymentAction{review: "unconfirmed_payment"}, nil
-			}
-			if !timely && !now.Before(order.expires) {
-				status = orderExpired
-			}
+		if status != orderPending && status != orderExpired {
+			return paymentAction{status: status}, nil
+		}
+		// A delayed QR webhook says nothing about the bank transfer time.
+		if firstPaid != nil && (!now.Before(deadline) || (!qr && !timely)) {
+			return paymentAction{review: "unconfirmed_payment"}, nil
+		}
+		if !timely && !now.Before(order.expires) {
+			status = orderExpired
 		}
 	default:
 		return paymentAction{}, errors.New("unrecognized payment verification result")
