@@ -803,6 +803,10 @@ func matchFingerprint(existing *Job, input NormalizedGenerationInput) bool {
 		return existing.RequestFingerprint == input.Fingerprint
 	}
 
+	return matchesLegacyGeneration(existing, input)
+}
+
+func matchesLegacyGeneration(existing *Job, input NormalizedGenerationInput) bool {
 	if input.design != nil {
 		return false
 	}
@@ -984,27 +988,8 @@ func (r *DBRepository) PublishCandidate(ctx context.Context, ownerID string, pro
 
 	q := r.queries.WithTx(tx)
 
-	if ownerID != "" {
-		var ownerUUID pgtype.UUID
-		if err := ownerUUID.Scan(ownerID); err != nil {
-			return nil, ErrProjectNotFound
-		}
-		if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{
-			ID:      projUUID,
-			OwnerID: ownerUUID,
-		}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, ErrProjectNotFound
-			}
-			return nil, err
-		}
-	} else {
-		if _, err := q.LockProjectByID(ctx, projUUID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, ErrProjectNotFound
-			}
-			return nil, err
-		}
+	if err := lockImageProject(ctx, q, projUUID, ownerID); err != nil {
+		return nil, err
 	}
 
 	winnerRow, err := q.GetAssetByProjectAndHash(ctx, dbgen.GetAssetByProjectAndHashParams{
@@ -1224,104 +1209,50 @@ func isJobIdempotencyViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == jobIdempotencyConstraint
 }
 
-func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
-	var projUUID pgtype.UUID
-	if err := projUUID.Scan(scope.ProjectID); err != nil {
-		return nil, fmt.Errorf("invalid project UUID: %w", err)
-	}
-
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(context.Background())
-
-	q := r.queries.WithTx(tx)
-
-	if scope.OwnerID != "" {
+func lockImageProject(ctx context.Context, q *dbgen.Queries, projUUID pgtype.UUID, ownerID string) error {
+	var err error
+	if ownerID != "" {
 		var ownerUUID pgtype.UUID
-		if err := ownerUUID.Scan(scope.OwnerID); err != nil {
-			return nil, ErrProjectNotFound
+		if err := ownerUUID.Scan(ownerID); err != nil {
+			return ErrProjectNotFound
 		}
-		if _, err := q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{
-			ID:      projUUID,
-			OwnerID: ownerUUID,
-		}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, ErrProjectNotFound
-			}
-			return nil, err
-		}
+		_, err = q.LockProjectByIDAndOwner(ctx, dbgen.LockProjectByIDAndOwnerParams{ID: projUUID, OwnerID: ownerUUID})
 	} else {
-		if _, err := q.LockProjectByID(ctx, projUUID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, ErrProjectNotFound
-			}
-			return nil, err
-		}
+		_, err = q.LockProjectByID(ctx, projUUID)
 	}
-
-	existingRow, err := q.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
-		ProjectID:      projUUID,
-		IdempotencyKey: input.IdempotencyKey,
-	})
-	if err == nil {
-		existing := mapDBJobToJob(existingRow)
-		if matchFingerprint(existing, input) {
-			_ = tx.Commit(ctx)
-			return &ReservationResult{Job: existing, Created: false}, nil
-		}
-		return nil, ErrIdempotencyConflict
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("failed to check existing idempotency key: %w", err)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrProjectNotFound
 	}
+	return err
+}
 
-	var docUUID pgtype.UUID
-	if err := docUUID.Scan(input.ArtifactID); err != nil {
-		return nil, fmt.Errorf("invalid document UUID: %w", err)
-	}
-
+func lockGenerationDocument(ctx context.Context, q *dbgen.Queries, docUUID, projUUID pgtype.UUID, input NormalizedGenerationInput) error {
 	docRow, err := q.LockDocumentByID(ctx, dbgen.LockDocumentByIDParams{
 		ID:        docUUID,
 		ProjectID: projUUID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrProjectNotFound
+			return ErrProjectNotFound
 		}
-		return nil, fmt.Errorf("failed to lock document: %w", err)
+		return fmt.Errorf("failed to lock document: %w", err)
 	}
 
 	if input.Kind != JobKindEdit {
 		if int64(docRow.Revision) != input.BaseRevision {
-			return nil, ErrDocumentChanged
+			return ErrDocumentChanged
 		}
 		if len(docRow.Spec) > 0 {
 			if err := validateTargetElementInSpec(docRow.Spec, input.TargetID, input.BaseRevision); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 
-	jobID := newUUID()
-	var jobUUID pgtype.UUID
-	_ = jobUUID.Scan(jobID)
+	return nil
+}
 
-	providerName := provider.ProviderName
-	if providerName == "" {
-		providerName = providerMock
-	}
-	if provider.ProviderMode == modeReal {
-		providerName = providerGPTi2
-	}
-	if input.billing.Source == imagebilling.User {
-		providerName = privateProviderPrefix + string(input.billing.Provider)
-	}
-
-	kind := input.Kind
-	if kind == "" {
-		kind = JobKindGenerate
-	}
+func (r *DBRepository) generationPayload(scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo, kind string) ([]byte, error) {
 	payloadMap := map[string]any{fieldPrompt: input.Prompt, "providerMode": provider.ProviderMode}
 	if input.design != nil {
 		payloadMap["generationDesign"] = input.design
@@ -1362,6 +1293,88 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	}
 	payloadBytes, _ := json.Marshal(payloadMap)
 
+	return payloadBytes, nil
+}
+
+func generationProviderName(input NormalizedGenerationInput, provider ProviderInfo) string {
+	providerName := provider.ProviderName
+	if providerName == "" {
+		providerName = providerMock
+	}
+	if provider.ProviderMode == modeReal {
+		providerName = providerGPTi2
+	}
+	if input.billing.Source == imagebilling.User {
+		providerName = privateProviderPrefix + string(input.billing.Provider)
+	}
+
+	return providerName
+}
+
+func existingReservation(row dbgen.Job, input NormalizedGenerationInput) (*ReservationResult, error) {
+	existing := mapDBJobToJob(row)
+	if !matchFingerprint(existing, input) {
+		return nil, ErrIdempotencyConflict
+	}
+	return &ReservationResult{Job: existing, Created: false}, nil
+}
+
+func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationScope, input NormalizedGenerationInput, provider ProviderInfo) (*ReservationResult, error) {
+	var projUUID pgtype.UUID
+	if err := projUUID.Scan(scope.ProjectID); err != nil {
+		return nil, fmt.Errorf("invalid project UUID: %w", err)
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+
+	q := r.queries.WithTx(tx)
+
+	if err := lockImageProject(ctx, q, projUUID, scope.OwnerID); err != nil {
+		return nil, err
+	}
+
+	key := dbgen.GetJobByIdempotencyKeyParams{
+		ProjectID:      projUUID,
+		IdempotencyKey: input.IdempotencyKey,
+	}
+	existingRow, err := q.GetJobByIdempotencyKey(ctx, key)
+	if err == nil {
+		result, err := existingReservation(existingRow, input)
+		if err == nil {
+			_ = tx.Commit(ctx)
+		}
+		return result, err
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("failed to check existing idempotency key: %w", err)
+	}
+
+	var docUUID pgtype.UUID
+	if err := docUUID.Scan(input.ArtifactID); err != nil {
+		return nil, fmt.Errorf("invalid document UUID: %w", err)
+	}
+
+	if err := lockGenerationDocument(ctx, q, docUUID, projUUID, input); err != nil {
+		return nil, err
+	}
+
+	jobID := newUUID()
+	var jobUUID pgtype.UUID
+	_ = jobUUID.Scan(jobID)
+
+	providerName := generationProviderName(input, provider)
+	kind := input.Kind
+	if kind == "" {
+		kind = JobKindGenerate
+	}
+	payloadBytes, err := r.generationPayload(scope, input, provider, kind)
+	if err != nil {
+		return nil, err
+	}
+
 	provReqKey := "req-" + jobID
 
 	createdRow, err := q.CreateJob(ctx, dbgen.CreateJobParams{
@@ -1383,15 +1396,8 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	if err != nil {
 		if isJobIdempotencyViolation(err) {
 			_ = tx.Rollback(context.Background())
-			if exRow, qErr := r.queries.GetJobByIdempotencyKey(ctx, dbgen.GetJobByIdempotencyKeyParams{
-				ProjectID:      projUUID,
-				IdempotencyKey: input.IdempotencyKey,
-			}); qErr == nil {
-				existing := mapDBJobToJob(exRow)
-				if matchFingerprint(existing, input) {
-					return &ReservationResult{Job: existing, Created: false}, nil
-				}
-				return nil, ErrIdempotencyConflict
+			if row, lookupErr := r.queries.GetJobByIdempotencyKey(ctx, key); lookupErr == nil {
+				return existingReservation(row, input)
 			}
 		}
 		return nil, fmt.Errorf("failed to reserve job: %w", err)
