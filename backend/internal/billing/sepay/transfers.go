@@ -47,7 +47,7 @@ func TransferCode(code, content string) string {
 }
 
 func (t Transfer) Verify(ctx context.Context, transport http.RoundTripper, token string) Verification {
-	retry := Verification{Status: VerificationRetry, Reason: "gateway_unavailable"}
+	retry := Verification{Status: VerificationRetry, Reason: gatewayUnavailable}
 	if strings.TrimSpace(token) == "" {
 		return retry
 	}
