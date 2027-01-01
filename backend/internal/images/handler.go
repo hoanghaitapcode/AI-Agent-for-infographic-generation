@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"syscall"
@@ -55,132 +56,17 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 	mr, err := r.MultipartReader()
 	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-			return
-		}
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Expected multipart/form-data request.")
+		uploadReadError(w, err, "Expected multipart/form-data request.")
 		return
 	}
 
-	var (
-		projectIDVal      string
-		hasProjectID      bool
-		projectIDAliasVal string
-		hasProjectIDAlias bool
-		promptVal         string
-		hasPrompt         bool
-		fileBytes         []byte
-		fileCount         int
-		totalMetadataSize int64
-	)
-
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			var maxErr *http.MaxBytesError
-			if errors.As(err, &maxErr) {
-				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-				return
-			}
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Malformed multipart request.")
-			return
-		}
-
-		formName := part.FormName()
-		fileName := part.FileName()
-
-		if formName == fieldFile || fileName != "" {
-			if formName != fieldFile {
-				_ = part.Close()
-				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unexpected file field name: "+formName)
-				return
-			}
-			fileCount++
-			if fileCount > 1 {
-				_ = part.Close()
-				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Multiple files are not allowed.")
-				return
-			}
-
-			// Đọc tối đa fileLimit+1 để phân biệt đúng bằng và vượt limit
-			lr := io.LimitReader(part, limits.MaxFileBytes+1)
-			data, readErr := io.ReadAll(lr)
-			_ = part.Close()
-			if readErr != nil {
-				var maxErr *http.MaxBytesError
-				if errors.As(readErr, &maxErr) {
-					httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-					return
-				}
-				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to read file part.")
-				return
-			}
-			if int64(len(data)) > limits.MaxFileBytes {
-				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "File exceeds maximum allowed size.")
-				return
-			}
-			fileBytes = data
-			continue
-		}
-
-		// Non-file metadata fields
-		switch formName {
-		case fieldProjectID:
-			hasProjectID = true
-		case "project_id":
-			hasProjectIDAlias = true
-		case fieldPrompt:
-			hasPrompt = true
-		default:
-			_ = part.Close()
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unknown field: "+formName)
-			return
-		}
-
-		totalMetadataSize += int64(len(formName))
-		if totalMetadataSize > limits.MaxMetadataBytes {
-			_ = part.Close()
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Metadata exceeds allowed limit.")
-			return
-		}
-
-		remaining := limits.MaxMetadataBytes - totalMetadataSize + 1
-		valBytes, readErr := io.ReadAll(io.LimitReader(part, remaining))
-		_ = part.Close()
-		if readErr != nil {
-			var maxErr *http.MaxBytesError
-			if errors.As(readErr, &maxErr) {
-				httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
-				return
-			}
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Failed to read form field.")
-			return
-		}
-		totalMetadataSize += int64(len(valBytes))
-		if totalMetadataSize > limits.MaxMetadataBytes {
-			httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Metadata exceeds allowed limit.")
-			return
-		}
-
-		switch formName {
-		case fieldProjectID:
-			projectIDVal = string(valBytes)
-		case "project_id":
-			projectIDAliasVal = string(valBytes)
-		case fieldPrompt:
-			promptVal = string(valBytes)
-		}
-	}
-
-	if fileCount == 0 {
-		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
+	fileBytes, fields, ok := readUploadParts(w, mr, limits)
+	if !ok {
 		return
 	}
+	projectIDVal, hasProjectID := fields[fieldProjectID]
+	projectIDAliasVal, hasProjectIDAlias := fields["project_id"]
+	promptVal, hasPrompt := fields[fieldPrompt]
 
 	// Hai project fields khác nhau trả 400
 	if hasProjectID && hasProjectIDAlias && projectIDVal != projectIDAliasVal {
@@ -666,4 +552,85 @@ func (h *Handler) EnhancePromptHandler(w http.ResponseWriter, r *http.Request) {
 		"originalPrompt": req.Prompt,
 		"enhancedPrompt": enhanced,
 	})
+}
+
+func uploadReadError(w http.ResponseWriter, err error, message string) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body exceeds limit.")
+		return
+	}
+	httpapi.Error(w, http.StatusBadRequest, "invalid_request", message)
+}
+
+func readUploadParts(w http.ResponseWriter, mr *multipart.Reader, limits ValidationLimits) ([]byte, map[string]string, bool) {
+	fields := make(map[string]string)
+	var file []byte
+	var hasFile bool
+	var metadataSize int64
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			uploadReadError(w, err, "Malformed multipart request.")
+			return nil, nil, false
+		}
+		name := part.FormName()
+		if name == fieldFile || part.FileName() != "" {
+			if name != fieldFile || hasFile {
+				_ = part.Close()
+				message := "Multiple files are not allowed."
+				if name != fieldFile {
+					message = "Unexpected file field name: " + name
+				}
+				httpapi.Error(w, http.StatusBadRequest, "invalid_request", message)
+				return nil, nil, false
+			}
+			file, hasFile = readUploadPart(w, part, limits.MaxFileBytes, "Failed to read file part.", "File exceeds maximum allowed size.")
+			if !hasFile {
+				return nil, nil, false
+			}
+			continue
+		}
+		switch name {
+		case fieldProjectID, "project_id", fieldPrompt:
+		default:
+			_ = part.Close()
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unknown field: "+name)
+			return nil, nil, false
+		}
+		metadataSize += int64(len(name))
+		data, ok := readUploadPart(w, part, limits.MaxMetadataBytes-metadataSize, "Failed to read form field.", "Metadata exceeds allowed limit.")
+		if !ok {
+			return nil, nil, false
+		}
+		metadataSize += int64(len(data))
+		fields[name] = string(data)
+	}
+	if !hasFile {
+		httpapi.Error(w, http.StatusBadRequest, "missing_file", "Missing 'file' field in multipart body.")
+		return nil, nil, false
+	}
+	return file, fields, true
+}
+
+func readUploadPart(w http.ResponseWriter, part *multipart.Part, limit int64, readFailure, tooLarge string) ([]byte, bool) {
+	if limit < 0 {
+		_ = part.Close()
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", tooLarge)
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(part, limit+1))
+	_ = part.Close()
+	if err != nil {
+		uploadReadError(w, err, readFailure)
+		return nil, false
+	}
+	if int64(len(data)) > limit {
+		httpapi.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", tooLarge)
+		return nil, false
+	}
+	return data, true
 }
