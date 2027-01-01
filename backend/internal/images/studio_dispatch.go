@@ -19,7 +19,7 @@ func (h *Handler) prepareSubmission(ctx context.Context, k contentScope, req Gen
 	if key := strings.TrimSpace(req.IdempotencyKey); key != "" && h.service.wallet.Enabled() && (source == nil || source.Source == imagebilling.Platform) && h.service.repo.VerifyProjectOwner(ctx, k.project, k.owner) {
 		existing, err := h.service.repo.GetJobByIdempotencyKey(ctx, k.project, key)
 		if err == nil && existing != nil && existing.paid != nil {
-			if existing.paid.Owner != k.owner || existing.DocumentID != k.artifact || existing.design == nil || existing.design.Approved == nil || existing.design.Approved.ContentVersion != req.ContentVersion || (req.ContentMode == "quick") != (req.ContentVersion == 0) || (req.ContentMode != "quick" && req.ContentMode != "guided") {
+			if existing.paid.Owner != k.owner || existing.DocumentID != k.artifact || existing.design == nil || existing.design.Approved == nil || existing.design.Approved.ContentVersion != req.ContentVersion || (req.ContentMode == "quick") != (req.ContentVersion == 0) || (req.ContentMode != "quick" && req.ContentMode != modeGuided) {
 				return nil, billing.NewError(409, "idempotency_conflict")
 			}
 			return existing.design.Approved, nil
@@ -30,7 +30,7 @@ func (h *Handler) prepareSubmission(ctx context.Context, k contentScope, req Gen
 
 func (s studioContent) prepare(ctx context.Context, k contentScope, req GenerateImageReq) (*promptpipeline.PromptDesign, error) {
 	invalid := &billing.Error{Status: 400, Code: codeDesignContentInvalid, Message: "Invalid Studio request."}
-	if k.artifact == "" || (req.ContentMode == "guided" && req.AnalysisID != "") {
+	if k.artifact == "" || (req.ContentMode == modeGuided && req.AnalysisID != "") {
 		return nil, invalid
 	}
 	aspect := imageAspectRatio(req.Size)
@@ -43,7 +43,7 @@ func (s studioContent) prepare(ctx context.Context, k contentScope, req Generate
 			aspect = "provider default"
 		}
 		return &promptpipeline.PromptDesign{StudioPrompt: fmt.Sprintf("Create one finished infographic. Use concise, legible copy in %s unless the request specifies another language. Preserve names and numbers. Avoid unsupported claims. Canvas: %s.\n%s\n%s\nUser request:\n%s", req.Locale, aspect, req.LayoutGuidance(), req.StyleGuidance(), req.Prompt)}, nil
-	case "guided":
+	case modeGuided:
 		snap, err := s.load(ctx, k)
 		if err != nil {
 			return nil, &billing.Error{Status: 503, Code: "content_unavailable", Message: "Cannot read approved content."}

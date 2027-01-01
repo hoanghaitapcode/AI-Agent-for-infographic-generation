@@ -17,6 +17,11 @@ import (
 	"infocraft.local/api/internal/platform/httpapi"
 )
 
+const (
+	actionImport = "import"
+	modeGuided   = "guided"
+)
+
 type studioContent struct {
 	pool         *pgxpool.Pool
 	editor       *GeminiEnhancer
@@ -50,7 +55,7 @@ func (s studioContent) routes(r chi.Router) {
 	r.Get(base, s.handle("read"))
 	r.Post(base+"/plans", s.handle("plans"))
 	r.Post(base+"/analyze", s.handle("analyze"))
-	r.Post(base+"/import", s.handle("import"))
+	r.Post(base+"/import", s.handle(actionImport))
 	r.Put(base, s.handle("save"))
 	r.Post(base+"/approve", s.handle("approve"))
 }
@@ -168,9 +173,9 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 			httpapi.JSON(w, 200, designplanner.Preview(in, s.styles, options.Selection))
 			return
 		}
-		if action == "analyze" || action == "import" {
+		if action == "analyze" || action == actionImport {
 			in := req.Input
-			in.Manual = action == "import" || in.SourceOnly
+			in.Manual = action == actionImport || in.SourceOnly
 			in.Audience = strings.TrimSpace(in.Audience)
 			in.Goal = strings.TrimSpace(in.Goal)
 			in.Prompt = strings.TrimSpace(in.Prompt)
@@ -204,7 +209,7 @@ func (s studioContent) handle(action string) http.HandlerFunc {
 		}
 		snap.Approved = action == "approve"
 		if !snap.Draft.valid(snap.Input, action != "save") {
-			if snap.Input.Manual && action == "import" {
+			if snap.Input.Manual && action == actionImport {
 				httpapi.Error(w, 422, "import_too_large", "Check the text. Import at most 10 groups and 48 items.")
 				return
 			}

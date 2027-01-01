@@ -40,7 +40,7 @@ func (p posterPlan) validCopy(edited bool) bool {
 		return false
 	}
 	switch p.Structure {
-	case "comparison":
+	case sectionComparison:
 		if len(p.Sections) != 2 {
 			return false
 		}

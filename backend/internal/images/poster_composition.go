@@ -109,22 +109,22 @@ Heading weight 700, size 24..120 for title or 22..72 for sections. Body weight 4
 // particular Gemini may otherwise omit fields unused by the title block.
 func compositionSchema(count int) map[string]any {
 	type schema = map[string]any
-	integer := func(min, max int) schema { return schema{"type": "INTEGER", "minimum": min, "maximum": max} }
-	enum := func(values ...string) schema { return schema{"type": "STRING", "enum": values} }
-	color := schema{"type": "STRING", "description": "Hex color, exactly #RRGGBB"}
+	integer := func(min, max int) schema { return schema{schemaType: "INTEGER", "minimum": min, "maximum": max} }
+	enum := func(values ...string) schema { return schema{schemaType: "STRING", schemaEnum: values} }
+	color := schema{schemaType: "STRING", schemaDescription: "Hex color, exactly #RRGGBB"}
 	block := func(min, max int) schema {
 		fields := schema{
 			"x": integer(0, 840), "y": integer(0, 1310), "width": integer(240, 1080),
 			"padding": integer(0, 60), "gap": integer(0, 48), "headingSize": integer(min, max),
 			"bodySize": integer(16, 48), "align": enum("left", "center", "right"), "flow": enum("stack", "inline"),
-			"ink": color, "paper": color, "opacity": schema{"type": "NUMBER", "minimum": 0, "maximum": 1}, "radius": integer(0, 80),
+			"ink": color, "paper": color, "opacity": schema{schemaType: "NUMBER", "minimum": 0, "maximum": 1}, "radius": integer(0, 80),
 		}
-		return schema{"type": "OBJECT", "properties": fields, "required": strings.Fields("x y width padding gap headingSize bodySize align flow ink paper opacity radius")}
+		return schema{schemaType: "OBJECT", schemaProperties: fields, "required": strings.Fields("x y width padding gap headingSize bodySize align flow ink paper opacity radius")}
 	}
-	return schema{"type": "OBJECT", "properties": schema{
-		"font": enum("Arial", "Georgia", "Trebuchet MS"), "accent": color, "title": block(24, 120),
-		"sections": schema{"type": "ARRAY", "minItems": count, "maxItems": count, "items": block(22, 72)},
-	}, "required": []string{"font", "accent", "title", "sections"}}
+	return schema{schemaType: "OBJECT", schemaProperties: schema{
+		"font": enum("Arial", "Georgia", "Trebuchet MS"), "accent": color, fieldTitle: block(24, 120),
+		"sections": schema{schemaType: "ARRAY", "minItems": count, "maxItems": count, schemaItems: block(22, 72)},
+	}, "required": []string{"font", "accent", fieldTitle, "sections"}}
 }
 
 func (g *GeminiEnhancer) composePoster(ctx context.Context, req compositionRequest) (posterComposition, bool) {

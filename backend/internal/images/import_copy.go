@@ -34,14 +34,14 @@ func copyChunk(line string) (string, string) {
 // Source takes precedence so a separate instruction never becomes printed copy.
 // Strip list/heading markup only. Keep numbering, punctuation and exact quotes.
 func importCopy(in contentInput) contentDraft {
-	raw, origin := in.Prompt, "user"
+	raw, origin := in.Prompt, originUser
 	if in.Source != "" {
-		raw, origin = in.Source, "source"
+		raw, origin = in.Source, originSource
 	}
 	d := contentDraft{Audience: in.Audience, Goal: in.Goal, Sections: []contentSection{}, Missing: []string{}}
 	var current *contentSection
 	addGroup := func(heading string) {
-		d.Sections = append(d.Sections, contentSection{Kind: "list", Heading: heading, Items: []contentItem{}})
+		d.Sections = append(d.Sections, contentSection{Kind: sectionList, Heading: heading, Items: []contentItem{}})
 		current = &d.Sections[len(d.Sections)-1]
 	}
 	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
@@ -75,7 +75,7 @@ func importCopy(in contentInput) contentDraft {
 			addGroup("")
 		}
 		if numberedLine.MatchString(line) {
-			current.Kind = "process"
+			current.Kind = sectionProcess
 			current.Relationship = "ordered"
 		}
 		for _, prefix := range []string{"- ", "* ", "• "} {

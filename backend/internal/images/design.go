@@ -13,6 +13,11 @@ import (
 )
 
 const (
+	aspectTwoThree = "2:3"
+	aspectCinema   = "2.35:1"
+)
+
+const (
 	codeDesignAnalysisUnavailable = "design_analysis_unavailable"
 	codeDesignContentInvalid      = "design_content_invalid"
 	codeDesignPromptTooLong       = "design_prompt_too_long"
@@ -87,7 +92,7 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 			req.Prompt, req.Compiled = prompt, true
 			return req, nil
 		}
-		aspect = "2:3"
+		aspect = aspectTwoThree
 		prepared = *design.Approved
 	} else {
 		if s == nil {
@@ -165,7 +170,7 @@ func imageAspectRatio(size string) string {
 	}
 	// The UI exposes cinema dimensions (1280x544 and multiples) as 2.35:1.
 	if x/a == 40 && y/a == 17 {
-		return "2.35:1"
+		return aspectCinema
 	}
 	return strconv.Itoa(x/a) + ":" + strconv.Itoa(y/a)
 }

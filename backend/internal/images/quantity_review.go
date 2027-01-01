@@ -130,7 +130,7 @@ func (s contentSnapshot) quantityWarnings() []quantityWarning {
 			seen[key] = true
 		})
 	}
-	check("title", s.Draft.Title)
+	check(fieldTitle, s.Draft.Title)
 	check("subtitle", s.Draft.Subtitle)
 	for i, g := range s.Draft.Sections {
 		if g.Excluded {
