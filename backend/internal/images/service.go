@@ -1322,7 +1322,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 	if kind == "" {
 		kind = JobKindGenerate
 	}
-	payloadMap := map[string]any{"prompt": input.Prompt, "providerMode": provider.ProviderMode}
+	payloadMap := map[string]any{fieldPrompt: input.Prompt, "providerMode": provider.ProviderMode}
 	if input.design != nil {
 		payloadMap["generationDesign"] = input.design
 	}
@@ -2066,7 +2066,7 @@ func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, pro
 
 func isSupportedImageMIME(mime string) bool {
 	clean := strings.ToLower(strings.TrimSpace(mime))
-	return clean == "image/png" || clean == "image/jpeg" || clean == "image/jpg"
+	return clean == mimePNG || clean == mimeJPEG || clean == "image/jpg"
 }
 
 // GetAssetData trả về byte của asset.

@@ -20,6 +20,14 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const (
+	fieldProjectID = "projectId"
+	fieldPrompt    = "prompt"
+	fieldFile      = "file"
+	mimeJSON       = "application/json"
+	fieldSource    = "source"
+)
+
 type Handler struct {
 	studio        studioContent
 	DisableStyles bool
@@ -86,8 +94,8 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 		formName := part.FormName()
 		fileName := part.FileName()
 
-		if formName == "file" || fileName != "" {
-			if formName != "file" {
+		if formName == fieldFile || fileName != "" {
+			if formName != fieldFile {
 				_ = part.Close()
 				httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Unexpected file field name: "+formName)
 				return
@@ -122,11 +130,11 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 		// Non-file metadata fields
 		switch formName {
-		case "projectId":
+		case fieldProjectID:
 			hasProjectID = true
 		case "project_id":
 			hasProjectIDAlias = true
-		case "prompt":
+		case fieldPrompt:
 			hasPrompt = true
 		default:
 			_ = part.Close()
@@ -160,11 +168,11 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		switch formName {
-		case "projectId":
+		case fieldProjectID:
 			projectIDVal = string(valBytes)
 		case "project_id":
 			projectIDAliasVal = string(valBytes)
-		case "prompt":
+		case fieldPrompt:
 			promptVal = string(valBytes)
 		}
 	}
@@ -228,12 +236,12 @@ func (h *Handler) UploadAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusCreated, map[string]any{
-		"assetId":   asset.ID,
-		"projectId": asset.ProjectID,
-		"url":       url,
-		"mimeType":  asset.MIMEType,
-		"sizeBytes": asset.SizeBytes,
-		"createdAt": asset.CreatedAt,
+		"assetId":      asset.ID,
+		fieldProjectID: asset.ProjectID,
+		"url":          url,
+		"mimeType":     asset.MIMEType,
+		"sizeBytes":    asset.SizeBytes,
+		"createdAt":    asset.CreatedAt,
 	})
 }
 
@@ -462,7 +470,7 @@ func jobSummary(job *Job) map[string]any {
 		"jobId":          job.ID,
 		"kind":           job.Kind,
 		"status":         job.Status,
-		"projectId":      job.ProjectID,
+		fieldProjectID:   job.ProjectID,
 		"artifactId":     job.DocumentID,
 		"idempotencyKey": job.IdempotencyKey,
 		"providerMode":   job.ProviderMode,
@@ -596,7 +604,7 @@ func (h *Handler) LatestArtifactJobHandler(w http.ResponseWriter, r *http.Reques
 	}
 	if job != nil && kind == JobKindEdit {
 		resp := jobResponse(job)
-		resp["prompt"] = job.Prompt
+		resp[fieldPrompt] = job.Prompt
 		job.addSelection(resp)
 		httpapi.JSON(w, http.StatusOK, map[string]any{"job": resp})
 		return

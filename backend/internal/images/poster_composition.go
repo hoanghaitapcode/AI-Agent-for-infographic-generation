@@ -119,16 +119,16 @@ func compositionSchema(count int) map[string]any {
 			"bodySize": integer(16, 48), "align": enum("left", "center", "right"), "flow": enum("stack", "inline"),
 			"ink": color, "paper": color, "opacity": schema{schemaType: "NUMBER", "minimum": 0, "maximum": 1}, "radius": integer(0, 80),
 		}
-		return schema{schemaType: "OBJECT", schemaProperties: fields, "required": strings.Fields("x y width padding gap headingSize bodySize align flow ink paper opacity radius")}
+		return schema{schemaType: "OBJECT", schemaProperties: fields, schemaRequired: strings.Fields("x y width padding gap headingSize bodySize align flow ink paper opacity radius")}
 	}
 	return schema{schemaType: "OBJECT", schemaProperties: schema{
 		"font": enum("Arial", "Georgia", "Trebuchet MS"), "accent": color, fieldTitle: block(24, 120),
-		"sections": schema{schemaType: "ARRAY", "minItems": count, "maxItems": count, schemaItems: block(22, 72)},
-	}, "required": []string{"font", "accent", fieldTitle, "sections"}}
+		fieldSections: schema{schemaType: "ARRAY", "minItems": count, "maxItems": count, schemaItems: block(22, 72)},
+	}, schemaRequired: []string{"font", "accent", fieldTitle, fieldSections}}
 }
 
 func (g *GeminiEnhancer) composePoster(ctx context.Context, req compositionRequest) (posterComposition, bool) {
-	image := &geminiInlineData{MIMEType: "image/jpeg", Data: req.Preview}
+	image := &geminiInlineData{MIMEType: mimeJPEG, Data: req.Preview}
 	req.Preview = ""
 	data, _ := json.Marshal(req)
 	instruction := compositionInstruction
@@ -138,7 +138,7 @@ func (g *GeminiEnhancer) composePoster(ctx context.Context, req compositionReque
 	result, err := g.generate(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{InlineData: image}, {Text: string(data)}}}},
-		Config:   map[string]any{"responseMimeType": "application/json", "responseSchema": compositionSchema(len(req.Sections)), "maxOutputTokens": 3072},
+		Config:   map[string]any{"responseMimeType": mimeJSON, "responseSchema": compositionSchema(len(req.Sections)), "maxOutputTokens": 3072},
 	})
 	if err != nil || len(result) > 16384 {
 		return posterComposition{}, false
@@ -160,7 +160,7 @@ func (h *Handler) ComposePoster(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	if !req.Valid() || (h.DisableStyles && req.StyleID != "") || (req.LayoutID == "binary-comparison" && len(req.Sections) != 2) ||
+	if !req.Valid() || (h.DisableStyles && req.StyleID != "") || (req.LayoutID == layoutBinaryComparison && len(req.Sections) != 2) ||
 		!slices.Contains([]string{"", "minimal", "friendly", "editorial"}, req.VisualStyle) ||
 		!slices.Contains([]string{"", "green", "blue", "warm", "grayscale"}, req.Palette) ||
 		!req.validCopy(true) || !validPosterPreview(req.Preview) {

@@ -109,7 +109,7 @@ func (g *GeminiEnhancer) GenerateJSON(ctx context.Context, instruction, data str
 	result, err := g.request(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{Text: data}}}},
-		Config:   map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 2048},
+		Config:   map[string]any{"responseMimeType": mimeJSON, "maxOutputTokens": 2048},
 	})
 	if err != nil {
 		return "", err
@@ -163,7 +163,7 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 // GenerateDesignJSON uses one call to the configured text model. Unlike
 // Enhance, a partial reply or model fallback must never become a design.
 func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input string) (string, error) {
-	return g.structuredJSON(ctx, system, input, map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 8192})
+	return g.structuredJSON(ctx, system, input, map[string]any{"responseMimeType": mimeJSON, "maxOutputTokens": 8192})
 }
 
 func (g *GeminiEnhancer) structuredJSON(ctx context.Context, system, input string, config map[string]any) (string, error) {
@@ -227,7 +227,7 @@ func (g *GeminiEnhancer) request(ctx context.Context, reqPayload geminiRequest) 
 		if err != nil {
 			return nil, fmt.Errorf("create gemini request: %w", err)
 		}
-		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("Content-Type", mimeJSON)
 		httpReq.Header.Set("x-goog-api-key", g.cfg.APIKey)
 
 		resp, err := g.cfg.HTTPClient.Do(httpReq)

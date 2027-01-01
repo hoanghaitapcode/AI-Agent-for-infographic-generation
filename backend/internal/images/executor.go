@@ -93,7 +93,7 @@ func (e *AdapterExecutor) Execute(ctx context.Context, req GenerateRequest, prov
 		return ImageResult{
 			ProviderJobID: res.ProviderJobID,
 			ImageBytes:    res.ImageBytes,
-			MIMEType:      "image/png",
+			MIMEType:      mimePNG,
 		}, nil
 	}
 
@@ -118,7 +118,7 @@ func (e *AdapterExecutor) Execute(ctx context.Context, req GenerateRequest, prov
 				return ImageResult{
 					ProviderJobID: res.ProviderJobID,
 					ImageBytes:    pollRes.ImageBytes,
-					MIMEType:      "image/png",
+					MIMEType:      mimePNG,
 				}, nil
 			}
 			if pollRes.Status == statusFailed {

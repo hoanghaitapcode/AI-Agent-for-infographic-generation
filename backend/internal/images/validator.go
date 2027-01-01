@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+const (
+	mimeJPEG = "image/jpeg"
+	mimePNG  = "image/png"
+)
+
 var (
 	ErrInvalidImage            = errors.New("corrupt or truncated image data")
 	ErrImageDimensionsExceeded = errors.New("image dimensions exceed allowed limits")

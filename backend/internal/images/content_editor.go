@@ -17,6 +17,14 @@ import (
 )
 
 const (
+	fieldLabel     = "label"
+	fieldOrigin    = "origin"
+	fieldGoal      = "goal"
+	fieldSections  = "sections"
+	schemaRequired = "required"
+)
+
+const (
 	schemaType        = "type"
 	schemaProperties  = "properties"
 	schemaItems       = "items"
@@ -135,17 +143,17 @@ func editorialSchema(in contentInput) map[string]any {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		return schema{schemaType: "object", schemaProperties: fields, "required": keys}
+		return schema{schemaType: "object", schemaProperties: fields, schemaRequired: keys}
 	}
 	array := func(item schema) schema { return schema{schemaType: "array", schemaItems: item} }
 	// Give the model field-local guidance without imposing quotas on sparse or sourced copy.
 	item := object(schema{
-		"label":       describedText("A concrete self-contained idea. Preserve required values and units."),
+		fieldLabel:    describedText("A concrete self-contained idea. Preserve required values and units."),
 		"description": describedText("Explain how, why or with which concrete result. Keep named examples, units and conditions. Omit only when the label is self-explanatory."),
-		"quote":       str, "origin": choice([]string{originSource, originUser, "ai"}),
+		"quote":       str, fieldOrigin: choice([]string{originSource, originUser, "ai"}),
 	})
 	// JSON may omit an explanation. Go still serializes a string for the Studio editor.
-	item["required"] = []string{"label", "origin", "quote"}
+	item[schemaRequired] = []string{fieldLabel, fieldOrigin, "quote"}
 	taxonomy := func(key string) schema {
 		return choice(strings.Fields(designplanner.Vocabulary[key]))
 	}
@@ -162,7 +170,7 @@ func editorialSchema(in contentInput) map[string]any {
 	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
 		// Generate the label before its optional elaboration.
-		item["propertyOrdering"] = []string{"label", "origin", "quote", "description"}
+		item["propertyOrdering"] = []string{fieldLabel, fieldOrigin, "quote", "description"}
 	}
 	if groups > 0 {
 		sections["minItems"], sections["maxItems"] = groups, groups
@@ -173,21 +181,21 @@ func editorialSchema(in contentInput) map[string]any {
 	}
 	fields := item[schemaProperties].(schema)
 	if in.Source == "" {
-		fields["origin"].(schema)[schemaEnum] = []string{"ai", originUser}
+		fields[fieldOrigin].(schema)[schemaEnum] = []string{"ai", originUser}
 		fields["quote"] = describedText("Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated.")
 	} else if in.SourceOnly {
-		fields["origin"].(schema)[schemaEnum] = []string{originSource}
+		fields[fieldOrigin].(schema)[schemaEnum] = []string{originSource}
 	}
 	result := object(schema{
 		"structure": taxonomy("structure"), "domain": taxonomy("domain"), "reader": taxonomy(fieldAudience), "purpose": taxonomy("purpose"),
 		fieldTitle:    describedText("Short subject title without a slogan or question."),
 		"subtitle":    describedText("One direct definition or takeaway in about 12 words. Leave empty if it repeats the title."),
-		"goal":        describedText("The reader outcome in one sentence."),
+		fieldGoal:     describedText("The reader outcome in one sentence."),
 		fieldAudience: str,
-		"sections":    sections,
+		fieldSections: sections,
 		"missing":     array(str),
 	})
-	result["propertyOrdering"] = []string{fieldTitle, fieldAudience, "goal", "structure", "subtitle", "sections", "missing", "domain", "reader", "purpose"}
+	result["propertyOrdering"] = []string{fieldTitle, fieldAudience, fieldGoal, "structure", "subtitle", fieldSections, "missing", "domain", "reader", "purpose"}
 	return result
 }
 
@@ -252,7 +260,7 @@ func (i contentItem) valid(in contentInput, final, sectionExcluded bool) bool {
 		return false
 	}
 	switch i.Origin {
-	case "source":
+	case originSource:
 		if strings.TrimSpace(i.Quote) == "" || !strings.Contains(in.Source, i.Quote) {
 			return false
 		}
@@ -288,12 +296,12 @@ func (g *GeminiEnhancer) analyzeContent(ctx context.Context, in contentInput) (c
 func (g *GeminiEnhancer) requestEditorialJSON(ctx context.Context, in contentInput, system string, schema map[string]any) (string, error) {
 	// Send editorial inputs only. Canvas dimensions stay local.
 	input, err := json.Marshal(map[string]any{
-		fieldAudience: in.Audience, "goal": in.Goal, "prompt": in.Prompt, "source": in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
+		fieldAudience: in.Audience, fieldGoal: in.Goal, fieldPrompt: in.Prompt, fieldSource: in.Source, "sourceOnly": in.SourceOnly, "language": in.Language, "detail": in.Detail, "suggestedCharacters": in.suggestedCopy(),
 	})
 	if err != nil {
 		return "", err
 	}
-	config := map[string]any{"responseMimeType": "application/json", "responseJsonSchema": schema, "maxOutputTokens": 8192}
+	config := map[string]any{"responseMimeType": mimeJSON, "responseJsonSchema": schema, "maxOutputTokens": 8192}
 	if strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}

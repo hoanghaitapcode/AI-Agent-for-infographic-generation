@@ -13,13 +13,15 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const modeQuick = "quick"
+
 // Replays must not depend on a mutable Studio draft. The request fingerprint
 // is checked again by GenerateImageAdvanced before any reservation.
 func (h *Handler) prepareSubmission(ctx context.Context, k contentScope, req GenerateImageReq, source *imagebilling.Selection) (*promptpipeline.PromptDesign, error) {
 	if key := strings.TrimSpace(req.IdempotencyKey); key != "" && h.service.wallet.Enabled() && (source == nil || source.Source == imagebilling.Platform) && h.service.repo.VerifyProjectOwner(ctx, k.project, k.owner) {
 		existing, err := h.service.repo.GetJobByIdempotencyKey(ctx, k.project, key)
 		if err == nil && existing != nil && existing.paid != nil {
-			if existing.paid.Owner != k.owner || existing.DocumentID != k.artifact || existing.design == nil || existing.design.Approved == nil || existing.design.Approved.ContentVersion != req.ContentVersion || (req.ContentMode == "quick") != (req.ContentVersion == 0) || (req.ContentMode != "quick" && req.ContentMode != modeGuided) {
+			if existing.paid.Owner != k.owner || existing.DocumentID != k.artifact || existing.design == nil || existing.design.Approved == nil || existing.design.Approved.ContentVersion != req.ContentVersion || (req.ContentMode == modeQuick) != (req.ContentVersion == 0) || (req.ContentMode != modeQuick && req.ContentMode != modeGuided) {
 				return nil, billing.NewError(409, "idempotency_conflict")
 			}
 			return existing.design.Approved, nil
@@ -35,7 +37,7 @@ func (s studioContent) prepare(ctx context.Context, k contentScope, req Generate
 	}
 	aspect := imageAspectRatio(req.Size)
 	switch req.ContentMode {
-	case "quick":
+	case modeQuick:
 		if req.ContentVersion != 0 || promptpipeline.ValidateInput(promptpipeline.Input{Prompt: req.Prompt, Locale: req.Locale}) != nil {
 			return nil, invalid
 		}

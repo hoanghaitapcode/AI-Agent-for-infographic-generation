@@ -28,9 +28,9 @@ type AssetStore interface {
 
 func getExtension(mimeType string) string {
 	switch mimeType {
-	case "image/png":
+	case mimePNG:
 		return ".png"
-	case "image/jpeg", "image/jpg":
+	case mimeJPEG, "image/jpg":
 		return ".jpg"
 	case "image/svg+xml":
 		return ".svg"

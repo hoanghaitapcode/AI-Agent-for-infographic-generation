@@ -19,6 +19,11 @@ import (
 	"time"
 )
 
+const (
+	cloudinaryPublicID  = "public_id"
+	cloudinaryTimestamp = "timestamp"
+)
+
 // CloudinaryConfig cấu hình thông tin kết nối dịch vụ Cloudinary.
 type CloudinaryConfig struct {
 	CloudName string
@@ -116,9 +121,9 @@ func (c *CloudinaryStore) uploadToCloudinaryCandidate(ctx context.Context, proje
 	publicID := fmt.Sprintf("%s_%s_%s", projectID, contentHash[:16], attemptID)
 
 	params := map[string]string{
-		"folder":    c.cfg.Folder,
-		"public_id": publicID,
-		"timestamp": timestamp,
+		"folder":            c.cfg.Folder,
+		cloudinaryPublicID:  publicID,
+		cloudinaryTimestamp: timestamp,
 	}
 
 	signature := c.signParams(params, c.cfg.APISecret)
@@ -136,7 +141,7 @@ func (c *CloudinaryStore) uploadToCloudinaryCandidate(ctx context.Context, proje
 	if strings.Contains(mimeType, "jpeg") || strings.Contains(mimeType, "jpg") {
 		fileName = "asset.jpg"
 	}
-	part, err := writer.CreateFormFile("file", fileName)
+	part, err := writer.CreateFormFile(fieldFile, fileName)
 	if err != nil {
 		return "", fmt.Errorf("create form file failed: %w", err)
 	}
@@ -189,9 +194,9 @@ func (c *CloudinaryStore) uploadToCloudinary(ctx context.Context, projectID, con
 
 	// Chuẩn bị tham số để ký chữ ký số HMAC-SHA1 theo chuẩn Cloudinary API
 	params := map[string]string{
-		"folder":    c.cfg.Folder,
-		"public_id": publicID,
-		"timestamp": timestamp,
+		"folder":            c.cfg.Folder,
+		cloudinaryPublicID:  publicID,
+		cloudinaryTimestamp: timestamp,
 	}
 
 	signature := c.signParams(params, c.cfg.APISecret)
@@ -212,7 +217,7 @@ func (c *CloudinaryStore) uploadToCloudinary(ctx context.Context, projectID, con
 	if strings.Contains(mimeType, "jpeg") || strings.Contains(mimeType, "jpg") {
 		fileName = "asset.jpg"
 	}
-	part, err := writer.CreateFormFile("file", fileName)
+	part, err := writer.CreateFormFile(fieldFile, fileName)
 	if err != nil {
 		return "", fmt.Errorf("create form file failed: %w", err)
 	}
@@ -337,8 +342,8 @@ func (c *CloudinaryStore) destroyCloudinary(ctx context.Context, storageURL stri
 
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	params := map[string]string{
-		"public_id": publicID,
-		"timestamp": timestamp,
+		cloudinaryPublicID:  publicID,
+		cloudinaryTimestamp: timestamp,
 	}
 	signature := c.signParams(params, c.cfg.APISecret)
 

@@ -15,6 +15,11 @@ import (
 )
 
 const (
+	regionRectangle = "rectangle"
+	regionFreehand  = "freehand"
+)
+
+const (
 	regionCoordinateScale = 10_000
 	minFreehandPoints     = 3
 	maxFreehandPoints     = 512
@@ -55,9 +60,9 @@ func (r *EditRegion) valid() bool {
 		}
 	}
 	switch r.Shape {
-	case "", "rectangle", "square", "circle", "ellipse":
+	case "", regionRectangle, "square", "circle", "ellipse":
 		return len(r.Points) == 0
-	case "freehand":
+	case regionFreehand:
 		if len(r.Points) < minFreehandPoints || len(r.Points) > maxFreehandPoints {
 			return false
 		}
@@ -84,7 +89,7 @@ func (r EditRegion) pixels(w, h int) image.Rectangle {
 // Rasterize at source resolution. The even-odd rule also handles a lasso
 // crossing itself, matching the SVG overlay. Only pixel centers inside count.
 func (r EditRegion) stencil(bounds, target image.Rectangle) (*image.Alpha, bool) {
-	if r.Shape == "" || r.Shape == "rectangle" || r.Shape == "square" {
+	if r.Shape == "" || r.Shape == regionRectangle || r.Shape == "square" {
 		return nil, true
 	}
 	mask := image.NewAlpha(target)
@@ -96,7 +101,7 @@ func (r EditRegion) stencil(bounds, target image.Rectangle) (*image.Alpha, bool)
 	for y := target.Min.Y; y < target.Max.Y; y++ {
 		py := float64(y) + 0.5
 		crossings = crossings[:0]
-		if r.Shape == "freehand" {
+		if r.Shape == regionFreehand {
 			a := r.Points[len(r.Points)-1]
 			for _, b := range r.Points {
 				ay, by := float64(a.Y)*h, float64(b.Y)*h
@@ -206,9 +211,9 @@ func (p regionPlan) prompt(bounds image.Rectangle, prompt string) string {
 		box := p.project(region.pixels(bounds.Dx(), bounds.Dy()))
 		shape := region.Shape
 		if shape == "" {
-			shape = "rectangle"
+			shape = regionRectangle
 		}
-		if shape == "freehand" {
+		if shape == regionFreehand {
 			var outline strings.Builder
 			outline.WriteString("freehand area with approximate outline")
 			for i, p := range region.Points {
@@ -269,7 +274,7 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 		if png.Encode(&buf, crop) != nil {
 			return ImageResult{}, invalid
 		}
-		input, mime = buf.Bytes(), "image/png"
+		input, mime = buf.Bytes(), mimePNG
 	}
 	local := plan.project(target)
 	if job.billing.Provider == imagebilling.OpenAI {
@@ -327,7 +332,7 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	if png.Encode(&merged, out) != nil {
 		return result, badOutput
 	}
-	result.ImageBytes, result.MIMEType = merged.Bytes(), "image/png"
+	result.ImageBytes, result.MIMEType = merged.Bytes(), mimePNG
 	return result, nil
 }
 
