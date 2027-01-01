@@ -21,6 +21,15 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
+const (
+	layoutAuto      = "auto"
+	layoutColumns   = "columns"
+	layoutStacked   = "stacked"
+	outputEditor    = "editor"
+	outputPNG       = "png"
+	modeUnavailable = "unavailable"
+)
+
 // Preserve the stored prefix across retries. Legacy generate keys are trimmed.
 const designKeyPrefix = " create:"
 
@@ -47,7 +56,7 @@ type createResult struct {
 func (in *createInput) normalizeDesign() error {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Layout == "" {
-		in.Layout = "auto"
+		in.Layout = layoutAuto
 	}
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 80 || strings.ContainsAny(in.Title, "\x00\r\n\t") {
 		return errors.New("invalid_request: Supply a single-line title of 1–80 characters.")
@@ -74,22 +83,22 @@ func (in *createInput) normalize() error {
 		return errors.New("invalid_request: Supply a stable idempotencyKey of 1–200 bytes.")
 	}
 	in.Prompt = strings.TrimSpace(in.Prompt)
-	if in.Prompt != "" && (in.Output != "png" || utf8.RuneCountInString(in.Prompt) > 600 || strings.ContainsRune(in.Prompt, 0)) {
+	if in.Prompt != "" && (in.Output != outputPNG || utf8.RuneCountInString(in.Prompt) > 600 || strings.ContainsRune(in.Prompt, 0)) {
 		return errors.New("invalid_request: Optional visual instructions are supported for PNG only, up to 600 characters.")
 	}
 	switch in.Output {
-	case "", "editor":
-		if in.VariantID != "" || (in.Layout != "auto" && in.Layout != "stacked" && in.Layout != "columns") {
+	case "", outputEditor:
+		if in.VariantID != "" || (in.Layout != layoutAuto && in.Layout != layoutStacked && in.Layout != layoutColumns) {
 			return errors.New("invalid_request: Canvas Editor layouts are stacked or columns.")
 		}
-	case "png":
+	case outputPNG:
 		if !validPNGLayout(in.Layout, in.VariantID) {
 			return errors.New("invalid_request: Select a PNG layout and optional matching variant from suggest_infographic_layouts.")
 		}
 	default:
 		return errors.New("invalid_request: output must be png or editor.")
 	}
-	if in.Output != "" && (in.Layout == "auto" || (in.Layout == "columns" && len(in.Content) == 1)) {
+	if in.Output != "" && (in.Layout == layoutAuto || (in.Layout == layoutColumns && len(in.Content) == 1)) {
 		return errors.New("invalid_request: Choose an available layout from suggest_infographic_layouts before creating the infographic.")
 	}
 	return nil
@@ -97,9 +106,9 @@ func (in *createInput) normalize() error {
 
 func validPNGLayout(id, variantID string) bool {
 	switch id {
-	case "", "auto":
+	case "", layoutAuto:
 		return false
-	case "stacked", "columns":
+	case layoutStacked, layoutColumns:
 		return variantID == ""
 	default:
 		return (layouts.Selection{LayoutID: id, VariantID: variantID}).Valid()
@@ -125,16 +134,16 @@ func (s *service) create(ctx context.Context, _ *sdk.CallToolRequest, in createI
 		}
 	}
 	params := images.GenerateImageParams{Prompt: plan.prompt(in), Selection: plan.catalogSelection()}
-	if plan.Output != "png" {
+	if plan.Output != outputPNG {
 		params.Size = "1280x544"
 		params.IllustrationOnly = true
 	}
-	job, err := s.dispatch(ctx, request, params, BillingSelection{Source: "platform"})
+	job, err := s.dispatch(ctx, request, params, BillingSelection{Source: billingPlatform})
 	if err != nil {
 		return nil, createResult{}, toolError(err)
 	}
 	link := ""
-	if plan.Output != "png" {
+	if plan.Output != outputPNG {
 		link = s.webOrigin + "/projects/" + request.ProjectID.String() + "/artifacts/" + request.ArtifactID.String() + "?mode=layers"
 	}
 	return nil, createResult{jobResult: result(job), EditorURL: link, Layout: plan.Layout, VariantID: plan.VariantID, Planner: plan.Source, Output: in.Output}, nil
@@ -144,7 +153,7 @@ func designFingerprint(in createInput) []byte {
 	// Confirmation is conversational metadata; retries may phrase it differently.
 	in.UserOutputChoice = ""
 	// Older clients omitted output for the layered Editor flow.
-	if in.Output == "editor" {
+	if in.Output == outputEditor {
 		in.Output = ""
 	}
 	payload, _ := json.Marshal(in)
@@ -154,8 +163,8 @@ func designFingerprint(in createInput) []byte {
 
 func matchesDesign(request dbgen.McpRequest, in createInput, fingerprint []byte) bool {
 	// Older requests normalized omitted layouts to stacked before hashing.
-	if len(request.DesignPlan) == 0 && in.Layout == "auto" {
-		in.Layout = "stacked"
+	if len(request.DesignPlan) == 0 && in.Layout == layoutAuto {
+		in.Layout = layoutStacked
 		fingerprint = designFingerprint(in)
 	}
 	return bytes.Equal(request.Fingerprint, fingerprint)
@@ -179,13 +188,13 @@ func (s *service) reserveDesign(ctx context.Context, owner pgtype.UUID, in creat
 	}
 	// Concurrent identical calls share one provider call on this server.
 	value, err, _ := s.designs.Do(owner.String()+string(fingerprint), func() (any, error) {
-		if s.images.ProviderMode() == "unavailable" {
+		if s.images.ProviderMode() == modeUnavailable {
 			return nil, images.ErrProviderUnavailable
 		}
 		plan := rulesPlan(in)
 		if in.Output == "" {
 			plan = s.planDesign(ctx, in)
-		} else if in.Output == "png" {
+		} else if in.Output == outputPNG {
 			plan.Output = in.Output
 			plan.VariantID = in.VariantID
 		}
@@ -231,7 +240,7 @@ func (s *service) saveDesign(ctx context.Context, lookup dbgen.GetMCPDesignReque
 		return empty, err
 	}
 	prompt := strings.Join(in.Content, "\n")
-	if plan.Output == "png" {
+	if plan.Output == outputPNG {
 		prompt = plan.prompt(in)
 	}
 	doc, err := artifacts.CreateTx(ctx, tx, created.ID, artifacts.Input{Name: &in.Title, Prompt: &prompt, Selection: plan.catalogSelection()})
@@ -240,7 +249,7 @@ func (s *service) saveDesign(ctx context.Context, lookup dbgen.GetMCPDesignReque
 	}
 	saved, err := editing.NewService(tx).ForDocument(doc.Artifact.ID).CommitTx(ctx, tx, owner, created.ID, doc.Artifact.Revision,
 		func(spec editing.Spec) (editing.Spec, error) {
-			if plan.Output == "png" {
+			if plan.Output == outputPNG {
 				width, height := int(spec.Canvas["width"].(float64)), int(spec.Canvas["height"].(float64))
 				spec.Elements = []map[string]any{designImageLayer(in.Title, 0, 0, width, height)}
 			} else {

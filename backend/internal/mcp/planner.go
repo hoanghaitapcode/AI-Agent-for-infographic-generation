@@ -34,16 +34,16 @@ type designPlan struct {
 }
 
 func (plan designPlan) catalogSelection() layouts.Selection {
-	if plan.Output == "png" && plan.Layout != "stacked" && plan.Layout != "columns" {
+	if plan.Output == outputPNG && plan.Layout != layoutStacked && plan.Layout != layoutColumns {
 		return layouts.Selection{LayoutID: plan.Layout, VariantID: plan.VariantID}
 	}
 	return layouts.Selection{}
 }
 
 func rulesPlan(in createInput) designPlan {
-	plan := designPlan{Layout: in.Layout, Order: make([]int, len(in.Content)), Source: "rules"}
-	if plan.Layout == "auto" {
-		plan.Layout = "stacked"
+	plan := designPlan{Layout: in.Layout, Order: make([]int, len(in.Content)), Source: plannerRules}
+	if plan.Layout == layoutAuto {
+		plan.Layout = layoutStacked
 	}
 	for i := range plan.Order {
 		plan.Order[i] = i
@@ -53,22 +53,22 @@ func rulesPlan(in createInput) designPlan {
 
 func recommendedLayout(in createInput) string {
 	if len(in.Content) < 2 {
-		return "stacked"
+		return layoutStacked
 	}
 	topic := layoutWords(in.Title + " " + in.Prompt)
 	if containsLayoutPhrase(topic, "so sánh", "đối chiếu", "ưu và nhược điểm", "compare", "comparison", "versus", "pros and cons") {
-		return "columns"
+		return layoutColumns
 	}
 	if containsLayoutPhrase(topic, "quy trình", "các bước", "từng bước", "thứ tự", "lộ trình", "dòng thời gian", "hướng dẫn",
 		"timeline", "process", "steps", "step by step", "how to") {
-		return "stacked"
+		return layoutStacked
 	}
 	shortPoints := 0
 	for _, point := range in.Content {
 		words := layoutWords(point)
 		for _, marker := range []string{"bước", "ngày", "giai đoạn", "mốc", "step", "day", "stage", "phase"} {
 			if strings.HasPrefix(words, " "+marker+" ") {
-				return "stacked"
+				return layoutStacked
 			}
 		}
 		if utf8.RuneCountInString(point) <= 55 {
@@ -76,9 +76,9 @@ func recommendedLayout(in createInput) string {
 		}
 	}
 	if shortPoints >= 3 && shortPoints == len(in.Content) {
-		return "columns"
+		return layoutColumns
 	}
-	return "stacked"
+	return layoutStacked
 }
 
 func layoutWords(text string) string {
@@ -108,12 +108,12 @@ func (plan designPlan) ordered(in createInput) createInput {
 }
 
 func (plan designPlan) prompt(in createInput) string {
-	if plan.Output == "png" {
+	if plan.Output == outputPNG {
 		var arrangement string
 		switch plan.Layout {
-		case "stacked":
+		case layoutStacked:
 			arrangement = "Place the title at the top, the main illustration below it, and the content points in one vertical column. "
-		case "columns":
+		case layoutColumns:
 			arrangement = "Place the title at the top, the main illustration below it, and the content points in two columns. "
 		}
 		prompt := "Create one finished infographic image with original illustrations and readable typography. " +
@@ -132,7 +132,7 @@ func (plan designPlan) prompt(in createInput) string {
 
 func (s *service) planDesign(ctx context.Context, in createInput) designPlan {
 	fallback := rulesPlan(in)
-	if in.Layout == "auto" {
+	if in.Layout == layoutAuto {
 		fallback.Layout = recommendedLayout(in)
 	}
 	if s.integrations.PlanJSON == nil {
@@ -154,7 +154,7 @@ func (s *service) planDesign(ctx context.Context, in createInput) designPlan {
 		return fallback
 	}
 	brief := strings.TrimSpace(proposal.Brief)
-	if (proposal.Layout != "stacked" && proposal.Layout != "columns") || len(proposal.Order) != len(in.Content) ||
+	if (proposal.Layout != layoutStacked && proposal.Layout != layoutColumns) || len(proposal.Order) != len(in.Content) ||
 		brief == "" || utf8.RuneCountInString(brief) > 300 || strings.IndexFunc(brief, unicode.IsControl) >= 0 {
 		return fallback
 	}
@@ -167,8 +167,8 @@ func (s *service) planDesign(ctx context.Context, in createInput) designPlan {
 		seen[*index] = true
 		order[i] = *index
 	}
-	if in.Layout != "auto" {
+	if in.Layout != layoutAuto {
 		proposal.Layout = in.Layout
 	}
-	return designPlan{Layout: proposal.Layout, Order: order, IllustrationBrief: brief, Source: "gemini"}
+	return designPlan{Layout: proposal.Layout, Order: order, IllustrationBrief: brief, Source: providerGemini}
 }

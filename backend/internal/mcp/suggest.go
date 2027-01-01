@@ -63,10 +63,10 @@ func (s *service) suggest(ctx context.Context, _ *sdk.CallToolRequest, in sugges
 		return nil, suggestionResult{}, errors.New("invalid_request: locale must be vi or en.")
 	}
 	result := suggestionResult{Outputs: []suggestionChoice{
-		{ID: "png", Description: "Have the provider draw the full image using a Studio layout from the catalog."},
-		{ID: "editor", Description: "Open a Canvas Editor with movable text and illustration layers."},
+		{ID: outputPNG, Description: "Have the provider draw the full image using a Studio layout from the catalog."},
+		{ID: outputEditor, Description: "Open a Canvas Editor with movable text and illustration layers."},
 	}}
-	if in.Output != "" && in.Output != "png" && in.Output != "editor" {
+	if in.Output != "" && in.Output != outputPNG && in.Output != outputEditor {
 		return nil, suggestionResult{}, errors.New("invalid_request: output must be png or editor.")
 	}
 	if in.Output == "" || !confirmsOutput(in.Output, in.UserOutputChoice) {
@@ -82,16 +82,16 @@ func (s *service) suggest(ctx context.Context, _ *sdk.CallToolRequest, in sugges
 	}
 	result.Output = in.Output
 	switch in.Output {
-	case "editor":
-		if in.VariantID != "" || (input.Layout != "auto" && input.Layout != "stacked" && input.Layout != "columns") {
+	case outputEditor:
+		if in.VariantID != "" || (input.Layout != layoutAuto && input.Layout != layoutStacked && input.Layout != layoutColumns) {
 			return nil, suggestionResult{}, errors.New("invalid_request: Canvas Editor layouts are stacked or columns.")
 		}
 		result.Layouts, result.RecommendedLayout, result.Planner = s.suggestEditor(ctx, input)
-	case "png":
-		if (input.Layout != "auto" || in.VariantID != "") && !validPNGLayout(input.Layout, in.VariantID) {
+	case outputPNG:
+		if (input.Layout != layoutAuto || in.VariantID != "") && !validPNGLayout(input.Layout, in.VariantID) {
 			return nil, suggestionResult{}, errors.New("invalid_request: Unknown PNG layout or variant.")
 		}
-		if input.Layout == "columns" && len(input.Content) == 1 {
+		if input.Layout == layoutColumns && len(input.Content) == 1 {
 			return nil, suggestionResult{}, errors.New("invalid_request: Two columns require at least two points.")
 		}
 		result.AvailableLayouts = catalogChoices(in.Locale)
@@ -107,20 +107,20 @@ func confirmsOutput(output, choice string) bool {
 	words := layoutWords(choice)
 	png := words == " 1 " || containsLayoutPhrase(words, "png", "ảnh hoàn chỉnh", "ảnh hoàn thiện", "finished image")
 	editor := words == " 2 " || containsLayoutPhrase(words, "editor", "canvas", "kéo thả", "editable layers")
-	return (output == "png" && png && !editor) || (output == "editor" && editor && !png)
+	return (output == outputPNG && png && !editor) || (output == outputEditor && editor && !png)
 }
 
 func (s *service) suggestEditor(ctx context.Context, input createInput) ([]suggestionChoice, string, string) {
-	choices := []suggestionChoice{{ID: "stacked", Description: "Illustration above the content, with points stacked in one column."}}
+	choices := []suggestionChoice{{ID: layoutStacked, Description: "Illustration above the content, with points stacked in one column."}}
 	if len(input.Content) > 1 {
-		choices = append(choices, suggestionChoice{ID: "columns", Description: "Illustration above the content, with points arranged in two columns."})
+		choices = append(choices, suggestionChoice{ID: layoutColumns, Description: "Illustration above the content, with points arranged in two columns."})
 	}
 	plan := rulesPlan(input)
 	if len(choices) == 1 {
-		plan.Layout = "stacked"
+		plan.Layout = layoutStacked
 	} else {
 		plan = s.planDesign(ctx, input)
-		if plan.Layout == "columns" {
+		if plan.Layout == layoutColumns {
 			choices[0], choices[1] = choices[1], choices[0]
 		}
 	}
@@ -152,13 +152,13 @@ func (s *service) suggestPNG(ctx context.Context, input createInput, request sug
 	for _, option := range available {
 		byID[option.ID] = option
 	}
-	if input.Layout != "auto" {
+	if input.Layout != layoutAuto {
 		selected, ok := byID[input.Layout]
 		if !ok {
 			selected = suggestionChoice{ID: input.Layout, Label: input.Layout}
 		}
 		selected.VariantID = request.VariantID
-		return []suggestionChoice{selected}, "rules"
+		return []suggestionChoice{selected}, plannerRules
 	}
 	if s.integrations.PlanJSON != nil {
 		bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -172,7 +172,7 @@ func (s *service) suggestPNG(ctx context.Context, input createInput, request sug
 				choice.Description, choice.VariantID = item.Reason, item.VariantID
 				choices = append(choices, choice)
 			}
-			return choices, "gemini"
+			return choices, providerGemini
 		}
 	}
 
@@ -188,5 +188,5 @@ func (s *service) suggestPNG(ctx context.Context, input createInput, request sug
 	case containsLayoutPhrase(topic, "so sánh", "đối chiếu", "compare", "comparison", "versus"):
 		ranking = []string{"binary-comparison", "comparison-matrix"}
 	}
-	return []suggestionChoice{byID[ranking[0]], byID[ranking[1]]}, "rules"
+	return []suggestionChoice{byID[ranking[0]], byID[ranking[1]]}, plannerRules
 }
