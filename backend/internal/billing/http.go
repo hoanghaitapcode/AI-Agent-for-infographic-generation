@@ -130,18 +130,20 @@ func (s *Service) quoteHandler(images, batches Prepare) http.HandlerFunc {
 		}
 		items, err := prepare(r.Context(), req)
 		if err != nil {
-			if !WriteError(w, err) {
-				paymentUnavailable(w)
-			}
+			writeQuoteError(w, err)
 			return
 		}
 		quote, err := s.Quote(r.Context(), owner.String(), req.ProjectID, req.Operation, items)
 		if err != nil {
-			if !WriteError(w, err) {
-				paymentUnavailable(w)
-			}
+			writeQuoteError(w, err)
 			return
 		}
 		httpapi.JSON(w, 200, quote)
+	}
+}
+
+func writeQuoteError(w http.ResponseWriter, err error) {
+	if !WriteError(w, err) {
+		paymentUnavailable(w)
 	}
 }

@@ -203,25 +203,10 @@ func (s *Service) Quote(ctx context.Context, owner, project, operation string, i
 		if base == 0 || i.Size != q.Size || i.Quality != q.Quality || i.Edit != (operation == operationEdit) || strings.TrimSpace(i.Prompt) == "" {
 			return nil, InvalidRequest
 		}
-		tokens, err := p.tokens(i.Prompt)
+		l, err := p.quoteLine(i, idx+1, base)
 		if err != nil {
 			return nil, err
 		}
-		l := Line{Index: idx + 1, BaseVND: base, PromptTokensEstimated: tokens}
-		if i.Edit {
-			if i.AdditionalReferences < 0 || i.AdditionalReferences > 7 {
-				return nil, InvalidRequest
-			}
-			l.ReferenceCount = 1 + i.AdditionalReferences
-			l.EditSurchargeVND = int64(p.EditSurchargeVND) * int64(l.ReferenceCount)
-		}
-		extra := max(int64(0), tokens-int64(p.PromptFreeTokens))
-		rate := int64(p.PromptSurchargePer1K)
-		if extra > 0 && rate > (maxSafe-999)/extra {
-			return nil, PricingUnavailable
-		}
-		l.PromptSurchargeVND = (extra*rate + 999) / 1000
-		l.Credits = base + l.EditSurchargeVND + l.PromptSurchargeVND
 		q.TotalCredits += l.Credits
 		if q.TotalCredits > maxSafe {
 			return nil, PricingUnavailable
@@ -238,6 +223,29 @@ func (s *Service) Quote(ctx context.Context, owner, project, operation string, i
 	enc := base64.RawURLEncoding
 	q.QuoteToken = enc.EncodeToString(data) + "." + enc.EncodeToString(s.mac(data))
 	return &q, nil
+}
+
+func (p *Prices) quoteLine(i Item, index int, base int64) (Line, error) {
+	tokens, err := p.tokens(i.Prompt)
+	if err != nil {
+		return Line{}, err
+	}
+	l := Line{Index: index, BaseVND: base, PromptTokensEstimated: tokens}
+	if i.Edit {
+		if i.AdditionalReferences < 0 || i.AdditionalReferences > 7 {
+			return Line{}, InvalidRequest
+		}
+		l.ReferenceCount = 1 + i.AdditionalReferences
+		l.EditSurchargeVND = int64(p.EditSurchargeVND) * int64(l.ReferenceCount)
+	}
+	extra := max(int64(0), tokens-int64(p.PromptFreeTokens))
+	rate := int64(p.PromptSurchargePer1K)
+	if extra > 0 && rate > (maxSafe-999)/extra {
+		return Line{}, PricingUnavailable
+	}
+	l.PromptSurchargeVND = (extra*rate + 999) / 1000
+	l.Credits = base + l.EditSurchargeVND + l.PromptSurchargeVND
+	return l, nil
 }
 func (s *Service) mac(data []byte) []byte {
 	h := hmac.New(sha256.New, s.cfg.QuoteKey)
