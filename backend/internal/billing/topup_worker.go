@@ -171,48 +171,24 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, claim paymentCla
 	if claim.transfer.Bank != "" {
 		firstPaid = notified
 	}
-	timely := firstPaid != nil && firstPaid.Before(order.expires)
 	deadline := order.created.Add(paymentVerificationWindow)
-	status := order.status
-	switch verification.Status {
-	case sepay.VerificationReview:
+	if verification.Status == sepay.VerificationReview {
 		return quarantinePayment(ctx, tx, claim.id, verification.Reason)
-	case sepay.VerificationPaid:
-		if order.gatewayID != nil && *order.gatewayID != verification.OrderID {
-			return quarantinePayment(ctx, tx, claim.id, "order_id_mismatch")
-		}
-		if !order.transaction.Valid {
-			// Transfer.Verify checked the bank timestamp against the original
-			// payment window. A delayed lookup may recover an expired QR order.
-			qr := claim.transfer.Bank != ""
-			eligible := status == orderPending || (qr && status == orderExpired)
-			if !eligible || (!qr && !timely && !observed.Before(order.expires)) || observed.After(deadline) {
-				return quarantinePayment(ctx, tx, claim.id, "late_payment")
-			}
-			if err = grant(ctx, tx, order.owner, claim.id, claim.amount); err != nil {
-				return err
-			}
-			status = "paid"
-			order.transaction = txn
-		}
-	case sepay.VerificationCancelled:
-		if firstPaid != nil || order.transaction.Valid {
-			return quarantinePayment(ctx, tx, claim.id, "conflicting_cancellation")
-		}
-		status = "cancelled"
-	case sepay.VerificationPending, sepay.VerificationRetry:
-		if status == orderPending || status == orderExpired {
-			// A delayed QR webhook says nothing about the bank transfer time.
-			if firstPaid != nil && (!now.Before(deadline) || (claim.transfer.Bank == "" && !timely)) {
-				return quarantinePayment(ctx, tx, claim.id, "unconfirmed_payment")
-			}
-			if !timely && !now.Before(order.expires) {
-				status = orderExpired
-			}
-		}
-	default:
-		return errors.New("unrecognized payment verification result")
 	}
+	decision, err := paymentDecision(order, verification, claim.transfer.Bank != "", firstPaid, observed, now)
+	if err != nil {
+		return err
+	}
+	if decision.review != "" {
+		return quarantinePayment(ctx, tx, claim.id, decision.review)
+	}
+	if decision.credit {
+		if err = grant(ctx, tx, order.owner, claim.id, claim.amount); err != nil {
+			return err
+		}
+		order.transaction = txn
+	}
+	status := decision.status
 
 	failures := 0
 	result := verification.Reason
@@ -244,4 +220,52 @@ func (s *Service) finishPayment(ctx context.Context, tx pgx.Tx, claim paymentCla
 		return errors.New("payment lease lost")
 	}
 	return nil
+}
+
+type paymentAction struct {
+	status string
+	review string
+	credit bool
+}
+
+// Decide from the locked order and its evidence before writing to the ledger.
+func paymentDecision(order paymentState, verification sepay.Verification, qr bool, firstPaid *time.Time, observed, now time.Time) (paymentAction, error) {
+	credit := false
+	timely := firstPaid != nil && firstPaid.Before(order.expires)
+	deadline := order.created.Add(paymentVerificationWindow)
+	status := order.status
+	switch verification.Status {
+	case sepay.VerificationPaid:
+		if order.gatewayID != nil && *order.gatewayID != verification.OrderID {
+			return paymentAction{review: "order_id_mismatch"}, nil
+		}
+		if !order.transaction.Valid {
+			// Transfer.Verify checked the bank timestamp against the original
+			// payment window. A delayed lookup may recover an expired QR order.
+			eligible := status == orderPending || (qr && status == orderExpired)
+			if !eligible || (!qr && !timely && !observed.Before(order.expires)) || observed.After(deadline) {
+				return paymentAction{review: "late_payment"}, nil
+			}
+			status = "paid"
+			credit = true
+		}
+	case sepay.VerificationCancelled:
+		if firstPaid != nil || order.transaction.Valid {
+			return paymentAction{review: "conflicting_cancellation"}, nil
+		}
+		status = "cancelled"
+	case sepay.VerificationPending, sepay.VerificationRetry:
+		if status == orderPending || status == orderExpired {
+			// A delayed QR webhook says nothing about the bank transfer time.
+			if firstPaid != nil && (!now.Before(deadline) || (!qr && !timely)) {
+				return paymentAction{review: "unconfirmed_payment"}, nil
+			}
+			if !timely && !now.Before(order.expires) {
+				status = orderExpired
+			}
+		}
+	default:
+		return paymentAction{}, errors.New("unrecognized payment verification result")
+	}
+	return paymentAction{status: status, credit: credit}, nil
 }
