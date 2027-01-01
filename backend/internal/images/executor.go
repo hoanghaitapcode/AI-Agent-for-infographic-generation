@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+const (
+	CodeProviderOutcomeUnknown = "provider_outcome_unknown"
+	CodeProviderUnavailable    = "provider_unavailable"
+	CodeProviderTimeout        = "provider_timeout"
+	CodeInvalidImageData       = "invalid_image_data"
+	CodeProviderError          = "provider_error"
+	CodeInvalidSourceImage     = "invalid_source_image"
+)
+
 // ClassifiedError phân loại lỗi từ provider theo Contract S4/S8
 type ClassifiedError struct {
 	Code      string
@@ -64,7 +73,7 @@ func NewAdapterExecutor(adapter ImageAdapter) *AdapterExecutor {
 func (e *AdapterExecutor) Execute(ctx context.Context, req GenerateRequest, providerKey string) (ImageResult, error) {
 	if e.adapter == nil {
 		return ImageResult{}, &ClassifiedError{
-			Code:      "provider_unavailable",
+			Code:      CodeProviderUnavailable,
 			Message:   "Image generation adapter is nil",
 			Retryable: false,
 		}
@@ -95,7 +104,7 @@ func (e *AdapterExecutor) Execute(ctx context.Context, req GenerateRequest, prov
 		select {
 		case <-ctx.Done():
 			return ImageResult{}, &ClassifiedError{
-				Code:      "provider_timeout",
+				Code:      CodeProviderTimeout,
 				Message:   "Image generation timed out waiting for provider response",
 				Retryable: false,
 				Err:       ctx.Err(),
@@ -105,21 +114,21 @@ func (e *AdapterExecutor) Execute(ctx context.Context, req GenerateRequest, prov
 			if err != nil {
 				return ImageResult{}, err
 			}
-			if (pollRes.Status == "succeeded" || pollRes.Status == "done") && len(pollRes.ImageBytes) > 0 {
+			if (pollRes.Status == statusSucceeded || pollRes.Status == statusDone) && len(pollRes.ImageBytes) > 0 {
 				return ImageResult{
 					ProviderJobID: res.ProviderJobID,
 					ImageBytes:    pollRes.ImageBytes,
 					MIMEType:      "image/png",
 				}, nil
 			}
-			if pollRes.Status == "failed" {
+			if pollRes.Status == statusFailed {
 				return ImageResult{}, &ClassifiedError{
-					Code:      "provider_error",
+					Code:      CodeProviderError,
 					Message:   pollRes.Error,
 					Retryable: false,
 				}
 			}
-			if pollRes.Status == "cancelled" {
+			if pollRes.Status == statusCancelled {
 				return ImageResult{}, errors.New("generation cancelled")
 			}
 		}

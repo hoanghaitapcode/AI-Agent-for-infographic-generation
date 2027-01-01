@@ -18,6 +18,11 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const (
+	operationEdit     = "edit"
+	operationGenerate = "generate"
+)
+
 // SetBilling is called at startup before the worker is allowed to claim jobs.
 func (s *Service) SetBilling(wallet *billing.Service) {
 	s.wallet = wallet
@@ -29,7 +34,7 @@ func (s *Service) SetBilling(wallet *billing.Service) {
 // Only web handlers and the web batch coordinator opt in. A request field
 // cannot enable or disable credit billing.
 func (s *Service) metered(web bool, selection imagebilling.Selection) bool {
-	return web && selection.Source == imagebilling.Platform && s.ProviderMode() == "real" && s.wallet.Enabled()
+	return web && selection.Source == imagebilling.Platform && s.ProviderMode() == modeReal && s.wallet.Enabled()
 }
 
 // A paid job is dispatched from its immutable prompt. No provider credential,
@@ -115,7 +120,7 @@ func prepareBillingItem(ctx context.Context, s *Service, scope GenerationScope, 
 	req, err := prepareProviderInput(ctx, s, j, false)
 	if err != nil {
 		var e *ClassifiedError
-		if errors.As(err, &e) && e.Code == "design_content_invalid" {
+		if errors.As(err, &e) && e.Code == codeDesignContentInvalid {
 			return billing.Item{}, billing.NewError(400, e.Code)
 		}
 		return billing.Item{}, billing.NewError(503, "content_unavailable")
@@ -164,9 +169,9 @@ func (s *Service) approve(ctx context.Context, scope GenerationScope, input *Nor
 		cp.Item = item
 		input.page = &cp
 	} else {
-		op := "generate"
+		op := operationGenerate
 		if item.Edit {
-			op = "edit"
+			op = operationEdit
 		}
 		approval, err := s.wallet.Authorize(ctx, scope.OwnerID, op, token, []billing.Item{item})
 		if err != nil {
@@ -193,14 +198,14 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 	if !parseImageUUID(q.ProjectID, &project) || (q.ArtifactID != "" && !parseImageUUID(q.ArtifactID, &artifact)) {
 		return nil, billing.InvalidRequest
 	}
-	if h.service.ProviderMode() != "real" {
+	if h.service.ProviderMode() != modeReal {
 		return nil, billing.Unavailable
 	}
 	scope := GenerationScope{OwnerID: owner.String(), ProjectID: project.String()}
-	if q.Operation != "generate" && q.Operation != "edit" {
+	if q.Operation != operationGenerate && q.Operation != operationEdit {
 		return nil, billing.InvalidRequest
 	}
-	if q.Operation == "edit" && !artifact.Valid {
+	if q.Operation == operationEdit && !artifact.Valid {
 		return nil, billing.InvalidRequest
 	}
 	doc, spec, err := h.service.repo.ResolveProjectDocument(ctx, scope.ProjectID, scope.OwnerID, uuidToString(artifact))
@@ -209,7 +214,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 	}
 	var input NormalizedGenerationInput
 	switch q.Operation {
-	case "edit":
+	case operationEdit:
 		p, ok := decodeEditQuote(q.Input, owner, project, artifact)
 		if !ok {
 			return nil, billing.InvalidRequest
@@ -218,7 +223,7 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		if err := h.service.resolveEditSource(ctx, p, &input); err != nil {
 			return nil, quoteResourceError(err)
 		}
-	case "generate":
+	case operationGenerate:
 		var req GenerateImageReq
 		if !decodeImageQuote(q.Input, &req, generateQuoteFields) || !req.Accepts(req.Prompt) ||
 			strings.TrimSpace(req.Prompt) == "" || strings.TrimSpace(req.TargetID) == "" ||
@@ -284,7 +289,7 @@ func (w *JobWorker) preparePaidDispatch(ctx context.Context, job *Job, req *Gene
 	if err != nil && !errors.Is(err, billing.QuoteMismatch) {
 		return err
 	}
-	if err != nil || w.service.ProviderMode() != "real" || job.ProviderMode != "real" || job.isBYOK() || req.Prompt == "" {
+	if err != nil || w.service.ProviderMode() != modeReal || job.ProviderMode != modeReal || job.isBYOK() || req.Prompt == "" {
 		return &ClassifiedError{Code: "quote_mismatch", Message: "The approved image configuration is no longer available."}
 	}
 	req.Size, req.Quality = size, quality

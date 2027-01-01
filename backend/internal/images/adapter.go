@@ -2,6 +2,15 @@ package images
 
 import "context"
 
+const (
+	statusFailed    = "failed"
+	statusSucceeded = "succeeded"
+	statusQueued    = "queued"
+	statusRunning   = "running"
+	statusCancelled = "cancelled"
+	statusDone      = "done"
+)
+
 // GenerateRequest đại diện cho yêu cầu tạo ảnh từ prompt hoặc ảnh tham chiếu.
 type GenerateRequest struct {
 	// OnAccepted checkpoints a paid submission before polling or downloading.

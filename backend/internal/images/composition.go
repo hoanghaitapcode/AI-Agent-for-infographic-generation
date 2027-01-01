@@ -54,13 +54,13 @@ func (w *JobWorker) loadReferences(ctx context.Context, project string, ids []st
 	for _, id := range ids {
 		asset, data, err := w.loadEditAsset(ctx, id)
 		if err != nil || asset.ProjectID != project {
-			return nil, safeBYOKFailure("source_image_unavailable")
+			return nil, safeBYOKFailure(codeSourceImageUnavailable)
 		}
 		if len(data) > maxEditSourceBytes {
-			return nil, safeBYOKFailure("invalid_source_image")
+			return nil, safeBYOKFailure(CodeInvalidSourceImage)
 		}
 		if _, err = w.validator.ValidateImage(ctx, data); err != nil {
-			return nil, safeBYOKFailure("invalid_source_image")
+			return nil, safeBYOKFailure(CodeInvalidSourceImage)
 		}
 		refs = append(refs, data)
 	}

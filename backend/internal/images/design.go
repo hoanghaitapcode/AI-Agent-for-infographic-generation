@@ -12,6 +12,12 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const (
+	codeDesignAnalysisUnavailable = "design_analysis_unavailable"
+	codeDesignContentInvalid      = "design_content_invalid"
+	codeDesignPromptTooLong       = "design_prompt_too_long"
+)
+
 type generationDesign struct {
 	AnalysisID string                       `json:"analysisId,omitempty"`
 	Version    int                          `json:"version"`
@@ -54,7 +60,7 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 	}
 	design := job.design
 	if design != nil && job.Kind != JobKindEdit && (design.Version != promptpipeline.CompilerVersion || design.OwnerID == "") {
-		return GenerateRequest{}, designFailure("design_analysis_unavailable")
+		return GenerateRequest{}, designFailure(codeDesignAnalysisUnavailable)
 	}
 	if job.Kind != JobKindEdit && (design == nil || design.Approved == nil) {
 		// Both BYOK and platform adapters get the same text-free prompt. Keep
@@ -85,7 +91,7 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 		prepared = *design.Approved
 	} else {
 		if s == nil {
-			return GenerateRequest{}, designFailure("design_analysis_unavailable")
+			return GenerateRequest{}, designFailure(codeDesignAnalysisUnavailable)
 		}
 		resolve := s.designCache.Resolve
 		if !allowAnalysis {
@@ -96,9 +102,9 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 		}, promptpipeline.Input{Prompt: job.Prompt, Locale: design.Locale, OutputLanguage: design.Language})
 		if err != nil || (!allowAnalysis && design.AnalysisID != "" && result.ID != design.AnalysisID) {
 			if errors.Is(err, promptpipeline.ErrInvalidInput) {
-				return GenerateRequest{}, designFailure("design_content_invalid")
+				return GenerateRequest{}, designFailure(codeDesignContentInvalid)
 			}
-			return GenerateRequest{}, designFailure("design_analysis_unavailable")
+			return GenerateRequest{}, designFailure(codeDesignAnalysisUnavailable)
 		}
 		prepared = promptpipeline.PromptDesign{
 			StructuredContent: result.Design.StructuredContent,
@@ -108,7 +114,7 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 	}
 	prompt, err := promptpipeline.CompilePrompt(job.Selection, aspect, prepared)
 	if err != nil {
-		return GenerateRequest{}, designFailure("design_content_invalid")
+		return GenerateRequest{}, designFailure(codeDesignContentInvalid)
 	}
 	if code := compiledPromptError(job, prompt); code != "" {
 		return GenerateRequest{}, designFailure(code)
@@ -122,11 +128,11 @@ func compiledPromptError(job *Job, prompt string) string {
 	switch job.billing.Provider {
 	case imagebilling.OpenAI:
 		if utf8.RuneCountInString(prompt) > openAIImagePromptMax || len(prompt) > byokprovider.MaxPromptBytes {
-			return "design_prompt_too_long"
+			return codeDesignPromptTooLong
 		}
 	case imagebilling.Gemini:
 		if len(prompt) > byokprovider.MaxPromptBytes {
-			return "design_prompt_too_long"
+			return codeDesignPromptTooLong
 		}
 	}
 	return ""
@@ -134,12 +140,12 @@ func compiledPromptError(job *Job, prompt string) string {
 
 func designFailure(code string) *ClassifiedError {
 	switch code {
-	case "design_content_invalid":
+	case codeDesignContentInvalid:
 		return &ClassifiedError{Code: code, Message: "The infographic content could not be prepared. Add or clarify the source text."}
-	case "design_prompt_too_long":
+	case codeDesignPromptTooLong:
 		return &ClassifiedError{Code: code, Message: "The full prompt exceeds the selected image provider's limit. Shorten the source or choose another layout or style."}
 	default:
-		return &ClassifiedError{Code: "design_analysis_unavailable", Message: "Design analysis is temporarily unavailable. No image request was sent.", Retryable: true}
+		return &ClassifiedError{Code: codeDesignAnalysisUnavailable, Message: "Design analysis is temporarily unavailable. No image request was sent.", Retryable: true}
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"image"
 )
 
+const codeSourceImageUnavailable = "source_image_unavailable"
+
 // executeEdit loads the reserved source only after the worker has claimed the job.
 // The request carries any checkpoint, so resuming never needs a new provider key.
 func (w *JobWorker) executeEdit(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
@@ -14,18 +16,18 @@ func (w *JobWorker) executeEdit(ctx context.Context, job *Job, req GenerateReque
 		return ImageResult{}, safeBYOKFailure("invalid_request")
 	}
 	if w.service == nil || (!private && !ok) {
-		return ImageResult{}, &ClassifiedError{Code: "provider_unavailable", Message: "Image editing is currently unavailable."}
+		return ImageResult{}, &ClassifiedError{Code: CodeProviderUnavailable, Message: "Image editing is currently unavailable."}
 	}
 	asset, data, err := w.loadEditAsset(ctx, job.SourceAssetID)
 	if err != nil || asset.ProjectID != job.ProjectID {
-		return ImageResult{}, &ClassifiedError{Code: "source_image_unavailable", Message: "The source image could not be loaded."}
+		return ImageResult{}, &ClassifiedError{Code: codeSourceImageUnavailable, Message: "The source image could not be loaded."}
 	}
 	if len(data) > maxEditSourceBytes {
-		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image exceeds 8 MiB."}
+		return ImageResult{}, &ClassifiedError{Code: CodeInvalidSourceImage, Message: "The source image exceeds 8 MiB."}
 	}
 	validated, err := w.validator.ValidateImage(ctx, data)
 	if err != nil {
-		return ImageResult{}, &ClassifiedError{Code: "invalid_source_image", Message: "The source image is invalid."}
+		return ImageResult{}, &ClassifiedError{Code: CodeInvalidSourceImage, Message: "The source image is invalid."}
 	}
 	send := func(request GenerateRequest, data []byte, mime string) (ImageResult, error) {
 		if private {

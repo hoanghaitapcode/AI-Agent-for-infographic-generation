@@ -26,6 +26,7 @@ const defaultReconcileInterval = 30 * time.Second
 
 // These execution phases are persisted in jobs and used to claim work.
 const (
+	phaseFailed      = "failed"
 	phaseReserved    = "reserved"
 	phaseDispatching = "dispatching"
 	phaseEditPolling = "edit_polling"
@@ -189,7 +190,7 @@ func (w *JobWorker) checkpointEdit(ctx context.Context, jobID, leaseToken, id st
 func (w *JobWorker) dispatchClaimedJob(ctx context.Context, job *Job, leaseToken string, cancelHeartbeat context.CancelFunc) error {
 	resuming := job.ExecutionPhase == phaseEditPolling
 	if resuming && (job.Kind != JobKindEdit || job.ProviderJobID == "" || job.DispatchedAt == nil || time.Since(*job.DispatchedAt) >= editResumeMaxAge) {
-		_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "provider_outcome_unknown", "Cannot recover the original GPTi2 edit.")
+		_, err := w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, CodeProviderOutcomeUnknown, "Cannot recover the original GPTi2 edit.")
 		return err
 	}
 	req, err := prepareImageRequest(ctx, w.service, job)
@@ -237,7 +238,7 @@ func (w *JobWorker) dispatchClaimedJob(ctx context.Context, job *Job, leaseToken
 		// next worker enters edit_polling and may only GET the original job.
 		var failure *ClassifiedError
 		if checkpointed && (execCtx.Err() != nil || (errors.As(execErr, &failure) &&
-			(failure.Code == "provider_outcome_unknown" || failure.Code == "source_image_unavailable"))) {
+			(failure.Code == CodeProviderOutcomeUnknown || failure.Code == codeSourceImageUnavailable))) {
 			cancelHeartbeat()
 			// Let a fresh worker resume soon, even on graceful shutdown.
 			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editLeaseReleaseTimeout)
@@ -255,7 +256,7 @@ func (w *JobWorker) handleExecutionError(ctx, execCtx context.Context, job *Job,
 		// Execution-time failures are sanitized before storage.
 		// Finalize as terminal; ambiguous outcomes are not enqueued again.
 		var e *ClassifiedError
-		code := "provider_outcome_unknown"
+		code := CodeProviderOutcomeUnknown
 		if errors.As(execErr, &e) && e != nil {
 			code = e.Code
 		}
@@ -265,11 +266,11 @@ func (w *JobWorker) handleExecutionError(ctx, execCtx context.Context, job *Job,
 		return finishErr
 	}
 	var cErr *ClassifiedError
-	code := "provider_error"
+	code := CodeProviderError
 	if errors.As(execErr, &cErr) {
 		code = cErr.Code
 	} else if errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
-		code = "provider_timeout"
+		code = CodeProviderTimeout
 	}
 	return w.failExecution(ctx, job, leaseToken, execRes, code, execErr.Error())
 }
@@ -290,9 +291,9 @@ func (w *JobWorker) stageResult(ctx context.Context, job *Job, leaseToken string
 	valRes, valErr := w.validator.ValidateImage(ctx, execRes.ImageBytes)
 	if valErr != nil {
 		if private {
-			slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", "invalid_image_data", "validation", valErr.Error())
+			slog.Warn("Personal image result validation failed", "jobId", job.ID, "errorCode", CodeInvalidImageData, "validation", valErr.Error())
 		}
-		return w.failExecution(ctx, job, leaseToken, execRes, "invalid_image_data", "Provider output validation failed: "+valErr.Error())
+		return w.failExecution(ctx, job, leaseToken, execRes, CodeInvalidImageData, "Provider output validation failed: "+valErr.Error())
 	}
 
 	// Ghi durable staging
@@ -347,7 +348,7 @@ func (w *JobWorker) finalizeStagedJob(ctx context.Context, job *Job, leaseToken 
 	imageBytes, loadErr := w.staging.Load(ctx, receipt)
 	if loadErr != nil {
 		if errors.Is(loadErr, ErrStagingCorrupt) {
-			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "invalid_image_data", loadErr.Error())
+			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, CodeInvalidImageData, loadErr.Error())
 		} else {
 			_, _ = w.repo.FinalizeJobFailure(ctx, job.ID, leaseToken, "staged_data_lost", loadErr.Error())
 		}
@@ -376,23 +377,23 @@ func (w *JobWorker) finalizeStagedJob(ctx context.Context, job *Job, leaseToken 
 
 func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
 	if job.paid != nil && req.OnAccepted == nil {
-		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+		return ImageResult{}, safeBYOKFailure(CodeProviderUnavailable)
 	}
 	private := job.isBYOK()
 	// A mock job surviving a configuration switch cannot become a real
 	// provider call without a new request and explicit approval.
-	if !private && job.ProviderMode == "mock" && w.service != nil && w.service.ProviderMode() == "real" && w.service.wallet.Enabled() {
-		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+	if !private && job.ProviderMode == modeMock && w.service != nil && w.service.ProviderMode() == modeReal && w.service.wallet.Enabled() {
+		return ImageResult{}, safeBYOKFailure(CodeProviderUnavailable)
 	}
 	if job.Kind != JobKindEdit {
 		if private {
 			if w.service == nil {
-				return ImageResult{}, safeBYOKFailure("provider_unavailable")
+				return ImageResult{}, safeBYOKFailure(CodeProviderUnavailable)
 			}
 			return w.service.executeBYOK(ctx, job, req, nil, "")
 		}
 		if w.executor == nil {
-			return ImageResult{}, safeBYOKFailure("provider_unavailable")
+			return ImageResult{}, safeBYOKFailure(CodeProviderUnavailable)
 		}
 		return w.executor.Execute(ctx, req, job.ProviderRequestKey)
 	}

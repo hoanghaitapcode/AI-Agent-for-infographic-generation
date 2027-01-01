@@ -29,7 +29,7 @@ func (h *Handler) prepareSubmission(ctx context.Context, k contentScope, req Gen
 }
 
 func (s studioContent) prepare(ctx context.Context, k contentScope, req GenerateImageReq) (*promptpipeline.PromptDesign, error) {
-	invalid := &billing.Error{Status: 400, Code: "design_content_invalid", Message: "Invalid Studio request."}
+	invalid := &billing.Error{Status: 400, Code: codeDesignContentInvalid, Message: "Invalid Studio request."}
 	if k.artifact == "" || (req.ContentMode == "guided" && req.AnalysisID != "") {
 		return nil, invalid
 	}

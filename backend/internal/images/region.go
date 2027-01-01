@@ -233,7 +233,7 @@ func (p regionPlan) prompt(bounds image.Rectangle, prompt string) string {
 
 func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateRequest, source *ValidatedImage,
 	send func(GenerateRequest, []byte, string) (ImageResult, error)) (ImageResult, error) {
-	invalid := safeBYOKFailure("invalid_source_image")
+	invalid := safeBYOKFailure(CodeInvalidSourceImage)
 	if !job.Region.valid() {
 		return ImageResult{}, invalid
 	}
@@ -295,7 +295,7 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	if err != nil {
 		return result, err
 	}
-	badOutput := safeBYOKFailure("invalid_image_data")
+	badOutput := safeBYOKFailure(CodeInvalidImageData)
 	if _, err = w.validator.ValidateImage(ctx, result.ImageBytes); err != nil {
 		return result, badOutput
 	}

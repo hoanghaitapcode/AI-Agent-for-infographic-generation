@@ -24,6 +24,15 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const (
+	providerMock    = "mock"
+	modeReal        = "real"
+	modeMock        = "mock"
+	modeUnavailable = "unavailable"
+	providerGPTi2   = "gpti2"
+	sourceUpload    = "upload"
+)
+
 var (
 	ErrAssetNotFound       = errors.New("asset not found")
 	ErrJobNotFound         = errors.New("job not found")
@@ -485,7 +494,7 @@ func (r *MemoryRepository) ReserveGeneration(ctx context.Context, scope Generati
 		IdempotencyKey:     input.IdempotencyKey,
 		ProviderJobID:      "",
 		ProviderMode:       provider.ProviderMode,
-		Status:             "queued",
+		Status:             statusQueued,
 		Selection:          input.Selection,
 		Prompt:             input.Prompt,
 		Size:               input.Size,
@@ -554,7 +563,7 @@ func (r *MemoryRepository) ClaimJob(ctx context.Context, workerID string, leaseD
 
 	now := time.Now()
 	for _, job := range r.jobs {
-		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
+		if job.Status == statusSucceeded || job.Status == statusFailed || job.Status == statusCancelled {
 			continue
 		}
 		claimable := false
@@ -616,7 +625,7 @@ func (r *MemoryRepository) TransitionJobToDispatching(ctx context.Context, jobID
 		return false, nil
 	}
 	job.ExecutionPhase = phaseDispatching
-	job.Status = "running"
+	job.Status = statusRunning
 	job.DispatchedAt = &now
 	job.UpdatedAt = now
 	return true, nil
@@ -688,7 +697,7 @@ func (r *MemoryRepository) FinalizeJobSuccess(ctx context.Context, jobID string,
 	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
 		return false, nil
 	}
-	job.Status = "succeeded"
+	job.Status = statusSucceeded
 	job.ExecutionPhase = "completed"
 	resID := resultAssetID
 	job.ResultAssetID = &resID
@@ -713,12 +722,12 @@ func (r *MemoryRepository) FinalizeJobFailure(ctx context.Context, jobID string,
 	if job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now) {
 		return false, nil
 	}
-	job.Status = "failed"
-	job.ExecutionPhase = "failed"
+	job.Status = statusFailed
+	job.ExecutionPhase = phaseFailed
 	code := errorCode
 	job.ErrorCode = &code
 	job.ErrorMessage = errorMessage
-	job.Retryable = errorCode == "design_analysis_unavailable"
+	job.Retryable = errorCode == codeDesignAnalysisUnavailable
 	job.UpdatedAt = now
 	return true, nil
 }
@@ -730,21 +739,21 @@ func (r *MemoryRepository) ReconcileJobs(ctx context.Context) (int, error) {
 	now := time.Now()
 	reconciled := 0
 	for _, job := range r.jobs {
-		if job.Status == "succeeded" || job.Status == "failed" || job.Status == "cancelled" {
+		if job.Status == statusSucceeded || job.Status == statusFailed || job.Status == statusCancelled {
 			continue
 		}
 		if job.ExecutionPhase == phaseDispatching && (job.StagedResultRef == nil || *job.StagedResultRef == "") && (job.LeaseExpiresAt != nil && job.LeaseExpiresAt.Before(now)) {
-			job.Status = "failed"
+			job.Status = statusFailed
 			job.ExecutionPhase = "unknown"
-			code := "provider_outcome_unknown"
+			code := CodeProviderOutcomeUnknown
 			job.ErrorCode = &code
 			job.ErrorMessage = "Provider outcome uncertain after lease expiry or restart; manual review required."
 			job.UpdatedAt = now
 			reconciled++
-		} else if job.ExecutionPhase == "legacy_unknown" || (job.Status == "queued" && job.ExecutionPhase == "" && job.CreatedAt.Before(now.Add(-5*time.Minute))) {
-			job.Status = "failed"
+		} else if job.ExecutionPhase == "legacy_unknown" || (job.Status == statusQueued && job.ExecutionPhase == "" && job.CreatedAt.Before(now.Add(-5*time.Minute))) {
+			job.Status = statusFailed
 			job.ExecutionPhase = "unknown"
-			code := "provider_outcome_unknown"
+			code := CodeProviderOutcomeUnknown
 			job.ErrorCode = &code
 			job.ErrorMessage = "Legacy job without durable evidence marked unknown after reconcile."
 			job.UpdatedAt = now
@@ -891,7 +900,7 @@ func (r *DBRepository) CreateAsset(ctx context.Context, asset *Asset) error {
 	}
 	source := asset.Source
 	if source == "" {
-		source = "upload"
+		source = sourceUpload
 	}
 	_, err := r.queries.CreateAsset(ctx, dbgen.CreateAssetParams{
 		ID:            assetUUID,
@@ -1023,7 +1032,7 @@ func (r *DBRepository) PublishCandidate(ctx context.Context, ownerID string, pro
 	}
 	source := candidate.Source
 	if source == "" {
-		source = "upload"
+		source = sourceUpload
 	}
 
 	createdRow, err := q.CreateAsset(ctx, dbgen.CreateAssetParams{
@@ -1300,10 +1309,10 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 
 	providerName := provider.ProviderName
 	if providerName == "" {
-		providerName = "mock"
+		providerName = providerMock
 	}
-	if provider.ProviderMode == "real" {
-		providerName = "gpti2"
+	if provider.ProviderMode == modeReal {
+		providerName = providerGPTi2
 	}
 	if input.billing.Source == imagebilling.User {
 		providerName = privateProviderPrefix + string(input.billing.Provider)
@@ -1343,7 +1352,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		payloadMap["imageBilling"] = input.billing
 		payloadMap["imageBillingOwnerId"] = input.billingOwnerID
 	}
-	if input.web && r.wallet.Enabled() && provider.ProviderMode == "real" && input.billing.Source != imagebilling.User {
+	if input.web && r.wallet.Enabled() && provider.ProviderMode == modeReal && input.billing.Source != imagebilling.User {
 		if input.paid == nil || input.paid.Owner != scope.OwnerID || (input.approval == nil) == (input.page == nil) {
 			return nil, credits.QuoteRequired
 		}
@@ -1360,7 +1369,7 @@ func (r *DBRepository) ReserveGeneration(ctx context.Context, scope GenerationSc
 		ProjectID:          projUUID,
 		DocumentID:         docUUID,
 		Kind:               kind,
-		Status:             "queued",
+		Status:             statusQueued,
 		IdempotencyKey:     input.IdempotencyKey,
 		RequestPayload:     payloadBytes,
 		Provider:           providerName,
@@ -1700,8 +1709,8 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	privateProvider := strings.HasPrefix(row.Provider, privateProviderPrefix)
 	billingInvalid := privateProvider
 	providerMode := row.Provider
-	if providerMode == "gpti2" || privateProvider {
-		providerMode = "real"
+	if providerMode == providerGPTi2 || privateProvider {
+		providerMode = modeReal
 	}
 	if len(row.RequestPayload) > 0 {
 		var payload struct {
@@ -1746,7 +1755,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 		}
 	}
 	if providerMode == "" {
-		providerMode = "mock"
+		providerMode = modeMock
 	}
 
 	var reqFingerprint string
@@ -1783,7 +1792,7 @@ func mapDBJobToJob(row dbgen.Job) *Job {
 	retryable := false
 	if errorCode != nil {
 		switch *errorCode {
-		case "provider_unavailable", "rate_limit_exceeded", "server_draining", "provider_timeout", "too_many_jobs", "design_analysis_unavailable":
+		case CodeProviderUnavailable, "rate_limit_exceeded", "server_draining", CodeProviderTimeout, "too_many_jobs", codeDesignAnalysisUnavailable:
 			retryable = true
 		}
 	}
@@ -1887,18 +1896,18 @@ func (s *Service) ProviderMode() string {
 		return s.providerMode
 	}
 	if s.adapter == nil {
-		return "unavailable"
+		return modeUnavailable
 	}
-	return "mock"
+	return modeMock
 }
 
 func NewService(store AssetStore, adapter ImageAdapter, repo Repository) *Service {
 	if repo == nil {
 		repo = NewMemoryRepository()
 	}
-	mode := "mock"
+	mode := modeMock
 	if adapter == nil {
-		mode = "unavailable"
+		mode = modeUnavailable
 	}
 	return &Service{
 		store:        store,
@@ -1946,7 +1955,7 @@ func (s *Service) EnhancePrompt(ctx context.Context, rawPrompt string) (string, 
 }
 
 func (s *Service) UploadAsset(ctx context.Context, ownerID string, projectID string, data []byte, headerMime string, prompt *string) (*Asset, string, error) {
-	return s.UploadAssetWithSource(ctx, ownerID, projectID, data, headerMime, prompt, "upload")
+	return s.UploadAssetWithSource(ctx, ownerID, projectID, data, headerMime, prompt, sourceUpload)
 }
 
 // UploadAssetWithSource lưu trữ file asset byte và metadata với source cụ thể ('upload' hoặc 'generated').
@@ -1986,7 +1995,7 @@ func (s *Service) UploadAssetWithSource(ctx context.Context, ownerID string, pro
 	}
 
 	if source == "" {
-		source = "upload"
+		source = sourceUpload
 	}
 
 	candidateAsset := &Asset{
@@ -2084,15 +2093,15 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 
 func (s *Service) reservationProvider(billing imagebilling.Selection) ProviderInfo {
 	if billing.Source == imagebilling.User {
-		return ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
+		return ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: modeReal}
 	}
 	mode := s.ProviderMode()
 	name := mode
 	switch mode {
-	case "real":
-		name = "gpti2"
+	case modeReal:
+		name = providerGPTi2
 	case "":
-		name = "mock"
+		name = providerMock
 	}
 	return ProviderInfo{ProviderName: name, ProviderMode: mode}
 }
@@ -2266,10 +2275,10 @@ func (s *Service) submitInline(ctx context.Context, job *Job) (*Job, error) {
 		if !errors.As(prepareErr, &failure) {
 			return job, prepareErr
 		}
-		if err := s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", failure.Message); err != nil {
+		if err := s.repo.UpdateJobAfterSubmit(ctx, job.ID, statusFailed, "", phaseFailed, failure.Message); err != nil {
 			return job, err
 		}
-		job.Status, job.ExecutionPhase, job.ErrorMessage = "failed", "failed", failure.Message
+		job.Status, job.ExecutionPhase, job.ErrorMessage = statusFailed, phaseFailed, failure.Message
 		return job, nil
 	}
 
@@ -2283,26 +2292,26 @@ func (s *Service) submitInline(ctx context.Context, job *Job) (*Job, error) {
 
 	submitRes, submitErr := s.adapter.Submit(ctx, request)
 	if submitErr != nil {
-		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())
-		job.Status = "failed"
-		job.ExecutionPhase = "failed"
+		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, statusFailed, "", phaseFailed, submitErr.Error())
+		job.Status = statusFailed
+		job.ExecutionPhase = phaseFailed
 		job.ErrorMessage = submitErr.Error()
 		return nil, fmt.Errorf("failed to submit image generation job: %w", submitErr)
 	}
 
 	status := submitRes.Status
 	job.ProviderJobID = submitRes.ProviderJobID
-	if status == "succeeded" || status == "done" {
+	if status == statusSucceeded || status == statusDone {
 		if len(submitRes.ImageBytes) > 0 || job.ProviderJobID == "" {
 			if err := s.completeInlineJob(ctx, job, submitRes.ImageBytes); err != nil {
 				return nil, err
 			}
 			return job, s.attachImageVersion(ctx, job)
 		}
-		status = "queued"
+		status = statusQueued
 	}
 	if status == "" || status == "pending" {
-		status = "queued"
+		status = statusQueued
 	}
 	if err := s.repo.UpdateJobAfterSubmit(ctx, job.ID, status, job.ProviderJobID, "dispatched", ""); err != nil {
 		return nil, err
@@ -2318,10 +2327,10 @@ func (s *Service) completeInlineJob(ctx context.Context, job *Job, data []byte) 
 	asset, _, err := s.UploadAssetWithSource(ctx, "", job.ProjectID, data, "", &prompt, "generated")
 	job.UpdatedAt = time.Now()
 	if err != nil {
-		job.Status, job.ExecutionPhase = "failed", "failed"
+		job.Status, job.ExecutionPhase = phaseFailed, statusFailed
 		job.ErrorMessage = "provider output validation failed: " + err.Error()
 	} else {
-		job.Status, job.ExecutionPhase = "succeeded", "completed"
+		job.Status, job.ExecutionPhase = statusSucceeded, "completed"
 		job.ResultAssetID = &asset.ID
 	}
 	return s.repo.SaveJob(ctx, job)
@@ -2353,25 +2362,25 @@ func (s *Service) GetJobStatus(ctx context.Context, ownerID string, jobID string
 
 	// If background JobWorker is managing execution, do NOT run inline polling. Worker manages durability.
 	if (job.Kind == "" || job.Kind == JobKindGenerate) && job.paid == nil && !hasWorker && !job.isBYOK() && s.adapter != nil &&
-		(job.Status == "queued" || job.Status == "running" || job.Status == "pending") && job.ProviderJobID != "" {
+		(job.Status == statusQueued || job.Status == statusRunning || job.Status == "pending") && job.ProviderJobID != "" {
 		pollRes, err := s.adapter.Poll(ctx, job.ProviderJobID)
 		log.Printf("[ImagesService] adapter.Poll result: status=%s err=%v bytesLen=%d", pollRes.Status, err, len(pollRes.ImageBytes))
 		if err == nil {
-			if pollRes.Status == "succeeded" || pollRes.Status == "done" {
+			if pollRes.Status == statusSucceeded || pollRes.Status == statusDone {
 				if err := s.completeInlineJob(ctx, job, pollRes.ImageBytes); err != nil {
 					return nil, "", fmt.Errorf("failed to commit image job outcome: %w", err)
 				}
-			} else if pollRes.Status == "failed" {
-				job.Status = "failed"
+			} else if pollRes.Status == statusFailed {
+				job.Status = statusFailed
 				job.ErrorMessage = pollRes.Error
 				job.UpdatedAt = time.Now()
 				_ = s.repo.SaveJob(ctx, job)
-			} else if pollRes.Status == "running" && job.Status != "running" {
-				job.Status = "running"
+			} else if pollRes.Status == statusRunning && job.Status != statusRunning {
+				job.Status = statusRunning
 				job.UpdatedAt = time.Now()
 				_ = s.repo.SaveJob(ctx, job)
-			} else if pollRes.Status == "cancelled" {
-				job.Status = "cancelled"
+			} else if pollRes.Status == statusCancelled {
+				job.Status = statusCancelled
 				job.UpdatedAt = time.Now()
 				_ = s.repo.SaveJob(ctx, job)
 			}

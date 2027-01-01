@@ -153,7 +153,7 @@ func (h *Handler) EditImageHandler(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrIdempotencyConflict):
 		httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
 	case errors.Is(err, ErrProviderUnavailable):
-		httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "Image editing is currently unavailable.")
+		httpapi.Error(w, http.StatusServiceUnavailable, CodeProviderUnavailable, "Image editing is currently unavailable.")
 	default:
 		httpapi.ServiceError(w, r, err)
 	}

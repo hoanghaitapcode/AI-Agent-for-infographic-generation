@@ -401,13 +401,13 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	case credits.WriteError(w, err):
 		return
 	case errors.Is(err, promptpipeline.ErrInvalidInput):
-		httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
+		httpapi.Error(w, http.StatusBadRequest, codeDesignContentInvalid, "Provide meaningful content for the infographic.")
 	case errors.Is(err, imagebilling.ErrInvalidSelection):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
 	case errors.Is(err, ErrImageCredentialNotFound):
 		httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
 	case errors.Is(err, ErrProviderUnavailable):
-		httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "The selected image generation provider is currently unavailable.")
+		httpapi.Error(w, http.StatusServiceUnavailable, CodeProviderUnavailable, "The selected image generation provider is currently unavailable.")
 	case errors.Is(err, ErrIdempotencyConflict):
 		httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
 	case errors.Is(err, ErrProjectNotFound):
@@ -428,7 +428,7 @@ func generationDependencyUnavailable(err error) bool {
 		return true
 	}
 	var failure *ClassifiedError
-	return errors.As(err, &failure) && failure.Code == "provider_unavailable"
+	return errors.As(err, &failure) && failure.Code == CodeProviderUnavailable
 }
 
 // GetJobHandler (GET /api/v1/jobs/{jobId})
@@ -507,7 +507,7 @@ func jobResponse(job *Job) map[string]any {
 
 	if job.design != nil && job.design.Approved != nil && job.design.Approved.StudioPrompt != "" {
 		resp["compiledPrompt"] = job.design.Approved.StudioPrompt
-		if job.Status == "succeeded" && job.ResultAssetID != nil && job.Kind != JobKindEdit {
+		if job.Status == statusSucceeded && job.ResultAssetID != nil && job.Kind != JobKindEdit {
 			if copy := transcript(job.design.Approved); copy != nil {
 				resp["approvedCopy"] = copy
 			}
@@ -540,7 +540,7 @@ type ImageCapability struct {
 // CapabilitiesHandler (GET /api/v1/capabilities)
 func (h *Handler) CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	mode := h.service.ProviderMode()
-	available := mode != "unavailable"
+	available := mode != modeUnavailable
 
 	w.Header().Set("Cache-Control", "no-store")
 	var styles []layouts.Style

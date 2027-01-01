@@ -76,7 +76,7 @@ func (s *Service) ImageEditBillingProviders() []imagebilling.Provider {
 }
 
 func platformEditAvailable(worker *JobWorker, mode string) bool {
-	if worker == nil || mode == "unavailable" {
+	if worker == nil || mode == modeUnavailable {
 		return false
 	}
 	_, ok := worker.executor.(EditExecutor)
@@ -125,7 +125,7 @@ func (s *Service) billingExecution(provider imagebilling.Provider) (ImageBilling
 
 func (s *Service) validateNewBilling(ctx context.Context, ownerID string, billing imagebilling.Selection) error {
 	if billing.Source != imagebilling.User {
-		if s.ProviderMode() == "unavailable" || s.adapter == nil {
+		if s.ProviderMode() == modeUnavailable || s.adapter == nil {
 			return ErrProviderUnavailable
 		}
 		return nil
@@ -157,11 +157,11 @@ func (j *Job) isBYOK() bool {
 func (s *Service) executeBYOK(ctx context.Context, job *Job, req GenerateRequest, source []byte, mime string) (ImageResult, error) {
 	billing, err := imagebilling.Normalize(&job.billing)
 	if err != nil || job.billingInvalid || billing.Source != imagebilling.User || job.billingOwnerID == "" {
-		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+		return ImageResult{}, safeBYOKFailure(CodeProviderUnavailable)
 	}
 	vault, executor, _, _ := s.billingExecution(billing.Provider)
 	if vault == nil || !executor.supports(job.Kind) {
-		return ImageResult{}, safeBYOKFailure("provider_unavailable")
+		return ImageResult{}, safeBYOKFailure(CodeProviderUnavailable)
 	}
 	resolve := func(ctx context.Context) (string, error) {
 		if !s.repo.VerifyProjectOwner(ctx, job.ProjectID, job.billingOwnerID) {
@@ -172,7 +172,7 @@ func (s *Service) executeBYOK(ctx context.Context, job *Job, req GenerateRequest
 			return "", safeBYOKFailure("image_credential_not_found")
 		}
 		if err != nil || key == "" || ctx.Err() != nil {
-			return "", safeBYOKFailure("provider_unavailable")
+			return "", safeBYOKFailure(CodeProviderUnavailable)
 		}
 		return key, nil
 	}
@@ -202,9 +202,9 @@ func (s *Service) executeBYOK(ctx context.Context, job *Job, req GenerateRequest
 func safeBYOKFailure(code string) *ClassifiedError {
 	// Only these stable values may reach a customer's job/error JSON.
 	messages := map[string]string{
-		"provider_unavailable":        "The selected image provider is unavailable.",
+		CodeProviderUnavailable:       "The selected image provider is unavailable.",
 		"image_credential_not_found":  "The selected image credential is unavailable.",
-		"provider_outcome_unknown":    "The provider outcome is unknown. Do not automatically resend.",
+		CodeProviderOutcomeUnknown:    "The provider outcome is unknown. Do not automatically resend.",
 		"invalid_api_key":             "The provider rejected the selected API key.",
 		"insufficient_balance":        "The provider reports insufficient balance.",
 		"rate_limit_exceeded":         "The provider rejected the request due to a rate limit.",
@@ -212,21 +212,21 @@ func safeBYOKFailure(code string) *ClassifiedError {
 		"invalid_request":             "The selected provider did not accept the request.",
 		"invalid_size":                "The selected provider does not support this image size.",
 		"invalid_quality":             "The selected provider does not support this image quality.",
-		"invalid_source_image":        "The source image is invalid or exceeds the edit limit.",
-		"source_image_unavailable":    "The source image could not be loaded.",
+		CodeInvalidSourceImage:        "The source image is invalid or exceeds the edit limit.",
+		codeSourceImageUnavailable:    "The source image could not be loaded.",
 		"provider_no_image":           "The provider did not return an image.",
 		"invalid_image":               "The provider returned an invalid image.",
-		"invalid_image_data":          "The provider result could not be decoded or downloaded. The request may already have been charged.",
+		CodeInvalidImageData:          "The provider result could not be decoded or downloaded. The request may already have been charged.",
 		"provider_response_too_large": "The provider result exceeded the permitted size.",
 	}
 	if code == "cancelled" || code == "provider_config_invalid" {
-		code = "provider_unavailable"
+		code = CodeProviderUnavailable
 	}
 	message, ok := messages[code]
 	if !ok {
 		// A timeout or unrecognized downstream error after invocation is
 		// ambiguous. A provider may already have charged the account.
-		code = "provider_outcome_unknown"
+		code = CodeProviderOutcomeUnknown
 		message = messages[code]
 	}
 	return &ClassifiedError{Code: code, Message: message}
