@@ -79,7 +79,22 @@ func TestPaidQuotePreparationNeverCallsAnalyzer(t *testing.T) {
 	if err != nil || len(items) != 1 || !items[0].Compiled || items[0].Prompt == in["prompt"] {
 		t.Fatalf("quick prompt not prepared: %+v %v", items, err)
 	}
-	for _, key := range []string{"model", "imageBilling", "credentialId", "quoteToken", "idempotencyKey", "priceVnd"} {
+	delete(in, "locale")
+	in["analysisId"] = "invalid"
+	if _, err := request(); !errors.Is(err, billing.InvalidRequest) {
+		t.Fatalf("invalid analysis ID: %v", err)
+	}
+	in["analysisId"] = "40000000-0000-0000-0000-000000000001"
+	implicit, err := request()
+	if err != nil || len(implicit) != 1 {
+		t.Fatalf("analysis quote: %v", err)
+	}
+	in["locale"] = "en"
+	explicit, err := request()
+	if err != nil || len(explicit) != 1 || implicit[0].Binding != explicit[0].Binding || implicit[0].Prompt != explicit[0].Prompt {
+		t.Fatalf("analysis must default to English: %v", err)
+	}
+	for _, key := range []string{"targetElementId", "artifactId", "model", "imageBilling", "credentialId", "quoteToken", "idempotencyKey", "priceVnd"} {
 		in[key] = "override"
 		if _, err := request(); !errors.Is(err, billing.InvalidRequest) {
 			t.Fatalf("%s: %v", key, err)

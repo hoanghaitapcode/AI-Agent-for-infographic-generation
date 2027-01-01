@@ -268,6 +268,14 @@ func TestHTTPHandlers(t *testing.T) {
 
 	var jobResp map[string]any
 	_ = json.Unmarshal(recJob.Body.Bytes(), &jobResp)
+	for _, field := range []string{"jobId", "projectId", "artifactId", "targetId", "baseRevision", "idempotencyKey", "providerMode"} {
+		if genResp[field] == nil || genResp[field] != jobResp[field] {
+			t.Errorf("inconsistent %s on submit and poll", field)
+		}
+	}
+	if _, ok := genResp["providerJobId"]; !ok || jobResp["providerJobId"] != nil || genResp["executionPhase"] != nil || jobResp["executionPhase"] == nil {
+		t.Error("submit and status fields leaked across endpoints")
+	}
 	if jobResp["status"] != "succeeded" {
 		t.Errorf("expected job status 'succeeded', got '%v'", jobResp["status"])
 	}
