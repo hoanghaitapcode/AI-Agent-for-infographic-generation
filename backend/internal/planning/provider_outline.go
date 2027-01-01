@@ -15,7 +15,7 @@ import (
 
 type MockOutlineProvider struct{}
 
-func (MockOutlineProvider) Mode() string { return "mock" }
+func (MockOutlineProvider) Mode() string { return modeMock }
 
 func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest) (OutlineResponse, error) {
 	if err := ctx.Err(); err != nil {
@@ -33,14 +33,14 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 	analysis := input.Analysis
 	units := analysis.Units
 	if len(units) == 0 {
-		return OutlineResponse{}, &OutlineError{Code: "constraint_unsatisfied", Message: "Không có ý nào để lập dàn ý."}
+		return OutlineResponse{}, &OutlineError{Code: codeConstraintUnsatisfied, Message: "Không có ý nào để lập dàn ý."}
 	}
 
 	// Separate required and optional units
 	var requiredUnits []Unit
 	var optionalUnits []Unit
 	for _, u := range units {
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			requiredUnits = append(requiredUnits, u)
 		} else {
 			optionalUnits = append(optionalUnits, u)
@@ -55,7 +55,7 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 	// If user explicitly asked for 5 pages but total units < 3, reject (handled in GenerateOutline or here)
 	if !request.IsAuto && targetPages == 5 && (len(units) < 3 || (len(units) < 5 && requiredUnitsTotalCodePoints(analysis) < 200)) {
 		return OutlineResponse{}, &OutlineError{
-			Code:    "constraint_unsatisfied",
+			Code:    codeConstraintUnsatisfied,
 			Message: "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
 		}
 	}
@@ -64,7 +64,7 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 	reqCopy := requiredUnitsTotalCodePoints(analysis)
 	if !request.IsAuto && reqCopy > targetPages*MaxCopyPerPage {
 		return OutlineResponse{}, &OutlineError{
-			Code:    "constraint_unsatisfied",
+			Code:    codeConstraintUnsatisfied,
 			Message: fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
 		}
 	}
@@ -79,13 +79,13 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 	format := input.Direction.Format
 	stepPrefix := "Mục"
 	switch format {
-	case "process":
+	case formatProcess:
 		stepPrefix = "Bước"
-	case "timeline":
+	case formatTimeline:
 		stepPrefix = "Mốc"
-	case "statistics":
+	case formatStatistics:
 		stepPrefix = "Số liệu"
-	case "comparison":
+	case formatComparison:
 		stepPrefix = "Điểm so sánh"
 	default:
 		stepPrefix = "Mục"
@@ -163,7 +163,7 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 				Text:             u.Text,
 				UnitIDs:          []string{u.ID},
 				PreservedFactIDs: factIDs,
-				Origin:           "source",
+				Origin:           originSource,
 			})
 		}
 
@@ -217,7 +217,7 @@ func NewGeminiOutlineProvider(apiKey, model string, contextLimit int) (OutlinePr
 	}, nil
 }
 
-func (*geminiOutlineProvider) Mode() string        { return "real" }
+func (*geminiOutlineProvider) Mode() string        { return modeReal }
 func (p *geminiOutlineProvider) contextLimit() int { return p.budget }
 
 func (p *geminiOutlineProvider) Complete(ctx context.Context, request OutlineRequest) (OutlineResponse, error) {
@@ -232,31 +232,31 @@ func (p *geminiOutlineProvider) Complete(ctx context.Context, request OutlineReq
 		GenerationConfig:  analysisGeminiConfig{ResponseMIMEType: "application/json", MaxOutputTokens: outlineOutputTokens},
 	})
 	if err != nil {
-		return result, &OutlineError{Code: "provider_unavailable", Message: "Failed to serialize provider request.", Retryable: true}
+		return result, &OutlineError{Code: codeProviderUnavailable, Message: "Failed to serialize provider request.", Retryable: true}
 	}
 	call, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+p.model+":generateContent", bytes.NewReader(body))
 	if err != nil {
-		return result, &OutlineError{Code: "provider_unavailable", Message: "Failed to create HTTP request.", Retryable: true}
+		return result, &OutlineError{Code: codeProviderUnavailable, Message: "Failed to create HTTP request.", Retryable: true}
 	}
 	call.Header.Set("Content-Type", "application/json")
 	call.Header.Set("X-Goog-Api-Key", p.apiKey)
 	response, err := p.client.Do(call)
 	if err != nil {
-		return result, &OutlineError{Code: "provider_outcome_unknown", Message: "Network request failed."}
+		return result, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "Network request failed."}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		switch response.StatusCode {
 		case http.StatusRequestTimeout, http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout:
-			return result, &OutlineError{Code: "provider_outcome_unknown", Message: "Server error from provider."}
+			return result, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "Server error from provider."}
 		default:
-			return result, &OutlineError{Code: "provider_unavailable", Message: "Provider returned non-OK status.", Retryable: true}
+			return result, &OutlineError{Code: codeProviderUnavailable, Message: "Provider returned non-OK status.", Retryable: true}
 		}
 	}
 	const wireLimit = 6*maxOutlineOutput + (32 << 10)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, wireLimit+1))
 	if err != nil {
-		return result, &OutlineError{Code: "provider_outcome_unknown", Message: "Failed reading response body."}
+		return result, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "Failed reading response body."}
 	}
 	if len(raw) > wireLimit {
 		return result, errOversizedOutlineOutput
@@ -271,7 +271,7 @@ func (p *geminiOutlineProvider) Complete(ctx context.Context, request OutlineReq
 	result.InputTokens = payload.UsageMetadata.PromptTokenCount
 	result.OutputTokens = payload.UsageMetadata.CandidatesTokenCount
 	if payload.PromptFeedback.BlockReason != "" {
-		return result, &OutlineError{Code: "invalid_model_output", Message: "Blocked by provider safety filter."}
+		return result, &OutlineError{Code: codeInvalidModelOutput, Message: "Blocked by provider safety filter."}
 	}
 	if len(payload.Candidates) != 1 {
 		return result, nil
@@ -280,7 +280,7 @@ func (p *geminiOutlineProvider) Complete(ctx context.Context, request OutlineReq
 	switch candidate.FinishReason {
 	case "STOP", "MAX_TOKENS", "":
 	default:
-		return result, &OutlineError{Code: "invalid_model_output", Message: "Model did not finish cleanly."}
+		return result, &OutlineError{Code: codeInvalidModelOutput, Message: "Model did not finish cleanly."}
 	}
 	var output bytes.Buffer
 	for _, part := range candidate.Content.Parts {

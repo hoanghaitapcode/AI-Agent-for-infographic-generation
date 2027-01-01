@@ -185,7 +185,7 @@ func (s *Service) stepBatch(ctx context.Context, sc scope, id pgtype.UUID) (bool
 			page.Attempt++
 			page.State, page.Error, page.ImageJobID, page.BaseRevision = pageDispatching, nil, pgtype.UUID{}, frame.revision
 			key := fmt.Sprintf("batch:%s:%s:%d", row.ID.String(), page.PageID, page.Attempt)
-			if row.BillingSource == string(imagebilling.Platform) && row.ProviderMode == "real" && s.billing.Enabled() {
+			if row.BillingSource == string(imagebilling.Platform) && row.ProviderMode == modeReal && s.billing.Enabled() {
 				// A wallet rejection returns the attempt. Use a distinct dispatch key
 				// so a delayed result cannot match a later manual retry.
 				key = fmt.Sprintf("batch:%s:%s:%s", row.ID.String(), page.PageID, newID().String())
@@ -223,7 +223,7 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, acti
 		if action.mode != s.imageJobs.ProviderMode() {
 			// Never run a paid page through a mock adapter or vice versa.
 			submitErr = billing.Unavailable
-		} else if action.mode == "real" {
+		} else if action.mode == modeReal {
 			batchPage = &billing.Page{
 				BatchID: id.String(), PageID: page.PageID, Index: int(page.PageIndex) + 1,
 				Key: page.ImageIdempotencyKey.String,
@@ -250,7 +250,7 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, acti
 	case errors.Is(submitErr, images.ErrImageCredentialNotFound):
 		failure = pageError("image_credential_not_found", "The selected image credential is unavailable.", false)
 	case errors.Is(submitErr, images.ErrProviderUnavailable):
-		failure = pageError("provider_unavailable", "Image generation is temporarily unavailable.", true)
+		failure = pageError(codeProviderUnavailable, "Image generation is temporarily unavailable.", true)
 	case errors.Is(submitErr, images.ErrProjectNotFound):
 		failure = pageError("target_unavailable", "The output artifact or its image frame is no longer available.", false)
 	case errors.Is(submitErr, images.ErrDocumentChanged):

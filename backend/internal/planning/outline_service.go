@@ -45,7 +45,7 @@ func (s *Service) enqueueOutline(ctx context.Context, sc scope, key pgtype.UUID,
 	}
 
 	existing, err := q.GetPlanningJobByKey(ctx, dbgen.GetPlanningJobByKeyParams{
-		OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, Kind: "outline", IdempotencyKey: key,
+		OwnerID: sc.owner, ProjectID: sc.project, ArtifactID: sc.artifact, Kind: stageOutline, IdempotencyKey: key,
 	})
 	if err == nil {
 		if !bytes.Equal(existing.RequestHash, hash) {
@@ -412,11 +412,11 @@ func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
 	coveredUnits := outlineUnitCounts(content.Pages)
 
 	for _, u := range analysis.Units {
-		if u.Priority == "required" && coveredUnits[u.ID] == 0 {
+		if u.Priority == priorityRequired && coveredUnits[u.ID] == 0 {
 			issues = append(issues, Issue{
 				Code:     "required_unit_missing",
 				Message:  fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào ảnh nào.", u.ID),
-				Severity: "warning",
+				Severity: severityWarning,
 				UnitID:   u.ID,
 			})
 		}
@@ -435,7 +435,7 @@ func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
 			issues = append(issues, Issue{
 				Code:     "optional_unit_omitted",
 				Message:  fmt.Sprintf("Ý '%s' được bỏ qua: %s", u.ID, reason),
-				Severity: "warning",
+				Severity: severityWarning,
 				UnitID:   u.ID,
 			})
 		}
@@ -443,11 +443,11 @@ func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
 
 	for _, p := range content.Pages {
 		for _, s := range p.Sections {
-			if s.Origin == "user" {
+			if s.Origin == originUser {
 				issues = append(issues, Issue{
 					Code:      "user_origin_review",
 					Message:   fmt.Sprintf("Mục '%s' chứa nội dung tùy chỉnh hoặc do người dùng sửa (origin=user)", s.ID),
-					Severity:  "warning",
+					Severity:  severityWarning,
 					PageID:    p.ID,
 					SectionID: s.ID,
 				})
@@ -465,7 +465,7 @@ func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
 				issues = append(issues, Issue{
 					Code:     "repetition_undeclared",
 					Message:  fmt.Sprintf("Ý '%s' xuất hiện %d lần nhưng chưa ghi rõ lý do lặp.", uID, count),
-					Severity: "warning",
+					Severity: severityWarning,
 					UnitID:   uID,
 				})
 			}
@@ -476,7 +476,7 @@ func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
 		issues = append(issues, Issue{
 			Code:     "ambiguity_present",
 			Message:  amb.Message,
-			Severity: "warning",
+			Severity: severityWarning,
 			UnitID:   strings.Join(amb.UnitIDs, ","),
 		})
 	}
@@ -485,7 +485,7 @@ func deriveDraftIssues(analysis Analysis, content OutlineContent) []Issue {
 		issues = append(issues, Issue{
 			Code:     "unmet_note",
 			Message:  fmt.Sprintf("Yêu cầu cần giữ thứ %d không tìm thấy trong bài viết gốc", noteIdx+1),
-			Severity: "warning",
+			Severity: severityWarning,
 		})
 	}
 
@@ -720,7 +720,7 @@ func setDraftOrigins(pages []OutlinePage, parentSnapshot *Outline) {
 		for i := range page.Sections {
 			sec := &page.Sections[i]
 			parent, exists := parentSections[sec.ID]
-			sec.Origin = "user"
+			sec.Origin = originUser
 			if exists && sec.Heading == parent.Heading && sec.Text == parent.Text && (len(sec.UnitIDs) > 0 || len(sec.PreservedFactIDs) > 0) {
 				sec.Origin = parent.Origin
 			}
@@ -743,7 +743,7 @@ func outlineUnitCounts(pages []OutlinePage) map[string]int {
 func containsUserContent(pages []OutlinePage) bool {
 	for _, p := range pages {
 		for _, s := range p.Sections {
-			if s.Origin == "user" {
+			if s.Origin == originUser {
 				return true
 			}
 		}
@@ -799,7 +799,7 @@ func checkApprovalLimits(pages []OutlinePage) error {
 func checkApprovalEvidence(analysis Analysis, pages []OutlinePage) error {
 	coveredUnits := outlineUnitCounts(pages)
 	for _, u := range analysis.Units {
-		if u.Priority == "required" && coveredUnits[u.ID] == 0 {
+		if u.Priority == priorityRequired && coveredUnits[u.ID] == 0 {
 			return problem(http.StatusUnprocessableEntity, "approval_blocked",
 				fmt.Sprintf("Ý bắt buộc '%s' chưa được đưa vào dàn ý.", u.ID), false)
 		}

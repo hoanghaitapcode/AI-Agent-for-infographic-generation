@@ -123,7 +123,7 @@ var errOversizedAnalysisOutput = errors.New("analysis output exceeds 256 KiB")
 // supplies beforeCall to durably mark dispatch under its lease before each call.
 func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput, beforeCall func(context.Context, int) error) (AnalysisContent, ProviderMetadata, error) {
 	if provider == nil {
-		return AnalysisContent{}, ProviderMetadata{}, &AnalysisError{Code: "provider_unavailable", Retryable: true}
+		return AnalysisContent{}, ProviderMetadata{}, &AnalysisError{Code: codeProviderUnavailable, Retryable: true}
 	}
 	ctx, stop := context.WithTimeout(ctx, analysisJobTimeout)
 	defer stop()
@@ -141,7 +141,7 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 		return AnalysisContent{}, ProviderMetadata{}, errors.New("saved analysis input is invalid")
 	}
 	request := AnalysisRequest{
-		Input: input, Stage: "analysis", SchemaVersion: AnalysisSchemaVersion,
+		Input: input, Stage: stageAnalysis, SchemaVersion: AnalysisSchemaVersion,
 		PromptVersion: AnalysisPromptVersion, data: string(data),
 	}
 	metadata := ProviderMetadata{Mode: provider.Mode(), PromptVersion: request.PromptVersion}
@@ -153,7 +153,7 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 		// Input bytes conservatively bound tokenizer cost. Allow for role
 		// framing and the configured output budget before marking dispatch.
 		if len(request.data)+len(request.instruction())+analysisOutputTokens+128 > contextLimit {
-			return AnalysisContent{}, metadata, &AnalysisError{Code: "context_limit_exceeded"}
+			return AnalysisContent{}, metadata, &AnalysisError{Code: codeContextLimitExceeded}
 		}
 		if err := ctx.Err(); err != nil {
 			return AnalysisContent{}, metadata, err
@@ -172,7 +172,7 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 			return AnalysisContent{}, metadata, err
 		}
 		if callErr != nil {
-			return AnalysisContent{}, metadata, &AnalysisError{Code: "provider_outcome_unknown"}
+			return AnalysisContent{}, metadata, &AnalysisError{Code: codeProviderOutcomeUnknown}
 		}
 		metadata.Calls = attempt
 		metadata.Model = result.Model
@@ -187,7 +187,7 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 			if errors.As(err, &failure) {
 				return AnalysisContent{}, metadata, failure
 			}
-			return AnalysisContent{}, metadata, &AnalysisError{Code: "provider_outcome_unknown"}
+			return AnalysisContent{}, metadata, &AnalysisError{Code: codeProviderOutcomeUnknown}
 		default:
 			content, issues := validateAnalysisOutput(input, result.Raw)
 			if len(issues) == 0 {
@@ -196,7 +196,7 @@ func Analyze(ctx context.Context, provider AnalysisProvider, input AnalysisInput
 			request.RepairIssues = issues
 		}
 	}
-	return AnalysisContent{}, metadata, &AnalysisError{Code: "invalid_model_output"}
+	return AnalysisContent{}, metadata, &AnalysisError{Code: codeInvalidModelOutput}
 }
 
 func addUsage(attempt int, prior, current *int) *int {

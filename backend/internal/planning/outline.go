@@ -16,6 +16,13 @@ import (
 )
 
 const (
+	priorityRequired = "required"
+	severityWarning  = "warning"
+	originUser       = "user"
+	originSource     = "source"
+)
+
+const (
 	OutlinePromptVersion = "s4-outline-v1"
 	OutlineSchemaVersion = "s4-outline-v1"
 	maxOutlineOutput     = 256 << 10
@@ -154,7 +161,7 @@ func RecommendPageCount(analysis Analysis, desiredRaw json.RawMessage) (target i
 	// Auto mode: total code points of required units divided by 1,000, rounded up, bounded 1–5.
 	totalRequiredCodePoints := 0
 	for _, u := range analysis.Units {
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			totalRequiredCodePoints += utf8.RuneCountInString(u.Text)
 		}
 	}
@@ -171,7 +178,7 @@ func RecommendPageCount(analysis Analysis, desiredRaw json.RawMessage) (target i
 func requiredUnitsTotalCodePoints(analysis Analysis) int {
 	total := 0
 	for _, u := range analysis.Units {
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			total += utf8.RuneCountInString(u.Text)
 		}
 	}
@@ -187,7 +194,7 @@ func computeOutlineContentHash(pages []OutlinePage) string {
 // GenerateOutline coordinates calls to the OutlineProvider with validation and repair.
 func GenerateOutline(ctx context.Context, provider OutlineProvider, input OutlineInput, beforeCall func(context.Context, int) error) (OutlineContent, ProviderMetadata, []Issue, error) {
 	if provider == nil {
-		return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{Code: "provider_unavailable", Message: "The outline provider is unavailable.", Retryable: true}
+		return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{Code: codeProviderUnavailable, Message: "The outline provider is unavailable.", Retryable: true}
 	}
 	ctx, stop := context.WithTimeout(ctx, outlineJobTimeout)
 	defer stop()
@@ -200,7 +207,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 		// S4-05-T03: User asked for specific pages, but required copy exceeds the total page budget.
 		if reqCopy > targetPages*MaxCopyPerPage {
 			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
-				Code:      "constraint_unsatisfied",
+				Code:      codeConstraintUnsatisfied,
 				Message:   fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
 				Retryable: false,
 			}
@@ -208,7 +215,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 		// S4-05-T04: User asked for 5 pages, but source has too little content (e.g. 1-2 units, or total content < 200 code points).
 		if targetPages == 5 && (len(input.Analysis.Units) < 3 || (len(input.Analysis.Units) < 5 && reqCopy < 200)) {
 			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
-				Code:      "constraint_unsatisfied",
+				Code:      codeConstraintUnsatisfied,
 				Message:   "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
 				Retryable: false,
 			}
@@ -235,7 +242,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 	}
 
 	request := OutlineRequest{
-		Input: input, Stage: "outline", SchemaVersion: OutlineSchemaVersion,
+		Input: input, Stage: stageOutline, SchemaVersion: OutlineSchemaVersion,
 		PromptVersion: OutlinePromptVersion, TargetPages: targetPages, IsAuto: isAuto,
 		data: string(payloadData),
 	}
@@ -247,7 +254,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		if len(request.data)+len(request.instruction())+outlineOutputTokens+128 > contextLimit {
-			return OutlineContent{}, metadata, nil, &OutlineError{Code: "context_limit_exceeded", Message: "Context limit exceeded."}
+			return OutlineContent{}, metadata, nil, &OutlineError{Code: codeContextLimitExceeded, Message: "Context limit exceeded."}
 		}
 		if err := ctx.Err(); err != nil {
 			return OutlineContent{}, metadata, nil, err
@@ -266,7 +273,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 			return OutlineContent{}, metadata, nil, err
 		}
 		if callErr != nil {
-			return OutlineContent{}, metadata, nil, &OutlineError{Code: "provider_outcome_unknown", Message: "The outline provider timed out."}
+			return OutlineContent{}, metadata, nil, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "The outline provider timed out."}
 		}
 		metadata.Calls = attempt
 		metadata.Model = result.Model
@@ -281,7 +288,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 			if errors.As(err, &failure) {
 				return OutlineContent{}, metadata, nil, failure
 			}
-			return OutlineContent{}, metadata, nil, &OutlineError{Code: "provider_outcome_unknown", Message: "Provider call failed."}
+			return OutlineContent{}, metadata, nil, &OutlineError{Code: codeProviderOutcomeUnknown, Message: "Provider call failed."}
 		default:
 			candidate, validationIssues := validateOutlineOutput(input, targetPages, isAuto, result.Raw)
 			if len(validationIssues) == 0 {
@@ -292,7 +299,7 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 		}
 	}
 	return OutlineContent{}, metadata, nil, &OutlineError{
-		Code:    "invalid_model_output",
+		Code:    codeInvalidModelOutput,
 		Message: "The outline candidate failed structural or coverage validation after repair: " + strings.Join(request.RepairIssues, "; "),
 	}
 }
@@ -430,7 +437,7 @@ func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (Out
 		issues = append(issues, Issue{
 			Code:     "ambiguity_present",
 			Message:  amb.Message,
-			Severity: "warning",
+			Severity: severityWarning,
 			UnitID:   strings.Join(amb.UnitIDs, ","),
 		})
 	}
@@ -441,7 +448,7 @@ func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (Out
 			issues = append(issues, Issue{
 				Code:     "unmet_note",
 				Message:  fmt.Sprintf("Yêu cầu cần giữ %q không tìm thấy trong bài viết gốc", input.Brief.MustKeepNotes[noteIdx]),
-				Severity: "warning",
+				Severity: severityWarning,
 			})
 		}
 	}
@@ -449,11 +456,11 @@ func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (Out
 	// 3. User origin sections requiring review
 	for _, p := range candidate.Pages {
 		for _, s := range p.Sections {
-			if s.Origin == "user" {
+			if s.Origin == originUser {
 				issues = append(issues, Issue{
 					Code:      "user_origin_review",
 					Message:   fmt.Sprintf("Mục %q chứa nội dung do AI đề xuất không có trong nguồn gốc (origin=user)", s.ID),
-					Severity:  "warning",
+					Severity:  severityWarning,
 					PageID:    p.ID,
 					SectionID: s.ID,
 				})
@@ -466,7 +473,7 @@ func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (Out
 		issues = append(issues, Issue{
 			Code:     "optional_unit_omitted",
 			Message:  fmt.Sprintf("Ý %s được bỏ qua: %s", o.UnitID, o.Reason),
-			Severity: "warning",
+			Severity: severityWarning,
 			UnitID:   o.UnitID,
 		})
 	}
@@ -485,7 +492,7 @@ type OutlineContent struct {
 func requiredUnitIDs(analysis Analysis) []string {
 	requiredIDs := make([]string, 0)
 	for _, u := range analysis.Units {
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			requiredIDs = append(requiredIDs, u.ID)
 		}
 	}
@@ -508,7 +515,7 @@ func indexOutlineReferences(analysis Analysis) outlineReferences {
 
 	for _, u := range analysis.Units {
 		allUnits[u.ID] = u
-		if u.Priority == "required" {
+		if u.Priority == priorityRequired {
 			requiredUnits[u.ID] = true
 		} else {
 			optionalUnits[u.ID] = true
@@ -578,11 +585,11 @@ func (refs outlineReferences) sectionIssues(sec OutlineSection, unitOccurrences 
 	heading, text := strings.TrimSpace(sec.Heading), strings.TrimSpace(sec.Text)
 	// Origin check
 	if len(sec.UnitIDs) == 0 && len(sec.PreservedFactIDs) == 0 {
-		if sec.Origin != "user" {
+		if sec.Origin != originUser {
 			issues = append(issues, fmt.Sprintf("Section %s has no source units/facts; origin must be 'user'", sID))
 		}
 	} else {
-		if sec.Origin != "source" && sec.Origin != "user" {
+		if sec.Origin != originSource && sec.Origin != originUser {
 			issues = append(issues, fmt.Sprintf("Section %s has invalid origin %q", sID, sec.Origin))
 		}
 	}

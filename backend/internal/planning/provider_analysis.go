@@ -18,7 +18,7 @@ import (
 // development. It does not use the network or infer semantic support.
 type MockAnalysisProvider struct{}
 
-func (MockAnalysisProvider) Mode() string { return "mock" }
+func (MockAnalysisProvider) Mode() string { return modeMock }
 
 var numericLiteral = regexp.MustCompile(`\p{Nd}+(?:[.,]\p{Nd}+)*`)
 
@@ -68,13 +68,13 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 			Evidence: []Evidence{evidence}, Facts: []Fact{},
 		}
 		if index == 1 {
-			unit.Priority = "required"
+			unit.Priority = priorityRequired
 			content.MainMessage = quote
 		}
 		lowerQuote := strings.ToLower(quote)
 		for _, note := range notes {
 			if strings.Contains(lowerQuote, note) {
-				unit.Priority = "required"
+				unit.Priority = priorityRequired
 				break
 			}
 		}
@@ -122,7 +122,7 @@ func NewGeminiAnalysisProvider(apiKey, model string, contextLimit int) (Analysis
 	}, nil
 }
 
-func (*geminiAnalysisProvider) Mode() string        { return "real" }
+func (*geminiAnalysisProvider) Mode() string        { return modeReal }
 func (p *geminiAnalysisProvider) contextLimit() int { return p.budget }
 
 type analysisGeminiPart struct {
@@ -166,25 +166,25 @@ func (p *geminiAnalysisProvider) Complete(ctx context.Context, request AnalysisR
 		GenerationConfig:  analysisGeminiConfig{ResponseMIMEType: "application/json", MaxOutputTokens: analysisOutputTokens},
 	})
 	if err != nil {
-		return result, &AnalysisError{Code: "provider_unavailable", Retryable: true}
+		return result, &AnalysisError{Code: codeProviderUnavailable, Retryable: true}
 	}
 	call, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+p.model+":generateContent", bytes.NewReader(body))
 	if err != nil {
-		return result, &AnalysisError{Code: "provider_unavailable", Retryable: true}
+		return result, &AnalysisError{Code: codeProviderUnavailable, Retryable: true}
 	}
 	call.Header.Set("Content-Type", "application/json")
 	call.Header.Set("X-Goog-Api-Key", p.apiKey)
 	response, err := p.client.Do(call)
 	if err != nil {
-		return result, &AnalysisError{Code: "provider_outcome_unknown"}
+		return result, &AnalysisError{Code: codeProviderOutcomeUnknown}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		switch response.StatusCode {
 		case http.StatusRequestTimeout, http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout:
-			return result, &AnalysisError{Code: "provider_outcome_unknown"}
+			return result, &AnalysisError{Code: codeProviderOutcomeUnknown}
 		default:
-			return result, &AnalysisError{Code: "provider_unavailable", Retryable: true}
+			return result, &AnalysisError{Code: codeProviderUnavailable, Retryable: true}
 		}
 	}
 	// The wire JSON may encode any model-output byte as a six-byte Unicode
@@ -192,7 +192,7 @@ func (p *geminiAnalysisProvider) Complete(ctx context.Context, request AnalysisR
 	const wireLimit = 6*maxAnalysisOutput + (32 << 10)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, wireLimit+1))
 	if err != nil {
-		return result, &AnalysisError{Code: "provider_outcome_unknown"}
+		return result, &AnalysisError{Code: codeProviderOutcomeUnknown}
 	}
 	if len(raw) > wireLimit {
 		return result, errOversizedAnalysisOutput
@@ -207,7 +207,7 @@ func (p *geminiAnalysisProvider) Complete(ctx context.Context, request AnalysisR
 	result.InputTokens = payload.UsageMetadata.PromptTokenCount
 	result.OutputTokens = payload.UsageMetadata.CandidatesTokenCount
 	if payload.PromptFeedback.BlockReason != "" {
-		return result, &AnalysisError{Code: "invalid_model_output"}
+		return result, &AnalysisError{Code: codeInvalidModelOutput}
 	}
 	if len(payload.Candidates) != 1 {
 		return result, nil
@@ -216,7 +216,7 @@ func (p *geminiAnalysisProvider) Complete(ctx context.Context, request AnalysisR
 	switch candidate.FinishReason {
 	case "STOP", "MAX_TOKENS", "":
 	default:
-		return result, &AnalysisError{Code: "invalid_model_output"}
+		return result, &AnalysisError{Code: codeInvalidModelOutput}
 	}
 	var output bytes.Buffer
 	for _, part := range candidate.Content.Parts {

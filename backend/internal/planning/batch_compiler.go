@@ -9,8 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"infocraft.local/api/internal/promptpipeline"
 	"infocraft.local/api/internal/layouts"
+	"infocraft.local/api/internal/promptpipeline"
 )
 
 const (
@@ -74,8 +74,8 @@ type CompiledPage struct {
 }
 
 var (
-	batchGoals    = map[string]string{"summarize": "tóm tắt nội dung", "communicate": "truyền thông", "guide": "hướng dẫn thực hiện"}
-	batchFormats  = map[string]string{"list": "danh sách", "process": "quy trình theo bước", "timeline": "dòng thời gian", "comparison": "so sánh", "statistics": "số liệu nổi bật"}
+	batchGoals    = map[string]string{goalSummarize: "tóm tắt nội dung", goalCommunicate: "truyền thông", goalGuide: "hướng dẫn thực hiện"}
+	batchFormats  = map[string]string{formatList: "danh sách", formatProcess: "quy trình theo bước", formatTimeline: "dòng thời gian", formatComparison: "so sánh", formatStatistics: "số liệu nổi bật"}
 	batchStyles   = map[string]string{"minimal": "tối giản", "friendly": "thân thiện", "editorial": "biên tập báo chí"}
 	batchPalettes = map[string]string{"green": "xanh lá", "blue": "xanh dương", "warm": "tông ấm", "grayscale": "đen trắng"}
 )

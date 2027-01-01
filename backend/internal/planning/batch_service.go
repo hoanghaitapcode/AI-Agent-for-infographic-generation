@@ -64,8 +64,8 @@ type batchCapability struct {
 }
 
 func (s *Service) batchCapability() batchCapability {
-	mode := "unavailable"
-	if s.imageJobs != nil && (s.imageJobs.ProviderMode() == "mock" || s.imageJobs.ProviderMode() == "real") {
+	mode := modeUnavailable
+	if s.imageJobs != nil && (s.imageJobs.ProviderMode() == modeMock || s.imageJobs.ProviderMode() == modeReal) {
 		mode = s.imageJobs.ProviderMode()
 	}
 	var providers []imagebilling.Provider
@@ -79,7 +79,7 @@ func (s *Service) batchCapability() batchCapability {
 	return batchCapability{
 		BYOKProviders: providers,
 		Styles:        styles,
-		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != "unavailable" || len(providers) > 0),
+		Enabled:       s.enabled && s.pool != nil && s.documents != nil && s.outlines != nil && (mode != modeUnavailable || len(providers) > 0),
 		ProviderMode:  mode, MaxPages: batchMaxPages, CompilerVersion: BatchCompilerVersion,
 	}
 }
@@ -124,7 +124,7 @@ func (c batchCapability) admit(ctx context.Context, q *dbgen.Queries, owner pgty
 		return params, errBatchUnavailable
 	}
 	if billing == nil || billing.Source == imagebilling.Platform {
-		if c.ProviderMode == "unavailable" {
+		if c.ProviderMode == modeUnavailable {
 			return params, errBatchUnavailable
 		}
 		params.BillingSource, params.ProviderMode = string(imagebilling.Platform), c.ProviderMode
@@ -146,7 +146,7 @@ func (c batchCapability) admit(ctx context.Context, q *dbgen.Queries, owner pgty
 	if err != nil {
 		return params, err
 	}
-	params.BillingSource, params.ProviderMode = string(imagebilling.User), "real"
+	params.BillingSource, params.ProviderMode = string(imagebilling.User), modeReal
 	params.BillingProvider, params.BillingCredentialID = string(billing.Provider), id
 	return params, nil
 }
@@ -284,7 +284,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		if !bytes.Equal(existing.RequestHash, hash) {
 			return GenerationBatch{}, errKeyConflict
 		}
-		if input.QuoteToken != "" && existing.ProviderMode != "real" {
+		if input.QuoteToken != "" && existing.ProviderMode != modeReal {
 			return GenerationBatch{}, invalidRequest("A simulated batch does not use a quote token.")
 		}
 		return loadBatch(ctx, q, existing)
@@ -547,7 +547,7 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 	if err != nil {
 		return GenerationBatch{}, nil, err
 	}
-	replay := page.Application == "applied" && page.ApplyIdempotencyKey == key
+	replay := page.Application == stateApplied && page.ApplyIdempotencyKey == key
 	if !replay && frame.asset != page.AssetID.String() {
 		if frame.revision != baseRevision {
 			conflict := batchConflict("revision_conflict", "The output artifact changed in another session.")
@@ -576,8 +576,8 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 		frame.revision++
 	}
 	// An image that is already in the frame is recorded without a new revision.
-	if page.Application != "applied" {
-		page.Application, page.ApplyIdempotencyKey = "applied", key
+	if page.Application != stateApplied {
+		page.Application, page.ApplyIdempotencyKey = stateApplied, key
 		page.AppliedRevision = pgtype.Int4{Int32: frame.revision, Valid: true}
 		if err := savePage(ctx, q, *page); err != nil {
 			return GenerationBatch{}, nil, err
