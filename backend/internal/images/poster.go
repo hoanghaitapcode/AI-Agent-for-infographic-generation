@@ -88,7 +88,7 @@ func (g *GeminiEnhancer) planPoster(ctx context.Context, req posterRequest) (pos
 	result, err := g.generate(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{Text: string(data)}}}},
-		Config:   map[string]any{"responseMimeType": mimeJSON, maxOutputTokensKey: 2048},
+		Config:   jsonResponseConfig(2048),
 	})
 	var plan posterPlan
 	if err != nil || len(result) > 16384 || json.Unmarshal([]byte(result), &plan) != nil || !plan.valid() || (req.LayoutID == layoutBinaryComparison && len(plan.Sections) != 2) {

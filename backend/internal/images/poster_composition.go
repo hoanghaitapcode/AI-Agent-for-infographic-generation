@@ -138,7 +138,7 @@ func (g *GeminiEnhancer) composePoster(ctx context.Context, req compositionReque
 	result, err := g.generate(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{InlineData: image}, {Text: string(data)}}}},
-		Config:   map[string]any{"responseMimeType": mimeJSON, "responseSchema": compositionSchema(len(req.Sections)), maxOutputTokensKey: 3072},
+		Config:   map[string]any{"responseMimeType": mimeJSON, "responseSchema": compositionSchema(len(req.Sections)), "maxOutputTokens": 3072},
 	})
 	if err != nil || len(result) > 16384 {
 		return posterComposition{}, false

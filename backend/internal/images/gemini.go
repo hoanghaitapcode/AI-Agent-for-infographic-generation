@@ -14,7 +14,9 @@ import (
 	"time"
 )
 
-const maxOutputTokensKey = "maxOutputTokens"
+func jsonResponseConfig(tokens int) map[string]any {
+	return map[string]any{"responseMimeType": mimeJSON, "maxOutputTokens": tokens}
+}
 
 const editorialTimeout = 40 * time.Second
 
@@ -111,7 +113,7 @@ func (g *GeminiEnhancer) GenerateJSON(ctx context.Context, instruction, data str
 	result, err := g.request(ctx, geminiRequest{
 		System:   &geminiContent{Parts: []geminiPart{{Text: instruction}}},
 		Contents: []geminiContent{{Parts: []geminiPart{{Text: data}}}},
-		Config:   map[string]any{"responseMimeType": mimeJSON, maxOutputTokensKey: 2048},
+		Config:   jsonResponseConfig(2048),
 	})
 	if err != nil {
 		return "", err
@@ -165,7 +167,7 @@ func (g *GeminiEnhancer) Enhance(ctx context.Context, rawPrompt string) (string,
 // GenerateDesignJSON uses one call to the configured text model. Unlike
 // Enhance, a partial reply or model fallback must never become a design.
 func (g *GeminiEnhancer) GenerateDesignJSON(ctx context.Context, system, input string) (string, error) {
-	return g.structuredJSON(ctx, system, input, map[string]any{"responseMimeType": mimeJSON, maxOutputTokensKey: 8192})
+	return g.structuredJSON(ctx, system, input, jsonResponseConfig(8192))
 }
 
 func (g *GeminiEnhancer) structuredJSON(ctx context.Context, system, input string, config map[string]any) (string, error) {

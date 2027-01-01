@@ -303,7 +303,8 @@ func (g *GeminiEnhancer) requestEditorialJSON(ctx context.Context, in contentInp
 	if err != nil {
 		return "", err
 	}
-	config := map[string]any{"responseMimeType": mimeJSON, "responseJsonSchema": schema, maxOutputTokensKey: 8192}
+	config := jsonResponseConfig(8192)
+	config["responseJsonSchema"] = schema
 	if strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
