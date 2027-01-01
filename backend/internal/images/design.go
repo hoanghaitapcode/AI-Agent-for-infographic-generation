@@ -71,11 +71,7 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 		// Both BYOK and platform adapters get the same text-free prompt. Keep
 		// the recoverable Studio plan unchanged on the persisted job.
 		if prompt, ok := job.BackgroundPrompt(job.Prompt); ok {
-			if code := compiledPromptError(job, prompt); code != "" {
-				return GenerateRequest{}, designFailure(code)
-			}
-			req.Prompt, req.Compiled = prompt, true
-			return req, nil
+			return compiledRequest(job, req, prompt)
 		}
 	}
 	if design == nil || job.Kind == JobKindEdit {
@@ -86,11 +82,7 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 	var prepared promptpipeline.PromptDesign
 	if design.Approved != nil {
 		if prompt := design.Approved.StudioPrompt; prompt != "" {
-			if code := compiledPromptError(job, prompt); code != "" {
-				return GenerateRequest{}, designFailure(code)
-			}
-			req.Prompt, req.Compiled = prompt, true
-			return req, nil
+			return compiledRequest(job, req, prompt)
 		}
 		aspect = aspectTwoThree
 		prepared = *design.Approved
@@ -121,6 +113,10 @@ func prepareProviderInput(ctx context.Context, s *Service, job *Job, allowAnalys
 	if err != nil {
 		return GenerateRequest{}, designFailure(codeDesignContentInvalid)
 	}
+	return compiledRequest(job, req, prompt)
+}
+
+func compiledRequest(job *Job, req GenerateRequest, prompt string) (GenerateRequest, error) {
 	if code := compiledPromptError(job, prompt); code != "" {
 		return GenerateRequest{}, designFailure(code)
 	}

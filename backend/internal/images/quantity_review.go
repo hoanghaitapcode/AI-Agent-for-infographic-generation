@@ -44,13 +44,6 @@ func quantityKey(s string) string {
 // Only derive values from explicit relations. Never pair arbitrary numbers
 // from unrelated sentences. Ambiguous formatting is left for the reader.
 func derivedQuantities(text string, known map[string]bool) {
-	number := func(s string) float64 {
-		v, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", "."), 64)
-		if err != nil || v > 1e12 {
-			return math.NaN()
-		}
-		return v
-	}
 	add := func(v float64, units ...string) {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return
@@ -71,7 +64,7 @@ func derivedQuantities(text string, known map[string]bool) {
 			len(right) >= 2 && strings.ContainsRune(".,", after) && right[1] >= '0' && right[1] <= '9' {
 			continue
 		}
-		a, b := number(text[m[2]:m[3]]), number(text[m[4]:m[5]])
+		a, b := quantityNumber(text[m[2]:m[3]]), quantityNumber(text[m[4]:m[5]])
 		if b > 0 && a <= b {
 			add(a*100/b, "%", "phầntrăm", "percent")
 			if unit := countUnitRE.FindStringSubmatch(right); unit != nil {
@@ -83,7 +76,7 @@ func derivedQuantities(text string, known map[string]bool) {
 	var prevMonth, prevValue float64
 	var prevUnit string
 	for _, m := range monthlyRE.FindAllStringSubmatch(text, -1) {
-		month, value, unit := number(m[1]), number(m[2]), quantityKey(m[3])
+		month, value, unit := quantityNumber(m[1]), quantityNumber(m[2]), quantityKey(m[3])
 		if prevMonth >= 1 && month <= 12 && month == prevMonth+1 && unit == prevUnit {
 			add(value-prevValue, unit)
 			if unit == "lượtmượn" {
@@ -93,12 +86,20 @@ func derivedQuantities(text string, known map[string]bool) {
 		prevMonth, prevValue, prevUnit = month, value, unit
 	}
 	for _, m := range changeRE.FindAllStringSubmatch(text, -1) {
-		a, b := number(m[1]), number(m[2])
+		a, b := quantityNumber(m[1]), quantityNumber(m[2])
 		add(b-a, "điểmphầntrăm", "percentagepoints", "percentagepoint")
 		if a > 0 {
 			add((b-a)*100/a, "%", "phầntrăm", "percent")
 		}
 	}
+}
+
+func quantityNumber(s string) float64 {
+	v, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", "."), 64)
+	if err != nil || v > 1e12 {
+		return math.NaN()
+	}
+	return v
 }
 
 // Recompute on every response, including old drafts and edits. Neither origin

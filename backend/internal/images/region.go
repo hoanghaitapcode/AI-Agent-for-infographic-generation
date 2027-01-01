@@ -313,20 +313,7 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	draw.Draw(out, bounds, original, bounds.Min, draw.Src)
 	draw.CatmullRom.Scale(out.SubImage(target).(*image.NRGBA), window, edited, edited.Bounds(), draw.Src, nil)
 	if stencil != nil {
-		// Restore unselected runs exactly, including any source transparency.
-		for y := target.Min.Y; y < target.Max.Y; y++ {
-			for x := target.Min.X; x < target.Max.X; {
-				if stencil.AlphaAt(x, y).A != 0 {
-					x++
-					continue
-				}
-				start := x
-				for x < target.Max.X && stencil.AlphaAt(x, y).A == 0 {
-					x++
-				}
-				draw.Draw(out, image.Rect(start, y, x, y+1), original, image.Pt(start, y), draw.Src)
-			}
-		}
+		restoreUnselectedPixels(out, original, target, stencil)
 	}
 	var merged bytes.Buffer
 	if png.Encode(&merged, out) != nil {
@@ -334,6 +321,23 @@ func (w *JobWorker) editRegion(ctx context.Context, job *Job, req GenerateReques
 	}
 	result.ImageBytes, result.MIMEType = merged.Bytes(), mimePNG
 	return result, nil
+}
+
+func restoreUnselectedPixels(out *image.NRGBA, original image.Image, target image.Rectangle, stencil *image.Alpha) {
+	// Restore unselected runs exactly, including any source transparency.
+	for y := target.Min.Y; y < target.Max.Y; y++ {
+		for x := target.Min.X; x < target.Max.X; {
+			if stencil.AlphaAt(x, y).A != 0 {
+				x++
+				continue
+			}
+			start := x
+			for x < target.Max.X && stencil.AlphaAt(x, y).A == 0 {
+				x++
+			}
+			draw.Draw(out, image.Rect(start, y, x, y+1), original, image.Pt(start, y), draw.Src)
+		}
+	}
 }
 
 func referenceSize(width, height int) string {
