@@ -54,10 +54,6 @@ func NewServiceWithSessionRepo(pool *pgxpool.Pool, repo SessionRepository) *Serv
 	return &Service{pool: pool, queries: q, sessionRepo: repo}
 }
 
-func (s *Service) SetSessionRepository(repo SessionRepository) {
-	s.sessionRepo = repo
-}
-
 // ValidateRegisterInput validates the user registration inputs.
 func ValidateRegisterInput(email, password, displayName string) (cleanEmail, cleanDisplayName string, err error) {
 	cleanEmail = strings.ToLower(strings.TrimSpace(email))
