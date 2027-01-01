@@ -350,14 +350,6 @@ func (w *JobWorker) processClaimedJob(ctx context.Context, job *Job) error {
 	return nil
 }
 
-func (w *JobWorker) executeJob(ctx context.Context, job *Job) (ImageResult, error) {
-	req, err := prepareImageRequest(ctx, w.service, job)
-	if err != nil {
-		return ImageResult{}, err
-	}
-	return w.executePreparedJob(ctx, job, req)
-}
-
 func (w *JobWorker) executePreparedJob(ctx context.Context, job *Job, req GenerateRequest) (ImageResult, error) {
 	if job.paid != nil && req.OnAccepted == nil {
 		return ImageResult{}, safeBYOKFailure("provider_unavailable")

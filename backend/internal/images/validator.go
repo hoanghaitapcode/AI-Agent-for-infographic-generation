@@ -167,10 +167,3 @@ func (v *ImageValidator) ValidateImage(ctx context.Context, boundedBytes []byte)
 		Hash:   contentHash,
 	}, nil
 }
-
-var defaultValidator = NewImageValidator(DefaultLimits())
-
-// ValidateImage là hàm package-level kiểm tra ảnh độc lập (không network/DB).
-func ValidateImage(boundedBytes []byte) (*ValidatedImage, error) {
-	return defaultValidator.ValidateImage(context.Background(), boundedBytes)
-}

@@ -74,7 +74,11 @@ func TestWorkerSendsOnlyCompatibleLayoutGuidance(t *testing.T) {
 	} {
 		t.Run(tc.variant, func(t *testing.T) {
 			job := &Job{Selection: layouts.Selection{LayoutID: tc.layout, VariantID: tc.variant}, Prompt: "Tái chế nhựa"}
-			if _, err := worker.executeJob(context.Background(), job); err != nil {
+			req, err := prepareImageRequest(t.Context(), worker.service, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := worker.executePreparedJob(t.Context(), job, req); err != nil {
 				t.Fatal(err)
 			}
 			for _, rule := range []string{"Structure:", "Visual Elements:", "Text Placement:", tc.want} {
