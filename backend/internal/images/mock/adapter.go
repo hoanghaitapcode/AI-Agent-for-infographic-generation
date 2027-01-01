@@ -9,6 +9,8 @@ import (
 	"infocraft.local/api/internal/images"
 )
 
+const defaultPlaceholderPath = "testdata/placeholder.png"
+
 // MockAdapter trả về ảnh placeholder tĩnh, giả lập giao tiếp với GPTi2.
 type MockAdapter struct {
 	PlaceholderPath string
@@ -17,7 +19,7 @@ type MockAdapter struct {
 // NewMockAdapter khởi tạo MockAdapter với đường dẫn file placeholder tùy chọn.
 func NewMockAdapter(placeholderPath string) *MockAdapter {
 	if placeholderPath == "" {
-		placeholderPath = "testdata/placeholder.png"
+		placeholderPath = defaultPlaceholderPath
 	}
 	return &MockAdapter{
 		PlaceholderPath: placeholderPath,
@@ -40,7 +42,7 @@ func (m *MockAdapter) Submit(ctx context.Context, req images.GenerateRequest) (i
 func (m *MockAdapter) Poll(ctx context.Context, providerJobID string) (images.GenerateResult, error) {
 	path := m.PlaceholderPath
 	if path == "" {
-		path = "testdata/placeholder.png"
+		path = defaultPlaceholderPath
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -60,7 +62,7 @@ func (m *MockAdapter) Poll(ctx context.Context, providerJobID string) (images.Ge
 func (m *MockAdapter) Execute(ctx context.Context, req images.GenerateRequest, providerKey string) (images.ImageResult, error) {
 	path := m.PlaceholderPath
 	if path == "" {
-		path = "testdata/placeholder.png"
+		path = defaultPlaceholderPath
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

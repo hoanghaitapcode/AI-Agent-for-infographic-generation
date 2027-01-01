@@ -7,6 +7,8 @@ import (
 	"regexp"
 )
 
+const geminiImage = "image"
+
 type Gemini struct{ transport }
 
 var _ Adapter = (*Gemini)(nil)
@@ -56,13 +58,13 @@ func (g *Gemini) request(ctx context.Context, key string, opts Options, source *
 		if !validSource(*source) {
 			return Result{}, failure(InvalidImage)
 		}
-		input = append(input, geminiBlock{Type: "image", MIME: imageMIME(source.Bytes), Data: source.Bytes})
+		input = append(input, geminiBlock{Type: geminiImage, MIME: imageMIME(source.Bytes), Data: source.Bytes})
 		for _, ref := range opts.EditReferences {
 			mime := imageMIME(ref)
 			if mime == "" {
 				return Result{}, failure(InvalidImage)
 			}
-			input = append(input, geminiBlock{Type: "image", MIME: mime, Data: ref})
+			input = append(input, geminiBlock{Type: geminiImage, MIME: mime, Data: ref})
 		}
 	}
 	payload := struct {
@@ -75,7 +77,7 @@ func (g *Gemini) request(ctx context.Context, key string, opts Options, source *
 			ImageSize   string `json:"image_size,omitempty"`
 		} `json:"response_format"`
 	}{Model: g.model, Input: input}
-	payload.Format.Type = "image"
+	payload.Format.Type = geminiImage
 	payload.Format.AspectRatio = opts.AspectRatio
 	payload.Format.ImageSize = opts.ImageSize
 	body, err := json.Marshal(payload)
@@ -108,7 +110,7 @@ func (g *Gemini) request(ctx context.Context, key string, opts Options, source *
 			continue
 		}
 		for _, block := range step.Content {
-			if block.Type == "image" && block.Data != "" {
+			if block.Type == geminiImage && block.Data != "" {
 				return imageResult(block.Data, block.MIME)
 			}
 		}

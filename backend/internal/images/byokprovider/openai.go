@@ -11,6 +11,11 @@ import (
 	"regexp"
 )
 
+const (
+	mimeJPEG  = "image/jpeg"
+	formatPNG = "png"
+)
+
 type OpenAI struct{ transport }
 
 var _ Adapter = (*OpenAI)(nil)
@@ -52,7 +57,7 @@ func (a *OpenAI) Generate(ctx context.Context, key string, opts Options) (Result
 		Quality string `json:"quality,omitempty"`
 		Format  string `json:"output_format"`
 		N       int    `json:"n"`
-	}{a.model, opts.Prompt, opts.Size, opts.Quality, "png", 1}
+	}{a.model, opts.Prompt, opts.Size, opts.Quality, formatPNG, 1}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return Result{}, failure(InvalidRequest)
@@ -74,7 +79,7 @@ func (a *OpenAI) Edit(ctx context.Context, key string, opts Options, source Imag
 	writer := multipart.NewWriter(&body)
 	for _, field := range [][2]string{
 		{"model", a.model}, {"prompt", opts.Prompt}, {"size", opts.Size},
-		{"quality", opts.Quality}, {"output_format", "png"}, {"n", "1"},
+		{"quality", opts.Quality}, {"output_format", formatPNG}, {"n", "1"},
 	} {
 		if field[1] != "" {
 			if err := writer.WriteField(field[0], field[1]); err != nil {
@@ -84,7 +89,7 @@ func (a *OpenAI) Edit(ctx context.Context, key string, opts Options, source Imag
 	}
 	mime := imageMIME(source.Bytes)
 	filename := "source.png"
-	if mime == "image/jpeg" {
+	if mime == mimeJPEG {
 		filename = "source.jpg"
 	}
 	header := make(textproto.MIMEHeader)
@@ -102,8 +107,8 @@ func (a *OpenAI) Edit(ctx context.Context, key string, opts Options, source Imag
 		if mime == "" {
 			return Result{}, failure(InvalidImage)
 		}
-		ext := "png"
-		if mime == "image/jpeg" {
+		ext := formatPNG
+		if mime == mimeJPEG {
 			ext = "jpg"
 		}
 		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="image[]"; filename="reference-%d.%s"`, i+1, ext))
