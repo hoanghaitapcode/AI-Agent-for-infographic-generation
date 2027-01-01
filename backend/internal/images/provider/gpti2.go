@@ -317,14 +317,19 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 		return a.decodeAsyncJobImage(ctx, jobResp, jobResp.PriceVND, jobResp.ID, jobID)
 	}
 	if jobResp.Status == "failed" {
-		fakeResp := &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header)}
-		return images.ImageResult{}, classifyGPTi2HTTPError(req.Prompt, fakeResp, respBytes)
+		return images.ImageResult{}, failedJobError(req.Prompt, respBytes)
 	}
 
+	return a.pollGeneration(ctx, &client, jobResp, req.Prompt, jobID)
+}
+
+func invalidJobIDRune(r rune) bool {
+	return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+}
+
+func (a *GPTi2Adapter) pollGeneration(ctx context.Context, client *http.Client, jobResp gpti2JobResponse, prompt, jobID string) (images.ImageResult, error) {
 	providerJobID := jobResp.ID
-	if strings.IndexFunc(providerJobID, func(r rune) bool {
-		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-	}) >= 0 {
+	if strings.IndexFunc(providerJobID, invalidJobIDRune) >= 0 {
 		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Image provider outcome is unknown"}
 	}
 	pollURL := fmt.Sprintf("%s/images/jobs/%s", strings.TrimRight(a.cfg.BaseURL, "/"), providerJobID)
@@ -334,32 +339,19 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	defer ticker.Stop()
 
 	for {
-		pollReq, err := http.NewRequestWithContext(ctx, "GET", pollURL, nil)
-		if err == nil {
-			pollReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
-			pResp, err := client.Do(pollReq)
-			if err == nil {
-				pBytes, _ := a.responseBody(pResp.Body)
-				pResp.Body.Close()
-
-				if pResp.StatusCode == http.StatusOK {
-					var statusResp gpti2JobResponse
-					if err := json.Unmarshal(pBytes, &statusResp); err == nil {
-						if statusResp.ID != "" && statusResp.ID != providerJobID {
-							return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Provider returned a different job."}
-						}
-						if statusResp.Model == "" {
-							statusResp.Model = jobResp.Model
-						}
-						switch statusResp.Status {
-						case "succeeded":
-							return a.decodeAsyncJobImage(ctx, statusResp, jobResp.PriceVND, providerJobID, jobID)
-						case "failed":
-							fakeResp := &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header)}
-							return images.ImageResult{}, classifyGPTi2HTTPError(req.Prompt, fakeResp, pBytes)
-						}
-					}
-				}
+		statusResp, pBytes, ok := a.readJobStatus(ctx, client, pollURL)
+		if ok {
+			if statusResp.ID != "" && statusResp.ID != providerJobID {
+				return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Provider returned a different job."}
+			}
+			if statusResp.Model == "" {
+				statusResp.Model = jobResp.Model
+			}
+			switch statusResp.Status {
+			case "succeeded":
+				return a.decodeAsyncJobImage(ctx, statusResp, jobResp.PriceVND, providerJobID, jobID)
+			case "failed":
+				return images.ImageResult{}, failedJobError(prompt, pBytes)
 			}
 		}
 
@@ -374,6 +366,24 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 		case <-ticker.C:
 		}
 	}
+}
+
+// A failed status read is transient. Only the caller controls the polling deadline.
+func (a *GPTi2Adapter) readJobStatus(ctx context.Context, client *http.Client, pollURL string) (gpti2JobResponse, []byte, bool) {
+	var status gpti2JobResponse
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pollURL, nil)
+	if err != nil {
+		return status, nil, false
+	}
+	req.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+	resp, err := client.Do(req)
+	if err != nil {
+		return status, nil, false
+	}
+	data, _ := a.responseBody(resp.Body)
+	resp.Body.Close()
+	ok := resp.StatusCode == http.StatusOK && json.Unmarshal(data, &status) == nil
+	return status, data, ok
 }
 
 func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2JobResponse, submitted *int64, providerJobID, jobID string) (images.ImageResult, error) {
@@ -652,3 +662,7 @@ func gpti2BadRequest(code, detail string, index int, vi bool) *images.Classified
 
 // Đảm bảo tuân thủ interface images.ImageAdapter
 var _ images.ImageAdapter = (*GPTi2Adapter)(nil)
+
+func failedJobError(prompt string, data []byte) *images.ClassifiedError {
+	return classifyGPTi2HTTPError(prompt, &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header)}, data)
+}

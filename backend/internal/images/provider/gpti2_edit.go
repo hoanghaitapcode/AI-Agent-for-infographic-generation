@@ -71,66 +71,21 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 	if providerKey == "" {
 		providerKey = req.IdempotencyKey
 	}
-	size := req.Size
-	if size == "" {
-		size = a.cfg.Size
-	}
-	quality := req.Quality
-	if quality == "" {
-		quality = a.cfg.Quality
-	}
-
 	endpoint := "/images/jobs/edits"
 	// The jobs endpoint uses the numbered image instructions from editRegion.
 	// GPTi2 documents @n aliases only for synchronous /images/edits.
 	baseURL := strings.TrimRight(a.cfg.BaseURL, "/")
-	body := new(bytes.Buffer)
-	form := multipart.NewWriter(body)
-	buildError := &images.ClassifiedError{Code: "provider_error", Message: "Could not build the GPTi2 edit request."}
-	for _, field := range [][2]string{
-		{"model", a.cfg.Model}, {"prompt", req.Prompt}, {"size", size}, {"quality", quality}, {"n", "1"},
-	} {
-		if err := form.WriteField(field[0], field[1]); err != nil {
-			return images.ImageResult{}, buildError
-		}
-	}
-	partHeaders := make(textproto.MIMEHeader)
-	partHeaders.Set("Content-Disposition", "form-data; name=\"image[]\"; filename=\"source."+extension+"\"")
-	partHeaders.Set("Content-Type", detectedMIME)
-	part, err := form.CreatePart(partHeaders)
+	body, contentType, err := a.editForm(req, source, extension, detectedMIME)
 	if err != nil {
-		return images.ImageResult{}, buildError
+		return images.ImageResult{}, err
 	}
-	if _, err = part.Write(source); err != nil {
-		return images.ImageResult{}, buildError
-	}
-	for i, ref := range req.EditReferences {
-		mime := http.DetectContentType(ref)
-		ext, ok := gpti2EditImageExtension(mime)
-		if !ok || len(ref) > maxGPTi2EditSourceBytes || i >= 7 {
-			return images.ImageResult{}, &images.ClassifiedError{Code: "invalid_source_image", Message: "Invalid GPTi2 reference image."}
-		}
-		partHeaders.Set("Content-Disposition", fmt.Sprintf(`form-data; name="image[]"; filename="reference-%d.%s"`, i+1, ext))
-		partHeaders.Set("Content-Type", mime)
-		item, err := form.CreatePart(partHeaders)
-		if err != nil {
-			return images.ImageResult{}, buildError
-		}
-		if _, err = item.Write(ref); err != nil {
-			return images.ImageResult{}, buildError
-		}
-	}
-	if form.Close() != nil {
-		return images.ImageResult{}, buildError
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Timeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+endpoint, body)
 	if err != nil {
 		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_unavailable", Message: "The GPTi2 endpoint is invalid."}
 	}
-	request.Header.Set("Content-Type", form.FormDataContentType())
+	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
 	if providerKey != "" {
 		request.Header.Set("Idempotency-Key", providerKey)
@@ -147,19 +102,8 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 		return images.ImageResult{}, gpti2EditError(http.StatusOK, response.Error)
 	}
 	pending := response.Status == "queued" || response.Status == "running" || len(response.Data) == 0
-	if pending || (response.Status == "succeeded" && response.ID != "") {
-		if !validEditID(response.ID) || (a.personalBilling && pollKey == nil) {
-			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Missing or invalid GPTi2 edit ID."}
-		}
-		if req.SaveEditID != nil && req.SaveEditID(response.ID) != nil {
-			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not save the GPTi2 edit ID."}
-		}
-	}
-	if req.OnAccepted != nil {
-		if err := req.OnAccepted(response.ID, response.PriceVND); err != nil {
-			// If SaveEditID succeeded the worker can recover by polling.
-			return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not record the GPTi2 edit receipt."}
-		}
+	if err := a.recordEditReceipt(req, response, pending, pollKey != nil); err != nil {
+		return images.ImageResult{}, err
 	}
 	if pending {
 		return a.finishEdit(ctx, response.ID, response.PriceVND, response.Model, pollKey)
@@ -175,6 +119,77 @@ func (a *GPTi2Adapter) edit(ctx context.Context, req images.GenerateRequest, pro
 	return editReceipt(result, response, actualID, response.PriceVND, response.Model), err
 }
 
+func (a *GPTi2Adapter) recordEditReceipt(req images.GenerateRequest, response gpti2EditResponse, pending, canRefreshKey bool) error {
+	if pending || (response.Status == "succeeded" && response.ID != "") {
+		if !validEditID(response.ID) || (a.personalBilling && !canRefreshKey) {
+			return &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Missing or invalid GPTi2 edit ID."}
+		}
+		if req.SaveEditID != nil && req.SaveEditID(response.ID) != nil {
+			return &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not save the GPTi2 edit ID."}
+		}
+	}
+	if req.OnAccepted != nil {
+		if err := req.OnAccepted(response.ID, response.PriceVND); err != nil {
+			// If SaveEditID succeeded the worker can recover by polling.
+			return &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Could not record the GPTi2 edit receipt."}
+		}
+	}
+	return nil
+}
+
+func (a *GPTi2Adapter) editForm(req images.GenerateRequest, source []byte, extension, detectedMIME string) (*bytes.Buffer, string, error) {
+	size := req.Size
+	if size == "" {
+		size = a.cfg.Size
+	}
+	quality := req.Quality
+	if quality == "" {
+		quality = a.cfg.Quality
+	}
+
+	body := new(bytes.Buffer)
+	form := multipart.NewWriter(body)
+	buildError := &images.ClassifiedError{Code: "provider_error", Message: "Could not build the GPTi2 edit request."}
+	for _, field := range [][2]string{
+		{"model", a.cfg.Model}, {"prompt", req.Prompt}, {"size", size}, {"quality", quality}, {"n", "1"},
+	} {
+		if err := form.WriteField(field[0], field[1]); err != nil {
+			return nil, "", buildError
+		}
+	}
+	partHeaders := make(textproto.MIMEHeader)
+	partHeaders.Set("Content-Disposition", "form-data; name=\"image[]\"; filename=\"source."+extension+"\"")
+	partHeaders.Set("Content-Type", detectedMIME)
+	part, err := form.CreatePart(partHeaders)
+	if err != nil {
+		return nil, "", buildError
+	}
+	if _, err = part.Write(source); err != nil {
+		return nil, "", buildError
+	}
+	for i, ref := range req.EditReferences {
+		mime := http.DetectContentType(ref)
+		ext, ok := gpti2EditImageExtension(mime)
+		if !ok || len(ref) > maxGPTi2EditSourceBytes || i >= 7 {
+			return nil, "", &images.ClassifiedError{Code: "invalid_source_image", Message: "Invalid GPTi2 reference image."}
+		}
+		partHeaders.Set("Content-Disposition", fmt.Sprintf(`form-data; name="image[]"; filename="reference-%d.%s"`, i+1, ext))
+		partHeaders.Set("Content-Type", mime)
+		item, err := form.CreatePart(partHeaders)
+		if err != nil {
+			return nil, "", buildError
+		}
+		if _, err = item.Write(ref); err != nil {
+			return nil, "", buildError
+		}
+	}
+	if form.Close() != nil {
+		return nil, "", buildError
+	}
+
+	return body, form.FormDataContentType(), nil
+}
+
 func editReceipt(result images.ImageResult, response gpti2EditResponse, actualID string, submitted *int64, model string) images.ImageResult {
 	result.ActualProviderJobID = actualID
 	if response.Model != "" {
@@ -188,9 +203,7 @@ func editReceipt(result images.ImageResult, response gpti2EditResponse, actualID
 }
 
 func validEditID(id string) bool {
-	return id != "" && len(id) <= 200 && strings.IndexFunc(id, func(r rune) bool {
-		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-	}) < 0
+	return id != "" && len(id) <= 200 && strings.IndexFunc(id, invalidJobIDRune) < 0
 }
 
 // Polling is also the restart path. Never rebuild or resend the multipart request here.
@@ -252,13 +265,7 @@ func (a *GPTi2Adapter) pollEdit(ctx context.Context, client *http.Client, baseUR
 				response.ID = id
 				return response, nil
 			case "failed":
-				failure := gpti2EditError(http.StatusOK, response.Error)
-				if failure.Code == "provider_outcome_unknown" {
-					// A terminal job status is definitive even if the provider's
-					// own processing failed because of an upstream timeout.
-					failure = &images.ClassifiedError{Code: "provider_error", Message: "GPTi2 marked this edit as failed."}
-				}
-				return gpti2EditResponse{}, failure
+				return gpti2EditResponse{}, terminalEditFailure(response.Error)
 			case "queued", "running":
 			default:
 				return gpti2EditResponse{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "GPTi2 returned an unknown edit status."}
@@ -414,4 +421,14 @@ func downloadGPTi2ResultImage(ctx context.Context, client *http.Client, baseURL 
 		return nil, interrupted
 	}
 	return data, nil
+}
+
+func terminalEditFailure(detail *gpti2ErrorDetail) *images.ClassifiedError {
+	failure := gpti2EditError(http.StatusOK, detail)
+	if failure.Code == "provider_outcome_unknown" {
+		// A terminal job status is definitive even if the provider's
+		// own processing failed because of an upstream timeout.
+		failure = &images.ClassifiedError{Code: "provider_error", Message: "GPTi2 marked this edit as failed."}
+	}
+	return failure
 }
