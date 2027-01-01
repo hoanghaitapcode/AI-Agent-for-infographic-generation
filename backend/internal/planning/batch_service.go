@@ -331,37 +331,7 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 		}
 	}
 	for index, page := range compiled {
-		name := page.Title
-		if utf8.RuneCountInString(name) > 120 {
-			name = string([]rune(name)[:120])
-		}
-		if err := s.fault("artifact"); err != nil {
-			return GenerationBatch{}, err
-		}
-		output, err := artifacts.CreateTx(ctx, tx, sc.project, artifacts.Input{Name: &name, Prompt: &page.Prompt})
-		if err != nil {
-			return GenerationBatch{}, err
-		}
-		if err := s.fault("frame"); err != nil {
-			return GenerationBatch{}, err
-		}
-		saved, err := s.documents.ForDocument(output.Artifact.ID).CommitTx(ctx, tx, sc.owner, sc.project, output.Artifact.Revision, prepareFrame(page.Title))
-		if err != nil {
-			return GenerationBatch{}, err
-		}
-		var prepared struct{ Revision int32 }
-		if err := json.Unmarshal(saved, &prepared); err != nil {
-			return GenerationBatch{}, err
-		}
-		snapshot, err := json.Marshal(page.DesignSnapshot)
-		if err != nil {
-			return GenerationBatch{}, err
-		}
-		if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
-			BatchID: row.ID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
-			OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
-			Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID, DesignSnapshot: snapshot,
-		}); err != nil {
+		if err := s.createBatchPage(ctx, tx, sc, row.ID, index, page); err != nil {
 			return GenerationBatch{}, err
 		}
 	}
@@ -377,6 +347,44 @@ func (s *Service) startBatch(ctx context.Context, sc scope, key pgtype.UUID, inp
 	}
 	s.wakeBatches()
 	return batch, nil
+}
+
+func (s *Service) createBatchPage(ctx context.Context, tx pgx.Tx, sc scope, batchID pgtype.UUID, index int, page CompiledPage) error {
+	q := s.queries.WithTx(tx)
+	name := page.Title
+	if utf8.RuneCountInString(name) > 120 {
+		name = string([]rune(name)[:120])
+	}
+	if err := s.fault("artifact"); err != nil {
+		return err
+	}
+	output, err := artifacts.CreateTx(ctx, tx, sc.project, artifacts.Input{Name: &name, Prompt: &page.Prompt})
+	if err != nil {
+		return err
+	}
+	if err := s.fault("frame"); err != nil {
+		return err
+	}
+	saved, err := s.documents.ForDocument(output.Artifact.ID).CommitTx(ctx, tx, sc.owner, sc.project, output.Artifact.Revision, prepareFrame(page.Title))
+	if err != nil {
+		return err
+	}
+	var prepared struct{ Revision int32 }
+	if err := json.Unmarshal(saved, &prepared); err != nil {
+		return err
+	}
+	snapshot, err := json.Marshal(page.DesignSnapshot)
+	if err != nil {
+		return err
+	}
+	if err := q.InsertGenerationBatchPage(ctx, dbgen.InsertGenerationBatchPageParams{
+		BatchID: batchID, PageIndex: int32(index), PageID: page.PageID, Title: page.Title,
+		OutputArtifactID: output.Artifact.ID, TargetID: batchFrameID, BaseRevision: prepared.Revision,
+		Prompt: page.Prompt, PromptHash: page.PromptHash, LayoutID: page.LayoutID, DesignSnapshot: snapshot,
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) getBatch(ctx context.Context, sc scope, id pgtype.UUID) (GenerationBatch, error) {
@@ -557,15 +565,7 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 		if frame.locked {
 			return GenerationBatch{}, nil, errTargetLocked
 		}
-		document, err = s.documents.ForDocument(page.OutputArtifactID).CommitTx(ctx, tx, sc.owner, sc.project, baseRevision, func(spec editing.Spec) (editing.Spec, error) {
-			for _, element := range spec.Elements {
-				if element["id"] == page.TargetID {
-					element["assetId"] = page.AssetID.String()
-					delete(element, "imageVersionId")
-				}
-			}
-			return spec, nil
-		})
+		document, err = s.documents.ForDocument(page.OutputArtifactID).CommitTx(ctx, tx, sc.owner, sc.project, baseRevision, applyPageAsset(page))
 		var invalid *editing.InvalidDocument
 		if errors.As(err, &invalid) {
 			return GenerationBatch{}, nil, errTargetGone
@@ -591,4 +591,16 @@ func (s *Service) applyPage(ctx context.Context, sc scope, batchID pgtype.UUID, 
 		return GenerationBatch{}, nil, err
 	}
 	return batch, document, nil
+}
+
+func applyPageAsset(page *dbgen.GenerationBatchPage) func(editing.Spec) (editing.Spec, error) {
+	return func(spec editing.Spec) (editing.Spec, error) {
+		for _, element := range spec.Elements {
+			if element["id"] == page.TargetID {
+				element["assetId"] = page.AssetID.String()
+				delete(element, "imageVersionId")
+			}
+		}
+		return spec, nil
+	}
 }
