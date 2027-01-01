@@ -220,22 +220,15 @@ func (h *Handler) PrepareQuote(ctx context.Context, q billing.Request) ([]billin
 		}
 	case "generate":
 		var req GenerateImageReq
-		if !decodeImageQuote(q.Input, &req, "targetId baseRevision prompt size quality styleId layoutId variantId locale outputLanguage analysisId contentMode contentVersion") || !req.Accepts(req.Prompt) || strings.TrimSpace(req.Prompt) == "" || strings.TrimSpace(req.TargetID) == "" || req.BaseRevision < 1 || req.StyleID != "" && h.DisableStyles {
+		if !decodeImageQuote(q.Input, &req, generateQuoteFields) || !req.Accepts(req.Prompt) ||
+			strings.TrimSpace(req.Prompt) == "" || strings.TrimSpace(req.TargetID) == "" ||
+			req.BaseRevision < 1 || req.StyleID != "" && h.DisableStyles || !req.normalizeAnalysis() {
 			return nil, billing.InvalidRequest
-		}
-		if req.AnalysisID != "" {
-			var id pgtype.UUID
-			if !parseImageUUID(req.AnalysisID, &id) {
-				return nil, billing.InvalidRequest
-			}
-			if req.Locale == "" {
-				req.Locale = "en"
-			}
 		}
 		if len(spec) > 0 && validateTargetElementInSpec(spec, req.TargetID, req.BaseRevision) != nil {
 			return nil, billing.NewError(409, "revision_conflict")
 		}
-		p := GenerateImageParams{OwnerID: scope.OwnerID, ProjectID: scope.ProjectID, ArtifactID: doc, TargetID: req.TargetID, BaseRevision: req.BaseRevision, Prompt: req.Prompt, Selection: req.Selection, Size: req.Size, Quality: req.Quality, DesignLocale: req.Locale, OutputLanguage: req.OutputLanguage, AnalysisID: req.AnalysisID}
+		p := req.params(scope, doc)
 		if req.ContentMode != "" || req.ContentVersion != 0 {
 			p.ApprovedDesign, err = h.studio.prepare(ctx, contentScope{scope.OwnerID, scope.ProjectID, uuidToString(artifact)}, req)
 			if err != nil {

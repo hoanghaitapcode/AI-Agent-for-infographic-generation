@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	credits "infocraft.local/api/internal/billing"
 	"infocraft.local/api/internal/images/imagebilling"
 	"infocraft.local/api/internal/layouts"
@@ -280,6 +281,32 @@ type GenerateImageReq struct {
 	AnalysisID      string          `json:"analysisId,omitempty"`
 }
 
+// Quotes accept only generation options, never submission credentials or replay keys.
+const generateQuoteFields = "targetId baseRevision prompt size quality styleId layoutId variantId locale outputLanguage analysisId contentMode contentVersion"
+
+func (req *GenerateImageReq) normalizeAnalysis() bool {
+	if req.AnalysisID == "" {
+		return true
+	}
+	var id pgtype.UUID
+	if !parseImageUUID(req.AnalysisID, &id) {
+		return false
+	}
+	if req.Locale == "" {
+		req.Locale = "en"
+	}
+	return true
+}
+
+func (req GenerateImageReq) params(scope GenerationScope, artifact string) GenerateImageParams {
+	return GenerateImageParams{
+		OwnerID: scope.OwnerID, ProjectID: scope.ProjectID, ArtifactID: artifact,
+		TargetID: req.TargetID, BaseRevision: req.BaseRevision, Prompt: req.Prompt,
+		Selection: req.Selection, Size: req.Size, Quality: req.Quality,
+		DesignLocale: req.Locale, OutputLanguage: req.OutputLanguage, AnalysisID: req.AnalysisID,
+	}
+}
+
 // GenerateImageHandler (POST /api/v1/projects/{id}/images/generate)
 func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 	projIDStr := chi.URLParam(r, "id")
@@ -296,13 +323,9 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid style or layout selection or prompt longer than 10000 characters.")
 		return
 	}
-	if req.AnalysisID != "" {
-		if _, ok := httpapi.UUID(w, req.AnalysisID); !ok {
-			return
-		}
-		if req.Locale == "" {
-			req.Locale = "en"
-		}
+	if !req.normalizeAnalysis() {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid resource ID.")
+		return
 	}
 	var billing *imagebilling.Selection
 	if len(req.ImageBilling) != 0 {
@@ -319,11 +342,10 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetID := req.TargetID
-	if targetID == "" {
-		targetID = req.TargetElementID
+	if req.TargetID == "" {
+		req.TargetID = req.TargetElementID
 	}
-	if targetID == "" {
+	if req.TargetID == "" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "targetId is required.")
 		return
 	}
@@ -353,35 +375,22 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		artifactID = id.String()
 	}
-	var prepared *promptpipeline.PromptDesign
+	scope := GenerationScope{OwnerID: ownerID, ProjectID: projUUID.String()}
+	params := req.params(scope, artifactID)
+	params.web = true
+	params.stylesDisabled = h.DisableStyles
+	params.QuoteToken = req.QuoteToken
+	params.IdempotencyKey = req.IdempotencyKey
+	params.ImageBilling = billing
 	if req.ContentMode != "" || req.ContentVersion != 0 {
 		var err error
-		prepared, err = h.prepareSubmission(r.Context(), contentScope{ownerID, projUUID.String(), artifactID}, req, billing)
+		params.ApprovedDesign, err = h.prepareSubmission(r.Context(), contentScope{ownerID, scope.ProjectID, artifactID}, req, billing)
 		if err != nil {
 			credits.WriteError(w, err)
 			return
 		}
 	}
-	job, err := h.service.GenerateImageAdvanced(r.Context(), GenerateImageParams{
-		web:            true,
-		QuoteToken:     req.QuoteToken,
-		AnalysisID:     req.AnalysisID,
-		ApprovedDesign: prepared,
-		OwnerID:        ownerID,
-		ProjectID:      projUUID.String(),
-		TargetID:       targetID,
-		BaseRevision:   req.BaseRevision,
-		Selection:      req.Selection,
-		stylesDisabled: h.DisableStyles,
-		Prompt:         req.Prompt,
-		IdempotencyKey: req.IdempotencyKey,
-		ArtifactID:     artifactID,
-		Size:           req.Size,
-		Quality:        req.Quality,
-		ImageBilling:   billing,
-		DesignLocale:   req.Locale,
-		OutputLanguage: req.OutputLanguage,
-	})
+	job, err := h.service.GenerateImageAdvanced(r.Context(), params)
 	if err != nil {
 		if credits.WriteError(w, err) {
 			return
