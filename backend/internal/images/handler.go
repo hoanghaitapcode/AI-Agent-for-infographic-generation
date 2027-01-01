@@ -391,56 +391,36 @@ func (h *Handler) GenerateImageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	job, err := h.service.GenerateImageAdvanced(r.Context(), params)
-	if err != nil {
-		if credits.WriteError(w, err) {
-			return
-		}
-		if errors.Is(err, promptpipeline.ErrInvalidInput) {
-			httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
-		} else if errors.Is(err, imagebilling.ErrInvalidSelection) {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
-		} else if errors.Is(err, ErrImageCredentialNotFound) {
-			httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
-		} else if errors.Is(err, ErrProviderUnavailable) {
-			httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "The selected image generation provider is currently unavailable.")
-		} else if errors.Is(err, ErrIdempotencyConflict) {
-			httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
-		} else if errors.Is(err, ErrProjectNotFound) {
-			httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
-		} else if errors.Is(err, ErrDocumentChanged) {
-			httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
-		} else if errors.Is(err, ErrInvalidIdempotencyKey) {
-			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
-		} else if generationDependencyUnavailable(err) {
-			httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Underlying service unavailable.")
-		} else {
-			httpapi.ServiceError(w, r, err)
-		}
+	switch {
+	case err == nil:
+		resp := jobSummary(job)
+		resp["targetId"] = job.TargetID
+		resp["baseRevision"] = job.BaseRevision
+		resp["providerJobId"] = job.ProviderJobID
+		httpapi.JSON(w, http.StatusAccepted, resp)
+	case credits.WriteError(w, err):
 		return
+	case errors.Is(err, promptpipeline.ErrInvalidInput):
+		httpapi.Error(w, http.StatusBadRequest, "design_content_invalid", "Provide meaningful content for the infographic.")
+	case errors.Is(err, imagebilling.ErrInvalidSelection):
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid imageBilling selection.")
+	case errors.Is(err, ErrImageCredentialNotFound):
+		httpapi.Error(w, http.StatusNotFound, "image_credential_not_found", "The selected image credential is unavailable.")
+	case errors.Is(err, ErrProviderUnavailable):
+		httpapi.Error(w, http.StatusServiceUnavailable, "provider_unavailable", "The selected image generation provider is currently unavailable.")
+	case errors.Is(err, ErrIdempotencyConflict):
+		httpapi.Error(w, http.StatusConflict, "idempotency_conflict", "Idempotency key reused with different payload.")
+	case errors.Is(err, ErrProjectNotFound):
+		httpapi.Error(w, http.StatusNotFound, "not_found", "Project not found.")
+	case errors.Is(err, ErrDocumentChanged):
+		httpapi.Error(w, http.StatusConflict, "revision_conflict", err.Error())
+	case errors.Is(err, ErrInvalidIdempotencyKey):
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "Invalid idempotencyKey.")
+	case generationDependencyUnavailable(err):
+		httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Underlying service unavailable.")
+	default:
+		httpapi.ServiceError(w, r, err)
 	}
-
-	resp := map[string]any{
-		"jobId":          job.ID,
-		"kind":           job.Kind,
-		"status":         job.Status,
-		"projectId":      job.ProjectID,
-		"artifactId":     job.DocumentID,
-		"targetId":       job.TargetID,
-		"baseRevision":   job.BaseRevision,
-		"providerJobId":  job.ProviderJobID,
-		"providerMode":   job.ProviderMode,
-		"idempotencyKey": job.IdempotencyKey,
-	}
-	if job.CreditCharge != nil {
-		resp["creditCharge"] = job.CreditCharge
-	}
-	if job.ResultAssetID != nil {
-		resp["resultAssetId"] = *job.ResultAssetID
-	}
-	if job.VersionID != "" {
-		resp["versionId"] = job.VersionID
-	}
-	httpapi.JSON(w, http.StatusAccepted, resp)
 }
 
 func generationDependencyUnavailable(err error) bool {
@@ -477,7 +457,7 @@ func (h *Handler) GetJobHandler(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, resp)
 }
 
-func jobResponse(job *Job) map[string]any {
+func jobSummary(job *Job) map[string]any {
 	resp := map[string]any{
 		"jobId":          job.ID,
 		"kind":           job.Kind,
@@ -486,14 +466,25 @@ func jobResponse(job *Job) map[string]any {
 		"artifactId":     job.DocumentID,
 		"idempotencyKey": job.IdempotencyKey,
 		"providerMode":   job.ProviderMode,
-		"executionPhase": job.ExecutionPhase,
-		"retryable":      job.Retryable,
-		"createdAt":      job.CreatedAt,
-		"updatedAt":      job.UpdatedAt,
 	}
 	if job.CreditCharge != nil {
 		resp["creditCharge"] = job.CreditCharge
 	}
+	if job.ResultAssetID != nil {
+		resp["resultAssetId"] = *job.ResultAssetID
+	}
+	if job.VersionID != "" {
+		resp["versionId"] = job.VersionID
+	}
+	return resp
+}
+
+func jobResponse(job *Job) map[string]any {
+	resp := jobSummary(job)
+	resp["executionPhase"] = job.ExecutionPhase
+	resp["retryable"] = job.Retryable
+	resp["createdAt"] = job.CreatedAt
+	resp["updatedAt"] = job.UpdatedAt
 	if job.Kind == JobKindEdit {
 		if job.Region != nil {
 			resp["region"] = job.Region
@@ -507,12 +498,6 @@ func jobResponse(job *Job) map[string]any {
 		resp["baseRevision"] = job.BaseRevision
 	}
 
-	if job.ResultAssetID != nil {
-		resp["resultAssetId"] = *job.ResultAssetID
-	}
-	if job.VersionID != "" {
-		resp["versionId"] = job.VersionID
-	}
 	if job.ErrorMessage != "" {
 		resp["error"] = job.ErrorMessage
 	}
