@@ -46,11 +46,11 @@ func validCopy(s Section, mode string) bool {
 		return false
 	}
 	switch mode {
-	case "none":
+	case textModeNone:
 		return s.Heading == "" && len(s.TextLabels)+len(s.Dialogues) == 0
-	case "minimal":
+	case textModeMinimal:
 		return (s.Heading == "" || cleanText(s.Heading, 100)) && cleanList(s.TextLabels, 3, 100) && len(s.Dialogues) == 0
-	case "standard":
+	case textModeStandard:
 		return s.Heading != "" || len(s.TextLabels)+len(s.Dialogues) > 0
 	}
 	return false
@@ -78,8 +78,8 @@ func validateContent(in Input, d Design) error {
 	if lang := requestedLanguage(in); lang != "" && !strings.EqualFold(c.Language, lang) {
 		return ErrInvalidDesign
 	}
-	if (c.TextMode == "none") != noText.MatchString(in.Prompt) ||
-		(c.TextMode == "none" && c.Title != "") || (c.TextMode != "none" && !cleanText(c.Title, 240)) {
+	if (c.TextMode == textModeNone) != noText.MatchString(in.Prompt) ||
+		(c.TextMode == textModeNone && c.Title != "") || (c.TextMode != textModeNone && !cleanText(c.Title, 240)) {
 		return ErrInvalidDesign
 	}
 

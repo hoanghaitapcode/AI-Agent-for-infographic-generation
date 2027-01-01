@@ -26,6 +26,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const mockProvider = "mock"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("api stopped", "error", err)
@@ -66,7 +68,7 @@ func run() error {
 	}
 
 	var provider textprovider.Provider
-	if cfg.TextProvider == "mock" {
+	if cfg.TextProvider == mockProvider {
 		provider = textprovider.LiteralMock{}
 	}
 	planningService := planning.NewService(dbPool, flagEnabled("ENABLE_ARTICLE_PLANNING"), planningProvider())
@@ -126,7 +128,7 @@ func run() error {
 
 func planningProvider() planning.AnalysisProvider {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFOCRAFT_PLANNING_TEXT_PROVIDER"))) {
-	case "mock":
+	case mockProvider:
 		if flagEnabled("DEV_MODE") {
 			return planning.MockAnalysisProvider{}
 		}
@@ -145,7 +147,7 @@ func planningProvider() planning.AnalysisProvider {
 
 func outlineProvider() planning.OutlineProvider {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFOCRAFT_PLANNING_TEXT_PROVIDER"))) {
-	case "mock":
+	case mockProvider:
 		if flagEnabled("DEV_MODE") {
 			return planning.MockOutlineProvider{}
 		}

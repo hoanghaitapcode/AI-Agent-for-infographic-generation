@@ -13,6 +13,12 @@ import (
 	"infocraft.local/api/internal/promptpipeline/references"
 )
 
+const (
+	textModeNone     = "none"
+	textModeStandard = "standard"
+	textModeMinimal  = "minimal"
+)
+
 const CompilerVersion = 1
 
 var ErrInvalidPromptDesign = errors.New("invalid prompt design")
@@ -42,7 +48,7 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		return "", ErrInvalidPromptDesign
 	}
 	switch content.TextMode {
-	case "standard", "minimal", "none":
+	case textModeStandard, textModeMinimal, textModeNone:
 	default:
 		return "", ErrInvalidPromptDesign
 	}
@@ -68,9 +74,9 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 			return "", ErrInvalidPromptDesign
 		}
 		sections = append(sections, sectionContent{s.ID, s.Content, s.VisualDescription, s.PreservedFacts})
-		if content.TextMode != "none" {
+		if content.TextMode != textModeNone {
 			items := s.TextLabels
-			if content.TextMode == "standard" && (design.SourceLanguage == "" || strings.EqualFold(design.SourceLanguage, content.Language)) {
+			if content.TextMode == textModeStandard && (design.SourceLanguage == "" || strings.EqualFold(design.SourceLanguage, content.Language)) {
 				items = withVisibleFacts(content.Title, s)
 			}
 			labels = append(labels, sectionLabels{s.ID, s.Heading, items, s.Dialogues})
@@ -86,7 +92,7 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		return "", err
 	}
 	textLabels := ""
-	if content.TextMode != "none" {
+	if content.TextMode != textModeNone {
 		b, err := json.Marshal(struct {
 			Title    string          `json:"title,omitempty"`
 			Sections []sectionLabels `json:"sections"`
@@ -104,7 +110,7 @@ func CompilePrompt(selection layouts.Selection, aspectRatio string, design Promp
 		return "", err
 	}
 	if c := design.Contract; c != nil {
-		if c.Selection != selection || content.TextMode != "standard" || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
+		if c.Selection != selection || content.TextMode != textModeStandard || len(c.Blocks)+1 != len(sections) || sections[0].ID != "hero" {
 			return "", ErrInvalidPromptDesign
 		}
 		for i, block := range c.Blocks {

@@ -122,7 +122,7 @@ func ValidateLocks(previous, next Spec) error {
 			if !reflect.DeepEqual(previous.Theme, next.Theme) || frameValue(beforeFrame, "opacity", 1) != frameValue(afterFrame, "opacity", 1) {
 				return violation
 			}
-			for _, field := range []string{"text", "role", "style", "shapeType", "assetId", "imageVersionId", "fit", "altText"} {
+			for _, field := range []string{textField, "role", "style", "shapeType", "assetId", "imageVersionId", "fit", "altText"} {
 				if !reflect.DeepEqual(old[field], updated[field]) {
 					return violation
 				}

@@ -25,9 +25,9 @@ func (MockAnalyzer) Analyze(ctx context.Context, in Input) (Design, error) {
 	if lang == "vi" {
 		title, heading = "Tổng quan", "Nội dung"
 	}
-	mode := "standard"
+	mode := textModeStandard
 	if noText.MatchString(in.Prompt) {
-		mode, title, heading = "none", "", ""
+		mode, title, heading = textModeNone, "", ""
 	}
 	facts := []string{}
 	seen := map[string]bool{}
