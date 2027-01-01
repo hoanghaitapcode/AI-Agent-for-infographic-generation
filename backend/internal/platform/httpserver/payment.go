@@ -30,18 +30,7 @@ func ConfigureBilling(ctx context.Context, pool *pgxpool.Pool, c config.RuntimeC
 		if topups || spending {
 			return nil, nil, errors.New("payment operations require BILLING_ENABLED")
 		}
-		if pool != nil {
-			var migrated, bound bool
-			if err := pool.QueryRow(ctx, "SELECT to_regclass('public.payment_merchant') IS NOT NULL").Scan(&migrated); err != nil {
-				return nil, nil, errors.New("cannot check payment migration")
-			}
-			if migrated {
-				if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM public.payment_merchant)").Scan(&bound); err != nil || bound {
-					return nil, nil, errors.New("payment database requires BILLING_ENABLED, pause admission with the individual switches")
-				}
-			}
-		}
-		return nil, nil, nil
+		return nil, nil, checkDisabledBilling(ctx, pool)
 	}
 	if pool == nil {
 		return nil, nil, errors.New("billing requires PostgreSQL")
@@ -81,4 +70,19 @@ func ConfigureBilling(ctx context.Context, pool *pgxpool.Pool, c config.RuntimeC
 		return nil, nil, err
 	}
 	return wallet, prices, nil
+}
+
+func checkDisabledBilling(ctx context.Context, pool *pgxpool.Pool) error {
+	if pool != nil {
+		var migrated, bound bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass('public.payment_merchant') IS NOT NULL").Scan(&migrated); err != nil {
+			return errors.New("cannot check payment migration")
+		}
+		if migrated {
+			if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM public.payment_merchant)").Scan(&bound); err != nil || bound {
+				return errors.New("payment database requires BILLING_ENABLED, pause admission with the individual switches")
+			}
+		}
+	}
+	return nil
 }
