@@ -250,7 +250,7 @@ func (s *service) saveDesign(ctx context.Context, lookup dbgen.GetMCPDesignReque
 	saved, err := editing.NewService(tx).ForDocument(doc.Artifact.ID).CommitTx(ctx, tx, owner, created.ID, doc.Artifact.Revision,
 		func(spec editing.Spec) (editing.Spec, error) {
 			if plan.Output == outputPNG {
-				width, height := int(spec.Canvas["width"].(float64)), int(spec.Canvas["height"].(float64))
+				width, height := int(spec.Canvas[keyWidth].(float64)), int(spec.Canvas[keyHeight].(float64))
 				spec.Elements = []map[string]any{designImageLayer(in.Title, 0, 0, width, height)}
 			} else {
 				spec.Elements = designLayers(in)

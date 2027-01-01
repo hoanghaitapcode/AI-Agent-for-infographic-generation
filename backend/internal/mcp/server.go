@@ -343,7 +343,7 @@ func prepareTarget(ctx context.Context, tx pgx.Tx, owner, project, artifact pgty
 		}
 		var targetID string
 		for _, element := range spec.Elements {
-			locks, _ := element["locks"].(map[string]any)
+			locks, _ := element[layerLocks].(map[string]any)
 			if element[layerKind] == kindImage && locks[lockContent] != true {
 				if targetID != "" {
 					return imageTarget{}, 0, errTargetUnavailable
@@ -366,8 +366,8 @@ func prepareTarget(ctx context.Context, tx pgx.Tx, owner, project, artifact pgty
 		func(spec editing.Spec) (editing.Spec, error) {
 			spec.Elements = append(spec.Elements, map[string]any{
 				"id": target.frame, layerKind: kindImage, "assetId": nil, "fit": "contain", "altText": "Infographic",
-				layerFrame: map[string]any{"x": 0, "y": 0, "width": spec.Canvas["width"], "height": spec.Canvas["height"]},
-				"locks":    map[string]any{"position": false, "size": false, lockContent: false},
+				layerFrame: map[string]any{"x": 0, "y": 0, keyWidth: spec.Canvas[keyWidth], keyHeight: spec.Canvas[keyHeight]},
+				layerLocks: unlocked(),
 			})
 			return spec, nil
 		})

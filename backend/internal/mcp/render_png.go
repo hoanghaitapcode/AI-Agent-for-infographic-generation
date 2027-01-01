@@ -51,7 +51,7 @@ func canPrintText(face *opentype.Font, text string) bool {
 // completed illustration supplied separately. User edits in the web Editor
 // are exported through the Editor's existing version and PNG tools.
 func renderDesignPNG(ctx context.Context, spec editing.Spec, illustration []byte) ([]byte, error) {
-	width, height := int(spec.Canvas["width"].(float64)), int(spec.Canvas["height"].(float64))
+	width, height := int(spec.Canvas[keyWidth].(float64)), int(spec.Canvas[keyHeight].(float64))
 	if width != 1080 || height != 1440 {
 		return nil, errors.New("unsupported MCP canvas dimensions")
 	}
@@ -76,7 +76,7 @@ func renderDesignPNG(ctx context.Context, spec editing.Spec, illustration []byte
 		}
 		frame := layer[layerFrame].(map[string]any)
 		x, y := int(frame["x"].(float64)), int(frame["y"].(float64))
-		box := image.Rect(x, y, x+int(frame["width"].(float64)), y+int(frame["height"].(float64)))
+		box := image.Rect(x, y, x+int(frame[keyWidth].(float64)), y+int(frame[keyHeight].(float64)))
 		if box.Empty() || !box.In(canvas.Bounds()) {
 			return nil, errors.New("MCP layer is outside the PNG canvas")
 		}

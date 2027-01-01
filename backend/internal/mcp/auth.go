@@ -69,25 +69,10 @@ func Authenticate(queries *dbgen.Queries, tokens []Token, origins []string, inte
 					return
 				}
 			}
-			var owner pgtype.UUID
-			fields := strings.Fields(r.Header.Get("Authorization"))
-			if len(r.Header.Values("Authorization")) == 1 && len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") {
-				if integrations.VerifyBearer != nil {
-					var err error
-					owner, err = integrations.VerifyBearer(r.Context(), fields[1])
-					if err != nil {
-						httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Unable to verify MCP bearer token.")
-						return
-					}
-				} else {
-					digest := sha256.Sum256([]byte(fields[1]))
-					now := time.Now()
-					for _, token := range tokens {
-						if subtle.ConstantTimeCompare(digest[:], token.digest) == 1 && now.Before(token.expires) {
-							owner = token.owner
-						}
-					}
-				}
+			owner, err := bearerOwner(r, tokens, integrations)
+			if err != nil {
+				httpapi.Error(w, http.StatusServiceUnavailable, "dependency_unavailable", "Unable to verify MCP bearer token.")
+				return
 			}
 			if owner.Valid {
 				active, err := queries.MCPAccountActive(r.Context(), owner)
@@ -104,4 +89,23 @@ func Authenticate(queries *dbgen.Queries, tokens []Token, origins []string, inte
 			httpapi.Error(w, http.StatusUnauthorized, "unauthenticated", "A valid MCP bearer token is required.")
 		})
 	}
+}
+
+func bearerOwner(r *http.Request, tokens []Token, integrations Integrations) (pgtype.UUID, error) {
+	var owner pgtype.UUID
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	if len(r.Header.Values("Authorization")) != 1 || len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
+		return owner, nil
+	}
+	if integrations.VerifyBearer != nil {
+		return integrations.VerifyBearer(r.Context(), fields[1])
+	}
+	digest := sha256.Sum256([]byte(fields[1]))
+	now := time.Now()
+	for _, token := range tokens {
+		if subtle.ConstantTimeCompare(digest[:], token.digest) == 1 && now.Before(token.expires) {
+			owner = token.owner
+		}
+	}
+	return owner, nil
 }

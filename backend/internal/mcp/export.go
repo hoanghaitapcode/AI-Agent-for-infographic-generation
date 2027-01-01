@@ -55,17 +55,9 @@ func (s *service) renderPNG(ctx context.Context, jobID string) (pngResult, []byt
 	if err != nil {
 		return pngResult{}, nil, err
 	}
-	var spec []byte
-	if job.Kind != images.JobKindEdit {
-		snapshot, err := s.queries.GetMCPDesignSnapshot(ctx, dbgen.GetMCPDesignSnapshotParams{
-			JobID: id, OwnerID: owner, TargetID: illustrationID, KeyPrefix: designKeyPrefix,
-		})
-		if err != nil {
-			return pngResult{}, nil, err
-		}
-		if snapshot.Output != outputPNG {
-			spec = snapshot.Spec
-		}
+	spec, err := s.exportSpec(ctx, job.Kind, id, owner)
+	if err != nil {
+		return pngResult{}, nil, err
 	}
 	out := pngResult{JobID: job.ID, ProjectID: job.ProjectID, ArtifactID: job.DocumentID, VersionID: job.VersionID, Status: job.Status}
 	if job.ErrorCode != nil {
@@ -115,6 +107,22 @@ func (s *service) renderPNG(ctx context.Context, jobID string) (pngResult, []byt
 	}
 	out.DownloadPath = PNGPrefix + job.ID + ".png"
 	return out, data, nil
+}
+
+func (s *service) exportSpec(ctx context.Context, kind string, id, owner pgtype.UUID) ([]byte, error) {
+	if kind == images.JobKindEdit {
+		return nil, nil
+	}
+	snapshot, err := s.queries.GetMCPDesignSnapshot(ctx, dbgen.GetMCPDesignSnapshotParams{
+		JobID: id, OwnerID: owner, TargetID: illustrationID, KeyPrefix: designKeyPrefix,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if snapshot.Output == outputPNG {
+		return nil, nil
+	}
+	return snapshot.Spec, nil
 }
 
 func providerPNG(mimeType string, data []byte) ([]byte, error) {
