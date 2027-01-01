@@ -22,8 +22,6 @@ import (
 	"infocraft.local/api/internal/platform/identity"
 )
 
-func ValidatePaymentConfig(c PaymentConfig) error { return c.Validate() }
-
 // BindPaymentEnvironment prevents admission and recovery against the wrong ledger.
 func (s *Service) BindPaymentEnvironment(ctx context.Context) error {
 	c := s.cfg.PaymentConfig
