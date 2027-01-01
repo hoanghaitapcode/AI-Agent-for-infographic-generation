@@ -157,10 +157,6 @@ func NewWithTextProvider(pool *pgxpool.Pool, authenticate func(http.Handler) htt
 	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider})
 }
 
-func NewWithPlanning(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, provider textprovider.Provider, service *planning.Service) http.Handler {
-	return NewRouter(pool, authenticate, config.DefaultRuntimeConfig(), Adapters{TextProvider: provider, PlanningService: service})
-}
-
 func NewRouter(pool *pgxpool.Pool, authenticate func(http.Handler) http.Handler, cfg config.RuntimeConfig, adapters Adapters) http.Handler {
 	return NewRouterWithPinger(pool, authenticate, cfg, adapters, poolAsPinger(pool))
 }
