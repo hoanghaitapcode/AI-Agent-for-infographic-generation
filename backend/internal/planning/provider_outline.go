@@ -52,20 +52,13 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 		targetPages = 1
 	}
 
-	// If user explicitly asked for 5 pages but total units < 3, reject (handled in GenerateOutline or here)
-	if !request.IsAuto && targetPages == 5 && (len(units) < 3 || (len(units) < 5 && requiredUnitsTotalCodePoints(analysis) < 200)) {
-		return OutlineResponse{}, &OutlineError{
-			Code:    codeConstraintUnsatisfied,
-			Message: "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
+	if !request.IsAuto {
+		reqCopy := requiredUnitsTotalCodePoints(analysis)
+		if err := checkOutlineDensity(targetPages, len(units), reqCopy); err != nil {
+			return OutlineResponse{}, err
 		}
-	}
-
-	// Check if required copy fits in targetPages * 1200
-	reqCopy := requiredUnitsTotalCodePoints(analysis)
-	if !request.IsAuto && reqCopy > targetPages*MaxCopyPerPage {
-		return OutlineResponse{}, &OutlineError{
-			Code:    codeConstraintUnsatisfied,
-			Message: fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
+		if err := checkOutlineBudget(targetPages, reqCopy); err != nil {
+			return OutlineResponse{}, err
 		}
 	}
 
@@ -73,7 +66,6 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 	// All required units MUST be included.
 	// Optional units are included if they fit, otherwise omitted.
 	pages := make([]OutlinePage, targetPages)
-	assignedUnits := make(map[string]bool)
 
 	// Determine format prefix
 	format := input.Direction.Format
@@ -91,50 +83,7 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 		stepPrefix = "Mục"
 	}
 
-	// Distribute required units across pages
-	pageUnits := make([][]Unit, targetPages)
-	for i, u := range requiredUnits {
-		pIdx := i % targetPages
-		pageUnits[pIdx] = append(pageUnits[pIdx], u)
-		assignedUnits[u.ID] = true
-	}
-
-	// Distribute optional units if copy budget allows
-	var omittedUnits []OmittedUnit
-	for i, u := range optionalUnits {
-		pIdx := (len(requiredUnits) + i) % targetPages
-		// Check copy budget for this page
-		currentCopy := 0
-		for _, existing := range pageUnits[pIdx] {
-			currentCopy += utf8.RuneCountInString(existing.Text) + 30
-		}
-		if currentCopy+utf8.RuneCountInString(u.Text)+50 <= MaxCopyPerPage {
-			pageUnits[pIdx] = append(pageUnits[pIdx], u)
-			assignedUnits[u.ID] = true
-		} else {
-			omittedUnits = append(omittedUnits, OmittedUnit{
-				UnitID: u.ID,
-				Reason: "Không đủ ngân sách chữ cho trang đã chọn.",
-			})
-		}
-	}
-
-	// Ensure every page has at least one section. If a page is empty (e.g. fewer units than pages),
-	// and we have units on other pages with >1 unit, redistribute!
-	for pIdx := 0; pIdx < targetPages; pIdx++ {
-		if len(pageUnits[pIdx]) == 0 {
-			// Find a page with > 1 unit to steal from
-			for other := 0; other < targetPages; other++ {
-				if len(pageUnits[other]) > 1 {
-					stolen := pageUnits[other][len(pageUnits[other])-1]
-					pageUnits[other] = pageUnits[other][:len(pageUnits[other])-1]
-					pageUnits[pIdx] = append(pageUnits[pIdx], stolen)
-					break
-				}
-			}
-		}
-	}
-
+	pageUnits, omittedUnits := distributeMockUnits(requiredUnits, optionalUnits, targetPages)
 	secCounter := 1
 	for pIdx := 0; pIdx < targetPages; pIdx++ {
 		pageID := fmt.Sprintf("page-%d", pIdx+1)
@@ -194,6 +143,54 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 
 	raw, err := json.Marshal(candidate)
 	return OutlineResponse{Raw: raw, Model: "literal-mock"}, err
+}
+
+func distributeMockUnits(requiredUnits, optionalUnits []Unit, targetPages int) ([][]Unit, []OmittedUnit) {
+	// Distribute required units across pages
+	pageUnits := make([][]Unit, targetPages)
+	for i, u := range requiredUnits {
+		pIdx := i % targetPages
+		pageUnits[pIdx] = append(pageUnits[pIdx], u)
+
+	}
+
+	// Distribute optional units if copy budget allows
+	var omittedUnits []OmittedUnit
+	for i, u := range optionalUnits {
+		pIdx := (len(requiredUnits) + i) % targetPages
+		// Check copy budget for this page
+		currentCopy := 0
+		for _, existing := range pageUnits[pIdx] {
+			currentCopy += utf8.RuneCountInString(existing.Text) + 30
+		}
+		if currentCopy+utf8.RuneCountInString(u.Text)+50 <= MaxCopyPerPage {
+			pageUnits[pIdx] = append(pageUnits[pIdx], u)
+
+		} else {
+			omittedUnits = append(omittedUnits, OmittedUnit{
+				UnitID: u.ID,
+				Reason: "Không đủ ngân sách chữ cho trang đã chọn.",
+			})
+		}
+	}
+
+	// Ensure every page has at least one section. If a page is empty (e.g. fewer units than pages),
+	// and we have units on other pages with >1 unit, redistribute!
+	for pIdx := 0; pIdx < targetPages; pIdx++ {
+		if len(pageUnits[pIdx]) == 0 {
+			// Find a page with > 1 unit to steal from
+			for other := 0; other < targetPages; other++ {
+				if len(pageUnits[other]) > 1 {
+					stolen := pageUnits[other][len(pageUnits[other])-1]
+					pageUnits[other] = pageUnits[other][:len(pageUnits[other])-1]
+					pageUnits[pIdx] = append(pageUnits[pIdx], stolen)
+					break
+				}
+			}
+		}
+	}
+
+	return pageUnits, omittedUnits
 }
 
 type geminiOutlineProvider struct {

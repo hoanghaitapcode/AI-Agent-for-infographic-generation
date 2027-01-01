@@ -201,24 +201,13 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 
 	targetPages, isAuto := RecommendPageCount(input.Analysis, input.DesiredPageCount)
 
-	// Pre-dispatch budget & constraint checks
-	reqCopy := requiredUnitsTotalCodePoints(input.Analysis)
 	if !isAuto {
-		// S4-05-T03: User asked for specific pages, but required copy exceeds the total page budget.
-		if reqCopy > targetPages*MaxCopyPerPage {
-			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
-				Code:      codeConstraintUnsatisfied,
-				Message:   fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
-				Retryable: false,
-			}
+		reqCopy := requiredUnitsTotalCodePoints(input.Analysis)
+		if err := checkOutlineBudget(targetPages, reqCopy); err != nil {
+			return OutlineContent{}, ProviderMetadata{}, nil, err
 		}
-		// S4-05-T04: User asked for 5 pages, but source has too little content (e.g. 1-2 units, or total content < 200 code points).
-		if targetPages == 5 && (len(input.Analysis.Units) < 3 || (len(input.Analysis.Units) < 5 && reqCopy < 200)) {
-			return OutlineContent{}, ProviderMetadata{}, nil, &OutlineError{
-				Code:      codeConstraintUnsatisfied,
-				Message:   "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
-				Retryable: false,
-			}
+		if err := checkOutlineDensity(targetPages, len(input.Analysis.Units), reqCopy); err != nil {
+			return OutlineContent{}, ProviderMetadata{}, nil, err
 		}
 	}
 
@@ -302,6 +291,28 @@ func GenerateOutline(ctx context.Context, provider OutlineProvider, input Outlin
 		Code:    codeInvalidModelOutput,
 		Message: "The outline candidate failed structural or coverage validation after repair: " + strings.Join(request.RepairIssues, "; "),
 	}
+}
+
+func checkOutlineBudget(targetPages, reqCopy int) error {
+	if reqCopy > targetPages*MaxCopyPerPage {
+		return &OutlineError{
+			Code:      codeConstraintUnsatisfied,
+			Message:   fmt.Sprintf("Nội dung bắt buộc (%d ký tự) vượt quá giới hạn dung lượng của %d trang (%d ký tự). Hãy tăng số ảnh hoặc bỏ bớt ý bắt buộc.", reqCopy, targetPages, targetPages*MaxCopyPerPage),
+			Retryable: false,
+		}
+	}
+	return nil
+}
+
+func checkOutlineDensity(targetPages, unitCount, reqCopy int) error {
+	if targetPages == maxOutlinePages && (unitCount < 3 || (unitCount < 5 && reqCopy < 200)) {
+		return &OutlineError{
+			Code:      codeConstraintUnsatisfied,
+			Message:   "Nội dung bài viết quá ít để chia thành 5 ảnh mà không bị lặp lại hoặc phân mảnh. Hãy giảm số trang mong muốn.",
+			Retryable: false,
+		}
+	}
+	return nil
 }
 
 const outlineInstruction = `
