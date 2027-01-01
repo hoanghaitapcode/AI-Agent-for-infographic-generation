@@ -18,6 +18,19 @@ import (
 	"infocraft.local/api/internal/images"
 )
 
+const (
+	codeContentPolicyViolation = "content_policy_violation"
+	codeImageTruncated         = "image_truncated"
+	codeImagesTooLarge         = "images_too_large"
+	codeInsufficientBalance    = "insufficient_balance"
+	codeInvalidAPIKey          = "invalid_api_key"
+	codeInvalidImage           = "invalid_image"
+	codeInvalidQuality         = "invalid_quality"
+	codeInvalidSize            = "invalid_size"
+	codePromptTooLong          = "prompt_too_long"
+	codeTooManyJobs            = "too_many_jobs"
+)
+
 var (
 	ErrGPTi2InsufficientBalance = errors.New("số dư tài khoản GPTi2 không đủ (HTTP 402 Insufficient Balance)")
 )
@@ -142,7 +155,7 @@ func (a *GPTi2Adapter) Submit(ctx context.Context, req images.GenerateRequest) (
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		a.diagnostic("[GPTi2Adapter] Submit REJECTED: APIKey missing (redactedKey=%s)", a.cfg.RedactKey())
 		return images.GenerateResult{
-			Status: "failed",
+			Status: statusFailed,
 			Error:  ErrProviderConfigMissing.Error(),
 		}, ErrProviderConfigMissing
 	}
@@ -156,7 +169,7 @@ func (a *GPTi2Adapter) Submit(ctx context.Context, req images.GenerateRequest) (
 	a.mu.Lock()
 	a.jobs[jobID] = images.GenerateResult{
 		ProviderJobID: jobID,
-		Status:        "running",
+		Status:        statusRunning,
 	}
 	a.mu.Unlock()
 
@@ -165,7 +178,7 @@ func (a *GPTi2Adapter) Submit(ctx context.Context, req images.GenerateRequest) (
 
 	return images.GenerateResult{
 		ProviderJobID: jobID,
-		Status:        "queued",
+		Status:        statusQueued,
 	}, nil
 }
 
@@ -179,7 +192,7 @@ func (a *GPTi2Adapter) Execute(ctx context.Context, req images.GenerateRequest, 
 	if strings.TrimSpace(a.cfg.APIKey) == "" {
 		a.diagnostic("[GPTi2Adapter] Execute REJECTED: APIKey missing (redactedKey=%s)", a.cfg.RedactKey())
 		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_unavailable",
+			Code:      images.CodeProviderUnavailable,
 			Message:   ErrProviderConfigMissing.Error(),
 			Retryable: false,
 		}
@@ -237,7 +250,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
+			Code:      images.CodeProviderError,
 			Message:   fmt.Sprintf("marshal request failed: %v", err),
 			Retryable: false,
 		}
@@ -247,7 +260,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
+			Code:      images.CodeProviderError,
 			Message:   fmt.Sprintf("create job request failed: %v", err),
 			Retryable: false,
 		}
@@ -269,14 +282,14 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)) {
 			return images.ImageResult{}, &images.ClassifiedError{
-				Code:      "provider_timeout",
+				Code:      images.CodeProviderTimeout,
 				Message:   "GPTi2 request timed out",
 				Retryable: false,
 				Err:       err,
 			}
 		}
 		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_unavailable",
+			Code:      images.CodeProviderUnavailable,
 			Message:   fmt.Sprintf("GPTi2 network error: %v", err),
 			Retryable: false,
 			Err:       err,
@@ -287,7 +300,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	respBytes, err := a.responseBody(resp.Body)
 	if err != nil {
 		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
+			Code:      images.CodeProviderError,
 			Message:   fmt.Sprintf("read job response failed: %v", err),
 			Retryable: false,
 		}
@@ -302,7 +315,7 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 	var jobResp gpti2JobResponse
 	if err := json.Unmarshal(respBytes, &jobResp); err != nil || jobResp.ID == "" {
 		return images.ImageResult{}, &images.ClassifiedError{
-			Code:      "provider_error",
+			Code:      images.CodeProviderError,
 			Message:   "Invalid response from GPTi2 jobs endpoint",
 			Retryable: false,
 		}
@@ -313,10 +326,10 @@ func (a *GPTi2Adapter) executeAsyncJob(ctx context.Context, req images.GenerateR
 			return images.ImageResult{}, err
 		}
 	}
-	if jobResp.Status == "succeeded" {
+	if jobResp.Status == statusSucceeded {
 		return a.decodeAsyncJobImage(ctx, jobResp, jobResp.PriceVND, jobResp.ID, jobID)
 	}
-	if jobResp.Status == "failed" {
+	if jobResp.Status == statusFailed {
 		return images.ImageResult{}, failedJobError(req.Prompt, respBytes)
 	}
 
@@ -330,7 +343,7 @@ func invalidJobIDRune(r rune) bool {
 func (a *GPTi2Adapter) pollGeneration(ctx context.Context, client *http.Client, jobResp gpti2JobResponse, prompt, jobID string) (images.ImageResult, error) {
 	providerJobID := jobResp.ID
 	if strings.IndexFunc(providerJobID, invalidJobIDRune) >= 0 {
-		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Image provider outcome is unknown"}
+		return images.ImageResult{}, &images.ClassifiedError{Code: images.CodeProviderOutcomeUnknown, Message: "Image provider outcome is unknown"}
 	}
 	pollURL := fmt.Sprintf("%s/images/jobs/%s", strings.TrimRight(a.cfg.BaseURL, "/"), providerJobID)
 	a.diagnostic("[GPTi2Adapter] Async job queued: id=%s. Polling for results...", providerJobID)
@@ -342,15 +355,15 @@ func (a *GPTi2Adapter) pollGeneration(ctx context.Context, client *http.Client, 
 		statusResp, pBytes, ok := a.readJobStatus(ctx, client, pollURL)
 		if ok {
 			if statusResp.ID != "" && statusResp.ID != providerJobID {
-				return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Provider returned a different job."}
+				return images.ImageResult{}, &images.ClassifiedError{Code: images.CodeProviderOutcomeUnknown, Message: "Provider returned a different job."}
 			}
 			if statusResp.Model == "" {
 				statusResp.Model = jobResp.Model
 			}
 			switch statusResp.Status {
-			case "succeeded":
+			case statusSucceeded:
 				return a.decodeAsyncJobImage(ctx, statusResp, jobResp.PriceVND, providerJobID, jobID)
-			case "failed":
+			case statusFailed:
 				return images.ImageResult{}, failedJobError(prompt, pBytes)
 			}
 		}
@@ -358,7 +371,7 @@ func (a *GPTi2Adapter) pollGeneration(ctx context.Context, client *http.Client, 
 		select {
 		case <-ctx.Done():
 			return images.ImageResult{}, &images.ClassifiedError{
-				Code:      "provider_timeout",
+				Code:      images.CodeProviderTimeout,
 				Message:   "Yêu cầu tạo ảnh quá thời gian chờ.",
 				Retryable: false,
 				Err:       ctx.Err(),
@@ -388,7 +401,7 @@ func (a *GPTi2Adapter) readJobStatus(ctx context.Context, client *http.Client, p
 
 func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2JobResponse, submitted *int64, providerJobID, jobID string) (images.ImageResult, error) {
 	if statusResp.Error != nil {
-		return images.ImageResult{}, &images.ClassifiedError{Code: "provider_outcome_unknown", Message: "Conflicting image result."}
+		return images.ImageResult{}, &images.ClassifiedError{Code: images.CodeProviderOutcomeUnknown, Message: "Conflicting image result."}
 	}
 	var imgBytes []byte
 	var decodeErr error
@@ -407,7 +420,7 @@ func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2
 	}
 	if len(imgBytes) == 0 || decodeErr != nil || (a.personalBilling && int64(len(imgBytes)) > images.DefaultLimits().MaxFileBytes) {
 		return images.ImageResult{ActualProviderJobID: providerJobID, ProviderModel: statusResp.Model, SubmittedPriceVND: submitted, FinalPriceVND: statusResp.PriceVND}, &images.ClassifiedError{
-			Code:      "invalid_image_data",
+			Code:      images.CodeInvalidImageData,
 			Message:   "Dữ liệu ảnh trả về từ GPTi2 rỗng",
 			Retryable: false,
 		}
@@ -417,7 +430,7 @@ func (a *GPTi2Adapter) decodeAsyncJobImage(ctx context.Context, statusResp gpti2
 	return images.ImageResult{
 		ProviderJobID: jobID,
 		ImageBytes:    imgBytes,
-		MIMEType:      "image/png",
+		MIMEType:      mimePNG,
 		PriceVND:      price, ActualProviderJobID: providerJobID, ProviderModel: statusResp.Model, SubmittedPriceVND: submitted, FinalPriceVND: statusResp.PriceVND,
 	}, nil
 }
@@ -430,7 +443,7 @@ func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateReques
 	if err != nil {
 		a.setResult(jobID, images.GenerateResult{
 			ProviderJobID: jobID,
-			Status:        "failed",
+			Status:        statusFailed,
 			Error:         err.Error(),
 		})
 		return
@@ -438,7 +451,7 @@ func (a *GPTi2Adapter) executeGeneration(jobID string, req images.GenerateReques
 
 	a.setResult(jobID, images.GenerateResult{
 		ProviderJobID: res.ProviderJobID,
-		Status:        "succeeded",
+		Status:        statusSucceeded,
 		ImageBytes:    res.ImageBytes,
 	})
 }
@@ -452,7 +465,7 @@ func (a *GPTi2Adapter) Poll(ctx context.Context, providerJobID string) (images.G
 	}
 	return images.GenerateResult{
 		ProviderJobID: providerJobID,
-		Status:        "failed",
+		Status:        statusFailed,
 		Error:         "job not found in provider cache",
 	}, errors.New("job not found")
 }
@@ -544,7 +557,7 @@ func classifyGPTi2HTTPError(prompt string, resp *http.Response, respBytes []byte
 		if !vi && detail != "" {
 			msg = fmt.Sprintf("Invalid GPTi2 API key: %s", detail)
 		}
-		return &images.ClassifiedError{Code: "invalid_api_key", Message: msg, Err: ErrProviderUnauthorized}
+		return &images.ClassifiedError{Code: codeInvalidAPIKey, Message: msg, Err: ErrProviderUnauthorized}
 	case http.StatusPaymentRequired:
 		msg := (gpti2Message{"Số dư tài khoản GPTi2 không đủ để tạo ảnh (insufficient_balance).", "Insufficient GPTi2 account balance to generate image (insufficient_balance)."}).text(vi)
 		if detail != "" {
@@ -554,9 +567,9 @@ func classifyGPTi2HTTPError(prompt string, resp *http.Response, respBytes []byte
 				"Insufficient GPTi2 account balance. This request requires %d VND (image: %d VND, long prompt surcharge: %d VND), current balance: %d VND."}).text(vi)
 			msg = fmt.Sprintf(format, body.PriceVND, price.ImagesVND, price.LongPromptVND, body.BalanceVND)
 		}
-		return &images.ClassifiedError{Code: "insufficient_balance", Message: msg, Err: ErrGPTi2InsufficientBalance}
+		return &images.ClassifiedError{Code: codeInsufficientBalance, Message: msg, Err: ErrGPTi2InsufficientBalance}
 	case http.StatusTooManyRequests:
-		if code != "too_many_jobs" {
+		if code != codeTooManyJobs {
 			code = "rate_limit_exceeded"
 		}
 		msg := (gpti2Message{"Đã vượt quá hạn mức yêu cầu GPTi2 (RPM hoặc số đơn đang chạy). Hệ thống đang quá tải, vui lòng thử lại sau.",
@@ -579,30 +592,30 @@ func classifyGPTi2HTTPError(prompt string, resp *http.Response, respBytes []byte
 		if detail != "" {
 			msg = fmt.Sprintf((gpti2Message{"Dịch vụ GPTi2 tạm thời không khả dụng: %s", "GPTi2 service temporarily unavailable: %s"}).text(vi), detail)
 		}
-		return &images.ClassifiedError{Code: "provider_unavailable", Message: msg, Retryable: true}
+		return &images.ClassifiedError{Code: images.CodeProviderUnavailable, Message: msg, Retryable: true}
 	case 524, http.StatusGatewayTimeout:
 		msg := (gpti2Message{"Yêu cầu tạo ảnh quá thời gian chờ (Cloudflare timeout 100s). Với ảnh độ phân giải cao hoặc kích thước lớn, vui lòng giảm kích thước/chất lượng hoặc thử lại.",
 			"Image generation request timed out (Cloudflare 100s timeout). For high-resolution or large images, please reduce size/quality or try again."}).text(vi)
-		return &images.ClassifiedError{Code: "provider_timeout", Message: msg}
+		return &images.ClassifiedError{Code: images.CodeProviderTimeout, Message: msg}
 	default:
 		msg := fmt.Sprintf((gpti2Message{"Lỗi từ nhà cung cấp GPTi2 (HTTP %d)", "Error from GPTi2 provider (HTTP %d)"}).text(vi), resp.StatusCode)
 		if detail != "" {
 			msg = fmt.Sprintf((gpti2Message{"Lỗi từ GPTi2 (HTTP %d): %s", "GPTi2 provider error (HTTP %d): %s"}).text(vi), resp.StatusCode, detail)
 		}
-		return &images.ClassifiedError{Code: "provider_error", Message: msg}
+		return &images.ClassifiedError{Code: images.CodeProviderError, Message: msg}
 	}
 }
 
 var gpti2InputErrors = map[string]struct{ fallback, withDetail gpti2Message }{
-	"invalid_size": {
+	codeInvalidSize: {
 		fallback:   gpti2Message{"Kích thước ảnh không hợp lệ.", "Invalid image dimensions."},
 		withDetail: gpti2Message{"Kích thước ảnh không hợp lệ: %s", "Invalid image dimensions: %s"},
 	},
-	"invalid_quality": {
+	codeInvalidQuality: {
 		fallback:   gpti2Message{"Chất lượng ảnh không hợp lệ (chỉ hỗ trợ low, medium, high).", "Invalid image quality (only low, medium, high are supported)."},
 		withDetail: gpti2Message{"Chất lượng ảnh không hợp lệ: %s", "Invalid image quality: %s"},
 	},
-	"invalid_image": {
+	codeInvalidImage: {
 		fallback:   gpti2Message{"Ảnh tham chiếu không hợp lệ hoặc bị lỗi.", "Reference image is invalid or corrupt."},
 		withDetail: gpti2Message{"Ảnh tham chiếu không hợp lệ: %s", "Invalid reference image: %s"},
 	},
@@ -610,11 +623,11 @@ var gpti2InputErrors = map[string]struct{ fallback, withDetail gpti2Message }{
 		fallback:   gpti2Message{"Số lượng ảnh tham chiếu vượt quá giới hạn cho phép.", "Number of reference images exceeds the allowed limit."},
 		withDetail: gpti2Message{"Số lượng ảnh vượt quá giới hạn: %s", "Too many reference images: %s"},
 	},
-	"images_too_large": {
+	codeImagesTooLarge: {
 		fallback:   gpti2Message{"Tổng dung lượng ảnh tham chiếu vượt quá giới hạn cho phép.", "Total payload size of reference images exceeds the allowed limit."},
 		withDetail: gpti2Message{"Dung lượng ảnh vượt quá giới hạn: %s", "Reference images too large: %s"},
 	},
-	"prompt_too_long": {
+	codePromptTooLong: {
 		fallback:   gpti2Message{"Mô tả ảnh vượt quá giới hạn tối đa 12.000 token.", "Image prompt exceeds the maximum limit of 12,000 tokens."},
 		withDetail: gpti2Message{"Mô tả ảnh quá dài: %s", "Prompt too long: %s"},
 	},
@@ -628,7 +641,7 @@ func gpti2BadRequest(code, detail string, index int, vi bool) *images.Classified
 		}
 		return &images.ClassifiedError{Code: code, Message: msg}
 	}
-	if code == "image_truncated" {
+	if code == codeImageTruncated {
 		msg := (gpti2Message{"Ảnh tham chiếu bị cắt cụt hoặc không đọc được.", "Reference image is truncated or unreadable."}).text(vi)
 		if index > 0 {
 			msg = fmt.Sprintf((gpti2Message{"Ảnh tham chiếu số %d bị cắt cụt hoặc không đọc được.", "Reference image #%d is truncated or unreadable."}).text(vi), index)
@@ -643,14 +656,14 @@ func gpti2BadRequest(code, detail string, index int, vi bool) *images.Classified
 	case strings.Contains(lower, "longer than"), strings.Contains(lower, "synchronously"), strings.Contains(lower, "/images/jobs"), strings.Contains(lowerCode, "async_required"):
 		msg := (gpti2Message{"Ảnh chất lượng Cao (High) hoặc kích thước lớn cần nhiều thời gian xử lý hơn. Bạn vui lòng thử chọn chất lượng Cân bằng (Medium) hoặc Tiêu chuẩn (Low) để tạo nhanh hơn.",
 			"High quality image generation takes longer than usual. Please select Medium or Low quality for faster results."}).text(vi)
-		return &images.ClassifiedError{Code: "provider_timeout", Message: msg}
+		return &images.ClassifiedError{Code: images.CodeProviderTimeout, Message: msg}
 	case strings.Contains(lowerCode, "policy"), strings.Contains(lower, "content filter"):
 		msg := (gpti2Message{"Mô tả của bạn đã bị bộ lọc an toàn nội dung từ chối. Các nguyên nhân phổ biến: từ ngữ bạo lực, nhạy cảm, tên người thật hoặc nhân vật có bản quyền. Vui lòng điều chỉnh lại câu mô tả và thử lại.",
 			"Your prompt was rejected by the content filter. Common causes: violent or sexual wording, real people, or copyrighted characters. Rephrase and try again."}).text(vi)
 		if !vi && detail != "" {
 			msg = fmt.Sprintf("Prompt violates the image provider's safety policy: %s", detail)
 		}
-		return &images.ClassifiedError{Code: "content_policy_violation", Message: msg}
+		return &images.ClassifiedError{Code: codeContentPolicyViolation, Message: msg}
 	default:
 		msg := (gpti2Message{"Yêu cầu tạo ảnh không hợp lệ. Vui lòng kiểm tra lại câu mô tả hoặc kích thước ảnh.", "Invalid image generation request. Please check your prompt and options."}).text(vi)
 		if detail != "" && !strings.Contains(detail, "POST") && (!vi || (!strings.Contains(lower, "invalid") && !strings.Contains(detail, "curl"))) {

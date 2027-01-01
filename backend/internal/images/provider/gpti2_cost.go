@@ -38,7 +38,7 @@ func (a *GPTi2Adapter) LookupCost(ctx context.Context, id string) (*int64, error
 	if err != nil {
 		return nil, err
 	}
-	if resp.Error != nil || resp.Status != "succeeded" || resp.ID != "" && resp.ID != id {
+	if resp.Error != nil || resp.Status != statusSucceeded || resp.ID != "" && resp.ID != id {
 		return nil, errors.New("unconfirmed provider result")
 	}
 	return resp.PriceVND, nil
