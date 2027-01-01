@@ -22,29 +22,12 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 		return OutlineResponse{}, err
 	}
 	input := request.Input
-	targetPages := request.TargetPages
-	if targetPages < 1 {
-		targetPages = 1
-	}
-	if targetPages > 5 {
-		targetPages = 5
-	}
+	targetPages := min(maxOutlinePages, max(1, request.TargetPages))
 
 	analysis := input.Analysis
 	units := analysis.Units
 	if len(units) == 0 {
 		return OutlineResponse{}, &OutlineError{Code: codeConstraintUnsatisfied, Message: "Không có ý nào để lập dàn ý."}
-	}
-
-	// Separate required and optional units
-	var requiredUnits []Unit
-	var optionalUnits []Unit
-	for _, u := range units {
-		if u.Priority == priorityRequired {
-			requiredUnits = append(requiredUnits, u)
-		} else {
-			optionalUnits = append(optionalUnits, u)
-		}
 	}
 
 	// In auto mode, if only 1 unit or very short, use 1 page
@@ -83,7 +66,7 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 		stepPrefix = "Mục"
 	}
 
-	pageUnits, omittedUnits := distributeMockUnits(requiredUnits, optionalUnits, targetPages)
+	pageUnits, omittedUnits := distributeMockUnits(units, targetPages)
 	secCounter := 1
 	for pIdx := 0; pIdx < targetPages; pIdx++ {
 		pageID := fmt.Sprintf("page-%d", pIdx+1)
@@ -145,7 +128,18 @@ func (MockOutlineProvider) Complete(ctx context.Context, request OutlineRequest)
 	return OutlineResponse{Raw: raw, Model: "literal-mock"}, err
 }
 
-func distributeMockUnits(requiredUnits, optionalUnits []Unit, targetPages int) ([][]Unit, []OmittedUnit) {
+func distributeMockUnits(units []Unit, targetPages int) ([][]Unit, []OmittedUnit) {
+	// Separate required and optional units
+	var requiredUnits []Unit
+	var optionalUnits []Unit
+	for _, u := range units {
+		if u.Priority == priorityRequired {
+			requiredUnits = append(requiredUnits, u)
+		} else {
+			optionalUnits = append(optionalUnits, u)
+		}
+	}
+
 	// Distribute required units across pages
 	pageUnits := make([][]Unit, targetPages)
 	for i, u := range requiredUnits {

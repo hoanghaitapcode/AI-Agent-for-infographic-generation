@@ -221,35 +221,7 @@ func (s *Service) dispatchPendingPage(ctx context.Context, tx pgx.Tx, sc scope, 
 // replays the stored job for a repeated key, so a lost response is harmless.
 func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, action *batchAction) error {
 	page := action.page
-	var snapshot *promptpipeline.PromptDesign
-	var submitErr error
-	if len(page.DesignSnapshot) > 0 {
-		snapshot = &promptpipeline.PromptDesign{}
-		if err := json.Unmarshal(page.DesignSnapshot, snapshot); err != nil {
-			submitErr = promptpipeline.ErrInvalidPromptDesign
-		}
-	}
-	var batchPage *billing.Page
-	if action.billing == nil && s.billing.Enabled() {
-		if action.mode != s.imageJobs.ProviderMode() {
-			// Never run a paid page through a mock adapter or vice versa.
-			submitErr = billing.Unavailable
-		} else if action.mode == modeReal {
-			batchPage = &billing.Page{
-				BatchID: id.String(), PageID: page.PageID, Index: int(page.PageIndex) + 1,
-				Key: page.ImageIdempotencyKey.String,
-			}
-		}
-	}
-	var job *images.Job
-	if submitErr == nil {
-		job, submitErr = s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
-			OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
-			BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
-			ImageBilling: action.billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{StyleID: action.styleID, LayoutID: page.LayoutID},
-			ApprovedDesign: snapshot, BatchPage: batchPage,
-		})
-	}
+	job, submitErr := s.generateBatchImage(ctx, sc, id, action)
 	failure, denied, err := pageSubmissionFailure(submitErr)
 	if err != nil {
 		return err
@@ -283,6 +255,39 @@ func (s *Service) submitPage(ctx context.Context, sc scope, id pgtype.UUID, acti
 			return row.Status, true, nil
 		}
 		return row.Status, false, nil
+	})
+}
+
+func (s *Service) generateBatchImage(ctx context.Context, sc scope, id pgtype.UUID, action *batchAction) (*images.Job, error) {
+	page := action.page
+	var snapshot *promptpipeline.PromptDesign
+	var submitErr error
+	if len(page.DesignSnapshot) > 0 {
+		snapshot = &promptpipeline.PromptDesign{}
+		if err := json.Unmarshal(page.DesignSnapshot, snapshot); err != nil {
+			submitErr = promptpipeline.ErrInvalidPromptDesign
+		}
+	}
+	var batchPage *billing.Page
+	if action.billing == nil && s.billing.Enabled() {
+		if action.mode != s.imageJobs.ProviderMode() {
+			// Never run a paid page through a mock adapter or vice versa.
+			submitErr = billing.Unavailable
+		} else if action.mode == modeReal {
+			batchPage = &billing.Page{
+				BatchID: id.String(), PageID: page.PageID, Index: int(page.PageIndex) + 1,
+				Key: page.ImageIdempotencyKey.String,
+			}
+		}
+	}
+	if submitErr != nil {
+		return nil, submitErr
+	}
+	return s.imageJobs.GenerateImageAdvanced(ctx, images.GenerateImageParams{
+		OwnerID: sc.owner.String(), ProjectID: sc.project.String(), TargetID: page.TargetID,
+		BaseRevision: int64(page.BaseRevision), Prompt: page.Prompt, IdempotencyKey: page.ImageIdempotencyKey.String,
+		ImageBilling: action.billing, ArtifactID: page.OutputArtifactID.String(), Selection: layouts.Selection{StyleID: action.styleID, LayoutID: page.LayoutID},
+		ApprovedDesign: snapshot, BatchPage: batchPage,
 	})
 }
 
