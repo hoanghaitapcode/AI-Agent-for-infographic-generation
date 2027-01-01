@@ -2125,6 +2125,23 @@ func (s *Service) GenerateImage(ctx context.Context, ownerID string, projectID s
 	})
 }
 
+func (s *Service) generationDocument(ctx context.Context, scope GenerationScope, artifact string) (string, []byte, error) {
+	if scope.OwnerID != "" && !s.repo.VerifyProjectOwner(ctx, scope.ProjectID, scope.OwnerID) {
+		return "", nil, ErrProjectNotFound
+	}
+	resolver, ok := s.repo.(interface {
+		ArtifactDocument(context.Context, string, string, string) ([]byte, error)
+	})
+	if artifact == "" || !ok {
+		return s.repo.ResolveProjectDocument(ctx, scope.ProjectID, scope.OwnerID, artifact)
+	}
+	spec, err := resolver.ArtifactDocument(ctx, scope.ProjectID, scope.OwnerID, artifact)
+	if err != nil {
+		return "", nil, ErrProjectNotFound
+	}
+	return artifact, spec, nil
+}
+
 // GenerateImageAdvanced tạo job sinh ảnh minh họa có hỗ trợ kích thước (size) và chất lượng (quality).
 func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImageParams) (*Job, error) {
 	billing, err := imagebilling.Normalize(params.ImageBilling)
@@ -2155,43 +2172,11 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		idempotencyKey = newUUID()
 	}
 
-	if params.OwnerID != "" {
-		if !s.repo.VerifyProjectOwner(ctx, params.ProjectID, params.OwnerID) {
-			return nil, ErrProjectNotFound
-		}
-	}
-
-	artifactID := params.ArtifactID
-
-	// 1. Resolve concrete document UUID and verify artifact ownership
-	var docSpec []byte
-	resolvedDocID := artifactID
-	if artifactID != "" {
-		if resolver, ok := s.repo.(interface {
-			ArtifactDocument(context.Context, string, string, string) ([]byte, error)
-		}); ok {
-			var err error
-			docSpec, err = resolver.ArtifactDocument(ctx, params.ProjectID, params.OwnerID, artifactID)
-			if err != nil {
-				return nil, ErrProjectNotFound
-			}
-		} else {
-			var err error
-			resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, params.ProjectID, params.OwnerID, artifactID)
-			if err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		var err error
-		resolvedDocID, docSpec, err = s.repo.ResolveProjectDocument(ctx, params.ProjectID, params.OwnerID, "")
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// 2. Freeze the normalized options and billing identity, but no key.
 	scope := GenerationScope{OwnerID: params.OwnerID, ProjectID: params.ProjectID}
+	resolvedDocID, docSpec, err := s.generationDocument(ctx, scope, params.ArtifactID)
+	if err != nil {
+		return nil, err
+	}
 	if !metered {
 		// Historical unmetered job fingerprints omit the analysis ID.
 		params.AnalysisID = ""
@@ -2200,48 +2185,25 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	input.web = web
 	input.IdempotencyKey, input.DocumentSpec = idempotencyKey, docSpec
 
-	// 3. Replay precedes live availability, current revision and revocation
-	// checks. A retry never becomes a new provider call.
+	// Replay before checking the current revision, provider or credentials.
 	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, params.ProjectID, idempotencyKey); err == nil && existing != nil {
 		return s.replayImageJob(ctx, params.OwnerID, existing, input)
 	} else if err != nil && !errors.Is(err, ErrJobNotFound) {
 		return nil, fmt.Errorf("failed to lookup job by idempotency key: %w", err)
 	}
 
-	// 4. Validate current document and selected billing only for new jobs.
 	if metered && params.BatchPage == nil && params.QuoteToken == "" {
 		return nil, credits.QuoteRequired
 	}
-	if params.StyleID != "" && (params.stylesDisabled || !layouts.ValidStyle(params.StyleID)) {
-		return nil, ErrProviderUnavailable
-	}
-	if len(docSpec) > 0 {
-		if err := validateTargetElementInSpec(docSpec, params.TargetID, params.BaseRevision); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.validateNewBilling(ctx, params.OwnerID, billing); err != nil {
+	if err := s.validateNewGeneration(ctx, params, input); err != nil {
 		return nil, err
 	}
-
-	if input.design != nil {
-		if params.OwnerID == "" {
-			return nil, ErrProjectNotFound
-		}
-		if input.design.Approved == nil {
-			if err := promptpipeline.ValidateInput(promptpipeline.NormalizeInput(promptpipeline.Input{Prompt: params.Prompt, Locale: input.design.Locale, OutputLanguage: input.design.Language})); err != nil {
-				return nil, err
-			}
-		}
-	}
-
 	if metered {
 		if err := s.approve(ctx, scope, &input, params.IdempotencyKey, params.QuoteToken, params.BatchPage); err != nil {
 			return nil, err
 		}
 	}
 
-	// 5. Reserve generation in an atomic short transaction.
 	res, err := s.repo.ReserveGeneration(ctx, scope, input, s.reservationProvider(billing))
 	if err != nil {
 		return nil, err
@@ -2252,9 +2214,6 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	job := res.Job
-
-	// If background JobWorker is registered, notify worker to pick it up and return reserved job immediately!
-	// This decouples HTTP handler from external provider calls, making it durable across restarts.
 	s.mu.Lock()
 	w := s.worker
 	s.mu.Unlock()
@@ -2269,6 +2228,38 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return job, nil
 	}
 
+	return s.submitInline(ctx, job)
+}
+
+// Only new jobs depend on the current document, style and billing configuration.
+func (s *Service) validateNewGeneration(ctx context.Context, params GenerateImageParams, input NormalizedGenerationInput) error {
+	if params.StyleID != "" && (params.stylesDisabled || !layouts.ValidStyle(params.StyleID)) {
+		return ErrProviderUnavailable
+	}
+	if len(input.DocumentSpec) > 0 {
+		if err := validateTargetElementInSpec(input.DocumentSpec, params.TargetID, params.BaseRevision); err != nil {
+			return err
+		}
+	}
+	if err := s.validateNewBilling(ctx, params.OwnerID, input.billing); err != nil {
+		return err
+	}
+
+	if input.design == nil {
+		return nil
+	}
+	if params.OwnerID == "" {
+		return ErrProjectNotFound
+	}
+	if input.design.Approved != nil {
+		return nil
+	}
+	prompt := promptpipeline.Input{Prompt: params.Prompt, Locale: input.design.Locale, OutputLanguage: input.design.Language}
+	return promptpipeline.ValidateInput(promptpipeline.NormalizeInput(prompt))
+}
+
+// submitInline handles unmetered platform requests when no worker is registered.
+func (s *Service) submitInline(ctx context.Context, job *Job) (*Job, error) {
 	request, prepareErr := prepareImageRequest(ctx, s, job)
 	if prepareErr != nil {
 		var failure *ClassifiedError
@@ -2282,8 +2273,6 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return job, nil
 	}
 
-	// Legacy synchronous execution path (kept for backwards-compatibility when worker is not started)
-	// 6. Claim dispatch CAS: reserved -> dispatching
 	claimed, claimErr := s.repo.ClaimDispatch(ctx, job.ID, phaseReserved)
 	if claimErr != nil {
 		return job, fmt.Errorf("failed to claim job dispatch: %w", claimErr)
@@ -2292,7 +2281,6 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 		return job, nil
 	}
 
-	// 7. Submit to external adapter using derived provider request key
 	submitRes, submitErr := s.adapter.Submit(ctx, request)
 	if submitErr != nil {
 		_ = s.repo.UpdateJobAfterSubmit(ctx, job.ID, "failed", "", "failed", submitErr.Error())
