@@ -63,26 +63,10 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 		quote := string(source[from:to])
 		evidence := Evidence{SourceID: input.SourceID, Start: from, End: to, Quote: quote}
 		index := len(content.Units) + 1
-		unit := Unit{
-			ID: fmt.Sprintf("unit-%d", index), Text: quote, Kind: "explanation", Priority: "optional",
-			Evidence: []Evidence{evidence}, Facts: []Fact{},
-		}
+		unit := mockAnalysisUnit(index, evidence, notes)
 		if index == 1 {
 			unit.Priority = priorityRequired
 			content.MainMessage = quote
-		}
-		lowerQuote := strings.ToLower(quote)
-		for _, note := range notes {
-			if strings.Contains(lowerQuote, note) {
-				unit.Priority = priorityRequired
-				break
-			}
-		}
-		for i, literal := range numericLiteral.FindAllString(quote, 10) {
-			unit.Facts = append(unit.Facts, Fact{ID: fmt.Sprintf("fact-%d-%d", index, i+1), Literal: literal, Evidence: evidence})
-		}
-		if len(unit.Facts) > 0 {
-			unit.Kind = "fact"
 		}
 		content.Units = append(content.Units, unit)
 		if index == 3 {
@@ -95,6 +79,28 @@ func (MockAnalysisProvider) Complete(ctx context.Context, request AnalysisReques
 	}
 	raw, err := json.Marshal(content)
 	return AnalysisResponse{Raw: raw, Model: "literal-mock"}, err
+}
+
+func mockAnalysisUnit(index int, evidence Evidence, notes []string) Unit {
+	quote := evidence.Quote
+	unit := Unit{
+		ID: fmt.Sprintf("unit-%d", index), Text: quote, Kind: "explanation", Priority: "optional",
+		Evidence: []Evidence{evidence}, Facts: []Fact{},
+	}
+	lowerQuote := strings.ToLower(quote)
+	for _, note := range notes {
+		if strings.Contains(lowerQuote, note) {
+			unit.Priority = priorityRequired
+			break
+		}
+	}
+	for i, literal := range numericLiteral.FindAllString(quote, 10) {
+		unit.Facts = append(unit.Facts, Fact{ID: fmt.Sprintf("fact-%d-%d", index, i+1), Literal: literal, Evidence: evidence})
+	}
+	if len(unit.Facts) > 0 {
+		unit.Kind = "fact"
+	}
+	return unit
 }
 
 var analysisModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)

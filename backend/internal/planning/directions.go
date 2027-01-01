@@ -116,22 +116,7 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 			result.Unavailable = append(result.Unavailable, UnavailableDirection{Format: format, Reason: missingReasons[format]})
 		}
 	}
-	ranking := []string{formatTimeline, formatComparison, formatStatistics, formatProcess, formatList}
-	style := "minimal"
-	switch goal {
-	case goalGuide:
-		// The secondary guide order follows the catalog enum after process/list.
-		ranking = []string{formatProcess, formatList, formatTimeline, formatComparison, formatStatistics}
-		style = "friendly"
-	case goalCommunicate:
-		style = "editorial"
-	}
-	selected := map[string]bool{formatList: true}
-	for _, format := range ranking {
-		if format != formatList && eligible[format] && len(selected) < 3 {
-			selected[format] = true
-		}
-	}
+	ranking, style, selected := rankDirectionFormats(goal, eligible)
 	reasons := map[string]string{
 		formatList:       fmt.Sprintf("Có thể gom %d ý chính thành danh sách để người đọc dễ tra cứu.", len(all)),
 		formatProcess:    fmt.Sprintf("Có %d ý hướng dẫn. Thứ tự đề xuất theo vị trí dẫn chứng trong nguồn để người dùng duyệt.", len(instructions)),
@@ -149,6 +134,26 @@ func SuggestDirections(analysis Analysis, goal string) DirectionSuggestions {
 		}
 	}
 	return result
+}
+
+func rankDirectionFormats(goal string, eligible map[string]bool) ([]string, string, map[string]bool) {
+	ranking := []string{formatTimeline, formatComparison, formatStatistics, formatProcess, formatList}
+	style := "minimal"
+	switch goal {
+	case goalGuide:
+		// The secondary guide order follows the catalog enum after process/list.
+		ranking = []string{formatProcess, formatList, formatTimeline, formatComparison, formatStatistics}
+		style = "friendly"
+	case goalCommunicate:
+		style = "editorial"
+	}
+	selected := map[string]bool{formatList: true}
+	for _, format := range ranking {
+		if format != formatList && eligible[format] && len(selected) < 3 {
+			selected[format] = true
+		}
+	}
+	return ranking, style, selected
 }
 
 func hasDirectionAmbiguity(ambiguities []Ambiguity, supporting []string) bool {
