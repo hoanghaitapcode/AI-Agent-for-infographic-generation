@@ -2082,15 +2082,30 @@ func (s *Service) GetAssetData(ctx context.Context, ownerID string, id string) (
 	return asset, data, nil
 }
 
-func (s *Service) providerName() string {
+func (s *Service) reservationProvider(billing imagebilling.Selection) ProviderInfo {
+	if billing.Source == imagebilling.User {
+		return ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
+	}
 	mode := s.ProviderMode()
-	if mode == "real" {
-		return "gpti2"
+	name := mode
+	switch mode {
+	case "real":
+		name = "gpti2"
+	case "":
+		name = "mock"
 	}
-	if mode == "" {
-		return "mock"
+	return ProviderInfo{ProviderName: name, ProviderMode: mode}
+}
+
+// Check ownership before reporting a conflict so a private job stays hidden.
+func (s *Service) replayImageJob(ctx context.Context, owner string, job *Job, input NormalizedGenerationInput) (*Job, error) {
+	if job.isBYOK() && job.billingOwnerID != owner {
+		return nil, ErrProjectNotFound
 	}
-	return mode
+	if !matchFingerprint(job, input) {
+		return nil, ErrIdempotencyConflict
+	}
+	return job, s.attachImageVersion(ctx, job)
 }
 
 // GenerateImage tạo một job sinh ảnh minh họa theo R03 (Reservation + CAS Claim Dispatch).
@@ -2188,13 +2203,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	// 3. Replay precedes live availability, current revision and revocation
 	// checks. A retry never becomes a new provider call.
 	if existing, err := s.repo.GetJobByIdempotencyKey(ctx, params.ProjectID, idempotencyKey); err == nil && existing != nil {
-		if existing.isBYOK() && existing.billingOwnerID != params.OwnerID {
-			return nil, ErrProjectNotFound
-		}
-		if matchFingerprint(existing, input) {
-			return existing, s.attachImageVersion(ctx, existing)
-		}
-		return nil, ErrIdempotencyConflict
+		return s.replayImageJob(ctx, params.OwnerID, existing, input)
 	} else if err != nil && !errors.Is(err, ErrJobNotFound) {
 		return nil, fmt.Errorf("failed to lookup job by idempotency key: %w", err)
 	}
@@ -2233,15 +2242,7 @@ func (s *Service) GenerateImageAdvanced(ctx context.Context, params GenerateImag
 	}
 
 	// 5. Reserve generation in an atomic short transaction.
-	providerInfo := ProviderInfo{
-		ProviderName: s.providerName(),
-		ProviderMode: s.ProviderMode(),
-	}
-	if billing.Source == imagebilling.User {
-		providerInfo = ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
-	}
-
-	res, err := s.repo.ReserveGeneration(ctx, scope, input, providerInfo)
+	res, err := s.repo.ReserveGeneration(ctx, scope, input, s.reservationProvider(billing))
 	if err != nil {
 		return nil, err
 	}

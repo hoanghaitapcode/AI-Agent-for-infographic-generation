@@ -232,13 +232,7 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	// provider availability so an accepted edit can always be replayed.
 	input := params.reservationInput(key, billing)
 	if job, err := s.repo.GetJobByIdempotencyKey(ctx, project, key); err == nil {
-		if job.isBYOK() && job.billingOwnerID != owner {
-			return nil, ErrProjectNotFound
-		}
-		if !matchFingerprint(job, input) {
-			return nil, ErrIdempotencyConflict
-		}
-		return job, s.attachImageVersion(ctx, job)
+		return s.replayImageJob(ctx, owner, job, input)
 	} else if !errors.Is(err, ErrJobNotFound) {
 		return nil, err
 	}
@@ -248,24 +242,24 @@ func (s *Service) EditImage(ctx context.Context, params EditImageParams) (*Job, 
 	s.mu.Lock()
 	worker := s.worker
 	s.mu.Unlock()
-	provider := ProviderInfo{ProviderName: s.providerName(), ProviderMode: s.ProviderMode()}
+	provider := s.reservationProvider(billing)
 	if billing.Source == imagebilling.User {
 		if err := s.validateNewPersonalBilling(ctx, owner, billing, JobKindEdit); err != nil {
 			return nil, err
 		}
-		provider = ProviderInfo{ProviderName: string(billing.Provider), ProviderMode: "real"}
 	} else if !platformEditAvailable(worker, provider.ProviderMode) {
 		return nil, ErrProviderUnavailable
 	}
 	if err := s.resolveEditSource(ctx, params, &input); err != nil {
 		return nil, err
 	}
+	scope := GenerationScope{OwnerID: owner, ProjectID: project}
 	if metered {
-		if err := s.approve(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, &input, params.IdempotencyKey, params.QuoteToken, nil); err != nil {
+		if err := s.approve(ctx, scope, &input, params.IdempotencyKey, params.QuoteToken, nil); err != nil {
 			return nil, err
 		}
 	}
-	result, err := s.repo.ReserveGeneration(ctx, GenerationScope{OwnerID: owner, ProjectID: project}, input, provider)
+	result, err := s.repo.ReserveGeneration(ctx, scope, input, provider)
 	if err != nil {
 		return nil, err
 	}
