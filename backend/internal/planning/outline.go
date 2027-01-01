@@ -532,16 +532,9 @@ func validateOutlineOutput(input OutlineInput, targetPages int, isAuto bool, raw
 }
 
 func finalizeOutlineContent(input OutlineInput, candidate OutlineCandidate) (OutlineContent, []Issue) {
-	requiredIDs := make([]string, 0)
-	for _, u := range input.Analysis.Units {
-		if u.Priority == "required" {
-			requiredIDs = append(requiredIDs, u.ID)
-		}
-	}
-
 	content := OutlineContent{
 		Pages:           candidate.Pages,
-		RequiredUnitIDs: requiredIDs,
+		RequiredUnitIDs: requiredUnitIDs(input.Analysis),
 		OmittedUnits:    candidate.OmittedUnits,
 		Repetitions:     candidate.Repetitions,
 		Acknowledgments: candidate.Acknowledgments,
@@ -614,4 +607,15 @@ type OutlineContent struct {
 	OmittedUnits    []OmittedUnit    `json:"omittedUnits"`
 	Repetitions     []RepetitionUnit `json:"repetitions"`
 	Acknowledgments []string         `json:"acknowledgments"`
+}
+
+func requiredUnitIDs(analysis Analysis) []string {
+	requiredIDs := make([]string, 0)
+	for _, u := range analysis.Units {
+		if u.Priority == "required" {
+			requiredIDs = append(requiredIDs, u.ID)
+		}
+	}
+
+	return requiredIDs
 }
