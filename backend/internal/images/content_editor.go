@@ -16,6 +16,8 @@ import (
 	"infocraft.local/api/internal/promptpipeline"
 )
 
+const fieldQuote = "quote"
+
 const (
 	fieldLabel     = "label"
 	fieldOrigin    = "origin"
@@ -150,10 +152,10 @@ func editorialSchema(in contentInput) map[string]any {
 	item := object(schema{
 		fieldLabel:    describedText("A concrete self-contained idea. Preserve required values and units."),
 		"description": describedText("Explain how, why or with which concrete result. Keep named examples, units and conditions. Omit only when the label is self-explanatory."),
-		"quote":       str, fieldOrigin: choice([]string{originSource, originUser, "ai"}),
+		fieldQuote:    str, fieldOrigin: choice([]string{originSource, originUser, "ai"}),
 	})
 	// JSON may omit an explanation. Go still serializes a string for the Studio editor.
-	item[schemaRequired] = []string{fieldLabel, fieldOrigin, "quote"}
+	item[schemaRequired] = []string{fieldLabel, fieldOrigin, fieldQuote}
 	taxonomy := func(key string) schema {
 		return choice(strings.Fields(designplanner.Vocabulary[key]))
 	}
@@ -170,7 +172,7 @@ func editorialSchema(in contentInput) map[string]any {
 	groups, perGroup := in.requestedCounts()
 	if !in.SourceOnly {
 		// Generate the label before its optional elaboration.
-		item["propertyOrdering"] = []string{fieldLabel, fieldOrigin, "quote", "description"}
+		item["propertyOrdering"] = []string{fieldLabel, fieldOrigin, fieldQuote, "description"}
 	}
 	if groups > 0 {
 		sections["minItems"], sections["maxItems"] = groups, groups
@@ -182,7 +184,7 @@ func editorialSchema(in contentInput) map[string]any {
 	fields := item[schemaProperties].(schema)
 	if in.Source == "" {
 		fields[fieldOrigin].(schema)[schemaEnum] = []string{"ai", originUser}
-		fields["quote"] = describedText("Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated.")
+		fields[fieldQuote] = describedText("Empty string for AI facts. For user evidence only, copy exact text from prompt, never translated.")
 	} else if in.SourceOnly {
 		fields[fieldOrigin].(schema)[schemaEnum] = []string{originSource}
 	}
@@ -301,7 +303,7 @@ func (g *GeminiEnhancer) requestEditorialJSON(ctx context.Context, in contentInp
 	if err != nil {
 		return "", err
 	}
-	config := map[string]any{"responseMimeType": mimeJSON, "responseJsonSchema": schema, "maxOutputTokens": 8192}
+	config := map[string]any{"responseMimeType": mimeJSON, "responseJsonSchema": schema, maxOutputTokensKey: 8192}
 	if strings.HasPrefix(g.cfg.Model, "gemini-3.") {
 		config["thinkingConfig"] = map[string]string{"thinkingLevel": "MEDIUM"}
 	}
